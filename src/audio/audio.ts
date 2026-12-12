@@ -217,7 +217,6 @@ export class GameAudio {
     m.setEnergy(told.energy);
     m.setHyperspace(told.hyper);
     m.setStarfield(told.star);
-    m.setVoiceWindows(this.voiceHeard);
     if (told.muffled) m.setMuffled(true);
     this.music = m;
     m.start(this.musicOptions.ahead !== false);
@@ -402,14 +401,8 @@ export class GameAudio {
     }
     // Not while paused: the context's suspend is asynchronous, so its state alone could let a line start.
     if (!this.paused) this.whisper?.update();
-    // The starfield lead ducks under the whisper's lines (src/audio/starLead.ts): the last two, as the music knows them.
-    const heard = this.whisper?.speaking ?? null;
-    if (heard && (!this.voiceHeard.length || this.voiceHeard[this.voiceHeard.length - 1][0] !== heard[0] || this.voiceHeard[this.voiceHeard.length - 1][1] !== heard[1])) {
-      this.voiceHeard = [...this.voiceHeard.filter((w) => w[0] !== heard[0]).slice(-1), heard];
-      this.music?.setVoiceWindows(this.voiceHeard);
-    }
   }
-  private voiceHeard: [number, number][] = [];
+
 
   /** The whisper's phone-line filter, 0 (clean) to 1 (full, the default): the debug panel's slider. */
   whisperPhone = DEFAULT_VOICE.phone;

@@ -581,7 +581,7 @@ export interface RenderOptions {
    * its lines from the `first` (0 the opening line), the first at `from` seconds, the run's gaps (`seed`) between them,
    * through the game's own voice chain at its level, the music and the voice summed into the game's master limiter.
    */
-  voice?: { from: number; seed: number; first?: number; silent?: boolean };
+  voice?: { from: number; seed: number; first?: number };
   /** ease the speed like the throttle (default true) */
   ease?: boolean;
   rate?: number;
@@ -597,7 +597,7 @@ export async function render(o: RenderOptions): Promise<{ rate: number; left: Fl
   }
   const m = new Music(off, dest);
   m.settings = o.settings ?? settings;
-  if (o.voice) m.setVoiceWindows(await scheduleVoice(off, dest, o.voice, o.seconds, !!o.hyper));
+  if (o.voice) await scheduleVoice(off, dest, o.voice, o.seconds, !!o.hyper);
   m.dnbEnabled = true;
   const at = (t: number) => {
     const p = o.speeds;
@@ -626,31 +626,24 @@ export async function render(o: RenderOptions): Promise<{ rate: number; left: Fl
 }
 
 /** The whisper's lines on an offline render, each started on the render's clock by suspending it there. */
-async function scheduleVoice(off: OfflineAudioContext, dest: AudioNode, v: { from: number; seed: number; first?: number; silent?: boolean }, seconds: number, hyper: boolean): Promise<[number, number][]> {
+async function scheduleVoice(off: OfflineAudioContext, dest: AudioNode, v: { from: number; seed: number; first?: number }, seconds: number, hyper: boolean): Promise<void> {
   const w = new Whisper(off, dest);
   w.setHyperspace(hyper);
   const doc = (await import('./audio/reading/lines.json')) as unknown as { entries: WhisperEntry[] };
   const ids = lineIds(doc.entries);
   let t = v.from;
-  const heard: [number, number][] = [];
   for (let i = v.first ?? 0; t < seconds - 1 && i < ids.length; i++) {
     const id = ids[i];
     const bytes = await (await fetch(`whisper/${id}.m4a`)).arrayBuffer();
     const buf = await off.decodeAudioData(bytes);
     const at = Math.round((t * off.sampleRate) / 128) * (128 / off.sampleRate);
-    // (silent: only when it would be heard, for measuring the lead's duck without the voice)
-    if (!v.silent) {
-      void off.suspend(at).then(() => {
-        w.playNow(id, buf);
-        void off.resume();
-      });
-    }
-    // (the line's lead-in, the line at its pitch, then the gap the game would leave; when it is heard, for the lead's duck)
-    const len = buf.duration / 2 ** (w.pitch / 1200);
-    heard.push([at + 0.35, at + 0.35 + len]);
-    t = at + 0.6 + len + gapFor(v.seed, i + 1);
+    void off.suspend(at).then(() => {
+      w.playNow(id, buf);
+      void off.resume();
+    });
+    // (the line's lead-in, the line at its pitch, then the gap the game would leave)
+    t = at + 0.6 + buf.duration / 2 ** (w.pitch / 1200) + gapFor(v.seed, i + 1);
   }
-  return heard;
 }
 
 (window as unknown as { musicLab: unknown }).musicLab = { render, speedOfNumber, numberOfSpeed, defaultMusicSettings };

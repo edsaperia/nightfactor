@@ -26,7 +26,7 @@ export { STAR_LEADS, type StarLeadSound } from './tempo';
 export const STAR_LEAD_NOTES: Record<StarLeadSound, string> = {
   bright: 'Seven detuned saws, a resonant filter that snaps open, a little drive',
   harsh: 'Nine wider saws and a square layer, more resonance, drive and presence',
-  raw: 'Eleven saws, a square and a sync-like buzz, the filter wide open, heavy drive',
+  raw: 'Thirteen saws, a loud square and sync buzz, a screaming resonance, a hard lopsided drive, notes scooped up',
   off: 'No lead at the starfield',
 };
 
@@ -45,20 +45,34 @@ interface Take {
   drive: number;
   presence: number;
   level: number;
-  /** its level while a whisper line is heard (the harsher, the further down: the voice as clear as under the harsh take) */
-  duck: number;
+  /** the drive's lean (a bias inside its tanh, after the gain: even harmonics, a growl), the mud cut (Hz), the top's tame (Hz) */
+  lean: number;
+  cut: number;
+  tame: number;
+  /** cents each note starts flat, bending up over 40 ms (0 for none) */
+  scoop: number;
+  /** the level after the drive (a hard drive's output is near full scale whatever goes in) */
+  post: number;
 }
 const TAKES: Record<Exclude<StarLeadSound, 'off'>, Take> = {
-  bright: { saws: [-22, -12, -5, 0, 6, 13, 21], square: 0, sync: 0, ceiling: 9000, q: 2.5, drive: 1.6, presence: 4, level: 0.095, duck: 0.36 },
-  harsh: { saws: [-32, -22, -13, -6, 0, 7, 14, 23, 31], square: 0.35, sync: 0, ceiling: 12000, q: 4.5, drive: 3.5, presence: 6, level: 0.065, duck: 0.32 },
-  raw: { saws: [-42, -32, -23, -14, -7, 0, 8, 15, 24, 33, 41], square: 0.4, sync: 0.35, ceiling: 16000, q: 6.5, drive: 7, presence: 8, level: 0.055, duck: 0.18 },
+  bright: { saws: [-22, -12, -5, 0, 6, 13, 21], square: 0, sync: 0, ceiling: 9000, q: 2.5, drive: 1.6, presence: 4, level: 0.095, lean: 0, cut: 220, tame: 11000, scoop: 0, post: 1 },
+  harsh: { saws: [-32, -22, -13, -6, 0, 7, 14, 23, 31], square: 0.35, sync: 0, ceiling: 12000, q: 4.5, drive: 3.5, presence: 6, level: 0.065, lean: 0, cut: 220, tame: 11000, scoop: 0, post: 1 },
+  // (Ed, 2026-12-12: "Raw is not raw enough"): thirteen saws ±55 cents, a loud square and sync buzz, a screaming
+  // resonance, a hard lopsided drive, +10 dB of presence, and every note scooped up from 70 cents flat.
+  raw: {
+    saws: [-55, -46, -37, -28, -19, -10, 0, 9, 18, 27, 36, 45, 54], square: 0.65, sync: 0.8, ceiling: 18000, q: 10, drive: 18,
+    presence: 10, level: 0.05, lean: 0.4, cut: 320, tame: 15000, scoop: 70, post: 0.62,
+  },
 };
 
 export interface StarKit {
   ctx: BaseAudioContext;
-  /** hyperspace's pumped bus (it ducks on hyperspace's kicks) */
+  /**
+   * hyperspace's own bus, not the pumped one: the lead holds its level through the kicks (Ed, 2026-12-12: "It feels like
+   * the lead changes in volume": on the pumped bus Liquid's broken kicks pulled it down by up to 8 dB at uneven moments)
+   */
   out: AudioNode;
-  /** hyperspace's own bus, for the riser and the impact (not ducked) */
+  /** the same bus, for the riser and the impact */
   fx: AudioNode;
   delay: AudioNode;
   reverb: AudioNode;
@@ -154,10 +168,7 @@ export class StarLead {
    * One bar of the lead. `sinceIn` counts bars since it came in (0 on the downbeat it lands on): the filter opens the
    * rest of the way over the first four. `leaving`: the last bar, the filter closing and the level falling away.
    */
-  bar(
-    p: BarPlan, place: StarPlace, chord: Chord, mode: Mode, sound: StarLeadSound, sinceIn: number, leaving: boolean,
-    voice: readonly [number, number][] = [],
-  ): void {
+  bar(p: BarPlan, place: StarPlace, chord: Chord, mode: Mode, sound: StarLeadSound, sinceIn: number, leaving: boolean): void {
     if (sound === 'off') return;
     const lead = this.k.mix().lead;
     if (lead <= 0) return;
@@ -166,7 +177,7 @@ export class StarLead {
     if (!notes.length) return;
     const open = Math.min(1, Math.max(0, sinceIn) / 4);
     const ceiling = take.ceiling * (0.45 + 0.55 * open);
-    const out = this.shaped(take, p.beats[0], leaving ? p.end : null, p.beats[0], voice, p.end + (p.end - p.beats[0]) * 0.6 + 0.2);
+    const out = this.shaped(take, p.beats[0], leaving ? p.end : null, p.beats[0]);
     for (const [s, len, midi] of notes) {
       const t = stepTime(p, s);
       // (a note may ring past the bar, but not past what a bar drawn ahead keeps: about a bar and a half)
@@ -238,18 +249,20 @@ export class StarLead {
 
   /**
    * The bar's shared tone after the notes: a mud cut, the drive, a presence boost at 3 kHz and a top-end tame, then the
-   * sends. `fadeBy`: the last bar, its level dying away from `from` to then. `voice`: when the whisper's lines are heard;
-   * the lead ducks under each (Take.duck) where it overlaps the bar's sound, up to `until`. Returns its input.
+   * sends. `fadeBy`: the last bar, its level dying away from `from` to then. Returns its input.
    */
-  private shaped(take: Take, t: number, fadeBy: number | null, from: number, voice: readonly [number, number][] = [], until = t): AudioNode {
+  private shaped(take: Take, t: number, fadeBy: number | null, from: number): AudioNode {
     const ctx = this.k.ctx;
     const hp = ctx.createBiquadFilter();
     hp.type = 'highpass';
-    hp.frequency.value = 220;
+    hp.frequency.value = take.cut;
     const drive = ctx.createWaveShaper();
     const curve = new Float32Array(1024);
-    const norm = Math.tanh(take.drive);
-    for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(((i / (curve.length - 1)) * 2 - 1) * take.drive) / norm;
+    // (leant: the curve's centre moved off zero, the DC that makes taken back out by the mud cut's twin after it)
+    const shape = (x: number) => Math.tanh(x * take.drive + take.lean);
+    const mid = shape(0);
+    const norm = Math.max(Math.abs(shape(1) - mid), Math.abs(shape(-1) - mid));
+    for (let i = 0; i < curve.length; i++) curve[i] = (shape((i / (curve.length - 1)) * 2 - 1) - mid) / norm;
     drive.curve = curve;
     drive.oversample = '2x';
     const presence = ctx.createBiquadFilter();
@@ -259,36 +272,22 @@ export class StarLead {
     presence.gain.value = take.presence;
     const tame = ctx.createBiquadFilter();
     tame.type = 'lowpass';
-    tame.frequency.value = 11000;
+    tame.frequency.value = take.tame;
+    // (the drive's lean leaves a little DC and rumble: cut again after it)
+    const after = ctx.createBiquadFilter();
+    after.type = 'highpass';
+    after.frequency.value = take.cut * 0.6;
     const level = ctx.createGain();
-    level.gain.setValueAtTime(1, t);
+    level.gain.setValueAtTime(take.post, t);
     if (fadeBy !== null) {
-      level.gain.setValueAtTime(1, from);
+      level.gain.setValueAtTime(take.post, from);
       level.gain.exponentialRampToValueAtTime(0.0001, Math.max(from + 0.05, fadeBy));
     }
-    // Under the whisper (Ed: the clips with the voice over them; the lead must not bury it): down by its duck while a line
-    // is heard, in over 80 ms before it, back over 400 ms after.
-    const duck = ctx.createGain();
-    duck.gain.setValueAtTime(1, t);
-    for (const [a, b] of [...voice].sort((x, y) => x[0] - y[0])) {
-      if (b < t - 0.4 || a > until) continue;
-      if (b <= t) {
-        // (a line that ended just before the bar: its release carries on into it)
-        duck.gain.setValueAtTime(take.duck + (1 - take.duck) * ((t - b) / 0.4), t);
-        duck.gain.linearRampToValueAtTime(1, b + 0.4);
-        continue;
-      }
-      const down = Math.max(t, a - 0.08);
-      duck.gain.setValueAtTime(down > t ? 1 : take.duck, down);
-      duck.gain.linearRampToValueAtTime(take.duck, Math.max(down + 0.001, a));
-      duck.gain.setValueAtTime(take.duck, Math.max(a, b));
-      duck.gain.linearRampToValueAtTime(1, Math.max(a, b) + 0.4);
-    }
     hp.connect(drive);
-    drive.connect(presence);
+    drive.connect(after);
+    after.connect(presence);
     presence.connect(tame);
-    tame.connect(duck);
-    duck.connect(level);
+    tame.connect(level);
     level.connect(this.k.out);
     const delaySend = ctx.createGain();
     delaySend.gain.value = 0.5;
@@ -366,6 +365,12 @@ export class StarLead {
     let made = 1;
     const voice = (osc: OscillatorNode, gain: number, to: AudioNode) => {
       vibDepth.connect(osc.detune);
+      if (take.scoop > 0 && !swell) {
+        // (the scoop: from flat up to the note, on top of the voice's own detune)
+        const d = osc.detune.value;
+        osc.detune.setValueAtTime(d - take.scoop, t);
+        osc.detune.linearRampToValueAtTime(d, t + 0.04);
+      }
       let node: AudioNode = osc;
       if (gain !== 1) {
         const og = ctx.createGain();

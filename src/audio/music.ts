@@ -124,8 +124,6 @@ export interface MusicInputs {
   hyper: boolean;
   /** past the starfield (tuning.starfieldAt): the lead wanted */
   star: boolean;
-  /** when the whisper's lines are heard (setVoiceWindows), as text: the lead ducks under them */
-  voice: string;
   settings: MusicSettings;
   flags: string;
 }
@@ -441,7 +439,7 @@ export class Music {
     });
     this.star = new StarLead({
       ctx,
-      out: this.hyperPumped,
+      out: this.hyperBus,
       fx: this.hyperBus,
       delay: this.hyperDelay,
       reverb: this.reverb,
@@ -609,8 +607,6 @@ export class Music {
       energy: this.energy,
       hyper: this.hyperWanted,
       star: this.starWanted,
-      // (only while the lead is wanted: a line starting redraws the bars queued, which matters to nothing else)
-      voice: !this.starWanted ? '' : this.voiceWindows.map(([a, b]) => `${a.toFixed(2)}-${b.toFixed(2)}`).join(','),
       settings: this.settings,
       flags: `${this.tempoFollowsSpeed}${this.dnbEnabled}`,
     };
@@ -872,7 +868,7 @@ export class Music {
       return;
     }
     if (this.starPhase === 'on' || this.starPhase === 'fall') {
-      this.star.bar(plan, place, chord, st.hyperMode, st.starLead, this.starBar++, this.starPhase === 'fall', this.voiceWindows);
+      this.star.bar(plan, place, chord, st.hyperMode, st.starLead, this.starBar++, this.starPhase === 'fall');
     }
   }
 
@@ -882,12 +878,6 @@ export class Music {
    */
   setStarfield(on: boolean): void {
     this.starWanted = on;
-  }
-
-  /** When the whisper's lines are heard, on the audio clock ([start, end] each; the last few): the starfield lead ducks under them. */
-  private voiceWindows: [number, number][] = [];
-  setVoiceWindows(windows: [number, number][]): void {
-    this.voiceWindows = windows;
   }
 
   /** Go into hyperspace or come out (heard from the next bar; a change already under way finishes first). */
