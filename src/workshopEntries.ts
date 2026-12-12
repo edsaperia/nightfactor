@@ -20,7 +20,11 @@ export type Subject =
   | { type: 'variant'; variant: Variant; cls: SizeClass; running?: boolean }
   | { type: 'huge'; level: number }
   | { type: 'wall'; design: Barricade }
-  | { type: 'bike'; era: Era; enemy: boolean };
+  | { type: 'bike'; era: Era; enemy: boolean }
+  | { type: 'crystal' };
+
+/** The crystal tree's builds: how many levels of branches (the most it is planted with first). */
+export const CRYSTAL_LEVELS = [6, 5, 4];
 
 export interface Facts {
   /** label and text, in order */
@@ -323,5 +327,20 @@ export function workshopEntries(built: (v: Variant, b: number, cls: SizeClass) =
       builds: BIKE_PRIMES.length, subject: { type: 'bike', era, enemy }, buildName: (b) => `${num(BIKE_PRIMES[b])}`, facts: (b) => bikeFacts(era, enemy, b), status: 'play',
     });
   }
+  out.push({
+    key: 'scenery:crystal-tree', group: 'Hyperspace scenery (not in play yet)', name: 'crystal tree', id: 'crystal-tree', builds: CRYSTAL_LEVELS.length, subject: { type: 'crystal' },
+    buildName: (b) => `${CRYSTAL_LEVELS[b]} levels, growing over and over`,
+    facts: (b) => ({
+      note: 'Not in the game yet: built first here and on the test page (/crystals.html) to judge the growth and the glass (Ed, 2026-12-12, question 617); it goes into hyperspace later.',
+      view: true,
+      rows: [
+        ['What', 'A fractal tree of dichroic glass that grows out of the ground as the bikes come towards it, its roots spreading under the surface (docs/LOOK.md, Crystal trees).'],
+        ['Levels', `${CRYSTAL_LEVELS[b]}: ${CRYSTAL_LEVELS[b] === 6 ? 'planted when the bikes take 9 s or more to reach it' : 'planted when the bikes are faster'}; none are planted towards the starfield.`],
+        ['Dice', 'Each roll is another seed: another tree, its shape, size and colours picked from the ranges.'],
+      ],
+      switches: [],
+    }),
+    status: 'view',
+  });
   return out;
 }
