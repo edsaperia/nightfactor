@@ -107,8 +107,11 @@ const DECK_GLSL = /* glsl */ `
   }
 `;
 
-/** Graffiti on the piers' columns (graffiti.ts): a piece on this share of the faces, its foot this high, metres. */
-export const PIER_GRAF = { share: 0.45, foot: [0.6, 1.6] as const, wide: 1.25, square: 1.15 };
+/**
+ * Graffiti on the piers' columns (graffiti.ts): a piece on `share` of the faces, its foot this high, metres; `wide` and
+ * `square` its width on a face 1.4 m across (larger since Ed, 2026-12-12), kept within `room` turned up to `tilt` radians.
+ */
+export const PIER_GRAF = { share: 0.45, foot: [0.6, 1.6] as const, wide: 1.36, square: 1.3, room: 1.36, tilt: 0.12 };
 
 /**
  * The piers' graffiti, in the structure's own shader: on each face of a column (1.4 m square) now and then a piece,
@@ -127,10 +130,17 @@ const PIER_GRAFFITI = /* glsl */ `
     int piece = square ? ${SQUARE_PIECES[0]} + int(fract(h2 * 37.0) * ${SQUARE_PIECES.length.toFixed(1)}) : ${WIDE_PIECES[0]} + int(fract(h2 * 37.0) * ${WIDE_PIECES.length.toFixed(1)});
     float pw = square ? ${PIER_GRAF.square.toFixed(2)} : ${PIER_GRAF.wide.toFixed(2)};
     float ph = square ? pw : pw * 0.5;
+    // turned a little about its middle, made smaller if need be so it stays on the face
+    float tilt = (fract(h1 * 4099.0) * 2.0 - 1.0) * ${PIER_GRAF.tilt.toFixed(3)};
+    float cs = cos(tilt), sn = sin(tilt);
+    float k = min(1.0, ${PIER_GRAF.room.toFixed(2)} / (pw * cs + ph * abs(sn)));
+    pw *= k;
+    ph *= k;
     float foot = mix(${PIER_GRAF.foot[0].toFixed(2)}, ${PIER_GRAF.foot[1].toFixed(2)}, fract(h1 * 53.0));
     // across the face as seen from in front of it, centred
     float across = face < 0.5 ? -vPier.z : face < 1.5 ? vPier.z : face < 2.5 ? vPier.x : -vPier.x;
-    vec2 local = vec2(across / pw + 0.5, (vPier.y - foot) / ph);
+    float up = vPier.y - foot - ph * 0.5;
+    vec2 local = vec2((across * cs + up * sn) / pw + 0.5, (-across * sn + up * cs) / ph + 0.5);
     vec4 t = texture2D(tGraf, grafPieceUV(piece, local));
     bool inside = local.x > 0.0 && local.x < 1.0 && local.y > 0.0 && local.y < 1.0;
     if (vPier.w >= 0.0 && (xFace || zFace) && inside && h1 < ${PIER_GRAF.share.toFixed(2)} && t.a > 0.5) {

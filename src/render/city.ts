@@ -29,7 +29,7 @@ import { basePalette, hexNum, live, paletteMoved, quietly } from './colors';
 import { CITY_RIVER_GLSL, openFromStops, towerHash, towerScale } from './rivers';
 import { GATE_LEN, GATE_WIDE, MOUTH_FROM, MOUTH_TO, type Foot } from './curveAway';
 import { LEVEL_HEIGHT } from './elevation';
-import { COMBOS, comboCode, graffitiAtlas, graffitiShader, MURAL_PIECES, pieceUV, SQUARE_PIECES, WIDE_PIECES } from './graffiti';
+import { COMBOS, comboCode, grafHash, graffitiAtlas, graffitiShader, MURAL_PIECES, pieceUV, SQUARE_PIECES, WIDE_PIECES } from './graffiti';
 
 /** Window cells: one column is this wide and one floor this tall, in metres. */
 const CELL = 2.0;
@@ -865,6 +865,12 @@ interface Built {
 
 /** Graffiti on the near towers' walls: this far up at most, metres (the shop signs start at 6 m, so it never covers one). */
 const GRAF_TOP = 5.6;
+/**
+ * The near towers' pieces (Ed, 2026-12-12: "Graffiti should be larger ... They can also rotate slightly so they're not all
+ * straight"): wide ones this tall (twice as long), square ones this big, metres; turned up to `tilt` radians either way
+ * (murals `muralTilt`), by a hash of the place (so the dice, and the pieces' places, are as before).
+ */
+export const GRAF_WALL = { wide: [1.6, 2.6] as const, square: [2.0, 3.0] as const, tilt: 0.14, muralTilt: 0.05 };
 
 /**
  * Spray the wall a tower turns to the road (graffiti.ts): now and then a mural on a long wall, and a run of tags,
@@ -877,30 +883,44 @@ function sprayWall(B: Builder, wall: Built['roadWall'], side: number, r: Rng): v
   if (top < 2) return;
   // Just proud of the wall, toward the road.
   const x = wall.x - side * 0.06;
-  const piece = (index: number, z: number, w: number, y0: number, h: number) => {
+  /** A piece `w` by `h` with its lower left (as read from the road) at z, y0, turned `tilt` on the wall about its middle. */
+  const piece = (index: number, z: number, w: number, y0: number, h: number, tilt: number) => {
     const [u0, v0, u1, v1] = pieceUV(index);
-    // Read from the road: the piece's left end is up the road (larger z) on the left, down it on the right.
-    const zl = side > 0 ? z : z + w;
-    const zr = side > 0 ? z + w : z;
+    // Read from the road: its right is down the road (larger z) on the right-hand side, up it on the left.
+    const s = side > 0 ? 1 : -1;
+    const zc = z + w / 2;
+    const yc = y0 + h / 2;
+    const cos = Math.cos(tilt);
+    const sin = Math.sin(tilt);
+    const at = (du: number, dv: number): V3 => [x, yc + du * sin + dv * cos, zc + s * (du * cos - dv * sin)];
     const colour = new THREE.Color(comboCode(int(r, 0, COMBOS.length)), 0, 0);
-    B.quad(B.graf, [[x, y0, zl], [x, y0, zr], [x, y0 + h, zr], [x, y0 + h, zl]], [-side, 0, 0], colour, [u0, v0, u1, v0, u1, v1, u0, v1]);
+    B.quad(B.graf, [at(-w / 2, -h / 2), at(w / 2, -h / 2), at(w / 2, h / 2), at(-w / 2, h / 2)], [-side, 0, 0], colour, [u0, v0, u1, v0, u1, v1, u0, v1]);
   };
+  /** how tall and long a piece turned `tilt` stands */
+  const turned = (w: number, h: number, tilt: number) => [w * Math.abs(Math.cos(tilt)) + h * Math.abs(Math.sin(tilt)), w * Math.abs(Math.sin(tilt)) + h * Math.abs(Math.cos(tilt))];
   let z = wall.z0 + range(r, 0.6, 3);
   const end = wall.z1 - 0.6;
   if (end - z > 11 && top > 4.6 && chance(r, 0.2)) {
-    const w = Math.min(end - z, 2 * (top - 0.3), range(r, 8.5, 10.8));
-    piece(pick(r, MURAL_PIECES), z, w, 0.3, w / 2);
-    z += w + range(r, 1, 4);
+    const tilt = (grafHash(wall.x, z, 1) * 2 - 1) * GRAF_WALL.muralTilt;
+    let w = Math.min(end - z, 2 * (top - 0.3), range(r, 9.5, 11));
+    // turned, it still stands inside the wall's height and length
+    const [len, tall] = turned(w, w / 2, tilt);
+    w *= Math.min(1, (end - z) / len, (top - 0.3) / tall);
+    const [l2, t2] = turned(w, w / 2, tilt);
+    piece(pick(r, MURAL_PIECES), z + (l2 - w) / 2, w, 0.3 + (t2 - w / 2) / 2, w / 2, tilt);
+    z += l2 + range(r, 1, 4);
   }
   while (z < end - 1.2) {
     const wide = chance(r, 0.65);
-    const h = wide ? range(r, 1.0, 2.0) : range(r, 1.3, 2.3);
+    const h = wide ? range(r, GRAF_WALL.wide[0], GRAF_WALL.wide[1]) : range(r, GRAF_WALL.square[0], GRAF_WALL.square[1]);
     const w = wide ? h * 2 : h;
-    if (z + w > end) break;
-    const y0 = Math.min(range(r, 0.3, 1.4), top - h);
+    const tilt = (grafHash(wall.x, z, 2) * 2 - 1) * GRAF_WALL.tilt;
+    const [len, tall] = turned(w, h, tilt);
+    if (z + len > end) break;
+    const y0 = Math.min(range(r, 0.3, 1.2), top - tall);
     if (y0 < 0.15) break;
-    piece(pick(r, wide ? WIDE_PIECES : SQUARE_PIECES), z, w, y0, h);
-    z += w + range(r, 0.8, 6);
+    piece(pick(r, wide ? WIDE_PIECES : SQUARE_PIECES), z + (len - w) / 2, w, y0 + (tall - h) / 2, h, tilt);
+    z += len + range(r, 0.8, 6);
   }
 }
 
@@ -1383,8 +1403,6 @@ export class City {
     const NEAR: LayerSpec = { spacing: 30, count: 20, behind: 70, rise: [400, 520], fog: true, detail: true, windowScale: [2, 1.25], gaps: true };
     this.near = NEAR;
     let screenIndex = 0;
-    // The graffiti's own dice (from the city's seed, so the city's towers are exactly as they were).
-    const spray = makeRng(CITY_SEED + 606);
     this.nearLayer = build(NEAR, 'near', (B, layer) => {
       const maker = new TowerMaker(B, r, { facade: 0.8, neon: 0.85, beacon: 1.4, line: 0.25, rich: true });
       for (const side of [-1, 1]) {
@@ -1396,7 +1414,8 @@ export class City {
           const height = chance(r, 0.18) ? range(r, 210, 320) : 45 + 150 * Math.pow(range(r, 0, 1), 1.4);
           const plot: Plot = { side, inner: inner + range(r, 0, 7), outer: inner + range(r, 32, 40), depth: range(r, 15, NEAR_DEPTH_MAX), height };
           const built = maker.tower(plot, low);
-          sprayWall(B, built.roadWall, side, spray);
+          // Each wall its own dice (from the city's seed, its slot and side), so one wall's pieces never move another's.
+          sprayWall(B, built.roadWall, side, makeRng(CITY_SEED + 606 + B.slot * 2 + (side > 0 ? 1 : 0)));
           if (built.foot) {
             const fx = [Math.abs(built.foot.x0), Math.abs(built.foot.x1)];
             this.feet.push({ side, slot: B.slot, x0: Math.min(fx[0], fx[1]), x1: Math.max(fx[0], fx[1]), z0: built.foot.z0, z1: built.foot.z1 });

@@ -214,8 +214,12 @@ export function makeGroundGlow(tex: THREE.Texture, color: number, w: number, l: 
   return mesh;
 }
 
-/** Graffiti on the barriers (graffiti.ts): a piece in this share of the stretches, each `BARRIER_GRAF.stretch` metres long, a side. */
-export const BARRIER_GRAF = { share: 0.3, stretch: 11, low: 0.08, height: [0.44, 0.6] as const };
+/**
+ * Graffiti on the barriers (graffiti.ts): a piece in `share` of the stretches, each `stretch` metres long, a side; `low`
+ * above the road, in a band `room` tall under the neon strip (0.75 m up), each `height` tall (larger since Ed, 2026-12-12:
+ * "Graffiti should be larger"), turned up to `tilt` radians either way.
+ */
+export const BARRIER_GRAF = { share: 0.3, stretch: 11, low: 0.06, room: 0.68, height: [0.56, 0.66] as const, tilt: 0.12 };
 
 /**
  * Paint graffiti on a barrier's inner face (the face toward its road) in its own shader: no mesh or draw call of its
@@ -243,10 +247,18 @@ function sprayBarrier(shader: THREE.WebGLProgramParametersWithUniforms): void {
         int piece = square ? ${SQUARE_PIECES[0]} + int(h2 * ${SQUARE_PIECES.length.toFixed(1)}) : ${WIDE_PIECES[0]} + int(h2 * ${WIDE_PIECES.length.toFixed(1)});
         float ph = mix(${g.height[0].toFixed(2)}, ${g.height[1].toFixed(2)}, h3);
         float pw = square ? ph : ph * 2.0;
-        float start = cell * ${g.stretch.toFixed(1)} + 0.5 + h2 * (${(g.stretch - 1).toFixed(1)} - pw);
-        float along = (vEdgeD - start) / pw;
-        // read from the road: the left end down the road on the right-hand barrier, up it on the left
-        vec2 local = vec2(uSide > 0.0 ? 1.0 - along : along, (vBarL.y + 0.5 - ${g.low.toFixed(2)}) / ph);
+        // turned a little about its middle, and made smaller if need be so it still stands under the strip
+        float tilt = (fract(h1 * 4099.0) * 2.0 - 1.0) * ${g.tilt.toFixed(3)};
+        float cs = cos(tilt), sn = sin(tilt);
+        float k = min(1.0, ${g.room.toFixed(2)} / (pw * abs(sn) + ph * cs));
+        pw *= k;
+        ph *= k;
+        float len = pw * cs + ph * abs(sn);
+        float mid = cell * ${g.stretch.toFixed(1)} + 0.5 + len * 0.5 + h2 * (${(g.stretch - 1).toFixed(1)} - len);
+        // read from the road: its right is down the road on the right-hand barrier, up it on the left
+        float across = uSide > 0.0 ? mid - vEdgeD : vEdgeD - mid;
+        float up = vBarL.y + 0.5 - ${g.low.toFixed(2)} - ${(g.room / 2).toFixed(2)};
+        vec2 local = vec2((across * cs + up * sn) / pw + 0.5, (-across * sn + up * cs) / ph + 0.5);
         vec4 t = texture2D(tGraf, grafPieceUV(piece, local));
         bool inner = abs(vBarL.x + uSide * 0.25) < 0.02;
         bool inside = local.x > 0.0 && local.x < 1.0 && local.y > 0.0 && local.y < 1.0;
