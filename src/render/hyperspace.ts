@@ -1639,7 +1639,7 @@ export interface HyperspaceScene {
   floor?: boolean;
   /** a wipeout's fade back to the city waits (the floor is still sliding under the road: view.ts laneShift) */
   holdWipe?: boolean;
-  /** how much of the vortex is drawn (1 all; with arches it comes in with the bikes' speed: view.ts backdropMix) */
+  /** how much of the vortex is drawn (1 all; with arches it comes in with the bikes' speed, the starfield phase: view.ts backdropMix) */
   vortexShare?: number;
   /** the floor alone: how far it stands off the strip's swing at d (view.ts floorBend: straight on while a split is ahead) */
   floorBendAt?: (d: number) => number;

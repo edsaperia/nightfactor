@@ -326,7 +326,7 @@ export class ZetaRange {
    * @param amount `look.zetaRange`: 0 draws nothing (and computes nothing), 1 the whole range
    */
   /**
-   * In hyperspace with arches the range is the strip's horizon (Ed, 2026-12-12: "a kind of pink horizon ... I quite like
+   * In hyperspace with arches the range is the strip's horizon, its mountains phase (Ed, 2026-12-12: "a kind of pink horizon ... I quite like
    * it but it needs to line up with the vanishing point of the ribbon"): turned about the camera so that the level line
    * straight ahead, where its base lies, points where the ribbon goes (`aim`, in the camera's frame; view.ts roadAim),
    * by `k` (0 as in the city, 1 wholly). Null or 0: where it always stood.

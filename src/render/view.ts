@@ -1790,8 +1790,9 @@ export class View {
   };
   private readonly exitRows = new Map<number, number>();
   /**
-   * With arches, how far the strip's backdrop has gone over from the horizon (the zeta range) to the vortex (the
-   * Dirichlet spiral): none at hyperspace's entry speed, all of it at its last (Ed, 2026-12-12: "start with the horizon
+   * With arches, how far the strip's backdrop has gone over from the mountains phase (the slow end: the zeta range as
+   * the horizon) to the starfield phase (the fast end: the vortex, the Dirichlet spirals; Ed's names, 2026-12-12, in
+   * GLOSSARY): none at hyperspace's entry speed, all of it at its last (Ed, 2026-12-12: "start with the horizon
    * and no dirichlet backdrop and fade from one to the other as the speed increases").
    */
   private backdropMix(speed: number): number {
@@ -3610,8 +3611,8 @@ export class View {
     // (the horizon: the void at the bikes with the lead-in, which starts the moment a strip's start or end is placed)
     const strip = this.hyperspace.horizon;
     pt = perfSlow(pt, 'hyperspace update');
-    // (with arches the range stays as the strip's horizon, and gives way to the vortex as the bikes' speed climbs from
-    // hyperspace's entry speed to its last: backdropMix; Ed, 2026-12-12)
+    // (with arches the range stays as the strip's horizon, the mountains phase, and gives way to the vortex, the
+    // starfield phase, as the bikes' speed climbs from hyperspace's entry speed to its last: backdropMix; Ed, 2026-12-12)
     this.zeta.update(dist, look.zetaRange * (1 - strip * (this.t.hyperspaceArches ? this.backdropMix(state.speed) : 1)));
     pt = perfSlow(pt, 'zeta update');
     this.sky.update(dt, look.sky * (1 - strip), this.camera, this.renderer.domElement.height);
