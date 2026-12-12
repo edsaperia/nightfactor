@@ -70,7 +70,7 @@ describe('crystal trees', () => {
   });
 
   it('make branches longer with the branch length knob, the trunk left as it is', () => {
-    const short = buildTree({ seed: 8, levels: 5, height: 40 });
+    const short = buildTree({ seed: 8, levels: 5, height: 40, reach: 1 });
     const long = buildTree({ seed: 8, levels: 5, height: 40, reach: 2 });
     expect(long.reach).toBeGreaterThan(short.reach * 1.5);
     expect(long.top).toBeGreaterThan(short.top * 1.3);
