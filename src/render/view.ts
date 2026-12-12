@@ -25,7 +25,7 @@ import type { DuelSound } from './duels';
 import { hugeColours } from './hugeColours';
 import { PALETTES } from './palettes';
 import { aside, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
-import { HAZARD, obstacleDebris, Obstacles } from './obstacles';
+import { HAZARD, obstacleDebris, Obstacles, type BurnCut } from './obstacles';
 import { columnShift } from './coneColumns';
 import { Roadside } from './roadside';
 import { tallSpans, type TallSpan } from './clearance';
@@ -58,6 +58,7 @@ import { joinDrift } from './world';
 import { PathTrail, type TrailPoint } from './convoy';
 import { MAX_TIMES, TIMES_HEIGHT, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
 import { CameraDirector, cinematic } from './director';
+import { BURN_FROM, burnsThrough } from './burnHoles';
 import { packColumns, packPlace, rigBack, SIZE_CAMERA_BACK, SIZE_CAMERA_FROM, SIZE_CAMERA_UP } from './reach';
 import { CALM, calmBody, calmLoose, calmStep, clearDanger, sweepLimits } from './calmLane';
 import { laneDanger, ORGANIC, PEEL, peelBias, peelCap, peelEagerness, peelGap, planPeel } from './peel';
@@ -846,6 +847,10 @@ const MARKET_DEBRIS: [THREE.Color, number, number][] = [
   [new THREE.Color(0xe8c82a), 5, 0.08], [new THREE.Color(0x8a5a2a), 7, 0.22],
 ];
 const MARKET_BULB = new THREE.Color(2.0, 1.2, 0.5);
+/** a burn through (burnThrough): its sparks (in the rider's colour, half white-hot) and its molten drips */
+const BURN_SPARK = new THREE.Color();
+const WHITE_HOT = new THREE.Color(1.6, 1.6, 1.6);
+const BURN_DRIP = new THREE.Color(1.8, 0.55, 0.08);
 
 export class View {
   readonly renderer: THREE.WebGLRenderer;
@@ -1755,6 +1760,39 @@ export class View {
   private lane = 0;
   private laneToX = (lane: number): number => (lane - this.roadCentre) * this.lane;
 
+  private cuts: BurnCut[] = [];
+
+  /**
+   * Burnt through on a phase bike or later (Ed, 2026-12-12, question 612: "When you're on a phase bike and above, and
+   * you smash through an obstacle smaller than you, it would be cool if instead of knocking it out of the way you just
+   * burned a hole straight through it, leaving the model there but with a glowing hole, with no motion stop"; and "if
+   * there are multiple bikes colliding they will all cut holes"; burnHoles.ts). The model stays where it stood with a
+   * hole for every rider whose lane goes through it; sparks and molten drips at the rims; a light shake, no flash, no
+   * jump of the view (and no stillness: main.ts; nor the director's punch-in: smashWeight).
+   */
+  private burnThrough(o: Obstacle, state: SimState): void {
+    this.shake = Math.max(this.shake, 0.15);
+    // Every rider in its lane went through it (each lane of a two- or three-lane piece is smashed on its own, and the
+    // piece stays whole, burnt in the lanes burnt through: Ed, 2026-12-12, question 615).
+    const cuts = this.cuts;
+    cuts.length = 0;
+    const laneX = this.laneToX(o.lane);
+    for (const slot of this.slots) {
+      if (slot.air > 0.3) continue;
+      if (Math.abs(laneX - slot.x) >= this.lane * 0.5) continue;
+      const h = Math.max(1, slot.bike.height);
+      cuts.push({ x: slot.x, y: h * 0.5, rx: 0.62 * (slot.pack.length > 1 ? 1.15 : 1), ry: h * 0.6, color: slot.color });
+    }
+    this.obstacles.burn(o, cuts);
+    // Sparks thrown off the rims, white-hot in the rider's colour, and molten drips falling where it stands.
+    for (const c of cuts) {
+      const spark = BURN_SPARK.copy(c.color).lerp(WHITE_HOT, 0.5);
+      this.bursts.debris(c.x, c.y, o.d, spark, 12, state.speed * 0.45, 0.05);
+      this.bursts.debris(c.x, c.y * 0.6, o.d, BURN_DRIP, 8, state.speed * 0.08, 0.06);
+      this.bursts.spawn(c.x, c.y, o.d, spark, 2.2, 0.18, { core: 0.6 });
+    }
+  }
+
   handle(events: readonly SimEvent[], state: SimState): void {
     this.director.handle(events, state);
     for (const e of events) {
@@ -1817,6 +1855,8 @@ export class View {
         this.bursts.debris(x, 0.6, e.obstacle.d, WRECKAGE, vehicle ? 16 : 8, state.speed * 1.1, vehicle ? 0.16 : 0.1);
         const chunks = obstacleDebris(e.obstacle);
         if (chunks) this.bursts.debris(x, 0.7, e.obstacle.d, chunks, vehicle ? 18 : 12, state.speed * 1.05, vehicle ? 0.22 : 0.2, false);
+      } else if (e.type === 'smash' && burnsThrough(e.obstacle, state.score)) {
+        this.burnThrough(e.obstacle, state);
       } else if (e.type === 'smash') {
         const big = e.obstacle.size;
         this.shake = Math.max(this.shake, 0.5 + 0.22 * big);
@@ -1839,8 +1879,10 @@ export class View {
         // The whole wall comes down: every part left standing breaks up, wreckage and torn hazard
         // panels thrown forward (no shock ring across the road: Ed, 2026-12-08, "expanding circles under a smash, please remove"). (The bikes' own smashes have
         // already flashed: no more flashes, so the bikes stay in sight.)
-        this.shake = Math.max(this.shake, 1.1);
-        this.fovKick = Math.max(this.fovKick, 9);
+        // (burnt through, on a phase bike or later: a lighter jolt and no jump of the view, Ed's "no motion stop")
+        const burnt = state.score >= BURN_FROM;
+        this.shake = Math.max(this.shake, burnt ? 0.3 : 1.1);
+        if (!burnt) this.fovKick = Math.max(this.fovKick, 9);
         const hazard = live.hazard.color.clone();
         const mid = this.laneToX(state.leadX + state.facing * (state.factors.length - 1) * 0.5);
         for (const o of e.rest) {
