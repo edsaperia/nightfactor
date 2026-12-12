@@ -434,25 +434,21 @@ export class RingRows {
       c.height = 128;
       const tex = new THREE.CanvasTexture(c);
       // Drawn, not set in a face (Ed, 2026-12-12, after trying Audiowide: "we only use the +1 so maybe you can just draw
-      // it instead of installing the font"): wide, even strokes with rounded corners in that manner, a plus and a 1 with
-      // a short slanting flag and no foot; white, tinted by the sprite for each of its states (archLabel).
+      // it instead of installing the font"): wide, even strokes in that manner, a plus and a 1 with a short flag and no
+      // foot; white, tinted by the sprite for each of its states (archLabel).
       const x = c.getContext('2d');
       if (x) {
-        x.strokeStyle = '#ffffff';
-        x.lineWidth = 15;
-        x.lineJoin = 'round';
+        // (square blocks: sharp corners, nothing slanted; Ed, 2026-12-12. The 1 is a stem with a short level flag.)
+        x.fillStyle = '#ffffff';
         x.shadowColor = 'rgba(255,255,255,.85)';
-        x.shadowBlur = 12;
+        x.shadowBlur = 10;
+        const T = 15;
         // the plus
-        x.lineCap = 'butt';
-        x.beginPath();
-        x.moveTo(62, 66); x.lineTo(114, 66);
-        x.moveTo(88, 40); x.lineTo(88, 92);
-        x.stroke();
-        // the 1: its flag, round its corner, and down its stem
-        x.beginPath();
-        x.moveTo(141, 54); x.lineTo(163, 38); x.lineTo(163, 99);
-        x.stroke();
+        x.fillRect(62, 66 - T / 2, 52, T);
+        x.fillRect(88 - T / 2, 40, T, 52);
+        // the 1
+        x.fillRect(156, 36, T, 64);
+        x.fillRect(156 - 13, 36, 13, T);
       }
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0 }));
       sp.renderOrder = 3;
