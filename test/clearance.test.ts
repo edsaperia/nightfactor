@@ -4,6 +4,7 @@
  * (never building its model); these check that it never guesses low, and that the stretches it gives are right.
  */
 import { describe, expect, it } from 'vitest';
+import { tuning } from '../src/sim/tuning';
 import { classTop, clearOver, modelTop, tallSpans } from '../src/render/clearance';
 import { drawnTop, numberReach } from '../src/render/numberPlace';
 import { CATALOGUE, catalogueModel, pickVariant, variantModel } from '../src/render/obstacleCatalogue';
@@ -63,12 +64,20 @@ describe('gantries and footbridges stand aside for tall things', () => {
 
   it('keeps a footbridge (about 21 to 24 m up) off a colossus at a million, and a gantry (9.5 m) off a titan, but not off a car', () => {
     const scale = OBSTACLE_SCALE * 1.3;
-    const spans = tallSpans([thing('colossus', 1000003, 300), thing('titan', 151, 600), thing('car', 17, 900)], scale, 8);
+    // (a one-lane titan as drawn before rules 22, a mech: since then a tank, tuning.mechLanes)
+    tuning.mechLanes = false;
+    let spans: ReturnType<typeof tallSpans>;
+    try {
+      spans = tallSpans([thing('colossus', 1000003, 300), thing('titan', 151, 600), thing('car', 17, 900)], scale, 8);
+    } finally {
+      tuning.mechLanes = true;
+    }
     // (the car counts, with its number, but stands under a gantry)
     expect(clearOver(spans, 300, 3, 21)).toBe(false);
     expect(clearOver(spans, 300 + 30, 3, 21)).toBe(true);
     expect(clearOver(spans, 600, 2, 9)).toBe(false);
-    expect(clearOver(spans, 600, 2, 30)).toBe(true);
+    // (above the tallest titan look: since rules 22 the mech over three lanes, 15 m, MECH_HEIGHT)
+    expect(clearOver(spans, 600, 2, 35)).toBe(true);
     expect(clearOver(spans, 900, 2, 9)).toBe(true);
   });
 

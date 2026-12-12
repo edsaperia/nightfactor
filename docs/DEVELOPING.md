@@ -37,6 +37,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?variety=often` | the extra big obstacles below 200 five times as often (*run*) | `main.ts` | [below](#useful-addresses) |
 | `?trio=often` | every titan that can spans three lanes (*run*) | `main.ts` | [RULES](RULES.md#big-machines-clear-road-numbers-and-switches) |
 | `?arch=often` | every three-lane titan an arch; `?arch=0` none (*run*) | `main.ts` | [RULES](RULES.md#titan-arches) |
+| `?mecharch=often` | every three-lane titan a mech over three lanes, its middle open (no titan arches); `?mecharch=0` none, or a share; `?mecharch=near` one 300 m ahead, its open middle in the lead bike's lane (*run*) | `main.ts` | [RULES](RULES.md#every-mech-two-to-five-lanes) |
 | `?longwreck=often` | every long vehicle that can lies on a diagonal (*run*) | `main.ts` | [below](#useful-addresses) |
 | `?traffic=often` | every car a running car; `?traffic=0` none (*run*) | `main.ts` | [below](#useful-addresses) |
 | `?stomp=near` / `?lift=near` | a two-lane titan 300 m ahead whose foot stomps (lifts), walking toward you (`&walk=away` away; since rules 19 only walkers have a moving foot); `=often` every mech that can, `=0` none (*run*) | `main.ts` | [below](#useful-addresses), [RULES](RULES.md#mechs-that-stomp-and-lift-their-feet) |
