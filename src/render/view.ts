@@ -3687,10 +3687,16 @@ export class View {
       // (placed as the poles are, by lane: the strip's swing at a split comes with the twist, for everything alike; once
       // placed a tree stays put, those beside a branch not taken going up it as it bends away, as its poles do)
       toX: (pl) => {
-        if (pl.away !== undefined) {
-          const a = roads.aux.find((r) => r.kind === 'split' && r.d === pl.away);
-          const shift = a ? this.world.awayShift(a, pl.d) : null;
-          return shift === null ? null : this.laneToX(pl.x) + shift;
+        // (beside a half of a split: drawn with it, bending away with it whenever it is the half not headed for, before
+        // the fork as its poles are (that swaps as you change lanes), and after it, up the branch not taken)
+        const forkD = state.fork ? state.fork.d : null;
+        if (pl.away !== undefined || (pl.half !== undefined && forkD !== null)) {
+          const a = roads.aux.find((r) => r.kind === 'split' && (pl.away !== undefined ? r.d === pl.away : r.d === forkD && (r.side < 0 ? 'left' : 'right') === pl.half));
+          if (a) {
+            const shift = this.world.awayShift(a, pl.d);
+            return shift === null ? null : this.laneToX(pl.x) + shift;
+          }
+          if (pl.away !== undefined) return null;
         }
         // (never on a side road: a split's other half for a way past its start, a joining road for a way before it joins)
         for (const a of roads.aux) {
@@ -3701,7 +3707,9 @@ export class View {
           const xa = this.laneToX(pl.x);
           if (xa >= this.laneToX(a.left - 0.5) + shift && xa <= this.laneToX(a.right + 0.5) + shift) return null;
         }
-        return this.laneToX(pl.x);
+        // (on the ribbon, with its lanes, as its poles are; beside it, on the floor it stands on, which is not eased across
+        // when a split taken moves the corridor (laneShift): so it never slides)
+        return pl.poles ? this.laneToX(pl.x) : this.corridorToX(pl.x) + this.floorBend(pl.d);
       },
     }, dt);
     // (the transition: below tuning.starfieldAt the mountains alone, from it the Dirichlet dots, eased over a couple of

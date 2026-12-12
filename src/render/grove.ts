@@ -25,11 +25,12 @@ import type { Planting } from '../sim/sim';
 export const groveKnobs = {
   /** metres ahead a tree is planted (the rules': POLE_AHEAD) and fully grown */
   plantAt: 650,
-  grownAt: 145,
+  grownAt: 90,
+  // (Ed's settings from the trial: grownAt, heightFrom, thinFrom, widthFrom, 2026-12-12)
   // Each from hyperspace's entry to the transition (Ed, 2026-12-12: "start with trees with thick trunks, not very tall,
   // many thick branches that spread wide ... As you go faster, the trunks get thinner and thinner").
   /** height before its own size (×1.65 to 1.8) */
-  heightFrom: 22,
+  heightFrom: 30,
   heightTo: 130,
   /** levels of branching */
   levelsFrom: 5,
@@ -40,14 +41,14 @@ export const groveKnobs = {
   /** three-way forks (many branches), and each level's thickness as a share of its parent's (thick branches) */
   bushyFrom: 0.75,
   bushyTo: 0.2,
-  thinFrom: 0.8,
+  thinFrom: 0.6,
   thinTo: 0.62,
   /** how much the branches turn up (1 straight up), the angle at a fork (radians), and how wide the branches grow */
   liftFrom: 0.15,
   liftTo: 0.95,
   spreadFrom: 0.95,
   spreadTo: 0.2,
-  widthFrom: 2.75,
+  widthFrom: 3,
   widthTo: 0.6,
   /** a trunk on the ribbon: the share of its lanes it fills across (its branches, above head height, may reach over others) */
   trunkFill: 0.85,
@@ -59,7 +60,12 @@ export const groveKnobs = {
 
 /** The glass, set on the panel as the trees are seen in place (Ed: "I'd like to adjust the glass/colours settings seeing
  * them in place as well"): crystals.ts's knobs, the film's most (each tree its own between `film` and it), the colour ring. */
-export const groveGlass = { ...GLASS_DEFAULTS, film: TREE_RANGES.film[0], filmMax: TREE_RANGES.film[1], ring: 'palette' as ColourRing };
+export const groveGlass = {
+  ...GLASS_DEFAULTS, film: TREE_RANGES.film[0], filmMax: TREE_RANGES.film[1], ring: 'palette' as ColourRing,
+  // Ed's, set seeing them in hyperspace on the transition's trial (2026-12-12)
+  ior: 1.61, facetShift: 1, reflect: 0.5, through: 0.15, edge: 0, body: 0.59, tipGlow: 1.25, growGlow: 3.65, drift: 0.235, bright: 0.43,
+};
+groveGlass.ring = 'spectral';
 
 interface Shown {
   tree: CrystalTree;

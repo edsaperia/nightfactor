@@ -643,7 +643,7 @@ export const tuning = {
    * wave pattern across the whole strip (including outside the lanes). At the start, hardly any of them fall within the
    * lanes. As you go faster, the pattern tightens and more fall in the lanes"). A tree in a lane is a pole to the rules.
    */
-  archTreeSwing: [10, 1] as [number, number],
+  archTreeSwing: [40, 1] as [number, number],
   /**
    * Below the transition the snake plants on the beat (Ed, 2026-12-12: "I think we should have trees spawn on the beat,
    * or every other beat. This still gives us control over where they land because we control the curve"): one every
@@ -663,7 +663,7 @@ export const tuning = {
    */
   archTreeTrunk: [4, 1] as [number, number],
   archTreeEdge: 2,
-  archTreeBeats: 2,
+  archTreeBeats: 1,
   archTreeBpm: 167.5,
   /**
    * Metres from one split in the strip to the next, with arches, each gap drawn afresh between these (Ed, 2026-12-12:

@@ -31,8 +31,9 @@ describe('the transition', () => {
     const near = ride(9000000000059);
     const past = ride(20000000000021);
     expect(start.inLane + start.beside).toBeGreaterThan(20);
-    expect(start.inLane / (start.inLane + start.beside)).toBeLessThan(0.35);
-    expect(near.inLane / (near.inLane + near.beside)).toBeGreaterThan(0.6);
+    const share = (r: { inLane: number; beside: number }) => r.inLane / (r.inLane + r.beside);
+    expect(share(start)).toBeLessThan(0.15);
+    expect(share(near)).toBeGreaterThan(share(start) * 3);
     expect(start.poles + near.poles).toBe(0);
     expect(past.poles).toBeGreaterThan(10);
     expect(past.inLane + past.beside).toBe(0);
@@ -74,7 +75,7 @@ describe('the transition', () => {
       const widths: number[] = [];
       let deepest = 0;
       const seen = new Set<number>();
-      for (let i = 0; i < Math.round(90 / STEP); i++) {
+      for (let i = 0; i < Math.round(240 / STEP); i++) {
         step(s, [], t);
         for (const p of s.plantings ?? []) {
           if (!p.poles || seen.has(p.id)) continue;
