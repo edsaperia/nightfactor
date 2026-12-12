@@ -7,7 +7,7 @@
  * above its top; a live one carries its fight marks.
  */
 import { describe, expect, it } from 'vitest';
-import { WALKER_VARIANTS, variantModel, boxOf } from '../src/render/obstacleCatalogue';
+import { CATALOGUE, GIANTS, WALKER_VARIANTS, variantModel, boxOf } from '../src/render/obstacleCatalogue';
 import { COLUMN } from '../src/render/obstacleKit';
 import { MECH_CLEAR, MECH_LANE } from '../src/render/mechs';
 import { WALKER_FEET, type WalkerLanes } from '../src/render/walkers';
@@ -101,4 +101,22 @@ describe('walkers drawn', () => {
       }
     });
   }
+});
+
+describe('the walkers are the mechs of rules 22; a replay of an older run keeps the old models', () => {
+  const count = (m: Model): number => Object.values(m.geos).reduce((n, g) => n + (g ? g.attributes.position.count : 0), 0);
+  it('the giants, the two-lane mechs and the felled mechs differ with tuning.mechLanes off', () => {
+    const was = tuning.mechLanes;
+    try {
+      for (const [v, cls] of [[GIANTS[1], 'colossus'], [CATALOGUE.find((x) => x.id === 'war-mech-striding')!, 'titan'], [CATALOGUE.find((x) => x.id === 'felled-titan-2')!, 'titan']] as const) {
+        tuning.mechLanes = true;
+        const now = count(variantModel(v, 0, cls, 3));
+        tuning.mechLanes = false;
+        const old = count(variantModel(v, 0, cls, 3));
+        expect(old, v.id).not.toBe(now);
+      }
+    } finally {
+      tuning.mechLanes = was;
+    }
+  });
 });

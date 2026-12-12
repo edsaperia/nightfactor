@@ -1683,6 +1683,46 @@ export function fortressMech(k: Kit, H: number, n: 3 | 4 | 5, gait: number, b: n
 }
 
 
+/**
+ * (Drawn only for replays of runs before rules 22: since then a felled mech is a fallen walker, walkers.ts.)
+ * A felled mech of a design, lying face down along the road across `lanes` (2 or 3), long dead: its head up the road,
+ * its legs splayed toward you, its back torn open on a reactor that still burns, lying on the road itself (no platform
+ * of rubble: Ed, 2026-12-12). All of it inside its lanes. `box` is the titans'.
+ */
+export function felledMech(k: Kit, box: { L: number; W: number; H: number }, lanes: 2 | 3, cx: number, hw: number, b: number, rng: Rng, design: MechDesign): MachineBuilt {
+  const paint = pick(rng, PAINTS[design]);
+  const hl = box.L;
+  // Its arms drawn in under it (half as wide), so a big one fits its lanes.
+  const IN = 0.5;
+  const s = Math.min(hw / (6.2 * IN), (hl * 2) / 13);
+  const H = 12 * s;
+  const st = STANCE[design];
+  const hipY = H * st.hip;
+  const f: Frame = { k, s, paint, b, live: false, moves: false, hurt: false, pose: 0, tint: 0.6 };
+  const X = (x: number): number => cx + x * hw;
+  k.trim = 0.5;
+  k.tint = 0.6;
+  // Lying face down: its up along the road away from you, its front to the tarmac, sunk a little into it.
+  const lie = new THREE.Matrix4().compose(new THREE.Vector3(cx, 1.6 * s, 6.2 * s), new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, b === 1 ? 0.06 : -0.04)), new THREE.Vector3(IN, 1, 1));
+  k.frameMatrix(lie, () => {
+    lowerBody(f, hipY, st.leg, (y) => SKIRT[design](f, y), Math.min(hw * 0.3, 1.0 * s));
+    const waist: V3 = [0, hipY + 0.6 * s, 0];
+    k.frame(waist, [0, b === 1 ? 0.3 : -0.2, 0], 1, () => upper(f, PRESETS[design]));
+  });
+  k.tint = 0;
+  // (No platform of rubble under it nor heaped along its flanks: Ed, 2026-12-12, in the workshop, "why on a platform?",
+  // "remove platform". It lies on the road; its body and splayed legs close its lanes.)
+  // Its back torn open on a reactor that still glows and burns; cables spilling to the tarmac.
+  const back = 1.6 * s + 2.4 * s;
+  lamp(k, LX.ember, [cx, back, -2.4 * s], [hw * 0.4, 0.05, 2.0 * s], k.failing());
+  fire(k, [X(-0.1), back, -2.4 * s], 1.4);
+  if (lanes === 3 || b === 2) fire(k, [X(0.3), back - 0.5 * s, -0.5 * s], 1.0);
+  for (let i = 0; i < 5; i++) k.cable([X(range(k.seeds, -0.3, 0.3)), back, -s * range(k.seeds, 1, 4)], [X(range(k.seeds, -0.9, 0.9)), 0.05, -s * range(k.seeds, 0, 5)], 0.2, 0.06, pick(k.seeds, [0x0e0e10, 0x3a1a10, 0x1a2a3a]));
+  k.tag([X(0.75), 0.6, -hl * 0.2], 2.6, 0.9, 'x', Math.floor(range(k.seeds, 0, 8)));
+  k.trim = 1;
+  return { top: back + 1.0 * s, debris: paint, light: LX.ember.clone(), lightPower: 60 };
+}
+
 /** The lowest any part of a mech outside its lane reaches (model units), and the lane's half width it keeps to below that. */
 export const MECH_CLEAR = CLEAR;
 export const MECH_LANE = LANE;

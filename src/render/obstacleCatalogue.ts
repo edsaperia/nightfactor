@@ -19,7 +19,7 @@ import { launchCrawler, militaryTransporter, radarCrawler, siegeTower } from './
 import { fallenWalker, FALLEN, walkerMech, WALKER_DESIGNS, type WalkerDesign, type WalkerFoot, type WalkerLanes } from './walkers';
 import { aim, tankBody, tankLook, TANK_PAINTS, type TankSpec, type TankState, type TankStyle } from './tanks';
 import { bastionMech, hunchMech, hunkerMech, ovoidMech, stiltMech } from './mechConcepts';
-import { FACTION_IDS, FACTIONS, livery, type Faction, heavyMech, linePlan, scoutMech, siegeMech, fortressMech, MECH_DESIGNS, planName, MECH_NAMES, type MechDesign, type MechFoot, type MechPlan } from './mechs';
+import { FACTION_IDS, FACTIONS, felledMech, livery, type Faction, heavyMech, linePlan, scoutMech, siegeMech, fortressMech, MECH_DESIGNS, planName, MECH_NAMES, type MechDesign, type MechFoot, type MechPlan } from './mechs';
 import { CAMO_PATTERNS, CAMO_SETS, HAZARD_SET } from './camo';
 import { AMBER, BUILDERS, buildSpire, buildStack, C, Kit, type Model } from './obstacleModels';
 import {
@@ -242,7 +242,7 @@ const SCOUT_BUILDS = (b: number) => ['as found', 'another pose', 'burning'][b % 
  * the ones whose foot moves, low and broad on four legs, facing away or toward you in a faction's livery from the dice.
  */
 function siegeOf(k: Kit, H: number, b: number, rng: Rng, lanes: 2 | 3, foot?: MechFoot, walk?: 'toward' | 'away', tracks = false): MachineBuilt {
-  if (WALKERS_ON && lanes === 2) return walkerFor(k, rng, 2, b, foot, walk, tracks, undefined, H / 1.25);
+  if (walkersNow() && lanes === 2) return walkerFor(k, rng, 2, b, foot, walk, tracks, undefined, H / 1.25);
   const dice = range(rng, 0, 1) < 0.5;
   // A walker faces the way it walks (tuning.mechWalk).
   const toward = walk ? walk === 'toward' : MECH_FACE ? MECH_FACE === 'toward' : dice;
@@ -261,7 +261,7 @@ function conceptDice(rng: Rng, walk?: 'toward' | 'away'): { toward: boolean; fac
   return { toward: walk ? walk === 'toward' : MECH_FACE ? MECH_FACE === 'toward' : dice, faction };
 }
 function hunchOf(k: Kit, H: number, b: number, rng: Rng, foot?: MechFoot, walk?: 'toward' | 'away', tracks = false): MachineBuilt {
-  if (WALKERS_ON) return walkerFor(k, rng, 2, b, foot, walk, tracks, undefined, H / 1.25);
+  if (walkersNow()) return walkerFor(k, rng, 2, b, foot, walk, tracks, undefined, H / 1.25);
   const { toward, faction } = conceptDice(rng, walk);
   return hunchMech(k, H, b % 3, rng, COLUMN / 2, COLUMN / 2, toward, foot, faction, !!walk, tracks);
 }
@@ -309,7 +309,7 @@ export const GIANTS: Variant[] = ([3, 4, 5] as const).map((n) => ({
     const faction = factionOf(rng);
     const pose = range(rng, 0, 1) < 0.15 ? 2 : range(rng, 0, 1) < 0.4 ? 1 : 0;
     // (its height in metres, growing with its number: the model's units are 1.25 m)
-    if (WALKERS_ON) return walkerFor(k, rng, n, pose, undefined, undefined, b === 9, b === 9 ? [0, 0] : [Math.floor(b / 3) % 3 as WalkerFoot, b % 3 as WalkerFoot], box.H / 1.25);
+    if (walkersNow()) return walkerFor(k, rng, n, pose, undefined, undefined, b === 9, b === 9 ? [0, 0] : [Math.floor(b / 3) % 3 as WalkerFoot, b % 3 as WalkerFoot], box.H / 1.25);
     return fortressMech(k, box.H, n, b, pose, rng, COLUMN, box.L, faction);
   },
 }));
@@ -326,10 +326,12 @@ const walkerFeetOf = (b: number): [WalkerFoot, WalkerFoot] => (b === 3 ? [1, 0] 
 /**
  * The mechs of two to five lanes are walkers (walkers.ts; Ed, 2026-12-12, questions 607 and 608; on the road with
  * rules 22): the two-lane siege and hunchback pieces (on tracks where they were), the three-lane arch and the giant
- * mechs. `?walkers=0` draws the old models instead, for comparison. The design, faction and facing from the dice, a
+ * mechs; a replay of a run before rules 22 keeps the old models. `?walkers=0` draws the old models instead, for comparison. The design, faction and facing from the dice, a
  * walker facing the way it walks.
  */
 const WALKERS_ON = PREVIEW_PARAMS?.get('walkers') !== '0';
+/** Walkers in this run: rules 22 and later (tuning.mechLanes); a replay of an older run keeps the old models. */
+const walkersNow = (): boolean => WALKERS_ON && tuning.mechLanes;
 function walkerFor(k: Kit, rng: Rng, lanes: WalkerLanes, b: number, foot?: MechFoot, walk?: 'toward' | 'away', tracks = false, gait?: [WalkerFoot, WalkerFoot], H?: number): MachineBuilt {
   const faction = factionOf(rng);
   const facing = range(rng, 0, 1) < 0.5;
@@ -378,6 +380,10 @@ const FOOT_BUILD_NAMES = [...FOOT_DOES, ...FOOT_DOES.map((d) => `walking toward 
  * from the dice, laid face down, on its back or on its side, its head toward you or away; burning in build 2.
  */
 function felledOf(k: Kit, box: Box, lanes: 2 | 3, b: number, rng: Rng): MachineBuilt {
+  if (!walkersNow()) {
+    const { cx, hw } = spanOf(lanes, box.W);
+    return felledMech(k, box, lanes, cx, hw, b, rng, designOf(rng));
+  }
   const faction = factionOf(rng);
   const how = pick(rng, FALLEN);
   const head: 1 | -1 = range(rng, 0, 1) < 0.5 ? 1 : -1;
@@ -539,7 +545,7 @@ export const MACHINES: Variant[] = [
   // lanes"): an arch, a foot in each outer lane, the middle open; the three-lane giant for now, 15 m tall. Worn only where
   // the rules make one (an obstacle's `mech`); build 1 on tracks.
   {
-    ...machine('mech-arch-3', 'mech over three lanes (arch)', 'titan', 3, 0, (k, box, b, rng) => WALKERS_ON ? walkerFor(k, rng, 3, range(rng, 0, 1) < 0.15 ? 2 : range(rng, 0, 1) < 0.4 ? 1 : 0, undefined, undefined, b === 1) : fortressMech(k, MECH_HEIGHT[3], 3, b === 1 ? 9 : 0, range(rng, 0, 1) < 0.15 ? 2 : range(rng, 0, 1) < 0.4 ? 1 : 0, rng, COLUMN, box.L, factionOf(rng))),
+    ...machine('mech-arch-3', 'mech over three lanes (arch)', 'titan', 3, 0, (k, box, b, rng) => walkersNow() ? walkerFor(k, rng, 3, range(rng, 0, 1) < 0.15 ? 2 : range(rng, 0, 1) < 0.4 ? 1 : 0, undefined, undefined, b === 1) : fortressMech(k, MECH_HEIGHT[3], 3, b === 1 ? 9 : 0, range(rng, 0, 1) < 0.15 ? 2 : range(rng, 0, 1) < 0.4 ? 1 : 0, rng, COLUMN, box.L, factionOf(rng))),
     builds: 2, buildName: (b: number) => (b === 1 ? 'on tracks' : 'on legs'), arch: true, tallness: (MECH_HEIGHT[3] / 7) * 1.15, mechLanesOnly: true,
   },
   // The giant mechs, the fortress class (Ed, 2026-12-10, question 567 and his rulings): walking platforms across three,
@@ -2158,7 +2164,8 @@ export function catalogueStats(): { models: number; mb: number } {
 }
 
 /** The model of a variant's build for a class, built once and shared (and let go once long unused). */
-const variantKey = (variant: Variant, build: number, cls: SizeClass, variation: number, tier = 0): string => `${variant.id}:${build}:${cls}:${variation}${cls === 'colossus' ? `:t${tier}` : ''}`;
+// (`:old`: the mechs' old models, for a replay of a run before rules 22, kept apart from the walkers in the cache)
+const variantKey = (variant: Variant, build: number, cls: SizeClass, variation: number, tier = 0): string => `${variant.id}:${build}:${cls}:${variation}${cls === 'colossus' ? `:t${tier}` : ''}${walkersNow() ? '' : ':old'}`;
 const hugeKey = (level: number, v: number): string => {
   const kind = hugeKind(level);
   return `huge:${kind === 'spire' ? level : kind === 'stack' ? 1000 + hugeStackHeight(level) : 2000 + primeIndex(level)}:${v}`;
@@ -2171,8 +2178,9 @@ export function variantModel(variant: Variant, build: number, cls: SizeClass, va
   if (model) return model;
   evict();
   const t0 = perfStart();
+  // (its dice from its key as it was before the walkers: the old models' `:old` keeps them apart in the cache only)
   let seed = 0;
-  for (const ch of key) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+  for (const ch of key.replace(/:old$/, '')) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
   const k = new Kit(seed);
   const rng = makeRng(seed ^ 0x5bd1e995);
   const box = cls === 'huge' ? { L: 3, W: 1.1, H: 6 } : cls === 'colossus' ? colossusBox(variant, tier) : boxOf(cls);
