@@ -58,13 +58,6 @@ function stripes(k: Kit, x: number, y0: number, y1: number, z: number, w: number
   const h = (y1 - y0) / n;
   for (let i = 0; i < n; i++) k.box('paint', i % 2 ? HAZARD_BLACK : HAZARD_YELLOW, [x, y0 + (i + 0.5) * h, z], [w, h * 1.02, 0.04]);
 }
-/**
- * What a one-lane mech stands among, by its dice (Ed, 2026-12-10, the redesign pass: no apron; mechs.ts `standAmong`):
- * its feet set apart close the lane, and now and then rubble, crates, a crushed car, a barricade or a fallen lamppost.
- */
-function laneClosed(f: Frame, s: number): void {
-  standAmong(f, 0, 0.1 * s, 0.35);
-}
 /** A person (1.75 m, 1.4 units) standing at `at`, facing -z: overalls, a hi-vis band, a helmet. */
 function crew(k: Kit, at: V3, colour: Colour): void {
   const [x, , z] = at;
@@ -127,7 +120,6 @@ export function bastionMech(k: Kit, H: number, b: number, rng: Rng, toward = fal
     };
     if (sw) k.frame([0, 0, 0], [0, Math.PI / 2, 0], 1, legs);
     else legs();
-    laneClosed(f, s);
     // The crew figure beside its back foot (the left, as you look up the road), in the lane.
     crew(k, [-0.75, 0, 1.6 * s], OLIVE);
     const waist: V3 = [0, hipY + 0.6 * s, 0];
@@ -225,7 +217,6 @@ export function hunkerMech(k: Kit, H: number, b: number, rng: Rng, toward = fals
     } };
     if (sw) k.frame([0, 0, 0], [0, Math.PI / 2, 0], 1, legs);
     else legs();
-    laneClosed(f, s);
     part(f, outer(f, 'mechPelvis'), [0, hipY + 0.3 * s, 0], null, () => block(k, C.gunmetal, [0, hipY + 0.1 * s, 0.3 * s], [2.6 * s, 1.0 * s, 1.8 * s], 0.25));
     const waist: V3 = [0, hipY + 0.5 * s, 0.3 * s];
     if (b !== 2) k.fightAs('mech', true).mark('pivot', waist);
@@ -318,7 +309,6 @@ export function ovoidMech(k: Kit, H: number, b: number, rng: Rng, toward = false
       }, side > 0 ? 0.5 : 0));
     }
     // What it stands among, by its dice (the redesign pass: crates, rubble, a car, a barricade, a lamppost, or nothing).
-    laneClosed(f, s);
     const waist: V3 = [0, hipY + 0.3 * s, 0];
     if (b !== 2) k.fightAs('mech', true).mark('pivot', waist);
     part(f, outer(f, 'mechTorso'), waist, null, () => k.frame(waist, [0, b === 1 ? 0.35 : 0, 0], 1, () => {
@@ -429,17 +419,21 @@ export function hunchMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wi
         ? fs === side ? (f.foot!.stomp ? 'mechWalkStomp' : 'mechWalkLift') : fs ? (f.foot!.stomp ? 'mechWalkOfStomp' : 'mechWalkOfLift') : side < 0 ? 'mechWalkA' : 'mechWalkB'
         : fs === side ? (f.foot!.stomp ? 'mechFootStomp' : 'mechFootLift') : outer(f, 'mechLeg');
       part(f, moving, hip, null, () => part(f, 'mechStep', hip, [1, 0, 0], () => {
-        k.cyl('metal', C.gunmetal, hip, 0.85 * s, 1.1 * s, 'x', 12);
-        k.beam('paint', paint, hip, knee, 1.25 * s, 1.4 * s);
-        block(k, dim(paint, 0.85), knee, [1.25 * s, 1.25 * s, 1.4 * s], 0.3);
-        k.beam('paint', dim(paint, 0.9), knee, heel, 1.0 * s, 1.05 * s);
-        k.beam('metal', C.chrome, [knee[0], knee[1] - 0.2 * s, knee[2] + 0.4 * s], [heel[0], heel[1] + 0.4 * s, heel[2] - 0.1 * s], 0.15 * s);
+        // (Ed, 2026-12-12, in the workshop: "make legs thicker", and on the titans' "make legs and feet chunkier".)
+        k.cyl('metal', C.gunmetal, hip, 1.1 * s, 1.5 * s, 'x', 12);
+        k.beam('paint', paint, hip, knee, 1.7 * s, 1.9 * s);
+        block(k, dim(paint, 0.9), [(hip[0] + knee[0]) / 2, (hip[1] + knee[1]) / 2, (hip[2] + knee[2]) / 2 - 0.5 * s], [1.6 * s, 1.4 * s, 0.6 * s], 0.25);
+        block(k, dim(paint, 0.85), knee, [1.7 * s, 1.6 * s, 1.8 * s], 0.3);
+        k.beam('paint', dim(paint, 0.9), knee, heel, 1.4 * s, 1.5 * s);
+        block(k, dim(paint, 0.8), [(knee[0] + heel[0]) / 2, (knee[1] + heel[1]) / 2, (knee[2] + heel[2]) / 2 + 0.6 * s], [1.2 * s, 1.6 * s, 0.5 * s], 0.25);
+        for (const dx of [-0.4, 0.4]) k.beam('metal', C.chrome, [knee[0] + dx * s, knee[1] - 0.2 * s, knee[2] + 0.6 * s], [heel[0] + dx * s, heel[1] + 0.4 * s, heel[2] + 0.1 * s], 0.18 * s);
         // Below the clearance only the heel, the foot and its claws, in the lane.
-        k.cyl('metal', C.gunmetal, heel, Math.min(0.4 * s, 0.45), Math.min(0.8 * s, 0.9), 'x', 10);
-        k.beam('metal', C.gunmetal, heel, ball, Math.min(0.5 * s, 0.6), 0.5 * s);
-        for (const t of [-1, 0, 1]) k.beam('paint', C.dark, ball, [lx + t * 0.5, 0.05, ball[2] - 1.3 * s], 0.3, 0.24);
-        k.beam('paint', C.dark, ball, [lx, 0.05, ball[2] + 0.9 * s], 0.26, 0.22);
-        sole(k, [lx, 0.02, ball[2] - 0.5 * s], [Math.min(0.85 * s, 0.8), Math.min(1.4 * s, 1.4)]);
+        k.cyl('metal', C.gunmetal, heel, Math.min(0.6 * s, 0.6), Math.min(1.2 * s, 1.3), 'x', 10);
+        k.beam('metal', C.gunmetal, heel, ball, Math.min(0.85 * s, 1.0), 0.8 * s);
+        block(k, C.gunmetal, [lx, 0.35, ball[2]], [Math.min(1.3 * s, 1.5), 0.6, Math.min(1.1 * s, 1.2)], 0.3);
+        for (const t of [-1, 0, 1]) k.beam('paint', C.dark, ball, [lx + t * 0.55, 0.05, ball[2] - 1.4 * s], 0.42, 0.34);
+        k.beam('paint', C.dark, ball, [lx, 0.05, ball[2] + 1.0 * s], 0.38, 0.32);
+        sole(k, [lx, 0.02, ball[2] - 0.5 * s], [Math.min(1.3 * s, 1.6), Math.min(2.0 * s, 2.2)]);
         k.box('glow', LX.reflect, [lx + side * 0.5, 0.35, ball[2]], [0.01, 0.08, 0.5 * s]);
       }, side > 0 ? 0.5 : 0));
     }
@@ -448,7 +442,6 @@ export function hunchMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wi
     for (const side of [-1, 1]) {
       const x = side * wide;
       if (fs === side) k.put('paint', 0x060607, cylGeo(16), [x, 0.012, -0.4 * s], [Math.min(1.9, 2.0 * s), 0.02, Math.min(2.4, 2.6 * s)]);
-      else if (!fs && !walk && !tracked) standAmong(f, x, 0.4 * s, 0.5);
     }
     // The hull: the great rounded hump behind, overhanging forward to a lower brow; the ball cockpit under its front;
     // the rail gun slung beneath.
