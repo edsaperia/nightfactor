@@ -74,7 +74,7 @@ export class GameAudio {
    * What the music was last told, so a rebuilt one (the watchdog's mend) carries on where it was: the ending's level
    * (setEnding), hyperspace, the muffle after a wipeout, the speed and the energy.
    */
-  private musicTold = { level: 1, hyper: false, muffled: false, speed: 28, energy: 0.5 };
+  private musicTold = { level: 1, hyper: false, star: false, muffled: false, speed: 28, energy: 0.5 };
   /** the watchdog (src/audio/watchdog.ts): once a second, resumes a suspended context and rebuilds silent music */
   private watchdog: AudioWatchdog | null = null;
   /** times the watchdog has rebuilt the music */
@@ -213,6 +213,7 @@ export class GameAudio {
     m.setSpeed(told.speed);
     m.setEnergy(told.energy);
     m.setHyperspace(told.hyper);
+    m.setStarfield(told.star);
     if (told.muffled) m.setMuffled(true);
     this.music = m;
     m.start(this.musicOptions.ahead !== false);
@@ -353,6 +354,15 @@ export class GameAudio {
     this.music?.setHyperspace(on);
     this.whisperWanted.hyper = on;
     this.whisper?.setHyperspace(on);
+  }
+
+  /**
+   * Past the starfield (tuning.starfieldAt) or not, every frame from main.ts: the starfield lead over hyperspace's music
+   * (src/audio/starLead.ts), in on the next downbeat but one, out over a bar.
+   */
+  setStarfield(on: boolean): void {
+    this.musicTold.star = on;
+    this.music?.setStarfield(on);
   }
 
   private applyWhisper(): void {
