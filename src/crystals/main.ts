@@ -114,11 +114,32 @@ const DEFAULTS: Knobs = {
   hold: 2,
   scrub: -1,
 };
+/**
+ * Knobs with a range (Ed, 2026-12-12: "max and min controls on each slider instead of one value"): the knob itself is
+ * the least, `<knob>Max` the most, and each tree picks its own value between them.
+ */
+const RANGED = ['size', 'spread', 'reach', 'shrink', 'thin', 'girth', 'width', 'lift', 'bushy', 'crystals', 'crystalSize', 'rootLevels', 'rootDepth', 'rootWidth', 'rootSpread', 'film'] as const;
+type Ranged = (typeof RANGED)[number];
+const MOST: Partial<Record<Ranged, number>> = {
+  spread: 0.75, reach: 2.1, shrink: 0.72, girth: 0.09, width: 2.6, lift: 0.75, bushy: 0.45, crystalSize: 0.55, rootDepth: 0.7, rootWidth: 1.5, rootSpread: 1.4, film: 4,
+};
+const ranges = DEFAULTS as unknown as Record<string, number>;
+for (const k of RANGED) ranges[`${k}Max`] = MOST[k] ?? ranges[k];
 const knobs: Knobs = { ...DEFAULTS };
+const anyKnobs = knobs as unknown as Record<string, number>;
 try {
-  Object.assign(knobs, JSON.parse(localStorage.getItem(STORE) || '{}'));
+  const stored = JSON.parse(localStorage.getItem(STORE) || '{}') as Record<string, number>;
+  Object.assign(knobs, stored);
+  // Saved before the ranges: the one value saved is both the least and the most.
+  for (const k of RANGED) if (k in stored && !(`${k}Max` in stored)) anyKnobs[`${k}Max`] = stored[k];
 } catch {
   /* private window: the defaults */
+}
+/** A value between a ranged knob's least and most, for one tree. */
+function pick(k: Ranged, r: ReturnType<typeof makeRng>): number {
+  const lo = anyKnobs[k];
+  const hi = Math.max(lo, anyKnobs[`${k}Max`]);
+  return lo + (hi - lo) * rand(r);
 }
 const num = (k: string): number | null => (params.has(k) ? Number(params.get(k)) : null);
 knobs.speed = num('speed') ?? knobs.speed;
@@ -211,21 +232,21 @@ let plantRng = makeRng(knobs.seed);
 let treeCount = 0;
 let lastBuildMs = 0;
 
-function treeOptions(seed: number, levels: number, height: number) {
-  return {
-    seed, levels, height, spread: knobs.spread, shrink: knobs.shrink, thin: knobs.thin, lift: knobs.lift, bushy: knobs.bushy,
-    crystals: Math.round(knobs.crystals), crystalSize: knobs.crystalSize, girth: knobs.girth, width: knobs.width, reach: knobs.reach,
-  };
-}
-
-function rootOptions(height: number) {
-  if (!knobs.roots) return undefined;
-  return { levels: Math.round(knobs.rootLevels), depth: height * knobs.rootDepth, width: knobs.rootWidth, spread: knobs.rootSpread, mute: knobs.rootMute, lead: knobs.rootLead };
-}
-
 function makeTree(seed: number, levels: number, height: number): { tree: CrystalTree; ms: number } {
   const t0 = performance.now();
-  const tree = new CrystalTree(material, treeOptions(seed, levels, height), rootOptions(height));
+  // Each tree's own values from the ranges, from its seed.
+  const r = makeRng(seed ^ 0x6a09e667);
+  const p = (k: Ranged) => pick(k, r);
+  height *= p('size');
+  const options = {
+    seed, levels, height, spread: p('spread'), shrink: p('shrink'), thin: p('thin'), lift: p('lift'), bushy: p('bushy'),
+    crystals: Math.round(p('crystals')), crystalSize: p('crystalSize'), girth: p('girth'), width: p('width'), reach: p('reach'),
+  };
+  const roots = knobs.roots
+    ? { levels: Math.round(p('rootLevels')), depth: height * p('rootDepth'), width: p('rootWidth'), spread: p('rootSpread'), mute: knobs.rootMute, lead: knobs.rootLead }
+    : undefined;
+  const tree = new CrystalTree(material, options, roots);
+  tree.filmShift = p('film') - knobs.film;
   return { tree, ms: performance.now() - t0 };
 }
 
@@ -246,7 +267,7 @@ function replant(): void {
   if (mode === 'one') {
     const plan = plantFor(knobs.speed, knobs);
     const levels = knobs.levels || plan.levels;
-    const { tree, ms } = makeTree(knobs.seed, levels, plan.height * knobs.size);
+    const { tree, ms } = makeTree(knobs.seed, levels, plan.height);
     lastBuildMs = ms;
     scene.add(tree.mesh);
     planted.push({ tree, z: 0, buildMs: ms });
@@ -265,7 +286,7 @@ function tryPlant(z: number): void {
   if (planted.length >= knobs.most || rand(plantRng) > plan.chance) return;
   const levels = knobs.levels || plan.levels;
   const seed = knobs.seed * 7919 + ++treeCount;
-  const { tree, ms } = makeTree(seed, levels, plan.height * knobs.size * range(plantRng, 0.8, 1.15));
+  const { tree, ms } = makeTree(seed, levels, plan.height);
   lastBuildMs = ms;
   const side = rand(plantRng) < 0.5 ? -1 : 1;
   tree.mesh.position.set(side * range(plantRng, knobs.near, knobs.far), 0, z);
@@ -368,7 +389,7 @@ function showInfo(): void {
   const lines = [
     `<b>${Math.round(knobs.speed)} m/s</b>  reach in ${(knobs.plantAt / knobs.speed).toFixed(1)} s, grown in ${plan.growSeconds.toFixed(1)} s`,
     mode === 'ride'
-      ? `planted: ${Math.round(plan.chance * 100)}%  levels ${knobs.levels || plan.levels}  ~${Math.round(plan.height * knobs.size)} m  in view ${planted.length}`
+      ? `planted: ${Math.round(plan.chance * 100)}%  levels ${knobs.levels || plan.levels}  ~${Math.round(plan.height * knobs.size)}–${Math.round(plan.height * Math.max(knobs.size, anyKnobs.sizeMax))} m  in view ${planted.length}`
       : `levels ${knobs.levels || plan.levels}  grow ${(planted[0]?.tree.grow ?? 0).toFixed(2)}`,
     `${Math.round(tris).toLocaleString('en-GB')} triangles  built in ${lastBuildMs.toFixed(1)} ms  ${Math.round(fps)} fps`,
   ];
@@ -458,23 +479,39 @@ async function buildKnobs(): Promise<void> {
   plant.add(knobs, 'hold', 0, 10, 0.5).name('one tree: held (s)');
   plant.add(knobs, 'scrub', -0.01, 1, 0.01).name('one tree: hold at (−: off)');
   const shape = gui.addFolder('Shape').close();
-  shape.add(knobs, 'size', 0.3, 3, 0.05).onFinishChange(changed(true));
-  shape.add(knobs, 'spread', 0.1, 1.4, 0.01).name('spread (rad)').onFinishChange(changed(true));
-  shape.add(knobs, 'reach', 0.5, 3, 0.05).name('branch length').onFinishChange(changed(true));
-  shape.add(knobs, 'shrink', 0.4, 1.05, 0.01).name('length each level').onFinishChange(changed(true));
-  shape.add(knobs, 'thin', 0.3, 0.95, 0.01).name('thickness each level').onFinishChange(changed(true));
-  shape.add(knobs, 'girth', 0.01, 0.15, 0.005).name('trunk thickness').onFinishChange(changed(true));
-  shape.add(knobs, 'width', 0.2, 3, 0.05).name('width (how wide branches grow)').onFinishChange(changed(true));
-  shape.add(knobs, 'lift', 0, 1, 0.01).name('turn up').onFinishChange(changed(true));
-  shape.add(knobs, 'bushy', 0, 1, 0.01).name('three-way forks').onFinishChange(changed(true));
-  shape.add(knobs, 'crystals', 0, 6, 1).name('crystals a tip').onFinishChange(changed(true));
-  shape.add(knobs, 'crystalSize', 0.1, 2.5, 0.05).name('crystal size').onFinishChange(changed(true));
+  /** A ranged knob: its least and its most, each tree picking between them; the most never below the least. */
+  const addRange = (folder: typeof gui, k: Ranged, lo: number, hi: number, step: number, name: string, rebuild = true) => {
+    const max = `${k}Max`;
+    const a = folder!.add(knobs, k, lo, hi, step).name(`${name}: min`);
+    const b = folder!.add(knobs, max as keyof Knobs, lo, hi, step).name(`${name}: max`);
+    const keep = (moved: 'min' | 'max') => () => {
+      if (anyKnobs[max] < anyKnobs[k]) {
+        if (moved === 'min') anyKnobs[max] = anyKnobs[k];
+        else anyKnobs[k] = anyKnobs[max];
+        a.updateDisplay();
+        b.updateDisplay();
+      }
+    };
+    a.onChange(keep('min')).onFinishChange(changed(rebuild));
+    b.onChange(keep('max')).onFinishChange(changed(rebuild));
+  };
+  addRange(shape, 'size', 0.3, 3, 0.05, 'size');
+  addRange(shape, 'spread', 0.1, 1.4, 0.01, 'spread (rad)');
+  addRange(shape, 'reach', 0.5, 3, 0.05, 'branch length');
+  addRange(shape, 'shrink', 0.4, 1.05, 0.01, 'length each level');
+  addRange(shape, 'thin', 0.3, 0.95, 0.01, 'thickness each level');
+  addRange(shape, 'girth', 0.01, 0.15, 0.005, 'trunk thickness');
+  addRange(shape, 'width', 0.2, 3, 0.05, 'width');
+  addRange(shape, 'lift', 0, 1, 0.01, 'turn up');
+  addRange(shape, 'bushy', 0, 1, 0.01, 'three-way forks');
+  addRange(shape, 'crystals', 0, 6, 1, 'crystals a tip');
+  addRange(shape, 'crystalSize', 0.1, 2.5, 0.05, 'crystal size');
   const roots = gui.addFolder('Roots').close();
   roots.add(knobs, 'roots').name('roots').onChange(changed(true));
-  roots.add(knobs, 'rootLevels', 1, 5, 1).name('levels').onFinishChange(changed(true));
-  roots.add(knobs, 'rootDepth', 0.1, 1, 0.01).name('depth (share of height)').onFinishChange(changed(true));
-  roots.add(knobs, 'rootWidth', 0.2, 4, 0.05).name('width').onFinishChange(changed(true));
-  roots.add(knobs, 'rootSpread', 0.1, 1.5, 0.01).name('spread (rad)').onFinishChange(changed(true));
+  addRange(roots, 'rootLevels', 1, 5, 1, 'levels');
+  addRange(roots, 'rootDepth', 0.1, 1, 0.01, 'depth (share of height)');
+  addRange(roots, 'rootWidth', 0.2, 4, 0.05, 'width');
+  addRange(roots, 'rootSpread', 0.1, 1.5, 0.01, 'spread (rad)');
   roots.add(knobs, 'rootMute', 0, 1, 0.01).name('muted').onFinishChange(changed(true));
   roots.add(knobs, 'rootLead', 0, 1, 0.01).name('grow ahead of the tree').onFinishChange(changed(true));
   roots.add(knobs, 'seeThrough', 0, 1, 0.01).name('ground see-through').onChange(changed(false));
@@ -487,7 +524,7 @@ async function buildKnobs(): Promise<void> {
     applyPalette();
     save();
   });
-  glass.add(knobs, 'film', 0, 5, 0.01).name('film (colour cycles)').onChange(changed(false));
+  addRange(glass, 'film', 0, 5, 0.01, 'film (colour cycles)');
   glass.add(knobs, 'ior', 1, 2.5, 0.01).name('film index').onChange(changed(false));
   glass.add(knobs, 'facetShift', 0, 1, 0.01).name('facet shift').onChange(changed(false));
   glass.add(knobs, 'reflect', 0, 3, 0.01).name('reflected').onChange(changed(false));

@@ -63,16 +63,16 @@ export interface TreeOptions {
 export const TREE_DEFAULTS: Required<Omit<TreeOptions, 'seed' | 'levels' | 'height'>> = {
   // Ed's settings on the test page, 2026-12-12
   spread: 0.61,
-  shrink: 0.95,
+  shrink: 0.67,
   thin: 0.65,
-  lift: 0.13,
-  girth: 0.07,
+  lift: 0.65,
+  girth: 0.075,
   sides: 6,
   crystals: 1,
   crystalSize: 0.4,
   bushy: 0.31,
   width: 2.3,
-  reach: 1,
+  reach: 1.7,
   stem: 1,
   down: false,
 };

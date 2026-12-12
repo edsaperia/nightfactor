@@ -109,6 +109,7 @@ uniform vec3 uC3;
 uniform vec3 uSkyTop;
 uniform vec3 uSkyLow;
 uniform float uFilm;
+uniform float uFilmShift;
 uniform float uIor;
 uniform float uFacetShift;
 uniform float uReflect;
@@ -144,7 +145,7 @@ void main() {
   float c = clamp(dot(n, v), 0.0, 1.0);
   float sinT2 = (1.0 - c * c) / (uIor * uIor);
   float cosT = sqrt(max(0.0, 1.0 - sinT2));
-  float phase = uFilm * cosT + vFacet * uFacetShift + uTime * uDrift;
+  float phase = (uFilm + uFilmShift) * cosT + vFacet * uFacetShift + uTime * uDrift;
   vec3 refl = ring(phase);
   vec3 thru = ring(phase + 0.5);
   float fres = pow(1.0 - c, 3.0);
@@ -181,7 +182,7 @@ export function makeCrystalMaterial(): THREE.ShaderMaterial {
     vertexShader: VERT,
     fragmentShader: FRAG,
     uniforms: {
-      uGrow: u(1), uFade: u(1), uMute: u(0), uTime: u(0), uGrowGlow: u(GLASS_DEFAULTS.growGlow),
+      uGrow: u(1), uFade: u(1), uMute: u(0), uFilmShift: u(0), uTime: u(0), uGrowGlow: u(GLASS_DEFAULTS.growGlow),
       uC0: u(new THREE.Color()), uC1: u(new THREE.Color()), uC2: u(new THREE.Color()), uC3: u(new THREE.Color()),
       uSkyTop: u(new THREE.Color(0x1a1430)), uSkyLow: u(new THREE.Color(0x4e1c2c)),
       uFilm: u(0), uIor: u(0), uFacetShift: u(0), uReflect: u(0), uThrough: u(0), uEdge: u(0), uEdgeWidth: u(0), uBody: u(0),
@@ -261,6 +262,8 @@ export class CrystalTree {
   grow = 0;
   fade = 1;
   mute = 0;
+  /** this tree's film, as a shift from the material's (each tree its own colours) */
+  filmShift = 0;
   rootMute = 0.6;
   rootLead = 0.15;
   constructor(material: THREE.ShaderMaterial, options: TreeOptions, roots?: RootOptions) {
@@ -290,6 +293,7 @@ export class CrystalTree {
     m.uniforms.uGrow.value = grow;
     m.uniforms.uFade.value = this.fade;
     m.uniforms.uMute.value = mute;
+    m.uniforms.uFilmShift.value = this.filmShift;
     m.uniformsNeedUpdate = true;
   }
   /** triangles, tree and roots */
