@@ -308,7 +308,7 @@ export function walkerMech(k: Kit, rng: Rng, spec: WalkerSpec): MachineBuilt & {
       const guns = gunsOf[design];
       for (const i of [0, 1]) {
         const side = i ? 1 : -1;
-        const sh: V3 = [side * (halfW + 0.55 * s), th * 0.75, -0.2 * s];
+        const sh: V3 = [side * (halfW + 0.7 * s), th * 0.75, -0.2 * s];
         block(k, dim(paint, 0.92), [sh[0], sh[1] + 0.35 * s, sh[2]], [1.4 * s, 1.3 * s, 2.0 * s], 0.25);
         gunArm(f, [sh[0] + side * 0.2 * s, sh[1] - 0.4 * s, sh[2]], side, guns[i]);
         // The launchers on the shoulders (the lancer carries one, on its left).
@@ -347,7 +347,7 @@ export function walkerMech(k: Kit, rng: Rng, spec: WalkerSpec): MachineBuilt & {
       k.tag([-tw * 0.3, th * 0.45, back + 0.03], Math.min(tw * 0.2, 2.4), th * 0.2, 'z', Math.floor(range(k.seeds, 0, 8)));
     }));
     // A warning beacon on the shoulder over each moving foot.
-    for (const i of [0, 1]) if (feet[i]) warningBeacon(f, [(i ? 1 : -1) * (halfW + 0.55 * s), waistY + th * 0.75 + 1.1 * s, 0.8 * s], 0.45 * s);
+    for (const i of [0, 1]) if (feet[i]) warningBeacon(f, [(i ? 1 : -1) * (halfW + 0.7 * s), waistY + th * 0.75 + 1.1 * s, 0.8 * s], 0.45 * s);
     k.tint = 0;
     if (b === 2 && !fallen) fire(k, [0, waistY + th * 0.9, td * 0.2], 1.6 * s);
   });

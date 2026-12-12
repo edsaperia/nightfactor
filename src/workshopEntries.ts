@@ -167,7 +167,7 @@ function variantFacts(v: Variant, cls: SizeClass, b: number, built: Built, runni
     if (walk) switches.push(foot ? [`?${foot.stomp ? 'stomp' : 'lift'}=near${walk === 'away' ? '&walk=away' : ''}`, `a two-lane titan 300 m ahead whose foot ${foot.stomp ? 'stomps' : 'lifts'}, walking ${walk === 'away' ? 'away' : 'toward you'}`] : ['?walk=often', 'every two-lane mech piece that can walks']);
   } else if (WALKER_VARIANTS.includes(v)) {
     view = true;
-    note = 'Coming with rules 22 (Ed, 2026-12-12, questions 607 and 608: every mech spans two to five lanes, giant walkers on legs or giant tracks): not on the road yet. The design (brawler, lancer, track walker), its faction and which way it faces come from the dice.';
+    note = 'A garage view of the walkers (Ed, 2026-12-12, questions 607 and 608: every mech spans two to five lanes, giant walkers on legs or giant tracks), every build of a lane count. On the road (rules 22) they are the two-lane mechs, the three-lane arches and the giant mechs. The design (brawler, lancer, track walker), its faction and which way it faces come from the dice.';
     switches.push(['?walker=lancer', 'every walker this design (brawler, lancer, tracker)']);
   } else if (garageOnly) {
     view = true;
@@ -296,7 +296,7 @@ export function workshopEntries(built: (v: Variant, b: number, cls: SizeClass) =
     if (cls === 'car') for (const v of RUNNING_CARS) variant(v, 'car', 'Running cars (traffic)', true);
   }
   for (const v of MECH_VARIANTS) variant(v, 'titan', 'Heavy mech designs (garage views)');
-  for (const v of WALKER_VARIANTS) variant(v, v.classes[0], 'Walkers, two to five lanes (coming with rules 22)');
+  for (const v of WALKER_VARIANTS) variant(v, v.classes[0], 'Walkers, two to five lanes (garage views)');
   variant(ROADSIDE_MECH, 'titan', 'Beside the road');
   for (const design of BARRICADES) {
     out.push({
