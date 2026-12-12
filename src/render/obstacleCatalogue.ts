@@ -15,9 +15,9 @@ import { makeRng, pick, range, type Rng } from '../sim/rng';
 import { STAGE_VARIANTS, type Stage } from '../sim/stages';
 import { CLASS_SHAPE, classForLevel, colossusTier, hugeKind, hugeStackHeight, PILLAR_DECK, type MachineClass, type SizeClass } from '../sim/sizeClasses';
 import { launchCrawler, militaryTransporter, radarCrawler, siegeTower } from './hugeVehicles';
-import { aim, tankBody, TANK_PAINTS, type TankSpec, type TankState, type TankStyle } from './tanks';
+import { aim, tankBody, tankLook, TANK_PAINTS, type TankSpec, type TankState, type TankStyle } from './tanks';
 import { bastionMech, hunchMech, hunkerMech, ovoidMech, stiltMech } from './mechConcepts';
-import { FACTION_IDS, FACTIONS, felledMech, type Faction, heavyMech, linePlan, scoutMech, siegeMech, fortressMech, MECH_DESIGNS, planName, MECH_NAMES, type MechDesign, type MechFoot, type MechPlan } from './mechs';
+import { FACTION_IDS, FACTIONS, felledMech, livery, type Faction, heavyMech, linePlan, scoutMech, siegeMech, fortressMech, MECH_DESIGNS, planName, MECH_NAMES, type MechDesign, type MechFoot, type MechPlan } from './mechs';
 import { CAMO_PATTERNS, CAMO_SETS, HAZARD_SET } from './camo';
 import { AMBER, BUILDERS, buildSpire, buildStack, C, Kit, type Model } from './obstacleModels';
 import {
@@ -148,16 +148,32 @@ function designOf(rng: Rng, designs: readonly MechDesign[] = MECH_DESIGNS): Mech
   const d = pick(rng, designs);
   return (designs as string[]).includes(MECH_ONLY ?? '') ? (MECH_ONLY as MechDesign) : d;
 }
-/** `?faction=neon` (or any faction) dresses every mech in that livery; `?faction=none` the old paints, for review. */
+/** `?faction=neon` (or any faction) dresses every mech and tank in that livery; `?faction=none` the old paints, for review. */
 const MECH_FACTION = PREVIEW_PARAMS?.get('faction') ?? null;
+/**
+ * A war vehicle (the personnel carrier, the missile launcher, the armoured car) in a faction's livery as the tanks wear
+ * it (Ed, 2026-12-12), its faction from the build's dice: a pattern over its painted body, sized to its length.
+ */
+function inLivery(k: Kit, rng: Rng, len: number, draw: () => void): void {
+  const faction = factionOf(rng);
+  const dye = Math.floor(range(rng, 0, 1e9));
+  if (faction) livery(k, FACTIONS[faction], len / 10, makeRng(dye));
+  draw();
+  k.camo = 0;
+  k.recolour = null;
+}
+/** A faction from the build's dice (so from the obstacle's id), every faction alike, as `?faction=` overrides it. */
+function factionOf(rng: Rng): Faction | undefined {
+  const picked = pick(rng, FACTION_IDS);
+  return MECH_FACTION === 'none' ? undefined : (FACTION_IDS as string[]).includes(MECH_FACTION ?? '') ? (MECH_FACTION as Faction) : picked;
+}
 /** `?concept=bastion` (or hunker, ovoid, hunch, stilt): that one of Ed's concepts (mechConcepts.ts) wherever its class and lanes come, for review. */
 const MECH_CONCEPT = PREVIEW_PARAMS?.get('concept') ?? null;
 function mechOf(k: Kit, H: number, b: number, rng: Rng, cx = 0, wide = 0, designs: readonly MechDesign[] = MECH_DESIGNS, foot?: MechFoot, line = false): MachineBuilt {
   const d = designOf(rng, designs);
   const toward = range(rng, 0, 1) < 0.5;
   // Its faction's livery (Ed, 2026-12-10, questions 567 and 571), from the build's dice (so from the obstacle's id).
-  const picked = pick(rng, FACTION_IDS);
-  const faction = MECH_FACTION === 'none' ? undefined : (FACTION_IDS as string[]).includes(MECH_FACTION ?? '') ? (MECH_FACTION as Faction) : picked;
+  const faction = factionOf(rng);
   // A line mech (101 to 199) is assembled from the designs' parts (mechs.ts `linePlan`), on dice of its own.
   const plan = line && MECH_PARTS ? linePlan(d, makeRng(Math.floor(range(rng, 0, 1e9))), H) : undefined;
   if (plan) based(plan);
@@ -183,8 +199,7 @@ const LINE_WAR = 2.4;
  */
 function scoutOf(k: Kit, H: number, b: number, rng: Rng): MachineBuilt {
   const toward = range(rng, 0, 1) < 0.5;
-  const picked = pick(rng, FACTION_IDS);
-  const faction = MECH_FACTION === 'none' ? undefined : (FACTION_IDS as string[]).includes(MECH_FACTION ?? '') ? (MECH_FACTION as Faction) : picked;
+  const faction = factionOf(rng);
   return scoutMech(k, H, b % 3, rng, 0, MECH_FACE ? MECH_FACE === 'toward' : toward, faction);
 }
 /** The scouts' heights against their class's box: 5.3 units at 37 to 46 (the truck box), 6.5 at 47 to 61, 7.2 at 67 to 97. */
@@ -200,8 +215,7 @@ function siegeOf(k: Kit, H: number, b: number, rng: Rng, lanes: 2 | 3, foot?: Me
   const dice = range(rng, 0, 1) < 0.5;
   // A walker faces the way it walks (tuning.mechWalk).
   const toward = walk ? walk === 'toward' : MECH_FACE ? MECH_FACE === 'toward' : dice;
-  const picked = pick(rng, FACTION_IDS);
-  const faction = MECH_FACTION === 'none' ? undefined : (FACTION_IDS as string[]).includes(MECH_FACTION ?? '') ? (MECH_FACTION as Faction) : picked;
+  const faction = factionOf(rng);
   const half = ((lanes - 1) * COLUMN) / 2;
   return siegeMech(k, H, b % 3, rng, half, half, toward, foot, faction, lanes === 3, !!walk, tracks);
 }
@@ -212,8 +226,7 @@ function siegeOf(k: Kit, H: number, b: number, rng: Rng, lanes: 2 | 3, foot?: Me
  */
 function conceptDice(rng: Rng, walk?: 'toward' | 'away'): { toward: boolean; faction: Faction | undefined } {
   const dice = range(rng, 0, 1) < 0.5;
-  const picked = pick(rng, FACTION_IDS);
-  const faction = MECH_FACTION === 'none' ? undefined : (FACTION_IDS as string[]).includes(MECH_FACTION ?? '') ? (MECH_FACTION as Faction) : picked;
+  const faction = factionOf(rng);
   return { toward: walk ? walk === 'toward' : MECH_FACE ? MECH_FACE === 'toward' : dice, faction };
 }
 function hunchOf(k: Kit, H: number, b: number, rng: Rng, foot?: MechFoot, walk?: 'toward' | 'away', tracks = false): MachineBuilt {
@@ -250,8 +263,7 @@ export const GIANTS: Variant[] = ([3, 4, 5] as const).map((n) => ({
   buildName: (b: number) => (b === 9 ? 'standing on tracks' : `left foot ${GIANT_DOES[Math.floor(b / 3) % 3]}, right foot ${GIANT_DOES[b % 3]}`),
   colossus: { base: 10, grow: 0.2 }, tallness: 1.4,
   build: (k: Kit, box: Box, b: number, rng: Rng) => {
-    const picked = pick(rng, FACTION_IDS);
-    const faction = MECH_FACTION === 'none' ? undefined : (FACTION_IDS as string[]).includes(MECH_FACTION ?? '') ? (MECH_FACTION as Faction) : picked;
+    const faction = factionOf(rng);
     const pose = range(rng, 0, 1) < 0.15 ? 2 : range(rng, 0, 1) < 0.4 ? 1 : 0;
     return fortressMech(k, box.H, n, b, pose, rng, COLUMN, box.L, faction);
   },
@@ -461,7 +473,18 @@ const REACH: Record<TankStyle, number> = { drone: Math.PI, scout: 0.75, battle: 
 
 /** A tank's spec for a box: its style and state, its paint and its aim from the build's dice. */
 function tankSpec(k: Kit, rng: Rng, style: TankStyle, state: TankState, len: number, width: number, height: number, reach = Math.PI, over: Partial<TankSpec> = {}): TankSpec {
-  return { style, state, len, width, height, paint: pick(rng, TANK_PAINTS), ...aim(k, reach), ...over };
+  const paint = pick(rng, TANK_PAINTS);
+  const spec: TankSpec = { style, state, len, width, height, paint, ...aim(k, reach), ...over };
+  // Its faction (Ed, 2026-12-12: "tanks can have the same faction paints as the mechs do"), from the build's dice after
+  // its paint and aim, so those fall as before; worn only while it is sound or burning (tanks.ts `tankLook`).
+  const faction = factionOf(rng);
+  const dye = Math.floor(range(rng, 0, 1e9));
+  if (!('faction' in over)) spec.faction = faction;
+  spec.dye = dye;
+  const look = tankLook(spec);
+  // (its debris, and the paint under its pattern: one of its faction's paints)
+  if (look) spec.paint = look.paints[dye % look.paints.length];
+  return spec;
 }
 
 /**
@@ -643,7 +666,7 @@ export const TANKS: Variant[] = [
       const h = box.H * 0.36;
       // Two wrecks in the outer lanes, further off; one across the middle nearer you, turret blown off.
       k.frame([0, 0, -2.6], [0, 0.2, 0], 1, () => tankBody(k, tankSpec(k, rng, 'battle', 'burnt', len, w, h)));
-      k.frame([2 * COLUMN, 0, -2.4], [0, Math.PI - 0.25, 0], 1, () => tankBody(k, tankSpec(k, rng, 'battle', b ? 'burning' : 'abandoned', len, w, h)));
+      k.frame([2 * COLUMN, 0, -2.4], [0, Math.PI - 0.25, 0], 1, () => tankBody(k, tankSpec(k, rng, 'battle', b ? 'burning' : 'abandoned', len, w, h, Math.PI, { faction: undefined })));
       k.frame([COLUMN, 0, 2.3], [0, Math.PI / 2 + 0.12, 0], 1, () => tankBody(k, tankSpec(k, rng, 'battle', 'blown', COLUMN * 1.7, 2.4, h)));
       for (const [x, z] of [[COLUMN * 0.5, 4.5], [COLUMN * 1.5, 4.8], [-0.4, 3.0], [2 * COLUMN + 0.4, 3.2]]) hedgehog(k, [x, 0, z], 1.0, range(k.seeds, 0, 2.1));
       return { top: h * 1.1, debris: CHAR, light: new THREE.Color(1, 0.42, 0.06), lightPower: 44 };
@@ -982,13 +1005,13 @@ const LONG_DIAGONAL: Variant[] = ([2, 3, 4] as const).flatMap((lanes) => [
   truckDiagonal('tram', 'tram', ['heavy'], lanes, 'tram', ['upright'], [FADED.cream, FADED.sage], 30),
   // (Not the leaking hydrogen tanker: the old ladder's model, longer than its class's box and gapped on its side.)
   // (On its wheels only: on its side its sloped hull leaves daylight at a bike's height.)
-  longDiagonal('apc', 'armoured personnel carrier', ['heavy'], lanes, ['upright', 'side'], (k, box) => {
-    apc(k, [0, 0, 0], box.L * 2 * 0.9, box.W * 2.2, box.H * 0.95, 0);
+  longDiagonal('apc', 'armoured personnel carrier', ['heavy'], lanes, ['upright', 'side'], (k, box, rng) => {
+    inLivery(k, rng, box.L * 2 * 0.9, () => apc(k, [0, 0, 0], box.L * 2 * 0.9, box.W * 2.2, box.H * 0.95, 0));
     return { debris: 0x4e5636, lightPower: 24 };
   }),
   // (On its wheels only: on its side its missile rack overhangs the road with daylight under it.)
-  ...(lanes === 2 ? [] : [longDiagonal('launcher', 'missile launcher', ['heavy'], lanes, ['upright'], (k, box) => {
-    launcher(k, [0, 0, 0], box.L * 2 * 0.95, box.W * 2.2, box.H * 0.95, 0);
+  ...(lanes === 2 ? [] : [longDiagonal('launcher', 'missile launcher', ['heavy'], lanes, ['upright'], (k, box, rng) => {
+    inLivery(k, rng, box.L * 2 * 0.95, () => launcher(k, [0, 0, 0], box.L * 2 * 0.95, box.W * 2.2, box.H * 0.95, 0));
     return { debris: 0x4e5636, lightPower: 26 };
   })]),
 ]);
@@ -1655,15 +1678,15 @@ export const CATALOGUE: Variant[] = [
   },
   {
     id: 'armoured-car', name: 'six-wheeled armoured car', classes: ['truck', 'heavy'], lanes: 2, weight: 1, builds: 2,
-    build(k, box, b) {
-      armouredCar(k, [COLUMN / 2, 0, 0], Math.min(box.L * 2 * 0.9, 6.0), COLUMN + box.W * 1.0, box.H * 0.95, b ? 0.35 : -0.3);
+    build(k, box, b, rng) {
+      inLivery(k, rng, Math.min(box.L * 2 * 0.9, 6.0), () => armouredCar(k, [COLUMN / 2, 0, 0], Math.min(box.L * 2 * 0.9, 6.0), COLUMN + box.W * 1.0, box.H * 0.95, b ? 0.35 : -0.3));
       return { top: box.H, debris: 0x4e5636, lightPower: 24 };
     },
   },
   {
     id: 'apc', name: 'armoured personnel carrier', classes: ['truck', 'heavy'], lanes: 2, weight: 1, builds: 1,
-    build(k, box) {
-      apc(k, [COLUMN / 2, 0, 0], box.L * 2 * 0.9, COLUMN + box.W * 1.5, box.H * 0.95, 0.15);
+    build(k, box, _b, rng) {
+      inLivery(k, rng, box.L * 2 * 0.9, () => apc(k, [COLUMN / 2, 0, 0], box.L * 2 * 0.9, COLUMN + box.W * 1.5, box.H * 0.95, 0.15));
       return { top: box.H, debris: 0x4e5636, lightPower: 24 };
     },
   },
@@ -1684,8 +1707,8 @@ export const CATALOGUE: Variant[] = [
   },
   {
     id: 'launcher', name: 'missile launcher', classes: ['heavy'], lanes: 2, weight: 1, builds: 1,
-    build(k, box) {
-      launcher(k, [COLUMN / 2, 0, 0], box.L * 2 * 0.95, COLUMN + box.W * 1.4, box.H * 0.95, -0.12);
+    build(k, box, _b, rng) {
+      inLivery(k, rng, box.L * 2 * 0.95, () => launcher(k, [COLUMN / 2, 0, 0], box.L * 2 * 0.95, COLUMN + box.W * 1.4, box.H * 0.95, -0.12));
       return { top: box.H, debris: 0x4e5636, lightPower: 26 };
     },
   },
