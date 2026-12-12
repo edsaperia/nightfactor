@@ -5,12 +5,13 @@
  * and keys, and draws the HUD and the knobs.
  *
  * Address extras: ?bot (plays itself; ?bot=0.7 gets 70% of choices right), ?mute (no sound, a steady clock), ?seed=,
- * ?palette= (one of the game's palettes).
+ * ?palette= (one of the game's palettes), ?starfield (the starfield lead, src/audio/starLead.ts: in 12 s after the music starts;
+ * ?starfield=20 after 20 s; ?starfield=12,60 out again at 60 s; &lead=gate or pluck for its other sounds).
  */
 import '@fontsource/zen-dots/400.css';
 import { Music } from '../audio/music';
 import { Sfx } from '../audio/sfx';
-import { defaultMusicSettings } from '../audio/tempo';
+import { defaultMusicSettings, STAR_LEADS, type StarLeadSound } from '../audio/tempo';
 import { setPalette } from '../render/colors';
 import { FIRST_PALETTE } from '../render/palettes';
 import { applyReward, defaultKnobs, formationOf, Gauntlet, REWARDS, speedOf, widthOf, type BeatEvent, type Knobs, type Row, type Swipe } from './chart';
@@ -22,6 +23,9 @@ const BOT = params.has('bot') ? Number(params.get('bot') || 1) : 0;
 const MUTE = params.has('mute');
 const SEED = Number(params.get('seed') || 0) || Math.floor(Math.random() * 1e9);
 const BPM = 167.5;
+/** ?starfield: [in, out] seconds after the music starts, for the starfield lead (Ed, 2026-12-12) */
+const STAR = params.has('starfield') ? (params.get('starfield') || '12').split(',').map(Number) : null;
+const LEAD = params.get('lead') ?? 'anthem';
 
 // --- Knobs ------------------------------------------------------------------------------------
 
@@ -88,7 +92,16 @@ function startSound(): void {
   master.connect(ctx.destination);
   music = new Music(ctx, master);
   music.settings = defaultMusicSettings();
+  if ((STAR_LEADS as readonly string[]).includes(LEAD)) music.settings.starLead = LEAD as StarLeadSound;
   music.dnbEnabled = true;
+  if (STAR) {
+    const [inAt, outAt] = [Number.isFinite(STAR[0]) ? STAR[0] : 12, Number.isFinite(STAR[1]) ? STAR[1] : Infinity];
+    const began = performance.now() / 1000;
+    setInterval(() => {
+      const t = performance.now() / 1000 - began;
+      music?.setStarfield(t >= inAt && t < outAt);
+    }, 100);
+  }
   // Hyperspace from the first bar (the sequencer, Ed's choice), at the tempo of a billion and up: 167.5 a minute.
   music.setSpeed(150);
   music.setEnergy(1);

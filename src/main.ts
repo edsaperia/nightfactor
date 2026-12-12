@@ -6,7 +6,7 @@ import { gpuMemoryText } from './render/gpuMemory';
 import { FOOT_CYCLE } from './render/motion';
 import { GameAudio, measureMusic, POLE_SOUND_CHOICES, renderEffect } from './audio/audio';
 import { prepareSfxTakes, preparedTakes } from './audio/sfx';
-import { parseMusicSettings } from './audio/tempo';
+import { defaultMusicSettings, parseMusicSettings, STAR_LEADS, type StarLeadSound } from './audio/tempo';
 import { Hud } from './hud';
 import { attachKeyboard, attachSwipe, IntentQueue } from './input/input';
 import { bikeDetail } from './render/bike';
@@ -576,12 +576,16 @@ function startSounds(): void {
 // bass gear takes over at the same tempo (Ed: "include the liquid gear"). ?music=synth keeps to the
 // synthwave alone; ?music=fixed is the old soundtrack (the synthwave at a fixed 108 beats a minute);
 // &musicset= takes the music lab's copied settings (JSON). ?music=dnb, from before, is the default now.
+// ?starlead=gate (or pluck, anthem, off): the starfield lead's sound (src/audio/starLead.ts; Ed, 2026-12-12).
 {
   const m = params.get('music');
+  let settings = params.has('musicset') ? parseMusicSettings(params.get('musicset')) : undefined;
+  const lead = params.get('starlead');
+  if (lead && (STAR_LEADS as readonly string[]).includes(lead)) settings = { ...(settings ?? defaultMusicSettings()), starLead: lead as StarLeadSound };
   audio.musicOptions = {
     tempoFollowsSpeed: m !== 'fixed',
     dnb: m !== 'synth' && m !== 'fixed',
-    settings: params.has('musicset') ? parseMusicSettings(params.get('musicset')) : undefined,
+    settings,
     // each bar drawn ahead off the main thread and queued (src/audio/ahead.ts; question 532), but live on iPhones, iPads
     // and Safari (Ed, 2026-12-10); ?ahead=0 plays it live anywhere, ?ahead=1 draws it ahead anywhere
     ahead: musicDrawnAhead(params.get('ahead'), navigator.userAgent, navigator.maxTouchPoints),
@@ -1126,6 +1130,8 @@ function frame(now: number): void {
   // The hyperspace music (Ed's Berlin-school sequencer, PR #113): in as the city starts to sink ahead, out on riding back
   // into the city or at a wipeout; it goes over two bars at the same tempo.
   audio.setHyperspace(view.hyperspace.musicOn(state.dist));
+  // The starfield lead (Ed, 2026-12-12): with arches, over hyperspace's music while the number is at or past the starfield.
+  audio.setStarfield(tuning.hyperspaceArches && state.score >= tuning.starfieldAt && view.hyperspace.musicOn(state.dist));
   // The whisper (src/audio/whisper.ts): in play only, never on the title card or in the tutorial.
   audio.setWhisper(mode === 'play' && !ending.running && !state.proved, state.seed);
   perfSlow(pt, 'HUD and sound');

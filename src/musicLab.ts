@@ -26,6 +26,8 @@ import {
   HYPER_STYLE_NAMES,
   HYPER_STYLES,
   type HyperStyle,
+  STAR_LEADS,
+  type StarLeadSound,
   targetBpm,
   type TempoPoint,
 } from './audio/tempo';
@@ -367,6 +369,17 @@ function toggleHyper(): void {
   $('hyperGo').textContent = hyperOn ? 'Out of hyperspace' : 'Into hyperspace';
 }
 $('hyperGo').addEventListener('click', toggleHyper);
+// The starfield lead (src/audio/starLead.ts; Ed, 2026-12-12): a riser bar, then the lead on the next downbeat; out over a
+// bar. Heard only in hyperspace (going into the starfield takes hyperspace's music in too).
+let starOn = false;
+$('starGo').addEventListener('click', () => {
+  starOn = !starOn;
+  if (starOn && !hyperOn) toggleHyper();
+  startSound();
+  music?.setStarfield(starOn);
+  $('starGo').setAttribute('aria-pressed', String(starOn));
+  $('starGo').textContent = starOn ? 'Out of the starfield' : 'Into the starfield';
+});
 $('billion').addEventListener('click', () => {
   sweepOff();
   // where hyperspace begins (tuning.hyperspaceEnter: ten billion since 2026-12-10, question 568)
@@ -449,6 +462,7 @@ const bind = (id: string, apply: (el: HTMLInputElement & HTMLSelectElement) => v
 bind('dnbOn', (el) => (settings.dnbOn = el.checked));
 bind('dnbTempo', (el) => (settings.dnbTempo = el.value === 'own' ? 'own' : 'same'));
 bind('hyperMode', (el) => (settings.hyperMode = el.value === 'dorian' || el.value === 'lydian' ? el.value : 'minor'));
+bind('starLead', (el) => (settings.starLead = (STAR_LEADS as readonly string[]).includes(el.value) ? (el.value as StarLeadSound) : 'anthem'));
 bind('switchAt', (el) => {
   const v = Number(el.value);
   if (Number.isFinite(v) && v >= (settings.switchUnit === 'number' ? 2 : 28)) settings.switchAt = v;
@@ -471,6 +485,7 @@ function syncControls(except = ''): void {
   ($('dnbOn') as HTMLInputElement).checked = settings.dnbOn;
   set('dnbTempo', settings.dnbTempo);
   set('hyperMode', settings.hyperMode);
+  set('starLead', settings.starLead);
   const made = defaultBassTone();
   for (const k of BASS_TONE_PARTS) {
     const v = settings.bassTone[k];
@@ -557,6 +572,8 @@ export interface RenderOptions {
   settings?: MusicSettings;
   /** [enter, leave] hyperspace at these times, seconds (leave may be past the end) */
   hyper?: [number, number];
+  /** [in, out] of the starfield at these times, seconds (the lead: src/audio/starLead.ts) */
+  star?: [number, number];
   /** ease the speed like the throttle (default true) */
   ease?: boolean;
   rate?: number;
@@ -585,6 +602,7 @@ export async function render(o: RenderOptions): Promise<{ rate: number; left: Fl
     m.setSpeed(v);
     m.setEnergy(Math.min(1, speedFeel(v)));
     if (o.hyper) m.setHyperspace(t >= o.hyper[0] && t < o.hyper[1]);
+    if (o.star) m.setStarfield(t >= o.star[0] && t < o.star[1]);
     m.scheduleUntil(t + 0.35);
     if (Math.abs(t * 2 - Math.round(t * 2)) < 1e-6) bpm.push([Math.round(t * 10) / 10, Math.round(m.bpm * 10) / 10, m.playingAt(t).hyper === 'off' ? m.gear : m.playingAt(t).hyper]);
   }
