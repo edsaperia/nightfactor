@@ -31,39 +31,87 @@ export const STAR_LEAD_NOTES: Record<StarLeadSound, string> = {
 };
 
 
-/** How each take is made. */
-interface Take {
-  /** detune of each saw at the note, cents (spread left to right) */
-  saws: number[];
-  /** the square layer's level, and the sync-like buzz's (0 for none) */
+/** How each take is made (every number a slider in the lead lab, src/leadLab.ts). */
+export interface StarTake {
+  /** saws at the note, and how far the outermost are detuned, cents (spread evenly, left to right) */
+  voices: number;
+  spread: number;
+  /** the pair of saws an octave up, the square layer and the sync-like buzz: their levels (0 for none) */
+  octave: number;
   square: number;
   sync: number;
-  /** the filter's ceiling once open (Hz) and its resonance */
+  /** the filter's ceiling once open (Hz), its resonance, and how far it closes between gate pulses (share of the ceiling) */
   ceiling: number;
   q: number;
-  /** the drive (tanh gain), the presence boost at 3 kHz (dB), and the level (before the mix's lead level) */
+  snap: number;
+  /** the drive (tanh gain), and its lean (a bias inside the tanh: even harmonics, a growl) */
   drive: number;
-  presence: number;
-  level: number;
-  /** the drive's lean (a bias inside its tanh, after the gain: even harmonics, a growl), the mud cut (Hz), the top's tame (Hz) */
   lean: number;
+  /** the presence boost at 3 kHz (dB), the mud cut and the top's tame (Hz) */
+  presence: number;
   cut: number;
   tame: number;
   /** cents each note starts flat, bending up over 40 ms (0 for none) */
   scoop: number;
-  /** the level after the drive (a hard drive's output is near full scale whatever goes in) */
+  /** the level into the drive (before the mix's lead level), and after it (a hard drive's output is near full scale) */
+  level: number;
   post: number;
+  /** the sends to the dotted-eighth echo and the reverb */
+  echo: number;
+  verb: number;
 }
-const TAKES: Record<Exclude<StarLeadSound, 'off'>, Take> = {
-  bright: { saws: [-22, -12, -5, 0, 6, 13, 21], square: 0, sync: 0, ceiling: 9000, q: 2.5, drive: 1.6, presence: 4, level: 0.095, lean: 0, cut: 220, tame: 11000, scoop: 0, post: 1 },
-  harsh: { saws: [-32, -22, -13, -6, 0, 7, 14, 23, 31], square: 0.35, sync: 0, ceiling: 12000, q: 4.5, drive: 3.5, presence: 6, level: 0.065, lean: 0, cut: 220, tame: 11000, scoop: 0, post: 1 },
-  // (Ed, 2026-12-12: "Raw is not raw enough"): thirteen saws ±55 cents, a loud square and sync buzz, a screaming
-  // resonance, a hard lopsided drive, +10 dB of presence, and every note scooped up from 70 cents flat.
+
+/** Each slider's [least, most, step] and its name, for the lead lab. */
+export const STAR_TAKE_RANGES: Record<keyof StarTake, [number, number, number, string]> = {
+  voices: [1, 15, 1, 'Saws'],
+  spread: [0, 80, 1, 'Detune spread (cents)'],
+  octave: [0, 1, 0.01, 'Octave-up saws'],
+  square: [0, 1, 0.01, 'Square layer'],
+  sync: [0, 1, 0.01, 'Sync buzz'],
+  ceiling: [1000, 18000, 100, 'Filter open (Hz)'],
+  q: [0.5, 15, 0.1, 'Resonance'],
+  snap: [0.05, 1, 0.01, 'Filter between pulses (share)'],
+  drive: [1, 25, 0.1, 'Drive'],
+  lean: [0, 1, 0.01, 'Drive lean (growl)'],
+  presence: [-6, 14, 0.5, 'Presence 3 kHz (dB)'],
+  cut: [40, 800, 10, 'Low cut (Hz)'],
+  tame: [3000, 18000, 100, 'High tame (Hz)'],
+  scoop: [0, 200, 1, 'Scoop into notes (cents)'],
+  level: [0.005, 0.3, 0.005, 'Level into drive'],
+  post: [0.05, 1.5, 0.01, 'Level after drive'],
+  echo: [0, 1.2, 0.01, 'Echo send'],
+  verb: [0, 1.5, 0.01, 'Reverb send'],
+};
+
+/** The takes (the lead lab changes them in place, to hear a change from the next bar). */
+export const STAR_TAKES: Record<Exclude<StarLeadSound, 'off'>, StarTake> = {
+  bright: {
+    voices: 7, spread: 22, octave: 0.35, square: 0, sync: 0, ceiling: 9000, q: 2.5, snap: 0.3, drive: 1.6, lean: 0, presence: 4,
+    cut: 220, tame: 11000, scoop: 0, level: 0.095, post: 1, echo: 0.5, verb: 0.45,
+  },
+  harsh: {
+    voices: 9, spread: 32, octave: 0.35, square: 0.35, sync: 0, ceiling: 12000, q: 4.5, snap: 0.3, drive: 3.5, lean: 0,
+    presence: 6, cut: 220, tame: 11000, scoop: 0, level: 0.065, post: 1, echo: 0.5, verb: 0.45,
+  },
+  // (Ed, 2026-12-12: "Raw is not raw enough"; then, of this: "raw is bad in the wrong direction")
   raw: {
-    saws: [-55, -46, -37, -28, -19, -10, 0, 9, 18, 27, 36, 45, 54], square: 0.65, sync: 0.8, ceiling: 18000, q: 10, drive: 18,
-    presence: 10, level: 0.05, lean: 0.4, cut: 320, tame: 15000, scoop: 70, post: 0.62,
+    voices: 13, spread: 55, octave: 0.35, square: 0.65, sync: 0.8, ceiling: 18000, q: 10, snap: 0.3, drive: 18, lean: 0.4,
+    presence: 10, cut: 320, tame: 15000, scoop: 70, level: 0.05, post: 0.62, echo: 0.5, verb: 0.45,
   },
 };
+type Take = StarTake;
+const TAKES = STAR_TAKES;
+
+/** A take's saw detunes, cents, left to right: evenly spread, a little uneven so they never beat in step. */
+export function sawDetunes(t: StarTake): number[] {
+  const n = Math.max(1, Math.round(t.voices));
+  if (n === 1) return [0];
+  const wobble = [0, 0.09, -0.07, 0.05, -0.04, 0.08, -0.06, 0.03, -0.09, 0.06, -0.05, 0.07, -0.03, 0.04, -0.08];
+  return Array.from({ length: n }, (_, i) => {
+    const u = (2 * i) / (n - 1) - 1;
+    return Math.round(t.spread * u * (1 + (Math.abs(u) < 1 ? wobble[i % wobble.length] : 0)));
+  });
+}
 
 export interface StarKit {
   ctx: BaseAudioContext;
@@ -290,11 +338,11 @@ export class StarLead {
     tame.connect(level);
     level.connect(this.k.out);
     const delaySend = ctx.createGain();
-    delaySend.gain.value = 0.5;
+    delaySend.gain.value = take.echo;
     level.connect(delaySend);
     delaySend.connect(this.k.delay);
     const verbSend = ctx.createGain();
-    verbSend.gain.value = 0.45;
+    verbSend.gain.value = take.verb;
     level.connect(verbSend);
     verbSend.connect(this.k.reverb);
     return hp;
@@ -327,7 +375,7 @@ export class StarLead {
       g.linearRampToValueAtTime(0.0001, end + 0.03);
     } else {
       // The gate: on each open sixteenth the level jumps up and the filter snaps open from a third of its ceiling.
-      fc.setValueAtTime(ceiling * 0.3, t);
+      fc.setValueAtTime(ceiling * take.snap, t);
       g.setValueAtTime(0.0001, t);
       for (let s = this.stepOf(p, t); ; s++) {
         const a = stepTime(p, s);
@@ -339,7 +387,7 @@ export class StarLead {
         g.setValueAtTime(level, a + span * 0.72);
         g.linearRampToValueAtTime(0.0001, a + span * 0.92);
         fc.setValueAtTime(ceiling, a);
-        fc.exponentialRampToValueAtTime(Math.max(400, ceiling * 0.3), a + span * 0.9);
+        if (take.snap < 1) fc.exponentialRampToValueAtTime(Math.max(200, ceiling * take.snap), a + span * 0.9);
       }
     }
 
@@ -383,8 +431,9 @@ export class StarLead {
       osc.stop(stop);
       made++;
     };
-    const n = take.saws.length;
-    take.saws.forEach((detune, i) => {
+    const saws = sawDetunes(take);
+    const n = saws.length;
+    saws.forEach((detune, i) => {
       const osc = ctx.createOscillator();
       osc.type = 'sawtooth';
       osc.frequency.value = f;
@@ -393,12 +442,14 @@ export class StarLead {
       voice(osc, 0.8, side ?? filter);
     });
     // An octave up, a pair, for the top.
-    for (const [detune, side] of [[-9, left], [10, right]] as const) {
-      const osc = ctx.createOscillator();
-      osc.type = 'sawtooth';
-      osc.frequency.value = f * 2;
-      osc.detune.value = detune;
-      voice(osc, 0.35, side ?? filter);
+    if (take.octave > 0) {
+      for (const [detune, side] of [[-9, left], [10, right]] as const) {
+        const osc = ctx.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.value = f * 2;
+        osc.detune.value = detune;
+        voice(osc, take.octave, side ?? filter);
+      }
     }
     if (take.square > 0) {
       const osc = ctx.createOscillator();
