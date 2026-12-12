@@ -102,7 +102,7 @@ const DEFAULTS: Knobs = {
   rootMute: 0.47,
   rootLead: 0.15,
   seeThrough: 0.21,
-  most: 3,
+  most: 2,
   gap: 310,
   near: 40,
   far: 200,
