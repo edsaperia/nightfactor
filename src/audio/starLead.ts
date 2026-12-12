@@ -25,7 +25,7 @@ import { type BarPlan, type MusicMix, type StarLeadSound, stepTime } from './tem
 export { STAR_LEADS, type StarLeadSound } from './tempo';
 export const STAR_LEAD_NOTES: Record<StarLeadSound, string> = {
   bright: 'Seven detuned saws, a resonant filter that snaps open, a little drive',
-  harsh: 'Nine wider saws and a square layer, more resonance, drive and presence',
+  harsh: "Ed's take from the lead lab: four saws ±40 cents, the filter almost always open, a hard drive, lots of echo, an octave down",
   raw: 'Thirteen saws, a loud square and sync buzz, a screaming resonance, a hard lopsided drive, notes scooped up',
   off: 'No lead at the starfield',
 };
@@ -59,6 +59,8 @@ export interface StarTake {
   /** the sends to the dotted-eighth echo and the reverb */
   echo: number;
   verb: number;
+  /** octaves the melody is moved from where it is written (C5 to E6) */
+  register: number;
 }
 
 /** Each slider's [least, most, step] and its name, for the lead lab. */
@@ -81,22 +83,25 @@ export const STAR_TAKE_RANGES: Record<keyof StarTake, [number, number, number, s
   post: [0.05, 1.5, 0.01, 'Level after drive'],
   echo: [0, 1.2, 0.01, 'Echo send'],
   verb: [0, 1.5, 0.01, 'Reverb send'],
+  register: [-2, 1, 1, 'Melody octave'],
 };
 
 /** The takes (the lead lab changes them in place, to hear a change from the next bar). */
 export const STAR_TAKES: Record<Exclude<StarLeadSound, 'off'>, StarTake> = {
   bright: {
     voices: 7, spread: 22, octave: 0.35, square: 0, sync: 0, ceiling: 9000, q: 2.5, snap: 0.3, drive: 1.6, lean: 0, presence: 4,
-    cut: 220, tame: 11000, scoop: 0, level: 0.095, post: 1, echo: 0.5, verb: 0.45,
+    cut: 220, tame: 11000, scoop: 0, level: 0.095, post: 1, echo: 0.5, verb: 0.45, register: 0,
   },
+  // Ed's own, from the lead lab (2026-12-12), started from the first harsh take; then "The lead melody goes too high, and
+  // the volume is a bit high": the melody an octave down and the level after the drive 0.4 → 0.32 (about 2 dB).
   harsh: {
-    voices: 9, spread: 32, octave: 0.35, square: 0.35, sync: 0, ceiling: 12000, q: 4.5, snap: 0.3, drive: 3.5, lean: 0,
-    presence: 6, cut: 220, tame: 11000, scoop: 0, level: 0.065, post: 1, echo: 0.5, verb: 0.45,
+    voices: 4, spread: 40, octave: 0.1, square: 0, sync: 0, ceiling: 16000, q: 1.5, snap: 0.84, drive: 13, lean: 0.1,
+    presence: 6, cut: 400, tame: 13500, scoop: 0, level: 0.14, post: 0.32, echo: 1.2, verb: 0.2, register: -1,
   },
   // (Ed, 2026-12-12: "Raw is not raw enough"; then, of this: "raw is bad in the wrong direction")
   raw: {
     voices: 13, spread: 55, octave: 0.35, square: 0.65, sync: 0.8, ceiling: 18000, q: 10, snap: 0.3, drive: 18, lean: 0.4,
-    presence: 10, cut: 320, tame: 15000, scoop: 70, level: 0.05, post: 0.62, echo: 0.5, verb: 0.45,
+    presence: 10, cut: 320, tame: 15000, scoop: 70, level: 0.05, post: 0.62, echo: 0.5, verb: 0.45, register: 0,
   },
 };
 type Take = StarTake;
@@ -230,7 +235,7 @@ export class StarLead {
       const t = stepTime(p, s);
       // (a note may ring past the bar, but not past what a bar drawn ahead keeps: about a bar and a half)
       const end = Math.min(stepTime(p, s + len), p.end + (p.end - p.beats[0]) * 0.6);
-      this.note(p, take, midi, t, end, ceiling, lead, out, false);
+      this.note(p, take, midi + 12 * Math.round(take.register), t, end, ceiling, lead, out, false);
     }
   }
 
@@ -263,7 +268,7 @@ export class StarLead {
     const take = TAKES[sound];
     const tones = chord.tones.map((s) => chord.root + s);
     const first = modeScale(mode, 69, 81).find((n) => tones.some((c) => (c - n) % 12 === 0) && n >= 74) ?? 76;
-    this.note(p, take, first, t0, t1, take.ceiling * 0.45, m.lead, this.shaped(take, t0, null, t0), true);
+    this.note(p, take, first + 12 * Math.round(take.register), t0, t1, take.ceiling * 0.45, m.lead, this.shaped(take, t0, null, t0), true);
   }
 
   /** The downbeat it lands on: a crash and a falling sub boom. */
