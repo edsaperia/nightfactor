@@ -1682,7 +1682,9 @@ export function fortressMech(k: Kit, H: number, n: 3 | 4 | 5, gait: number, b: n
   return { top: top * 1.02, debris: paint, light: b === 2 ? LX.ember.clone() : L.window.clone(), lightPower: 60 };
 }
 
+
 /**
+ * (Drawn only for replays of runs before rules 22: since then a felled mech is a fallen walker, walkers.ts.)
  * A felled mech of a design, lying face down along the road across `lanes` (2 or 3), long dead: its head up the road,
  * its legs splayed toward you, its back torn open on a reactor that still burns, lying on the road itself (no platform
  * of rubble: Ed, 2026-12-12). All of it inside its lanes. `box` is the titans'.

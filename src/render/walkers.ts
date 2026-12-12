@@ -33,8 +33,10 @@
  * Its lanes are `col` apart from x 0 (its leftmost lane), as the giants' are. Drawing only: the rules (rules 22) say
  * which lanes it blocks.
  */
-import { pick, range, type Rng } from '../sim/rng';
-import { C, cylGeo, dim, Kit, L, type V3 } from './obstacleModels';
+import * as THREE from 'three';
+import { makeRng, pick, range, type Rng } from '../sim/rng';
+import { C, cylGeo, dim, Kit, L, type Model, type V3 } from './obstacleModels';
+import { laneReads, readsBlocked } from './laneReads';
 import { chevrons, FADED, fire, lamp, LX, OLIVE } from './obstacleKit';
 import { ARCH_CLEAR, MACHINE, type MachineBuilt } from './bigMachines';
 import { arm, bell, block, FACTIONS, head, laneTracks, livery, outer, part, sole, warningBeacon, type Faction, type Frame } from './mechs';
@@ -72,6 +74,8 @@ export interface WalkerSpec {
   feet?: [WalkerFoot, WalkerFoot];
   /** it walks (two lanes only, on legs) */
   walk?: boolean;
+  /** built to be laid down (`fallenWalker`): still, its lights dead, no fight marks, no beacon, no fire of its own */
+  fallen?: boolean;
 }
 
 const mid3 = (a: V3, b: V3): V3 => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
@@ -148,7 +152,7 @@ function gunArm(f: Frame, sh: V3, side: number, gun: 'rotary' | 'cannon' | 'twin
 /**
  * A walker over 2 to 5 lanes (see the file's note). Returns its top, its debris paint and its light.
  */
-export function walkerMech(k: Kit, rng: Rng, spec: WalkerSpec): MachineBuilt {
+export function walkerMech(k: Kit, rng: Rng, spec: WalkerSpec): MachineBuilt & { core: V3 } {
   const n = spec.lanes;
   const H = spec.H ?? WALKER_HEIGHT[n];
   const s = H / 10;
@@ -160,8 +164,10 @@ export function walkerMech(k: Kit, rng: Rng, spec: WalkerSpec): MachineBuilt {
   // Its feet in its own frame: turned to face you, its left foot is on your right.
   const asked: [WalkerFoot, WalkerFoot] = tracks ? [0, 0] : spec.feet ?? [0, 0];
   const feet: [WalkerFoot, WalkerFoot] = toward ? [asked[1], asked[0]] : asked;
-  const walk = !!spec.walk && n === 2 && !tracks;
-  const f: Frame = { k, s, paint, b, live: b !== 2, moves: true, hurt: b === 2, pose: b === 1 ? 0.3 : 0, tint: look ? look.tint : 0.6, toward };
+  const fallen = !!spec.fallen;
+  const walk = !!spec.walk && n === 2 && !tracks && !fallen;
+  if (fallen) feet[0] = feet[1] = 0;
+  const f: Frame = { k, s, paint, b, live: b !== 2 && !fallen, moves: !fallen, hurt: b === 2, pose: b === 1 ? 0.3 : 0, tint: look ? look.tint : 0.6, toward };
   k.trim = look ? look.trim : 0.5;
   k.tint = f.tint;
   if (look) livery(k, look, s, rng);
@@ -272,7 +278,7 @@ export function walkerMech(k: Kit, rng: Rng, spec: WalkerSpec): MachineBuilt {
 
     // The torso, turning about its waist toward the riders (and its foes: fight marks), its guns and launchers on it.
     const waist: V3 = [0, waistY, 0];
-    if (b !== 2) k.fightAs('mech', true).mark('pivot', waist);
+    if (b !== 2 && !fallen) k.fightAs('mech', true).mark('pivot', waist);
     part(f, outer(f, 'mechTorso'), waist, null, () => k.frame(waist, [0, f.pose, 0], 1, () => {
       k.markFront([0, 0, -1]).mark('chest', [0, th * 0.5, 0]).mark('muzzle', [halfW + 0.3 * s, th * 0.15, -td / 2 - 4.5 * s]);
       // The hull: wider than tall, chamfered; a sloped glacis under the front; a raised back deck.
@@ -285,7 +291,7 @@ export function walkerMech(k: Kit, rng: Rng, spec: WalkerSpec): MachineBuilt {
       const eyes = 3 + Math.min(4, n);
       const span = Math.min(tw * 0.5, 7 * s);
       for (let e = 0; e < eyes; e++) {
-        lamp(k, look ? look.light : L.red, [-span / 2 + (e + 0.5) * (span / eyes), th * 0.62, front - 0.03], [0.22 * s, 0.11 * s, 0.02], e === eyes - 1 && b !== 0 ? k.failing() : 0);
+        lamp(k, look ? look.light : L.red, [-span / 2 + (e + 0.5) * (span / eyes), th * 0.62, front - 0.03], [0.22 * s, 0.11 * s, 0.02], fallen ? k.dying() : e === eyes - 1 && b !== 0 ? k.failing() : 0);
       }
       // Panel lines and vents on the front and the flanks, a stencilled number, warning triangles.
       for (const px of [-0.3, 0.3]) k.box('metal', C.dark, [px * tw, th * 0.5, front - 0.01], [0.05 * s, th * 0.75, 0.02]);
@@ -302,7 +308,7 @@ export function walkerMech(k: Kit, rng: Rng, spec: WalkerSpec): MachineBuilt {
       const guns = gunsOf[design];
       for (const i of [0, 1]) {
         const side = i ? 1 : -1;
-        const sh: V3 = [side * (halfW + 0.55 * s), th * 0.75, -0.2 * s];
+        const sh: V3 = [side * (halfW + 0.7 * s), th * 0.75, -0.2 * s];
         block(k, dim(paint, 0.92), [sh[0], sh[1] + 0.35 * s, sh[2]], [1.4 * s, 1.3 * s, 2.0 * s], 0.25);
         gunArm(f, [sh[0] + side * 0.2 * s, sh[1] - 0.4 * s, sh[2]], side, guns[i]);
         // The launchers on the shoulders (the lancer carries one, on its left).
@@ -341,13 +347,110 @@ export function walkerMech(k: Kit, rng: Rng, spec: WalkerSpec): MachineBuilt {
       k.tag([-tw * 0.3, th * 0.45, back + 0.03], Math.min(tw * 0.2, 2.4), th * 0.2, 'z', Math.floor(range(k.seeds, 0, 8)));
     }));
     // A warning beacon on the shoulder over each moving foot.
-    for (const i of [0, 1]) if (feet[i]) warningBeacon(f, [(i ? 1 : -1) * (halfW + 0.55 * s), waistY + th * 0.75 + 1.1 * s, 0.8 * s], 0.45 * s);
+    for (const i of [0, 1]) if (feet[i]) warningBeacon(f, [(i ? 1 : -1) * (halfW + 0.7 * s), waistY + th * 0.75 + 1.1 * s, 0.8 * s], 0.45 * s);
     k.tint = 0;
-    if (b === 2) fire(k, [0, waistY + th * 0.9, td * 0.2], 1.6 * s);
+    if (b === 2 && !fallen) fire(k, [0, waistY + th * 0.9, td * 0.2], 1.6 * s);
   });
   k.trim = 1;
   k.tint = 0;
   k.recolour = null;
   k.camo = 0;
-  return { top: top * 1.02, debris: paint, light: b === 2 ? LX.ember.clone() : undefined, lightPower: 50 + 10 * n };
+  return { top: top * 1.02, debris: paint, light: b === 2 ? LX.ember.clone() : undefined, lightPower: 50 + 10 * n, core: [center, waistY + th * 0.6, 0] };
+}
+
+/** How a fallen walker lies: face down, on its back, or on its side. */
+export type Fallen = 'face' | 'back' | 'side';
+export const FALLEN: Fallen[] = ['face', 'back', 'side'];
+
+/**
+ * A fallen walker (Ed, 2026-12-12, of the felled mechs: "it will change to match the new mech designs. We should have
+ * fallen versions of all of them, using the models re-orientated"): the walker itself, built as it stands (its design,
+ * parts, livery and faction; still, its lights dead) and laid down as the vehicles on their side are (layVehicle):
+ * its real outline measured first, then turned face down or onto its back, its height along the road (its head
+ * toward you or away, `head`), or onto its side across its lanes (its head to the left or right), drawn down in size if it must be so that it lies within its `lanes` (lanes
+ * `col` apart from x 0) and within its box along the road (`halfLength` either side), sunk a little into the tarmac.
+ * Below 2.5 m nothing of it is outside its lanes; its body across them closes them. Burning (`b` 2) more fire; always a
+ * reactor fire on it and an ember glow. Returns its top.
+ */
+export function fallenWalker(k: Kit, rng: Rng, spec: Omit<WalkerSpec, 'fallen'>, how: Fallen, head: 1 | -1, halfLength: number): MachineBuilt {
+  const seed = Math.floor(range(rng, 0, 1e9));
+  const n = spec.lanes;
+  let debris = 0;
+  let core: V3 = [0, 0, 0];
+  const draw = (kk: Kit): void => {
+    const got = walkerMech(kk, makeRng(seed), { ...spec, b: 1, fallen: true });
+    debris = got.debris;
+    core = got.core;
+  };
+  // The turn that lays it down: face down (its front to the road, its head away along -z), on its back, or on its side
+  // (turned a quarter about its height, then laid along the road); `head` turns it end for end.
+  const lay = new THREE.Matrix4();
+  if (how === 'face') lay.makeRotationX(-Math.PI / 2);
+  else if (how === 'back') lay.makeRotationX(Math.PI / 2);
+  // (on its side it lies across its lanes, its height from one edge of them to the other, its head to the left or right)
+  else lay.makeRotationZ(head * Math.PI / 2);
+  if (head < 0 && how !== 'side') lay.premultiply(new THREE.Matrix4().makeRotationY(Math.PI));
+  // Its real outline laid down (paint and metal: what it is made of, lights and flames aside).
+  const probe = new Kit(1);
+  draw(probe);
+  const { geos } = probe.build();
+  const lo = new THREE.Vector3(Infinity, Infinity, Infinity);
+  const hi = new THREE.Vector3(-Infinity, -Infinity, -Infinity);
+  const v = new THREE.Vector3();
+  const laid: Float32Array[] = [];
+  for (const g of [geos.paint, geos.metal]) {
+    if (!g) continue;
+    const src = g.index ? g.toNonIndexed() : g;
+    const p = src.attributes.position;
+    const out = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      v.set(p.getX(i), p.getY(i), p.getZ(i)).applyMatrix4(lay);
+      out[i * 3] = v.x;
+      out[i * 3 + 1] = v.y;
+      out[i * 3 + 2] = v.z;
+      lo.min(v);
+      hi.max(v);
+    }
+    laid.push(out);
+    if (src !== g) src.dispose();
+  }
+  for (const g of Object.values(geos)) g?.dispose();
+  const span = (n - 1) * spec.col + 2 * LANE - 0.15;
+  const scale = Math.min(1, span / (hi.x - lo.x), (2 * halfLength * 0.96) / (hi.z - lo.z));
+  const mid = ((n - 1) * spec.col) / 2;
+  const at = new THREE.Vector3(mid - ((lo.x + hi.x) / 2) * scale, -lo.y * scale, -((lo.z + hi.z) / 2) * scale);
+  // Sunk into the tarmac as far as it must be for every lane to read as blocked (laneReads: lying, it rests on what
+  // sticks out of it, its guns and launchers, with daylight under its body), and at least a little.
+  const height = (hi.y - lo.y) * scale;
+  const reads = (sink: number): boolean => {
+    const g = new THREE.BufferGeometry();
+    const all = new Float32Array(laid.reduce((t, a) => t + a.length, 0));
+    let o = 0;
+    for (const a of laid) for (let i = 0; i < a.length; i += 3) {
+      all[o++] = a[i] * scale + at.x;
+      all[o++] = a[i + 1] * scale + at.y - sink;
+      all[o++] = a[i + 2] * scale + at.z;
+    }
+    g.setAttribute('position', new THREE.BufferAttribute(all, 3));
+    const ok = laneReads({ geos: { paint: g } } as unknown as Model, n, halfLength, spec.col).every((r) => !readsBlocked(r));
+    g.dispose();
+    return ok;
+  };
+  let sink = 0.15 * scale;
+  while (sink < height * 0.7 && !reads(sink)) sink += 0.15;
+  at.y -= sink;
+  const m = new THREE.Matrix4().makeTranslation(at.x, at.y, at.z).multiply(new THREE.Matrix4().makeScale(scale, scale, scale)).multiply(lay);
+  k.trim = 0.5;
+  k.frameMatrix(m, () => draw(k));
+  const top = height - sink;
+  // Its reactor still burning on its torso (where the torso has come to lie), an ember glow, more fire when it burns.
+  const c = new THREE.Vector3(...core).applyMatrix4(m);
+  const s = ((spec.H ?? WALKER_HEIGHT[n]) / 10) * scale;
+  const y = Math.max(0.3, Math.min(c.y + 0.4 * s, top));
+  k.tint = 0;
+  lamp(k, LX.ember, [c.x, y, c.z], [1.4 * s, 0.05, 1.2 * s], k.failing());
+  fire(k, [c.x, y, c.z], 1.4);
+  if (spec.b === 2 || n === 3) fire(k, [c.x + range(k.seeds, -0.5, 0.5) * s, y * 0.8, c.z + range(k.seeds, 0.6, 1.2) * s], 1.0);
+  k.trim = 1;
+  return { top: top + 0.2, debris, light: LX.ember.clone(), lightPower: 60 };
 }
