@@ -31,6 +31,7 @@ const SCENES = [
   // machines, the tall billboard among the tiny things.
   { name: 'ladder-returns', query: 'score=97&palette=ink', shots: [30, 55, 75], stand: [
     { off: -1, ahead: 80, level: 2, kind: 'cone', model: 'billboard' },
+    { off: 1, ahead: 60, level: 2, kind: 'cone', model: 'billboard-wide', more: [2] },
     { off: 1, ahead: 95, level: 79, kind: 'industry', model: 'ladder-crane' },
     { off: -2, ahead: 125, level: 89, kind: 'industry', model: 'ladder-rocket' },
   ] },

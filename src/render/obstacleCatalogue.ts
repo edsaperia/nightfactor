@@ -17,6 +17,7 @@ import { tuning } from '../sim/tuning';
 import { CLASS_SHAPE, classForLevel, colossusTier, hugeKind, hugeStackHeight, PILLAR_DECK, type MachineClass, type SizeClass } from '../sim/sizeClasses';
 import { launchCrawler, radarCrawler } from './hugeVehicles';
 import { walkerMech, WALKER_DESIGNS, type WalkerDesign, type WalkerFoot, type WalkerLanes } from './walkers';
+import { billboardHoarding, billboardTower, HOARDING_ASPECT, HOARDING_LIFTS, HOARDING_SHAPES, RECT_FACES, SQUARE_FACES, TALL_FACES, TOWER_HEIGHTS, WIDE_FACES } from './billboards';
 import { aim, tankBody, tankLook, TANK_PAINTS, type TankSpec, type TankState, type TankStyle } from './tanks';
 import { bastionMech, hunchMech, hunkerMech, ovoidMech, stiltMech } from './mechConcepts';
 import { FACTION_IDS, FACTIONS, felledMech, livery, type Faction, heavyMech, linePlan, scoutMech, siegeMech, fortressMech, MECH_DESIGNS, planName, MECH_NAMES, type MechDesign, type MechFoot, type MechPlan } from './mechs';
@@ -124,7 +125,7 @@ function ladder(kind: keyof typeof BUILDERS): Variant['build'] {
  * One of the old huge ladder's tall pieces (Ed, 2026-12-12, question 609: "we can bring this one back in a lower level"),
  * drawn `scale` times its ladder size, its top the ladder's.
  */
-function ladderPiece(kind: 'crane' | 'billboard' | 'rocket', top: number, scale = 1): Variant['build'] {
+function ladderPiece(kind: 'crane' | 'rocket', top: number, scale = 1): Variant['build'] {
   return (k, _box, _b, rng) => {
     let out: ReturnType<(typeof BUILDERS)[typeof kind]> | undefined;
     k.frame([0, 0, 0], [0, 0, 0], scale, () => { out = BUILDERS[kind](k, 0, rng); });
@@ -1226,7 +1227,35 @@ export const CATALOGUE: Variant[] = [
   // question 609: "billboard can appear at the bottom road level", then "what I meant was it appears on the bottom
   // tier of obstacles", then "No, keep it the same size - I like that it was tall, as variety"): a tiny thing's
   // hit-box and lane, its foot and sign within the lane.
-  { id: 'billboard', name: 'dying holo-billboard tower', classes: ['cone', 'tyres', 'barrel'], lanes: 1, weight: 0.5, builds: 1, ownTop: 11.7, build: ladderPiece('billboard', 11.5) },
+  // Its faces (question 610: "some of these are themed adverts, some of these are warning signs (DANGER AHEAD), some of
+  // these are mathematical. Most have graffiti on them") from the signs' atlas, at a few heights by its dice
+  // ("but each can have a few different heights"; billboards.ts).
+  {
+    id: 'billboard', name: 'billboard tower', classes: ['cone', 'tyres', 'barrel'], lanes: 1, weight: 0.5, builds: TALL_FACES.length,
+    buildName: (b) => TALL_FACES[b].name, ownTop: TOWER_HEIGHTS[TOWER_HEIGHTS.length - 1] + 0.7,
+    build(k, _box, b, rng) {
+      const out = billboardTower(k, b, pick(rng, TOWER_HEIGHTS), rng);
+      return { ...out, lightPower: 55 };
+    },
+  },
+  // Two lanes across ("The two lane billboards can be square rather than tall", then "two lane billboards can have a few
+  // different heights: wide, square, tall rectangles"): its face wide, square or a tall rectangle by its build, on legs
+  // at three heights, or come down across both lanes.
+  {
+    id: 'billboard-wide', name: 'billboard across two lanes', classes: ['cone', 'tyres', 'barrel'], lanes: 2, weight: 0.5, builds: 24,
+    buildName: (b) => {
+      const shape = HOARDING_SHAPES[b % 3];
+      const faces = shape === 'wide' ? WIDE_FACES : shape === 'rect' ? RECT_FACES : SQUARE_FACES;
+      const face = b < 21 ? Math.floor(b / 3) : b;
+      return `${{ wide: 'wide', square: 'square', rect: 'tall rectangle' }[shape]}, ${faces[face % faces.length].name}, ${b < 21 ? `standing ${['low', 'raised', 'high'][Math.floor(b / 3) % 3]}` : 'come down across both lanes'}`;
+    },
+    ownTop: HOARDING_LIFTS[HOARDING_LIFTS.length - 1] + (COLUMN + 1.9) * HOARDING_ASPECT.rect + 0.5,
+    build(k, _box, b, rng) {
+      const shape = HOARDING_SHAPES[b % 3];
+      const out = b < 21 ? billboardHoarding(k, Math.floor(b / 3), HOARDING_LIFTS[Math.floor(b / 3) % 3], false, rng, shape) : billboardHoarding(k, b, 0, true, rng, shape);
+      return { ...out, lightPower: 50 };
+    },
+  },
   {
     id: 'barrel-spill', name: 'spill of barrels', classes: ['barrel'], lanes: 2, weight: 1, builds: 2,
     build(k, box, b) {
@@ -1992,7 +2021,9 @@ export function fighterModel(o: { level: number; kind: ObstacleKind; cls?: SizeC
 }
 
 /** How tall an obstacle is drawn when the variant it wears stands far over its class (`Variant.ownTop`), else undefined. */
-export function ownTopOf(o: { level: number; id: number; kind: ObstacleKind; cls?: SizeClass; stage?: Stage }): number | undefined {
+export function ownTopOf(o: { level: number; id: number; lane: number; kind: ObstacleKind; cls?: SizeClass; stage?: Stage; pair?: number; pairLane?: number; slant?: 1 | -1 }): number | undefined {
+  // (a two-lane piece wears its lower lane's pick, as `dressFor` draws it)
+  if (o.pair !== undefined && o.pairLane !== undefined) return pickVariant(o.level, o.pairLane > o.lane ? o.id : o.pair, 2, o.kind, false, o.slant, o.cls, o.stage)?.variant.ownTop;
   return pickVariant(o.level, o.id, 1, o.kind, false, undefined, o.cls, o.stage)?.variant.ownTop;
 }
 
