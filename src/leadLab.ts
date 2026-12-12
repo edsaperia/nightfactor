@@ -20,7 +20,8 @@ const PRESETS: Record<Preset, StarTake> = {
   harsh: { ...STAR_TAKES.harsh },
   raw: { ...STAR_TAKES.raw },
 };
-const STORE = 'nightfactor.leadlab.v1';
+// (v2: the harsh take is Ed's own from v1, so it starts there rather than from what was saved)
+const STORE = 'nightfactor.leadlab.v2';
 
 /** The take being tuned: written into the harsh take in place, which the music plays (it lays each bar 0.35 s ahead). */
 const take = STAR_TAKES.harsh;
@@ -50,7 +51,7 @@ function pick(o: unknown): Partial<StarTake> {
 // --- The controls -------------------------------------------------------------------------------
 
 const GROUPS: [string, (keyof StarTake)[]][] = [
-  ['Oscillators', ['voices', 'spread', 'octave', 'square', 'sync', 'scoop']],
+  ['Oscillators', ['register', 'voices', 'spread', 'octave', 'square', 'sync', 'scoop']],
   ['Filter', ['ceiling', 'q', 'snap']],
   ['Drive and tone', ['drive', 'lean', 'presence', 'cut', 'tame']],
   ['Level and space', ['level', 'post', 'echo', 'verb']],
