@@ -51,9 +51,9 @@ export const GIANT_BUILDS: GiantBuild[] = [
 
 /**
  * A giant's build from its number: its row of `GIANT_BUILDS`, or, for a number outside the table, what the old
- * arithmetic made of it (3 × left + right). The rules can hand a negative gait (sim.ts takes each foot's move as
- * `(h >> n) % 3`, which is negative for a negative hash, and plays such a foot as standing); the drawing has always
- * read it this way, and the refactor keeps every picture as it was.
+ * arithmetic made of it (3 × left + right). Since the drawing reads a giant's feet as the rules play them
+ * (obstacleCatalogue.ts `giantFeetDrawn`, 2026-12-12) its build is always one of the ten; the old reading stays only
+ * for a number asked for outright (the garage, a test).
  */
 export function giantBuildOf(b: number): GiantBuild {
   return GIANT_BUILDS[b] ?? { feet: [Math.floor(b / 3) % 3 as WalkerFoot, (b % 3) as WalkerFoot], tracks: false, name: `left foot ${Math.floor(b / 3) % 3}, right foot ${b % 3}` };
