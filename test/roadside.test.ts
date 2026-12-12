@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import { footprint, reachOf, riverScene, ROADSIDE, roadsideScene, yawOf, type Facing } from '../src/render/roadside';
 import { ROADSIDE_MECH, variantModel } from '../src/render/obstacleCatalogue';
-import { MECH_CLEAR } from '../src/render/mechs';
+import { FACTION_COUNT, MECH_CLEAR } from '../src/render/mechs';
 
 describe('mechs beside the road', () => {
   it('a river crossing has the same set piece every time: often none or one mech on the move, sometimes a big one', () => {
@@ -39,7 +39,7 @@ describe('mechs beside the road', () => {
         }
       }
       // One faction a column or a battery; a standoff two, one on each quay.
-      const factions = new Set(a.members.map((m) => Math.floor(m.build / 6) % 6));
+      const factions = new Set(a.members.map((m) => Math.floor(m.build / 6) % FACTION_COUNT));
       if (a.kind === 'standoff') expect(factions.size).toBe(2);
       else if (a.members.length) expect(factions.size).toBe(1);
       // A field is one mech repeated: one model, so they stand and move exactly alike; never more than the pool holds.
@@ -74,7 +74,7 @@ describe('mechs beside the road', () => {
       const s = roadsideScene(item, 1)!;
       kinds.add(s.kind);
       if (s.kind === 'sentinel') sentinels++;
-      const factions = new Set(s.members.map((m) => Math.floor(m.build / 6) % 6));
+      const factions = new Set(s.members.map((m) => Math.floor(m.build / 6) % FACTION_COUNT));
       // (a pair is two factions fighting: test/roadsideFights.test.ts)
       expect(factions.size, `${s.kind} at ${item}`).toBe(s.kind === 'pair' ? 2 : 1);
       expect(s.d).toBeGreaterThanOrEqual(item * ROADSIDE.spacing);
@@ -85,7 +85,7 @@ describe('mechs beside the road', () => {
       }
       if (s.kind === 'battery') for (const m of s.members) {
         expect(m.build % 6).toBe(5);
-        expect(Math.floor(m.build / 36)).toBe(7);
+        expect(Math.floor(m.build / (6 * FACTION_COUNT))).toBe(7);
       }
     }
     expect([...kinds].sort()).toEqual(['battery', 'drill', 'lineup', 'pair', 'sentinel']);

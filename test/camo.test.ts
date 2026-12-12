@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { CAMO_COLOUR_SETS, CAMO_PATTERNS, CAMO_SETS, camoPatternData, camoSet, HAZARD_SET, packCamo, packTint, unpackCamo } from '../src/render/camo';
 import { CAMO_PREVIEW, LINE_PREVIEW, variantModel } from '../src/render/obstacleCatalogue';
-import { FACTION_IDS } from '../src/render/mechs';
+import { CAMO_FACTION, FACTION_COUNT, FACTION_IDS } from '../src/render/mechs';
 
 describe('mech patterns', () => {
   it('a code packed with a tint comes back out whole, and the tint with it (float32, as the shader reads it)', () => {
@@ -90,17 +90,18 @@ describe('mech patterns', () => {
     }
   });
 
-  it('each faction wears its own pattern (question 576): legion camouflage, works hazard, Spire white digital, garrison parade-blue splinter, neon dark digital; scrap none', () => {
+  it('each faction wears its own pattern (questions 576, 613): each camouflage faction its own colour set in a camouflage pattern, works hazard, Spire white digital, garrison parade-blue splinter, neon dark digital; scrap none', () => {
     const want: Record<string, [string[], number[]] | null> = {
-      legion: [['digital', 'fleck', 'splinter', 'woodland'], CAMO_COLOUR_SETS],
+      ...Object.fromEntries(CAMO_FACTION.map((f, i) => [f, [['digital', 'fleck', 'splinter', 'woodland'], [CAMO_COLOUR_SETS[i]]]])),
       works: [['hazard'], [HAZARD_SET]],
       spire: [['digital'], [camoSet('spire white')]],
       garrison: [['splinter'], [camoSet('parade blue')]],
       neon: [['digital'], [camoSet('neon night')]],
       scrap: null,
     };
-    for (let b = 0; b < 72; b++) {
-      const faction = FACTION_IDS[Math.floor(b / 6) % 6];
+    expect(FACTION_IDS.length).toBe(17);
+    for (let b = 0; b < 12 * FACTION_COUNT; b++) {
+      const faction = FACTION_IDS[Math.floor(b / 6) % FACTION_COUNT];
       const r = codes(b, LINE_PREVIEW);
       const w = want[faction];
       if (!w) {
