@@ -44,8 +44,8 @@ function ride(seconds: number, fit: boolean, dropAt = Infinity, seed = 7, afterS
     // (afterSplit: the number falls a second after the second split in the strip is taken, its merge still ahead)
     if (afterSplit && dropAt === Infinity && hadFork && !s.fork && forks.filter((f) => s.hyperspace.some((x) => f.d > x.from)).length >= 2) dropAt = i * STEP + 1;
     hadFork = !!s.fork;
-    // (afterSplit: until then the number is held up, so the strip does not end early by a crash)
-    if (afterSplit && i * STEP < dropAt && s.score < 2e10) {
+    // (until the number is made to fall it is held up, so the strip does not end early by a crash into a pole)
+    if (i * STEP < dropAt && s.score < 2e10) {
       s.factors = [{ p: 2, e: 33 }, { p: 3, e: 1 }, { p: 5, e: 1 }, { p: 7, e: 1 }];
       s.score = 2 ** 33 * 105;
     }
@@ -264,5 +264,38 @@ describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
     }
     expect(ghosts).toBeGreaterThan(0);
     expect(hits).toBe(0);
+  });
+
+  it('never makes an arch the width of the last one scored: each arch filled, no two running are the same width', () => {
+    let pairs = 0;
+    for (const seed of [1, 2, 3, 4]) {
+      const r = ride(300, true, Infinity, seed);
+      const scored = r.jumps.filter((e) => e.type === 'jump' && e.ramp.arch).map((e) => (e.type === 'jump' ? e.ramp.span! : 0));
+      expect(scored.length).toBeGreaterThan(8);
+      for (let i = 1; i < scored.length; i++, pairs++) expect(scored[i], `seed ${seed}: arch ${i}`).not.toBe(scored[i - 1]);
+    }
+    expect(pairs).toBeGreaterThan(40);
+  });
+
+  it('stands its poles along a wave that snakes from one side of the road to the other', () => {
+    const r = ride(300, true, Infinity, 3);
+    const poles = [...r.poles].sort((a, b) => a.d - b.d);
+    // (fewer than the wave would stand: this rider is as wide as each arch, and a pole never stands where so wide a formation could not pass)
+    expect(poles.length).toBeGreaterThan(100);
+    // neighbours along the road are near each other across it (where no stretch between them was left clear) ...
+    const steps: number[] = [];
+    for (let i = 1; i < poles.length; i++) if (poles[i].d - poles[i - 1].d < 200) steps.push(Math.abs(poles[i].lane - poles[i - 1].lane));
+    steps.sort((a, b) => a - b);
+    expect(steps[Math.floor(steps.length / 2)]).toBeLessThanOrEqual(2);
+    expect(steps[Math.floor(steps.length * 0.9)]).toBeLessThanOrEqual(5);
+    // ... and the wave turns back and forth many times, reaching well out both ways
+    let turns = 0, dir = 0;
+    for (let i = 1; i < poles.length; i++) {
+      const s2 = Math.sign(poles[i].lane - poles[i - 1].lane);
+      if (s2 && s2 !== dir) { if (dir) turns++; dir = s2; }
+    }
+    expect(turns).toBeGreaterThan(20);
+    const lanes = poles.map((o) => o.lane);
+    expect(Math.max(...lanes) - Math.min(...lanes)).toBeGreaterThanOrEqual(8);
   });
 });
