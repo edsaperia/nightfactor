@@ -18,6 +18,8 @@ import { tuning } from '../sim/tuning';
 import * as THREE from 'three';
 import { pick, range } from '../sim/rng';
 import { AMBER, C, cylGeo, D, dim, FIRE, Kit, L, type V3 } from './obstacleModels';
+import { BRIGHT_PAINTS, LIVERY_COLOURS, LIVERY_STYLES, packLivery, type LiveryStyle } from './camo';
+import { deltaEHex } from './colorMath';
 
 /** A coil of razor wire. */
 const TORUS = new THREE.TorusGeometry(0.16, 0.01, 4, 12);
@@ -48,10 +50,57 @@ export const CAR_PAINTS: readonly number[] = [
   FADED.dullRed, FADED.bleachedBlue, FADED.primer, FADED.cream, FADED.maroon, FADED.sage, FADED.teal, FADED.rustBrown,
   FADED.offWhite, FADED.slate, FADED.plum,
 ];
-/** Ochre taxi yellow, sun-bleached. */
-export const TAXI = 0xa4842e;
-export const POLICE = 0x9ea2a6;
-export const POLICE_DARK = 0x222c44;
+export { BRIGHT_PAINTS };
+
+/** A bright vehicle's finish: gloss paint, and a livery (camo.ts `LIVERY_STYLES`) in two colours of `LIVERY_COLOURS`. */
+export interface Finish {
+  style: LiveryStyle;
+  a: number;
+  b: number;
+  /** its paint, an index into BRIGHT_PAINTS (so the shader can give it another under a palette whose hazard is near it) */
+  paint: number;
+}
+
+/** The share of vehicles in bright paint (the rest faded), before burnt ones, taxis, police and fire engines. */
+export const BRIGHT_SHARE = 0.8;
+
+const hexOf = (n: number): string => `#${n.toString(16).padStart(6, '0')}`;
+
+/**
+ * A vehicle's paint from three numbers of its own dice (0 to 1 each; never Math.random): four in five bright (gloss,
+ * one of BRIGHT_PAINTS), a third of those with stripes, two-tone or a livery whose colours stand clear of the paint; the
+ * rest keep their faded paint (null).
+ */
+export function brightFinish(r: [number, number, number]): { paint: number; finish: Finish } | null {
+  // (Ed, 2026-12-12: "20% vehicles dark, the rest colourful")
+  if (r[0] >= BRIGHT_SHARE) return null;
+  const index = Math.min(BRIGHT_PAINTS.length - 1, Math.floor((r[0] / BRIGHT_SHARE) * BRIGHT_PAINTS.length));
+  const paint = BRIGHT_PAINTS[index];
+  const style: LiveryStyle = r[1] < 2 / 3 ? 'gloss' : LIVERY_STYLES[1 + Math.min(5, Math.floor((r[1] - 2 / 3) * 3 * 6))];
+  // Its colours: the first of the list from the dice on that stands clear of the paint, the second clear of both.
+  const clear = (c: number, from: number[]) => from.every((f) => deltaEHex(hexOf(LIVERY_COLOURS[c]), hexOf(f)) >= 25);
+  const n = LIVERY_COLOURS.length;
+  const start = Math.floor(r[2] * n) % n;
+  let a = start;
+  for (let i = 0; i < n && !clear(a, [paint]); i++) a = (start + i + 1) % n;
+  let b = (a + 3) % n;
+  for (let i = 0; i < n && !clear(b, [paint, LIVERY_COLOURS[a]]); i++) b = (a + 4 + i) % n;
+  return { paint, finish: { style, a, b, paint: index } };
+}
+
+/** Begin a vehicle's livery in the current frame, if it has a finish (its parts in `paint` carry it). */
+function beginLivery(k: Kit, paint: number, finish: Finish | null | undefined, hw: number, h: number): void {
+  if (finish) k.liveryFrame(paint, packLivery(finish.style, finish.a, finish.b, finish.paint), hw, h);
+}
+
+/**
+ * Taxi yellow and police white, bright and glossy (Ed, 2026-12-12, in the workshop: "give this bright yellow and black
+ * taxi colours", "give this white and blue police colours"): signal yellow with black, white with a cobalt band. Each
+ * one of BRIGHT_PAINTS, worn as gloss (`liveryGloss`), clear of every palette's hazard colour.
+ */
+export const TAXI = 0xf2c414;
+export const POLICE = 0xecebe6;
+export const POLICE_DARK = 0x1d4cc4;
 export const OLIVE = 0x4e5636;
 export const CHAR = 0x2a2420;
 /** Car glass: dark, but light enough to catch reflections. */
@@ -258,6 +307,8 @@ export interface CarSpec {
    * `drive` motion), its lights are on, and it is battered but kept going: a door off another car, primer, tape, rust
    */
   running?: boolean;
+  /** a bright vehicle's gloss finish and livery (question 605; `brightFinish`): not on a burnt one */
+  finish?: Finish | null;
   /**
    * lifted (a battle car or van, Ed 2026-12-10, the redesign pass): the body raised this far (model units) on big
    * wheels outboard of it, a damper to each, its shadow under it; daylight under the sills
@@ -460,6 +511,16 @@ export function carBody(k: Kit, s: CarSpec, crush = 1): void {
 }
 
 function carShell(k: Kit, s: CarSpec, crush: number, bare: boolean): void {
+  const saved = k.livery;
+  // A taxi's yellow and a police cruiser's white are gloss too, as bright paints are.
+  const own = !s.finish && (s.livery === 'taxi' || s.livery === 'police') && BRIGHT_PAINTS.includes(s.paint);
+  const finish: Finish | null | undefined = own ? { style: 'own', a: 0, b: 1, paint: BRIGHT_PAINTS.indexOf(s.paint) } : s.finish;
+  if (!s.damage?.burnt) beginLivery(k, s.paint, finish, s.width / 2, s.height);
+  carPaintwork(k, s, crush, bare);
+  k.livery = saved;
+}
+
+function carPaintwork(k: Kit, s: CarSpec, crush: number, bare: boolean): void {
   const p = PROFILES[s.body];
   const burnt = !!s.damage?.burnt;
   const livery = s.livery ?? 'plain';
@@ -489,6 +550,8 @@ function carShell(k: Kit, s: CarSpec, crush: number, bare: boolean): void {
       if (i % 2) continue;
       k.box('paint', C.dark, [0, belt - 0.07, -s.len * 0.3 + i * s.len * 0.075], [s.width + 0.02, 0.06, s.len * 0.075]);
     }
+    // Black sills under the yellow, the taxi's black and yellow.
+    if (!burnt) k.box('paint', 0x0c0c0e, [0, p.body[0][1] * s.height + 0.16, 0], [s.width + 0.012, 0.12, s.len * 0.62]);
   } else if (livery === 'police') {
     k.box('paint', POLICE_DARK, [0, belt - 0.2, -s.len * 0.1], [s.width + 0.02, 0.2, s.len * 0.55]);
     k.box('glow', LX.reflect, [0, belt - 0.1, -s.len * 0.1], [s.width + 0.025, 0.03, s.len * 0.55]);
@@ -573,8 +636,8 @@ function carShell(k: Kit, s: CarSpec, crush: number, bare: boolean): void {
       const x = (k.roll(0.5) ? 1 : -1) * (hw + 0.01);
       k.box('paint', dim(paint, 0.72), [x, range(k.seeds, 0.3, 0.55) * s.height, range(k.seeds, -0.35, 0.35) * s.len], [0.03, 0.22, 0.5], [range(k.seeds, -0.3, 0.3), range(k.seeds, -0.2, 0.2), 0]);
     }
-    // The front crumpled.
-    k.box('paint', dim(paint, 0.6), [0.1, low + 0.25, -s.len / 2 + 0.12], [s.width * 0.8, 0.22, 0.26], [0.25, 0.15, 0.1]);
+    // (No "crumpled front" any more: a wide dark block tilted across the nose that hid the car's face; Ed, 2026-12-12:
+    // "remove the wide angled block across the front of this car ... can you remove it from all of them?")
   }
   if (s.damage?.door) {
     // The right front door gone: a dark hole, a seat, the door lying beside.
@@ -603,7 +666,7 @@ function carShell(k: Kit, s: CarSpec, crush: number, bare: boolean): void {
 
 /**
  * Battered but kept going (a running car, tuning.carTraffic): the city in decline drives what it has. A door off
- * another car, primer over a repair, tape across a cracked rear window, rust along the sills, a bumper hung on wire.
+ * another car, primer over a repair, tape across a cracked rear window, rust along the sills.
  */
 function keptGoing(k: Kit, s: CarSpec, roof: number, belt: number): void {
   const hw = s.width / 2;
@@ -619,7 +682,9 @@ function keptGoing(k: Kit, s: CarSpec, roof: number, belt: number): void {
       k.beam('paint', 0xb8b0a0, [-hw * 0.6, (a[1] + b[1]) / 2 + 0.02, (a[0] + b[0]) / 2 + 0.03], [hw * 0.6, (a[1] + b[1]) / 2 - 0.04, (a[0] + b[0]) / 2 + 0.03], 0.02);
     }
   }
-  if (k.roll(0.35)) k.box('paint', C.dark, [0, 0.16, s.len / 2 + 0.04], [s.width * 0.98, 0.14, 0.08], [0, 0, side * 0.08]);
+  // (No "bumper hung on wire" any more: a wide dark bar tilted across the end over the real bumper; Ed, 2026-12-12:
+  // "remove the wide angled block across the front of this car". The roll kept, so the rest of its dice fall as before.)
+  k.roll(0.35);
   void roof;
 }
 
@@ -782,10 +847,27 @@ export interface TruckSpec {
   height: number;
   paint: number;
   burnt?: boolean;
+  /**
+   * its finish (question 605): undefined, bright or faded by its own dice (the kit's, `brightFinish`); null, faded as
+   * given (a fire engine keeps its red: a bright red would be near some palette's hazard colour)
+   */
+  finish?: Finish | null;
 }
 
 /** A large vehicle, its front toward the far end (-z), filling `len`, `width`, `height`. */
 export function truck(k: Kit, s: TruckSpec): void {
+  const saved = k.livery;
+  let spec = s;
+  if (!s.burnt && s.finish === undefined && s.kind !== 'fire') {
+    const f = brightFinish([range(k.seeds, 0, 1), range(k.seeds, 0, 1), range(k.seeds, 0, 1)]);
+    spec = { ...s, paint: f ? f.paint : s.paint, finish: f?.finish ?? null };
+  }
+  if (!spec.burnt) beginLivery(k, spec.paint, spec.finish, spec.width / 2, spec.height);
+  truckPaintwork(k, spec);
+  k.livery = saved;
+}
+
+function truckPaintwork(k: Kit, s: TruckSpec): void {
   const L2 = s.len / 2;
   const hw = s.width / 2;
   const tint = k.tint;

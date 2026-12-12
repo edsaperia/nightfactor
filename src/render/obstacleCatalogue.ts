@@ -23,7 +23,7 @@ import { AMBER, BUILDERS, buildSpire, buildStack, C, Kit, type Model } from './o
 import {
   apc, armouredCar, arrowBoard, CHAR, OLIVE, jerseyBlock, trike, barricadeBlock, barricadeSegment, bikeWreck, CAR_PAINTS, collapsedScaffold, COLUMN, cone, drum, fallenGantry, FADED, fire,
   generator, kiosk, launcher, marketStall, overpassPillar, POLICE, posed, roadSign, scooterPile, skipBin, tank, TAXI, trestle,
-  trolley, truck, turned, tyreStack, vending, skewed, gapBarricade, hedgehog, type Barricade, type Body, type Gate, type CarSpec, type Pose,
+  trolley, truck, turned, tyreStack, vending, skewed, gapBarricade, hedgehog, brightFinish, type Barricade, type Body, type Gate, type CarSpec, type Pose,
 } from './obstacleKit';
 import { diagonalOf, frontBands } from '../sim/diagonal';
 import { primeIndex } from '../sim/primes';
@@ -134,18 +134,24 @@ const POSES: Pose[] = ['forward', 'backward', 'roof'];
 function carSpec(box: Box, body: Body, rng: Rng, over: Partial<CarSpec> = {}): CarSpec {
   const tall = body === 'suv' || body === 'kei' ? 1 : body === 'sports' ? 0.74 : body === 'future' ? 0.8 : body === 'coupe' ? 0.86 : 0.93;
   const damage = range(rng, 0, 1);
-  return {
+  const s: CarSpec = {
     body, len: box.L * 2 * 0.97, width: box.W * 2 * 0.92, height: box.H * tall * 0.9, wheel: body === 'suv' ? 0.4 : body === 'kei' ? 0.3 : 0.34,
     paint: pick(rng, CAR_PAINTS), hazards: range(rng, 0, 1) < 0.5, lights: range(rng, 0, 1) < 0.3 ? 'on' : 'failing',
     damage: { dents: damage < 0.7, door: damage < 0.25, windows: damage > 0.55 },
     load: range(rng, 0, 1) < 0.2,
     ...over,
   };
+  // About half bright and glossy, a third of those in a livery (question 605), from its own dice: not a burnt one, nor a
+  // taxi, police car or ambulance (their own liveries), nor one whose paint the caller chose.
+  const f = brightFinish([range(rng, 0, 1), range(rng, 0, 1), range(rng, 0, 1)]);
+  if (f && !s.damage?.burnt && !s.livery && over.paint === undefined) return { ...s, paint: f.paint, finish: f.finish };
+  return s;
 }
 
 /** The light a thing without fire gives off: a neutral warm white, so its paint reads true. */
 const NEUTRAL = new THREE.Color(1.0, 0.84, 0.66);
-const lightOf = (s: CarSpec): THREE.Color => (s.damage?.burnt ? new THREE.Color(1, 0.42, 0.06) : s.livery === 'police' ? new THREE.Color(0.9, 0.5, 0.9) : NEUTRAL.clone());
+// (A police car's light a cool blue-white, so its white reads as white; Ed, 2026-12-12: "white and blue police colours".)
+const lightOf = (s: CarSpec): THREE.Color => (s.damage?.burnt ? new THREE.Color(1, 0.42, 0.06) : s.livery === 'police' ? new THREE.Color(0.62, 0.72, 1.0) : NEUTRAL.clone());
 
 // --- The big machines (tuning.bigMachines; models in bigMachines.ts) ---------------------
 
@@ -1559,7 +1565,7 @@ export const CATALOGUE: Variant[] = [
       k.tint = 0.6;
       const top = skewed(k, s, b ? 'backward' : 'forward', skew, box);
       k.tint = 0;
-      return { top, debris: POLICE, light: new THREE.Color(0.9, 0.3, 0.9), lightPower: 26 };
+      return { top, debris: POLICE, light: new THREE.Color(0.55, 0.66, 1.0), lightPower: 26 };
     },
   },
   {
