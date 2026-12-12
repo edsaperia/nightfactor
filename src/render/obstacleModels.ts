@@ -24,6 +24,15 @@ import { comboCode, grafHash, GRAF_COLS, GRAF_ROWS, pickPiece, pieceUV } from '.
 export type Slot = 'paint' | 'metal' | 'glow' | 'accent' | 'sign' | 'decal';
 export const SLOTS: Slot[] = ['paint', 'metal', 'glow', 'accent', 'sign', 'decal'];
 
+/**
+ * How graffiti is fitted to a face (Ed, 2026-12-12: "Graffiti should be larger; e.g. when on a billboard of a similar
+ * shape, it should fill 3/4 of it"): `fill` of the face (its limiting side), the piece's paint filling about `art` of its
+ * quad; a tilt up to `tilt` radians either way unless the model gives one; a face is the flat triangles within `depth`
+ * of the tag's plane; where none is found the place given is scaled by `loose`. It may go over signs and adverts (as
+ * real graffiti does) but never over a light: a glow part within `lightReach` in front of the face.
+ */
+export const GRAF_FIT = { fill: 0.75, art: 0.88, tilt: 0.14, depth: 0.06, loose: 1.35, lightReach: 0.4 };
+
 /** How many graffiti choices a model's dice pick between (`Kit.tag`'s `cell`; each is turned into a piece by graffiti.ts). */
 export const TAG_CHOICES = 8;
 /**
@@ -358,28 +367,164 @@ export class Kit {
     return range(this.seeds, 0, 1) < p;
   }
 
+  /** graffiti waiting for the model to be whole, so each can be fitted to the face it is sprayed on (`build`) */
+  private tags: { frame: THREE.Matrix4; at: V3; w: number; h: number; facing: 'z' | '-z' | 'x' | '-x'; cell: number; tilt: number | null }[] = [];
+
   /**
-   * A piece of graffiti from the atlas (graffiti.ts), sprayed on a face pointing `facing`, `tilt` turning it on the wall.
-   * `cell` (0 to 7, from the model's dice as before) and the place pick the piece and its colouring by a hash: a
-   * square piece where the place is about square, a wide one otherwise. No dice are drawn, so a model is built as before.
+   * A piece of graffiti from the atlas (graffiti.ts), sprayed on a face pointing `facing` at `at`, `tilt` turning it on
+   * the wall (by default a slight tilt of its own, up to GRAF_FIT.tilt either way). Fitted when the model is built
+   * (`fitTags`): to fill about three quarters of the face it is on (Ed, 2026-12-12), kept inside it; where no flat face
+   * is found there, `w` by `h` scaled up by GRAF_FIT.loose. `cell` (0 to 7, from the model's dice as before) and the place
+   * pick the piece, its colouring and its tilt by a hash. No dice are drawn, so a model is built as before.
    */
-  tag(at: V3, w: number, h: number, facing: 'z' | '-z' | 'x' | '-x', cell: number, tilt = 0): this {
+  tag(at: V3, w: number, h: number, facing: 'z' | '-z' | 'x' | '-x', cell: number, tilt?: number): this {
     // Not on a moving part: the graffiti would stay behind as the part turns.
     if (this.moveA || this.moveB) return this;
-    const { piece, combo } = pickPiece(grafHash(cell, at[0], at[1], at[2], w, h), w / h);
-    // Keep the piece's own shape inside the place given: as wide as it is, as tall as its shape allows.
-    const [u0, v0, u1, v1] = pieceUV(piece);
-    const shape = ((u1 - u0) * GRAF_COLS) / ((v1 - v0) * GRAF_ROWS);
-    const pw = Math.min(w, h * shape);
-    const ph = pw / shape;
-    const g = PLANE.clone();
-    const uv = g.attributes.uv;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + uv.getX(i) * (u1 - u0), v0 + uv.getY(i) * (v1 - v0));
-    const turn = { z: 0, '-z': Math.PI, x: Math.PI / 2, '-x': -Math.PI / 2 }[facing];
-    // The colouring rides in the vertex colour's red (graffitiShader).
-    this.put('decal', new THREE.Color(comboCode(combo), 0, 0), g, at, [pw, ph, 1], [0, turn, tilt]);
-    g.dispose();
+    this.tags.push({ frame: this.frames[this.frames.length - 1].clone(), at, w, h, facing, cell, tilt: tilt ?? null });
     return this;
+  }
+
+  /**
+   * The lights on a face (the glow parts' triangles standing up to GRAF_FIT.lightReach in front of it, or just behind), as
+   * rectangles in the face's coordinates about P (u along U, v along V).
+   */
+  private lightsOn(P: THREE.Vector3, N: THREE.Vector3, U: THREE.Vector3, V: THREE.Vector3, face: [number, number, number, number]): [number, number, number, number][] {
+    const out: [number, number, number, number][] = [];
+    const d = new THREE.Vector3();
+    for (const g of this.parts.glow) {
+      const pos = g.attributes.position;
+      for (let i = 0; i + 2 < pos.count; i += 3) {
+        let u0 = Infinity, v0 = Infinity, u1 = -Infinity, v1 = -Infinity;
+        let near = false;
+        for (let j = 0; j < 3; j++) {
+          d.fromBufferAttribute(pos, i + j).sub(P);
+          const n = d.dot(N);
+          if (n > -GRAF_FIT.depth && n < GRAF_FIT.lightReach) near = true;
+          const u = d.dot(U);
+          const v = d.dot(V);
+          u0 = Math.min(u0, u); v0 = Math.min(v0, v); u1 = Math.max(u1, u); v1 = Math.max(v1, v);
+        }
+        if (!near || u1 < face[0] || u0 > face[2] || v1 < face[1] || v0 > face[3]) continue;
+        out.push([u0, v0, u1, v1]);
+      }
+    }
+    return out;
+  }
+
+  /** Fit and spray the waiting graffiti, each on the flat face of the model's paint, metal or signs under it. */
+  private fitTags(): void {
+    if (!this.tags.length) return;
+    const solids = [...this.parts.paint, ...this.parts.metal, ...this.parts.sign];
+    for (const g of solids) if (!g.boundingBox) g.computeBoundingBox();
+    const P = new THREE.Vector3();
+    const N = new THREE.Vector3();
+    const U = new THREE.Vector3();
+    const V = new THREE.Vector3();
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    const c = new THREE.Vector3();
+    const e1 = new THREE.Vector3();
+    const e2 = new THREE.Vector3();
+    const n = new THREE.Vector3();
+    const near = new THREE.Box3();
+    const saved = this.frames;
+    for (const t of this.tags) {
+      const turn = { z: 0, '-z': Math.PI, x: Math.PI / 2, '-x': -Math.PI / 2 }[t.facing];
+      P.set(...t.at).applyMatrix4(t.frame);
+      N.set(Math.sin(turn), 0, Math.cos(turn)).transformDirection(t.frame);
+      U.set(Math.cos(turn), 0, -Math.sin(turn)).transformDirection(t.frame);
+      V.set(0, 1, 0).transformDirection(t.frame);
+      const scale = t.frame.getMaxScaleOnAxis();
+      // The face: the flat triangles facing the same way, in the tag's plane, that the tag's middle lies on.
+      let face: [number, number, number, number] | null = null;
+      near.setFromCenterAndSize(P, new THREE.Vector3(GRAF_FIT.depth * 2, GRAF_FIT.depth * 2, GRAF_FIT.depth * 2));
+      for (const g of solids) {
+        if (!g.boundingBox!.intersectsBox(near)) continue;
+        const pos = g.attributes.position;
+        for (let i = 0; i + 2 < pos.count; i += 3) {
+          a.fromBufferAttribute(pos, i);
+          b.fromBufferAttribute(pos, i + 1);
+          c.fromBufferAttribute(pos, i + 2);
+          n.crossVectors(e1.subVectors(b, a), e2.subVectors(c, a));
+          const len = n.length();
+          if (len < 1e-9 || n.dot(N) / len < 0.95) continue;
+          if (Math.abs(e1.subVectors(a, P).dot(N)) > GRAF_FIT.depth) continue;
+          // in the face's own coordinates, the tag's middle at 0, 0
+          const pa = [e1.subVectors(a, P).dot(U), e1.dot(V)];
+          const pb = [e1.subVectors(b, P).dot(U), e1.dot(V)];
+          const pc = [e1.subVectors(c, P).dot(U), e1.dot(V)];
+          const side = (p: number[], q: number[]) => p[0] * (q[1] - p[1]) - p[1] * (q[0] - p[0]);
+          const s1 = side(pa, pb), s2 = side(pb, pc), s3 = side(pc, pa);
+          const eps = 1e-6;
+          if (!((s1 >= -eps && s2 >= -eps && s3 >= -eps) || (s1 <= eps && s2 <= eps && s3 <= eps))) continue;
+          const box: [number, number, number, number] = [Math.min(pa[0], pb[0], pc[0]), Math.min(pa[1], pb[1], pc[1]), Math.max(pa[0], pb[0], pc[0]), Math.max(pa[1], pb[1], pc[1])];
+          face = face ? [Math.min(face[0], box[0]), Math.min(face[1], box[1]), Math.max(face[2], box[2]), Math.max(face[3], box[3])] : box;
+        }
+      }
+      const fw = face ? face[2] - face[0] : t.w * scale * GRAF_FIT.loose;
+      const fh = face ? face[3] - face[1] : t.h * scale * GRAF_FIT.loose;
+      const h1 = grafHash(t.cell, t.at[0], t.at[1], t.at[2], t.w, t.h);
+      const { piece, combo } = pickPiece(h1, fw / fh);
+      const [u0, v0, u1, v1] = pieceUV(piece);
+      const shape = ((u1 - u0) * GRAF_COLS) / ((v1 - v0) * GRAF_ROWS);
+      const tilt = t.tilt ?? (((h1 * 4099) % 1) * 2 - 1) * GRAF_FIT.tilt;
+      const cos = Math.abs(Math.cos(tilt));
+      const sin = Math.abs(Math.sin(tilt));
+      // The piece's paint fills about GRAF_FIT.art of it, so it is drawn that much bigger than the share of the face wanted.
+      const k = face ? GRAF_FIT.fill / GRAF_FIT.art : 1;
+      let qw = Math.min(fw * k, fh * k * shape);
+      let qh = qw / shape;
+      // Turned, it still fits the face.
+      if (face) {
+        const over = Math.max((qw * cos + qh * sin) / (fw * 0.98), (qw * sin + qh * cos) / (fh * 0.98), 1);
+        qw /= over;
+        qh /= over;
+      }
+      // Kept inside the face, as near the place asked as it can be, and off the lights on it (lamps, strips: the glow
+      // parts in front of the face): elsewhere on the face, or smaller, if it would cover one.
+      let cu = 0;
+      let cv = 0;
+      if (face) {
+        const f = face;
+        const lights = this.lightsOn(P, N, U, V, f);
+        const fits = (w: number, h: number, u: number, v: number): [number, number] | null => {
+          const bw = (w * cos + h * sin) / 2;
+          const bh = (w * sin + h * cos) / 2;
+          if (bw * 2 > f[2] - f[0] + 1e-6 || bh * 2 > f[3] - f[1] + 1e-6) return null;
+          const x = Math.min(Math.max(u, f[0] + bw), f[2] - bw);
+          const y = Math.min(Math.max(v, f[1] + bh), f[3] - bh);
+          return lights.some((l) => x - bw < l[2] && x + bw > l[0] && y - bh < l[3] && y + bh > l[1]) ? null : [x, y];
+        };
+        let at: [number, number] | null = null;
+        const tries: [number, number][] = [[0, 0], [f[0], 0], [f[2], 0], [0, f[1]], [0, f[3]], [f[0], f[1]], [f[2], f[1]], [f[0], f[3]], [f[2], f[3]]];
+        for (let shrink = 0; shrink < 5 && !at; shrink++) {
+          for (const [u, v] of tries) {
+            at = fits(qw, qh, u, v);
+            if (at) break;
+          }
+          if (!at) {
+            qw *= 0.8;
+            qh *= 0.8;
+          }
+        }
+        // Nowhere on this face is clear of its lights: no graffiti there.
+        if (!at) continue;
+        [cu, cv] = at;
+      }
+      const X = U.clone().multiplyScalar(Math.cos(tilt)).addScaledVector(V, Math.sin(tilt));
+      const Y = V.clone().multiplyScalar(Math.cos(tilt)).addScaledVector(U, -Math.sin(tilt));
+      const centre = P.clone().addScaledVector(U, cu).addScaledVector(V, cv);
+      const m = new THREE.Matrix4().makeBasis(X.multiplyScalar(qw), Y.multiplyScalar(qh), N.clone()).setPosition(centre);
+      const g = PLANE.clone();
+      const uv = g.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + uv.getX(i) * (u1 - u0), v0 + uv.getY(i) * (v1 - v0));
+      // The colouring rides in the vertex colour's red (graffitiShader). Placed in the model's own frame.
+      this.frames = [new THREE.Matrix4()];
+      this.putMatrix('decal', new THREE.Color(comboCode(combo), 0, 0), g, m);
+      this.frames = saved;
+      g.dispose();
+    }
+    this.tags = [];
   }
 
   /**
@@ -520,6 +665,7 @@ export class Kit {
   }
 
   build(): Pick<Model, 'geos' | 'flames' | 'moves' | 'fight' | 'beacons'> {
+    this.fitTags();
     const geos: Partial<Record<Slot, THREE.BufferGeometry>> = {};
     // With moving parts, every part of the moving slots carries the turns (the still ones none), so they merge.
     if (this.moves) {

@@ -8,6 +8,7 @@ import { inHyperspace, speedFeel, type SimEvent, type SimState } from '../sim/si
 import { tuning, type Tuning } from '../sim/tuning';
 import { bomps } from '../render/obstacleCatalogue';
 import { isLoneJump } from '../render/jumpMotion';
+import { burnsThrough } from '../render/burnHoles';
 import { look } from '../render/view';
 import { Music } from './music';
 import { type AudioMend, AudioWatchdog } from './watchdog';
@@ -303,6 +304,8 @@ export class GameAudio {
       if (e.type === 'smash') {
         // A traffic cone goes "bomp" (Ed): soft and hollow, not the crunch of everything else.
         if (e.obstacle.cone?.of === 'market') sfx.marketSmash();
+        // Burnt through, on a phase bike or later (burnHoles.ts): a zap and a hiss, not a crunch.
+        else if (burnsThrough(e.obstacle, state.score)) sfx.burnThrough(e.obstacle.size);
         else if (tuning.sizeClasses && bomps(e.obstacle)) sfx.bomp();
         else sfx.smash(e.obstacle.size);
       }
