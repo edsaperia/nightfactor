@@ -587,12 +587,13 @@ export const tuning = {
    */
   archEntryClear: 320,
   /**
-   * The strip's poles with arches, a snake (sim.ts snakePoles; Ed, 2026-12-12): poles a second, least and most (times
-   * archPoleShare over 0.2); turns of the wave from side to side and back a second, least and most; and the metres of
+   * The strip's poles with arches, a snake (sim.ts snakePoles; Ed, 2026-12-12): poles to each turn of the wave from
+   * side to side and back, least and most ("about 6 or 7 poles approx equally placed on each cycle"; times
+   * archPoleShare over 0.2); turns of the wave a second, least and most (a turn every 4 to 10 s); and the metres of
    * road over which each drifts from one to the other and back (times 2π: about 14 and 23 km).
    */
-  archPoleRate: [1.0, 2.6] as [number, number],
-  archSnakeHz: [0.07, 0.2] as [number, number],
+  archSnakePoles: [6, 7] as [number, number],
+  archSnakeHz: [0.1, 0.25] as [number, number],
   archSnakeDrift: [2300, 3700] as [number, number],
   /**
    * Metres from one split in the strip to the next, with arches, each gap drawn afresh between these (Ed, 2026-12-12:

@@ -3774,9 +3774,9 @@ function puzzleZeroPoles(s: SimState, t: Tuning): void {
  * With arches, the strip's poles stand along a wave that snakes from one side of the road to the other and back (Ed,
  * 2026-12-12: "Poles should spawn in a sine wave shape across the hyperspace lanes, snaking back and forth. The wave
  * frequency and pole spawn rate can have max & min and drift between these limits"). One pole at a time, each in the
- * lane the wave is over where it stands; how many a second (archPoleRate, times archPoleShare over its 0.2) and how
- * many turns of the wave a second (archSnakeHz) each drift slowly between their least and most, along the road
- * (archSnakeDrift). None in the strip's calm entry or exit, in an arch's clear stretch, where the formation could not
+ * lane the wave is over where it stands; so many to each turn of the wave, evenly along it (archSnakePoles, times
+ * archPoleShare over its 0.2), and how many turns of the wave a second (archSnakeHz), each drifting slowly between its
+ * least and most, along the road (archSnakeDrift). None in the strip's calm entry or exit, in an arch's clear stretch, where the formation could not
  * pass beside it, or beyond a merge whose split is not yet taken. Placed up to POLE_AHEAD ahead, never nearer than 60 m.
  */
 function snakePoles(s: SimState, t: Tuning): void {
@@ -3793,21 +3793,25 @@ function snakePoles(s: SimState, t: Tuning): void {
     // (beyond a merge whose split is not yet taken, or a split not yet planned, the road is not known: wait)
     if (s.fork ? d >= s.fork.joinD - 30 : t.forks && d >= s.nextForkD - 30) break;
     const v = Math.max(s.speed, targetSpeed(s.score, t), 20);
-    const rate = between(t.archPoleRate[0], t.archPoleRate[1], d / t.archSnakeDrift[0] + k.rate0) * share;
+    // (so many poles to each turn of the wave, evenly along it: Ed, 2026-12-12, "about 6 or 7 poles approx equally
+    // placed on each cycle"; how fast the wave turns drifts, and the poles' rate with it)
     const hz = between(t.archSnakeHz[0], t.archSnakeHz[1], d / t.archSnakeDrift[1] + k.wave0);
+    const rate = hz * between(t.archSnakePoles[0], t.archSnakePoles[1], d / t.archSnakeDrift[0] + k.rate0) * share;
     const x = s.hyperspace.find((y) => d >= y.from && d < y.to);
     if (x && d >= (x.quietTo ?? x.from) && !(x.calmFrom !== undefined && d >= x.calmFrom)) {
+      // (past a split not yet taken each half has the whole wave across its own lanes, so whichever is taken the wave
+      // goes on unbroken: across both together, half of it stood on the half not taken)
       const roads = s.fork && d >= s.fork.d ? [forkBranches(s.fork).left.road, forkBranches(s.fork).right.road] : [roadAt(s, d)];
-      const lo = Math.min(...roads.map((r) => r.left)), hi = Math.max(...roads.map((r) => r.right));
-      const lane = Math.round((lo + hi) / 2 + ((hi - lo) / 2) * Math.sin(k.phase));
-      const road = roads.find((r) => lane >= r.left && lane <= r.right);
-      // (room for the whole formation on one side of it)
-      const room = road ? Math.max(lane - road.left, road.right - lane) >= s.factors.length : false;
-      if (road && room && !inArchClear(s, t, lane, d)) {
-        s.obstacles.push({
-          id: s.nextId++, kind: 'pole', row: s.rows, lane, d, level: POLE_LEVEL, size: sizeForLevel(61), passed: false,
-          v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0,
-        });
+      for (const road of roads) {
+        const lane = Math.round((road.left + road.right) / 2 + ((road.right - road.left) / 2) * Math.sin(k.phase));
+        // (room for the whole formation on one side of it)
+        const room = Math.max(lane - road.left, road.right - lane) >= s.factors.length;
+        if (room && !inArchClear(s, t, lane, d)) {
+          s.obstacles.push({
+            id: s.nextId++, kind: 'pole', row: s.rows, lane, d, level: POLE_LEVEL, size: sizeForLevel(61), passed: false,
+            v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0,
+          });
+        }
       }
     }
     const gap = v / rate;
