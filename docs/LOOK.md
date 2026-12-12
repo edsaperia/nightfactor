@@ -276,6 +276,32 @@ No industrial machinery is drawn (Ed, 2026-12-09: "remove the industrial machine
 
 **The faces** (Ed, 2026-12-12, question 610: "some of these are themed adverts, some of these are warning signs (DANGER AHEAD), some of these are mathematical. Most have graffiti on them"; `src/render/billboards.ts`, `paintSignAtlas`). All in one texture, the signs' atlas (the tower's 黎曼复仇 is its first face), painted once in the page's first palette and carried onto the live one by the sign material's remap; made-up adverts, no real brands. Tall: 黎曼复仇 in neon; ZETA COLA (a big ζ, a bottle), printed and peeling; DANGER AHEAD in hazard stripes with a warning triangle and an arrow; ζ(s) = 0 in neon tubes; プライム PRIME TIME in neon; the critical line Re(s) = ½ with its zeros lit; NIGHT FACTOR and the first primes, printed and peeling; 前方危险 (danger ahead) on red. Square: ZETA COLA in neon ("ZERO AT ½"); DANGER AHEAD; the critical strip and its zeros; the Euler product, a big ∏ over 1/(1−p⁻ˢ); ∞ in neon; PRIME TIME, a printed TV advert, peeling; ROAD CLOSED 封路; NIGHT FACTOR 2⁵³ − 1, RIEMANN'S REVENGE, peeling. Wide (a square face's design with a slogan panel beside it): ZETA COLA "TASTE THE ZEROS"; DANGER AHEAD "SLOW 减速"; the critical strip "ALL ZEROS ON THE LINE?"; NIGHT FACTOR "RIDE YOUR NUMBER". Tall rectangles (the design over a slogan band): the Euler product "FACTOR EVERYTHING"; ∞ "NO LARGEST PRIME"; PRIME TIME "TONIGHT 23:59"; ROAD CLOSED "DETOUR →". Without a Chinese font the Chinese and katakana faces fall back to Latin letters. Neon faces flicker and light the road purple, printed ones are lit by lamps on arms, warnings carry a beacon and throw amber. Most carry graffiti (`Kit.tag`): the tower's foot always, its sign three times in four; the square face four times in five.
 
+**The brands** (Ed, 2026-12-12: keywords from "The Riemann Hypothesis for humans", the whisper's text, as made-up adverts: "quadratic twists (sounds like a food?)", "theta lifts (sounds like shoes?)", "von Mangoldt (sounds like some kind of luxury brand?)", "Mellin transform (uh...)", "Rubinstein's exposition (a book?)", "keep Zeta Cola ('Taste the Zeros!')"; on the mathematicians' names, "I'm sure they won't mind"; `src/render/billboardBrands.ts`). Twenty-two more faces, each its own design (a logo shape, the product drawn simply, the name and any tagline), in the same atlas:
+
+| Brand | What it sells | Face | Tagline |
+| --- | --- | --- | --- |
+| Theta Lift | cranes for hire (a tower crane, θ in a ring; シータ・リフト) | tall, printed | |
+| von Mangoldt | luxury (a watch, Λ at twelve, gold on black) | tall, printed | none |
+| Möbius Inversion | upside-down cakes (メビウス) | tall, printed | |
+| Bessel Period | haute couture (a gown in one line; PARIS · 東京) | tall, neon | |
+| Holomorphic | phones (level curves on the screen; ホロモルフィック) | tall, neon | none |
+| Quadratic Twists | snacks (a bag, x² as a pretzel; 二次扭) | square, printed | |
+| Mellin Transform | a gym (a dumbbell) | square, neon | none |
+| Rubinstein's Exposition | a book ("NOW IN PAPERBACK") | square, printed | |
+| Euler Product | skincare (a jar, ∏) | square, printed | none |
+| Hermitian Norm | menswear (lapels and a tie; エルミート・ノルム) | square, printed | |
+| Real Abelian Field | organic produce (a carrot and a beet on its rows; 有机) | square, printed | none |
+| Off-Line Zero | internet (the signal rising from a 0) | square, neon | none |
+| Heath-Brown's Quadratic Large Sieve | kitchenware (a sieve, primes falling through) | wide, printed | "Strains every prime." |
+| Dyadic Blocks | stock cubes (gold cubes halving) | wide, printed | "Converges locally." |
+| Supremum Norm | a bank (columns, sup on the pediment) | wide, printed | "Bounded variation." |
+| Landau & Partners | a law firm (the scales) | wide, printed | "Singular at v." |
+| Fourth-Power Quadrature | an energy drink (a can, a bolt, ⁴) | tall rectangle, neon | "Fourth power. No crash." |
+| Saturated Lattices | bakeries (a lattice pie; ベーカリー) | tall rectangle, printed | |
+| ZETA COLA | cola (a can, zeros rising; ゼータ・コーラ) | tall rectangle, printed | "Taste the Zeros!" |
+
+And three warning signs, hazard style: ZERO-FREE LINE AHEAD (tall), INERT PRIME — DO NOT ADJOIN (square), CONTRADICTION AHEAD (a tall rectangle, ⊥ in the triangle). The tower now wears any of fourteen tall faces; the two-lane billboard has a build for every one of its 32 faces (its lift by turns), and three come down. The atlas is 1024 by 3968 (`npm run mem` at load: 2D canvases 52 MB of 64, graphics memory and programs unchanged, the sign texture uploaded when a sign is first drawn).
+
 Footbridges and sign gantries stand aside only where a billboard stands, not for every tiny thing (`Variant.ownTop`, `ownTopOf`; `src/render/clearance.ts`). On Classic the huge ladder still draws all three as before. `node scripts/solid-frames.cjs --only ladder-returns` (with `--ids`) rides up to one of each.
 
 The collapsed scaffolding and the fallen gantry stay among the two-lane pieces (wreckage, not machinery). The **spider tank** of the war machines (and the colossi) went too (Ed, 2026-12-09: "spider things don't read well, please remove them"), and among the colossi the drill rig crawler; the launch crawler and radar crawler stay. Drawing only: the rules' kinds, boxes, lanes and places are unchanged.

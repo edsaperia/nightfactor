@@ -36,4 +36,14 @@ describe('the signs’ atlas', () => {
     expect(wide.lanes).toBe(2);
     expect(tower.builds).toBe(TALL_FACES.length);
   });
+
+  it('carries every brand Ed approved, and the three warnings (2026-12-12)', () => {
+    const names = [TALL_FACES, SQUARE_FACES, WIDE_FACES, RECT_FACES].flat().map((f) => f.name).join(' | ');
+    for (const brand of ['ZETA COLA', 'Quadratic Twists', 'Theta Lift', 'von Mangoldt', 'Mellin Transform', 'Rubinstein', 'Quadratic Large Sieve', 'Dyadic Blocks',
+      'Fourth-Power Quadrature', 'Möbius Inversion', 'Euler Product', 'Bessel Period', 'Hermitian Norm', 'Real Abelian Field', 'Off-Line Zero', 'Holomorphic',
+      'Supremum Norm', 'Saturated Lattices', 'Landau & Partners', 'ZERO-FREE LINE AHEAD', 'INERT PRIME — DO NOT ADJOIN', 'CONTRADICTION AHEAD']) expect(names).toContain(brand);
+    // The two-lane billboard has a build for every two-lane face.
+    const wide = CATALOGUE.find((v) => v.id === 'billboard-wide')!;
+    expect(wide.builds).toBeGreaterThanOrEqual(SQUARE_FACES.length + WIDE_FACES.length + RECT_FACES.length);
+  });
 });

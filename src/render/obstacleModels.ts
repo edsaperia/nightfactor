@@ -28,20 +28,20 @@ export const SLOTS: Slot[] = ['paint', 'metal', 'glow', 'accent', 'sign', 'decal
 export const TAG_CHOICES = 8;
 /**
  * The signs' atlas (one texture, obstacles.ts `makeSignTexture`, painted by billboards.ts `paintSignAtlas`), in bands
- * down it: SIGN_TALL tall faces (SIGN_TALL_W by SIGN_TALL_H pixels) along the top; then SIGN_SQUARE square faces
+ * down it: SIGN_TALL tall faces (SIGN_TALL_W by SIGN_TALL_H pixels, eight to a row) along the top; then SIGN_SQUARE square faces
  * (SIGN_SQUARE_PX across, four to a row); then SIGN_WIDE wide ones (twice as wide as tall, two to a row); then
  * SIGN_RECT tall rectangles (half as tall again as wide, four to a row). Tall face 0 is the tower's 黎曼复仇.
  */
 export type SignShape = 'tall' | 'square' | 'wide' | 'rect';
-export const SIGN_TALL = 8;
+export const SIGN_TALL = 14;
 export const SIGN_TALL_W = 128;
 export const SIGN_TALL_H = 576;
-export const SIGN_SQUARE = 8;
+export const SIGN_SQUARE = 16;
 export const SIGN_SQUARE_PX = 256;
-export const SIGN_WIDE = 4;
-export const SIGN_RECT = 4;
-export const SIGN_ATLAS_W = SIGN_TALL * SIGN_TALL_W;
-const SQUARE_Y = SIGN_TALL_H;
+export const SIGN_WIDE = 8;
+export const SIGN_RECT = 8;
+export const SIGN_ATLAS_W = 8 * SIGN_TALL_W;
+const SQUARE_Y = Math.ceil(SIGN_TALL / 8) * SIGN_TALL_H;
 const WIDE_Y = SQUARE_Y + Math.ceil(SIGN_SQUARE / 4) * SIGN_SQUARE_PX;
 const RECT_Y = WIDE_Y + Math.ceil(SIGN_WIDE / 2) * SIGN_SQUARE_PX;
 export const SIGN_ATLAS_H = RECT_Y + Math.ceil(SIGN_RECT / 4) * SIGN_SQUARE_PX * 1.5;
@@ -51,7 +51,7 @@ export const SIGN_FACES: Record<SignShape, number> = { tall: SIGN_TALL, square: 
 export function signCell(face: number, shape: SignShape): [number, number, number, number] {
   const P = SIGN_SQUARE_PX;
   const f = face % SIGN_FACES[shape];
-  if (shape === 'tall') return [f * SIGN_TALL_W, 0, SIGN_TALL_W, SIGN_TALL_H];
+  if (shape === 'tall') return [(f % 8) * SIGN_TALL_W, Math.floor(f / 8) * SIGN_TALL_H, SIGN_TALL_W, SIGN_TALL_H];
   if (shape === 'square') return [(f % 4) * P, SQUARE_Y + Math.floor(f / 4) * P, P, P];
   if (shape === 'wide') return [(f % 2) * P * 2, WIDE_Y + Math.floor(f / 2) * P, P * 2, P];
   return [(f % 4) * P, RECT_Y + Math.floor(f / 4) * P * 1.5, P, P * 1.5];
