@@ -1323,6 +1323,11 @@ function planRoad(s: SimState, t: Tuning): void {
       s.nextForkD = Math.max(s.nextForkD, s.dist + t.spawnAhead + 301);
     } else if (calm !== null) {
       s.nextForkD = Math.max(s.nextForkD, calm + 301); // (its first d - 300 must clear the calm stretch)
+    } else if (t.hyperspace && t.hyperspaceArches && !inHyperspace(s, d) && nearHyperspace(s, d - 300, d + t.connectorMax + 300)) {
+      // (with arches too, no city fork near the strip: one planned there is flat, as the strip's are, and in the city its
+      // branch not taken and its merges lay on your road's own level, crossing it; Ed, 2026-12-12, "I see roads crossing
+      // over/z-fighting with the main road". It waits until the strip is well behind, as without arches.)
+      s.nextForkD = Math.max(s.nextForkD, s.dist + t.spawnAhead + 301);
     } else if (road.right - road.left + 1 >= 4) {
       // With arches, never an arch as wide as the last one scored until another width is scored (Ed, 2026-12-12): the
       // split falls where its wider half is some other width, wherever it can (the one random number either way).
