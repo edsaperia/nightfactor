@@ -323,7 +323,7 @@ export const PLANT_DEFAULTS: PlantKnobs = {
   maxLevels: 6,
   minLevels: 4,
   maxHeight: 127,
-  minHeight: 33,
+  minHeight: 31,
 };
 
 export interface Plant {
@@ -378,9 +378,9 @@ export interface TreeRanges {
   film: [number, number];
 }
 
-/** Ed's ranges on the test page, 2026-12-12 ("Okay done!"). */
+/** Ed's ranges on the test page, 2026-12-12 ("Okay done!"); the size then scaled by 0.6 in hyperspace itself (his trial there). */
 export const TREE_RANGES: TreeRanges = {
-  size: [2.75, 3],
+  size: [1.65, 1.8],
   spread: [0.61, 0.86],
   reach: [1.65, 1.9],
   shrink: [0.67, 0.81],
