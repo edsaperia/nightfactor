@@ -22,7 +22,7 @@ import { joinDebug, JOIN_KINDS, type JoinKind } from './render/curveAway';
 import { SKIES } from './render/skyLook';
 import { cinematic, smashWeight, type RigSettings } from './render/director';
 import { headlightLook, withoutHeadlights } from './render/headlights';
-import { belowHyperspace, createState, forceCrossing, handOverOf, handOverState, MIXED_ROW_PRIMES, mixedRowPrimes, placeFootMech, placeGiant, placeConeColumn, placeMarket0, placeMixedRow, placeRamp, placeStaged, placeTraffic, placeWall, targetSpeed, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
+import { belowHyperspace, createState, forceCrossing, handOverOf, handOverState, MIXED_ROW_PRIMES, mixedRowPrimes, placeFootMech, placeGiant, placeMechArch, placeConeColumn, placeMarket0, placeMixedRow, placeRamp, placeStaged, placeTraffic, placeWall, targetSpeed, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { prevPrime, primeAbove, primeIndex } from './sim/primes';
 import { holdRoad, Tutorial } from './tutorial';
@@ -219,7 +219,7 @@ if (params.has('longwreck')) {
 if (params.has('arch')) tuning.titanArches = params.get('arch') === 'often' ? 1 : Number(params.get('arch')) || 0;
 // ?mecharch=often (with ?trio=often): every three-lane titan a mech over three lanes, an arch with its middle open
 // (tuning.mechArches, rules 22; no titan arches); ?mecharch=0 none, or a share.
-if (params.has('mecharch')) {
+if (params.has('mecharch') && params.get('mecharch') !== 'near') {
   const often = params.get('mecharch') === 'often';
   tuning.mechArches = often ? 1 : Number(params.get('mecharch')) || 0;
   if (often) tuning.titanArches = 0;
@@ -325,6 +325,11 @@ if (params.get('bodies') === '0') look.riderBodies = false;
     const n = Math.max(3, Math.min(5, road.right - road.left + 1, Number(params.get('giantlanes')) || 5)) as 3 | 4 | 5;
     const left = Math.max(road.left, Math.min(road.right - n + 1, Math.round(state.lead) - Math.floor(n / 2)));
     placeGiant(state, n, left, state.dist + 300, Math.max(0, Math.min(8, Number(params.get('gait') ?? 7))));
+  }
+  // ?mecharch=near: a three-lane mech (tuning.mechArches) 300 m ahead, its open middle in the lead bike's lane.
+  if (params.get('mecharch') === 'near') {
+    const road = roadAt(state, state.dist + 300);
+    placeMechArch(state, Math.max(road.left, Math.min(road.right - 2, Math.round(state.lead) - 1)), state.dist + 300);
   }
   for (const kind of ['stomp', 'lift'] as const) {
     if (params.get(kind) !== 'near') continue;

@@ -4683,6 +4683,19 @@ export function placeGiant(s: SimState, n: 3 | 4 | 5, left: number, d: number, g
   });
 }
 
+/** A three-lane mech (tuning.mechArches), for review (?mecharch=near): its feet in lanes `left` and `left + 2`, the middle open, at `d`. */
+export function placeMechArch(s: SimState, left: number, d: number, level = 167): void {
+  const [lo, hi] = titanFlanks(level);
+  const ids = [s.nextId++, s.nextId++, s.nextId++];
+  const lanes = [left, left + 1, left + 2];
+  for (const [i, lv] of [[0, lo], [2, hi]] as const) {
+    s.obstacles.push({
+      id: ids[i], kind: 'titan', row: s.rows, lane: lanes[i], d, level: lv, size: sizeForLevel(lv), passed: false, v: 0, targetV: 0, targetLane: lanes[i],
+      signal: 0, think: 0, trio: ids, trioLanes: lanes, arch: true, mech: true,
+    });
+  }
+}
+
 /**
  * Walking mechs (tuning.mechWalk; Ed, 2026-12-10): a two-lane mech piece of heavy industry or the titans (a foot moving
  * or not), by hash, walks toward the bikes or away from them. Its lanes and its foot's outcome are as decided; what has
