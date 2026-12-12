@@ -1430,7 +1430,8 @@ float lightLevel(float b) {
         continue;
       }
       if (!this.present.has(b.id)) b.v.group.position.z = -(b.d - dist);
-      if (b.age - b.cuts[b.cuts.length - 1].born < RIM_PAINTED) this.paintHoles(b);
+      // (a piece with no hole cut yet has no rim to paint: "reading 'born'" of none stopped the game)
+      if (b.cuts.length && b.age - b.cuts[b.cuts.length - 1].born < RIM_PAINTED) this.paintHoles(b);
     }
     for (let i = this.burnt.length - 1; i >= 0; i--) {
       const b = this.burnt[i];
