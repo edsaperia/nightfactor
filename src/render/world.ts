@@ -407,7 +407,7 @@ function ySlope(x: number): number {
   return 2 * Y_SLOPE * u * u * (3 - 2 * u);
 }
 /** how far apart the two halves are x metres past the split (ySlope added up) */
-function yPart(x: number): number {
+export function yPart(x: number): number {
   const u = Math.max(0, Math.min(1, x / Y_TURN));
   return 2 * Y_SLOPE * (Y_TURN * (u * u * u - (u * u * u * u) / 2) + Math.max(0, x - Y_TURN));
 }
@@ -1359,12 +1359,19 @@ export class World {
   } | null = null;
 
   /** Work out, for this frame, how the branches of the fork in view bend away. */
-  private planAway(view: { road: readonly RoadSegment[]; aux: readonly AuxRoad[] }, now: number): void {
+  private planAway(view: { road: readonly RoadSegment[]; aux: readonly AuxRoad[] }, now: number, dist = -Infinity): void {
     const dt = this.lastAwayUpdate < 0 ? 0 : Math.min(0.1, Math.max(0, now - this.lastAwayUpdate));
     this.lastAwayUpdate = now;
     this.roadNow = view.road;
     let split: AuxRoad | undefined;
     for (const a of view.aux) if (a.kind === 'split' && (!split || a.d > split.d)) split = a;
+    // (in quickSplits a split just taken stays the one in view until its other half is out of sight, though the next is
+    // already planned: the splits come close together there, and the half not taken would vanish at once)
+    if (this.quickSplits) {
+      for (const a of view.aux) {
+        if (a.kind === 'split' && a.d <= dist && dist < a.d + AWAY_END - AWAY_START && this.quickSplits.some((x) => a.d >= x.from && a.d < x.to)) split = a;
+      }
+    }
     if (!split) {
       this.awayGlide = null;
       this.leaving = null;
@@ -1560,6 +1567,10 @@ export class World {
    * how fast it grows there (metres a metre). The drawing shares it equally: each half turns away from the line they
    * came along and keeps its new heading, a true Y (view.ts splitBend; Ed, 2026-12-11).
    */
+  /** where the split in view is (its d), or null */
+  get splitD(): number | null {
+    return this.leaving ? this.leaving.d : null;
+  }
   splitApart(D: number): number {
     const L = this.leaving;
     if (!L || this.awayStart !== 0 || D <= L.d) return 0;
@@ -1642,7 +1653,7 @@ export class World {
     // An open drawbridge: the road is cut away over its bascule, and no lamp stands there (the leaves carry their own lights).
     const cut = river ? drawbridgeCut(river) : null;
     const onCut = (D: number, margin: number) => !!cut && D > cut.from - margin && D < cut.to + margin;
-    this.planAway(view, now);
+    this.planAway(view, now, dist);
     const leaving = this.leaving;
     // The road you are on, changing width where it forks and merges, and climbing or dropping on ramps.
     // Just after a fork there is no barrier between your branch and the other. A road coming in to merge

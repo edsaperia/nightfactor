@@ -124,8 +124,11 @@ const SIDE_DROP = 0.12;
 const SWEEP_TIGHT = 2.5;
 /** the furthest past a fork its branch not taken is looked for before it counts as out of sight (metres) */
 const BRANCH_GONE_MOST = 600;
-/** lanes of floor past the corridor's outer lanes either side, on one floor (HyperspaceScene.floor) */
-const FLOOR_MARGIN = 3;
+/**
+ * lanes of floor past the corridor's outer lanes either side, on one floor (HyperspaceScene.floor): wide, since after a
+ * split the floor comes round under the bikes' half only gradually, and the road ahead runs off across it meanwhile
+ */
+const FLOOR_MARGIN = 26;
 const JOIN_FADE = 160;
 const JOIN_SLIDE = 180;
 /** metres further out than its own width a merging road starts from */
@@ -784,6 +787,7 @@ varying float vEdge;
 varying float vLaneS;
 varying float vAhead;
 varying float vSigma;
+uniform float uFieldMirror;
 varying float vField;
 varying float vLanes;
 varying float vAlpha;
@@ -829,7 +833,10 @@ void main() {
     // the base"; the skirt carries the pole's colour down into the ribbon's instead, skirtTint)
   }
   float row = uRowNow + vAhead * uRowsPerM;
-  vec2 uv = vec2(((clamp(vField, 0.0, 1.0) - (${SIGMA_LO.toFixed(1)})) / ${(SIGMA_HI - SIGMA_LO).toFixed(1)} * ${COLS - 1}.0 + 0.5) / ${COLS}.0, (row + 0.5) / ${ROWS}.0);
+  // (on one floor the colour carries on past the corridor's edges, turned back on itself each time, so the floor's wide
+  // margins are coloured too and nowhere is there a seam: uFieldMirror)
+  float fieldIn = uFieldMirror > 0.5 ? 1.0 - abs(1.0 - mod(vField, 2.0)) : clamp(vField, 0.0, 1.0);
+  vec2 uv = vec2(((fieldIn - (${SIGMA_LO.toFixed(1)})) / ${(SIGMA_HI - SIGMA_LO).toFixed(1)} * ${COLS - 1}.0 + 0.5) / ${COLS}.0, (row + 0.5) / ${ROWS}.0);
   vec2 w = texture2D(uZeta, uv).rg * 2.0 - 1.0;
   float lw = min(length(w), 0.995);
   float m = lw / (1.0 - lw);
@@ -1856,7 +1863,7 @@ export class Hyperspace {
         uGram: { value: new Array(MAX_MARKS).fill(0) },
         uCritLine: { value: 1 }, uTime: { value: 0 }, uCell: { value: 4 }, uDist: { value: 0 },
         uDots: { value: 0 },
-        uEdgeK: { value: 1 }, uEdgeAlong: { value: 0 }, uStudLen: { value: EDGE_STUD_LEN }, uFlat: { value: 0 },
+        uEdgeK: { value: 1 }, uEdgeAlong: { value: 0 }, uStudLen: { value: EDGE_STUD_LEN }, uFlat: { value: 0 }, uFieldMirror: { value: 0 },
       },
     });
     this.outerMat = new THREE.ShaderMaterial({
@@ -2206,6 +2213,7 @@ export class Hyperspace {
     u.uStudLen.value = Math.min(EDGE_STUD_SPACING * 0.5, EDGE_STUD_LEN + (Math.max(0, p.speed) / 60) * 0.8);
     // the ribbons: the road you are on, and the branches of a fork
     for (const r of [this.main, ...this.branches, ...this.joins]) r.field_ = p.field ?? null;
+    u.uFieldMirror.value = p.floor && p.field ? 1 : 0;
     this.sides = [];
     const floor = p.floor ? p.field ?? null : null;
     let anyMain = false;
@@ -2545,7 +2553,9 @@ export class Hyperspace {
     const fb = fl ? p.floorBendAt?.(d) ?? 0 : 0;
     const l = fl ? p.floorToX!(fl[0]) + fb : p.laneToX(e.left - 0.5);
     const r = fl ? p.floorToX!(fl[1]) + fb : p.laneToX(e.right + 0.5);
-    const sigma = Math.min(1, Math.max(0, (x - l) / Math.max(1e-3, r - l)));
+    // (past the floor's field the colour turns back on itself, as the floor's does: uFieldMirror)
+    const raw = (x - l) / Math.max(1e-3, r - l);
+    const sigma = fl ? 1 - Math.abs(1 - (((raw % 2) + 2) % 2)) : Math.min(1, Math.max(0, raw));
     const k = Math.floor((this.tAt(d) - T0) / DT);
     const base = (((k - this.rowBase) % ROWS) + ROWS) % ROWS * COLS * 4 + Math.round(colAt(sigma)) * 4;
     const wr = this.texData[base] / 127.5 - 1, wi = this.texData[base + 1] / 127.5 - 1;

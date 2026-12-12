@@ -54,7 +54,7 @@ import { SkyDome } from './sky';
 import { HEADLIGHT_WHITE, Headlights } from './headlights';
 import { eraAhead, eraOf, ERAS, isEnergy, nextEra, type Era } from './bikeLadder';
 import { figureGlitter, figureTilt } from './lightFigure';
-import { joinDrift } from './world';
+import { joinDrift, yPart } from './world';
 import { PathTrail, type TrailPoint } from './convoy';
 import { MAX_TIMES, TIMES_HEIGHT, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
 import { CameraDirector, cinematic } from './director';
@@ -849,8 +849,8 @@ const MARKET_BULB = new THREE.Color(2.0, 1.2, 0.5);
 
 /** how fast laneShift eases out, per second (a moved corridor is all but settled in three seconds) */
 const LANE_SHIFT_RATE = 1.5;
-/** how fast the floor swings round under the half of a split the bikes took, per second */
-const SPLIT_COMMIT_RATE = 1.6;
+/** the furthest past a split the floor takes to come round under the half the bikes took (metres) */
+const SPLIT_ROUND_MOST = 2000;
 
 /** The lane edges the strip's floor and its colour lie across with arches: the corridor's (which the rules move round the road) and as many lanes either side as archMaxLanes needs. */
 function stripField(state: SimState, t: Tuning): [number, number] {
@@ -1819,9 +1819,24 @@ export class View {
    * is taken and the floor has swung round under their half, eased: SPLIT_COMMIT_RATE).
    */
   private splitCommit = 1;
-  /** the floor alone, d metres along: how far it stands off the strip's swing (splitBend), which follows the bikes' half */
-  private floorBend = (d: number): number =>
-    this.t.hyperspaceArches && this.splitCommit < 1 ? (1 - this.splitCommit) * 0.5 * this.world.splitApart(d) : 0;
+  /** the split still ahead (its d, and which way its other half goes, -1 or 1), and the last one taken (and where the floor has come round by) */
+  private splitAhead: { d: number; sign: number } | null = null;
+  private splitTaken: { d: number; sign: number; until: number } | null = null;
+  /**
+   * The floor alone, d metres along: how far it stands off the strip's swing (splitBend), which follows the bikes' half.
+   * Ahead of a split the floor runs straight on between the two halves; once one is taken it comes round under that half
+   * gradually, as the bikes ride on, and is there as they cross the next arch (Ed, 2026-12-12: "make it happen gradually,
+   * finishing when the next arch is crossed"; it took about a second).
+   */
+  private floorBend = (d: number): number => {
+    if (!this.t.hyperspaceArches) return 0;
+    let x = this.splitAhead && this.world.splitD === this.splitAhead.d ? 0.5 * this.world.splitApart(d) : 0;
+    const k = this.splitTaken;
+    // (about the bikes: the floor is always under them, and it is its heading that comes round, so until it has, the
+    // bikes ride across it at a slant)
+    if (k && this.splitCommit < 1) x += (1 - this.splitCommit) * 0.5 * k.sign * (yPart(Math.max(0, d - k.d)) - yPart(Math.max(0, this.bendDist - k.d)));
+    return x;
+  };
   /** where a lane of the corridor itself lies (the strip's floor, the city's frame): laneToX less the shift still easing out */
   private corridorToX = (lane: number): number => (lane - this.roadCentre) * this.lane;
 
@@ -3503,7 +3518,27 @@ export class View {
     }
     this.world.quickSplits = this.t.hyperspaceArches ? state.hyperspace : null;
     this.bendDist = dist;
-    this.splitCommit = state.fork ? 0 : Math.min(1, this.splitCommit + (1 - this.splitCommit) * (1 - Math.exp(-Math.max(0, dt) * SPLIT_COMMIT_RATE)) + 1e-4);
+    // the split ahead, and the one last taken: how far the floor has come round under its half
+    if (this.t.hyperspaceArches) {
+      const f = state.fork;
+      if (f) {
+        // (which way its other half goes, once it is the split in view: World.splitD)
+        const sign = this.world.splitD === f.d ? Math.sign(this.world.splitApart(f.d + 400)) : 0;
+        this.splitAhead = { d: f.d, sign: sign || (this.splitAhead?.d === f.d ? this.splitAhead.sign : 0) };
+      } else if (this.splitAhead) {
+        // (taken as the bikes reached it; one called off, the strip ending first, leaves nothing)
+        if (dist >= this.splitAhead.d - 2 && this.splitAhead.sign) this.splitTaken = { ...this.splitAhead, until: 0 };
+        this.splitAhead = null;
+      }
+      const k = this.splitTaken;
+      if (k) {
+        // (round by the next arch: the split ahead's, or where the rules will stand the next; never more than SPLIT_ROUND_MOST on)
+        k.until = Math.min(k.d + SPLIT_ROUND_MOST, Math.max(k.d + 200, (f ? f.d : state.nextForkD) - this.t.archBefore));
+        const u = Math.max(0, Math.min(1, (dist - k.d) / (k.until - k.d)));
+        this.splitCommit = u * u * (3 - 2 * u);
+        if (u >= 1) this.splitTaken = null;
+      } else this.splitCommit = 1;
+    }
     this.rowsNow = state.obstacles;
     const roads = roadView(state);
     this.sideRoads = roads.aux;
