@@ -118,6 +118,7 @@ Every decision Ed has made about the game, grouped by topic. Each carries who de
 
 ## Hyperspace
 
+- **A brief chromatic aberration on your riders as they reform** (Ed, 2026-12-12: "When you switch numbers in hyperspace, there should be a brief chromatic aberration effect on your riders as they reform"): when the number changes in hyperspace, the figures of light split into red, green and blue fringes for about a third of a second, on your riders only ([HYPERSPACE](HYPERSPACE.md#the-riders-are-figures-of-light)).
 Ed's name for it (Ed, 2026-12-07, questions 449 to 456; mock-ups in draft PR #111). Settings in `tuning.hyperspace`, drawing in `src/render/hyperspace.ts`. Anything placed before the start stays as it is.
 
 - **Two phases, mountains and starfield** (Ed, 2026-12-12, through the coordinator, of the arches work's backdrop): "Hyperspace has two phases; the mountains phase (slow end) and the starfield phase (fast end), where the dirichlet spirals appear ... I am naming the phases 'mountains' and 'starfield'." Between them the backdrop crossfades with speed, `hyperspaceSpeedEntry` to `hyperspaceSpeedFinal` ([HYPERSPACE](HYPERSPACE.md#two-phases-mountains-and-starfield)). Names only, no change of behaviour.
