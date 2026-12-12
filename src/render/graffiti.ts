@@ -328,7 +328,7 @@ function sparkle(g: CanvasRenderingContext2D, x: number, y: number, s: number): 
 /** A hand tag: a quick script, leaning and bouncing, outlined, dripping, with a flourish. */
 function paintTag(g: CanvasRenderingContext2D, r: Rng, word: string, x0: number, y0: number, w: number, h: number): void {
   const cjk = isCJK(word);
-  const size = fitSize(g, word, 'tag', w * 0.84, h * (cjk ? 0.62 : 0.95), cjk ? 0.02 : -0.04);
+  const size = fitSize(g, word, 'tag', w * 0.92, h * (cjk ? 0.74 : 1.05), cjk ? 0.02 : -0.04);
   g.font = fontFor(word, 'tag', size);
   g.textAlign = 'center';
   g.textBaseline = 'middle';
@@ -413,7 +413,7 @@ function paintTag(g: CanvasRenderingContext2D, r: Rng, word: string, x0: number,
 function paintThrow(g: CanvasRenderingContext2D, r: Rng, word: string, x0: number, y0: number, w: number, h: number, kind: PieceKind = 'throw'): void {
   const cjk = isCJK(word);
   const big = kind === 'symbol';
-  const size = fitSize(g, word, kind, w * (big ? 0.62 : 0.74), h * (big ? 0.78 : cjk ? 0.58 : 0.62), -0.12);
+  const size = fitSize(g, word, kind, w * (big ? 0.7 : 0.84), h * (big ? 0.84 : cjk ? 0.66 : 0.7), -0.12);
   g.font = fontFor(word, kind, size);
   g.textAlign = 'center';
   g.textBaseline = 'middle';
@@ -479,7 +479,7 @@ function paintThrow(g: CanvasRenderingContext2D, r: Rng, word: string, x0: numbe
 /** A stencil: block letters sprayed through a cut-out, the cut's bridges through them, overspray round them, a frame now and then. */
 function paintStencil(g: CanvasRenderingContext2D, r: Rng, word: string, x0: number, y0: number, w: number, h: number): void {
   const cjk = isCJK(word);
-  const size = fitSize(g, word, 'stencil', w * 0.8, h * (cjk ? 0.55 : 0.6), 0.04);
+  const size = fitSize(g, word, 'stencil', w * 0.9, h * (cjk ? 0.66 : 0.72), 0.04);
   // Drawn into a mask first, so the overspray can follow the letters' edges.
   const m = document.createElement('canvas');
   m.width = w;
