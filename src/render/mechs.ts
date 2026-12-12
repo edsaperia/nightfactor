@@ -385,11 +385,9 @@ function lowerBody(f: Frame, hipY: number, legThick: number, skirt: (y: number) 
   };
   if (sideways) k.frame([0, 0, 0], [0, Math.PI / 2, 0], 1, legs);
   else legs();
-  // What it stands among, by its dice (none where a foot of it moves: that lane is open while the foot is up).
-  if (!f.foot) {
-    if (wide) for (const side of [-1, 1]) standAmong(f, side * wide, 0.2 * s, 0.6);
-    else standAmong(f, 0, 0.2 * s, sideways ? 0.6 : 0.35);
-  }
+  // (Nothing stood among any more: Ed, 2026-12-12, in the workshop, "many models still have blocks that I think were
+  // originally added to fill space for a test that has been removed; these make a lot of the models indistinct". The
+  // legs and feet close the lane on their own.)
 }
 
 /**
@@ -1317,10 +1315,9 @@ export function scoutMech(k: Kit, H: number, b: number, rng: Rng, cx = 0, toward
         k.box('glow', LX.reflect, [x + side * Math.min(0.29 * s, 0.3), heel[1], heel[2]], [0.01, 0.12 * s, 0.5 * s]);
       }, side > 0 ? 0.5 : 0));
     }
-    // The hip block; and what it stands among, by its dice (Ed, 2026-12-10, the redesign pass: supply crates, a rubble
-    // heap, a crushed car, a barricade, a fallen lamppost, or nothing: its feet set apart close the lane).
+    // The hip block. Nothing stood among (Ed, 2026-12-12, in the workshop: "remove the concrete block at the feet"):
+    // its feet set apart close the lane.
     part(f, outer(f, 'mechPelvis'), [0, hipY + 0.4 * s, 0], null, () => block(k, C.gunmetal, [0, hipY + 0.1 * s, 0], [2.0 * s, 0.9 * s, 1.6 * s], 0.25));
-    standAmong(f, 0, 0.2 * s, 0.3);
     const waist: V3 = [0, hipY + 0.5 * s, 0];
     // A live one can fight a neighbour (duels.ts) as the heavy mechs do: it turns about its waist, faces up its own
     // front, is hit in its pod, and shoots from its twin gun.
@@ -1687,8 +1684,8 @@ export function fortressMech(k: Kit, H: number, n: 3 | 4 | 5, gait: number, b: n
 
 /**
  * A felled mech of a design, lying face down along the road across `lanes` (2 or 3), long dead: its head up the road,
- * its legs splayed toward you, its back torn open on a reactor that still burns, the rubble it ploughed up heaped
- * along its flanks so every lane it blocks is solid at ride height. All of it inside its lanes. `box` is the titans'.
+ * its legs splayed toward you, its back torn open on a reactor that still burns, lying on the road itself (no platform
+ * of rubble: Ed, 2026-12-12). All of it inside its lanes. `box` is the titans'.
  */
 export function felledMech(k: Kit, box: { L: number; W: number; H: number }, lanes: 2 | 3, cx: number, hw: number, b: number, rng: Rng, design: MechDesign): MachineBuilt {
   const paint = pick(rng, PAINTS[design]);
@@ -1711,19 +1708,14 @@ export function felledMech(k: Kit, box: { L: number; W: number; H: number }, lan
     k.frame(waist, [0, b === 1 ? 0.3 : -0.2, 0], 1, () => upper(f, PRESETS[design]));
   });
   k.tint = 0;
-  // The rubble along both flanks and between its legs, scattered plates.
-  for (const side of [-1, 1]) {
-    k.side('paint', C.concrete, [[-hl * 0.4, 0], [-hl * 0.2, 0.8], [hl * 0.6, 0.7], [hl * 0.95, 0]], hw * 0.3, X(side * 0.82));
-    for (let i = 0; i < 3; i++) k.box('metal', pick(k.seeds, [C.rust, C.gunmetal, FADED.rustBrown]), [X(side * range(k.seeds, 0.6, 0.75)), 0.6, -hl * 0.6 + i * hl * 0.55], [hw * 0.12, 0.6, hw * 0.4], [range(k.seeds, -0.5, 0.5), range(k.seeds, 0, 3), 0]);
-  }
-  k.side('paint', C.concrete, [[-hl * 0.1, 0], [hl * 0.1, 0.7], [hl * 0.8, 0.6], [hl * 0.98, 0]], hw * 1.2, cx);
+  // (No platform of rubble under it nor heaped along its flanks: Ed, 2026-12-12, in the workshop, "why on a platform?",
+  // "remove platform". It lies on the road; its body and splayed legs close its lanes.)
   // Its back torn open on a reactor that still glows and burns; cables spilling to the tarmac.
   const back = 1.6 * s + 2.4 * s;
   lamp(k, LX.ember, [cx, back, -2.4 * s], [hw * 0.4, 0.05, 2.0 * s], k.failing());
   fire(k, [X(-0.1), back, -2.4 * s], 1.4);
   if (lanes === 3 || b === 2) fire(k, [X(0.3), back - 0.5 * s, -0.5 * s], 1.0);
   for (let i = 0; i < 5; i++) k.cable([X(range(k.seeds, -0.3, 0.3)), back, -s * range(k.seeds, 1, 4)], [X(range(k.seeds, -0.9, 0.9)), 0.05, -s * range(k.seeds, 0, 5)], 0.2, 0.06, pick(k.seeds, [0x0e0e10, 0x3a1a10, 0x1a2a3a]));
-  k.box('glow', LX.reflect, [cx, 0.3, hl * 0.98], [hw * 1.4, 0.07, 0.01]);
   k.tag([X(0.75), 0.6, -hl * 0.2], 2.6, 0.9, 'x', Math.floor(range(k.seeds, 0, 8)));
   k.trim = 1;
   return { top: back + 1.0 * s, debris: paint, light: LX.ember.clone(), lightPower: 60 };
