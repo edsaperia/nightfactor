@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { PALETTES } from '../src/render/palettes';
 import { chroma, deltaEHex, hueGap } from '../src/render/colorMath';
-import { BRIGHT_PAINTS, brightFinish, CAR_PAINTS } from '../src/render/obstacleKit';
+import { BRIGHT_PAINTS, BRIGHT_SHARE, brightFinish, CAR_PAINTS, POLICE, POLICE_DARK, TAXI } from '../src/render/obstacleKit';
 import { clearOfHazard, HAZARD_CLEAR, hazardDistance, LIVERY_COLOURS, LIVERY_STYLES, packCamo, packLivery, unpackCamo, unpackLivery } from '../src/render/camo';
 import { CATALOGUE, RUNNING_CARS, variantModel } from '../src/render/obstacleCatalogue';
 import type { SizeClass } from '../src/sim/sizeClasses';
@@ -80,7 +80,7 @@ describe('bright vehicles (question 605)', () => {
     expect(vivid.length).toBeGreaterThanOrEqual(BRIGHT_PAINTS.length - 6);
   });
 
-  it('about half are bright, a third of those in a livery, whose colours stand clear of the paint', () => {
+  it('four in five are bright (Ed: "20% vehicles dark, the rest colourful"), a third of those in a livery, whose colours stand clear of the paint', () => {
     let bright = 0;
     let livery = 0;
     const N = 30;
@@ -88,6 +88,7 @@ describe('bright vehicles (question 605)', () => {
       const f = brightFinish([(i + 0.5) / N, (j + 0.5) / N, (k + 0.5) / 8]);
       if (!f) continue;
       bright++;
+      expect(f.finish.style).not.toBe('own');
       if (f.finish.style !== 'gloss') {
         livery++;
         expect(f.finish.a).not.toBe(f.finish.b);
@@ -95,7 +96,8 @@ describe('bright vehicles (question 605)', () => {
         expect(BRIGHT_PAINTS[f.finish.paint]).toBe(f.paint);
       }
     }
-    expect(bright / (N * N * 8)).toBeCloseTo(0.5, 2);
+    expect(BRIGHT_SHARE).toBe(0.8);
+    expect(bright / (N * N * 8)).toBeCloseTo(0.8, 2);
     expect(livery / bright).toBeCloseTo(1 / 3, 1);
   });
 
@@ -109,23 +111,32 @@ describe('bright vehicles (question 605)', () => {
     expect(unpackCamo(packCamo('hazard', 3, 1, 2)).pattern).toBe('hazard');
   });
 
-  it('comes from the vehicle\'s own dice: about half the cars, vans and lorries, the same each time', () => {
+  it('comes from the vehicle\'s own dice: most of the cars, vans and lorries, the same each time', () => {
     for (const id of ['car', 'van', 'running-car', 'box-truck', 'bus']) {
       const v = [...CATALOGUE, ...RUNNING_CARS].find((x) => x.id === id)!;
       let n = 0;
       const M = 40;
       for (let variation = 0; variation < M; variation++) if (liveries(v, 0, variation).codes.size) n++;
-      expect(n / M, id).toBeGreaterThan(0.25);
-      expect(n / M, id).toBeLessThan(0.75);
+      expect(n / M, id).toBeGreaterThan(0.6);
+      expect(n / M, id).toBeLessThan(0.95);
       expect([...liveries(v, 0, 5).codes]).toEqual([...liveries(v, 0, 5).codes]);
     }
   });
 
-  it('never on a burnt-out car, a taxi or a police cruiser', () => {
-    for (const id of ['burnt-car', 'taxi', 'police']) {
+  it('never on a burnt-out car; a taxi in its own gloss yellow, a police cruiser in its own gloss white (Ed: "bright yellow and black", "white and blue")', () => {
+    const burnt = CATALOGUE.find((x) => x.id === 'burnt-car')!;
+    for (let b = 0; b < burnt.builds; b++) for (const variation of [0, 1, 2, 3, 77]) expect(liveries(burnt, b, variation).codes.size, `burnt ${b} ${variation}`).toBe(0);
+    for (const [id, paint] of [['taxi', TAXI], ['police', POLICE]] as const) {
       const v = CATALOGUE.find((x) => x.id === id)!;
-      for (let b = 0; b < v.builds; b++) for (const variation of [0, 1, 2, 3, 77]) expect(liveries(v, b, variation).codes.size, `${id} ${b} ${variation}`).toBe(0);
+      for (const variation of [0, 1, 2, 3, 77]) {
+        const codes = [...liveries(v, 0, variation).codes].map((c) => unpackLivery(c)!);
+        expect(codes.length, `${id} ${variation}`).toBe(1);
+        expect(codes[0].style).toBe('own');
+        expect(BRIGHT_PAINTS[codes[0].paint]).toBe(paint);
+      }
     }
+    // The taxi's yellow, the police white and blue: clear of every palette's hazard colour, so never swapped.
+    for (const [name, p] of Object.entries(PALETTES)) for (const c of [TAXI, POLICE, POLICE_DARK]) expect(near(c, p.hazard), `${hex(c)} under ${name}`).toBeNull();
   });
 
   it('lays its livery on the vehicle\'s own coordinates, across its width and up its height, however it is turned, with little tint', () => {

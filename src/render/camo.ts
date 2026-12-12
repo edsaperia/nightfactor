@@ -97,9 +97,11 @@ export function unpackCamo(code: number): { pattern: CamoPattern; set: number; s
 /**
  * The styles: plain gloss; twin stripes over the top, nose to tail; one broad stripe; two-tone (the upper body in the
  * second colour); a flash along each side at the belt; a delivery firm's (the lower body in one colour, a band in the
- * other); racing (twin stripes and a side band). Original, no real firm's or team's.
+ * other); racing (twin stripes and a side band). Original, no real firm's or team's. And `own`: plain gloss in a colour
+ * that is the vehicle's own (a taxi's yellow, a police car's white: Ed, 2026-12-12), never swapped, since it is clear of
+ * every palette's hazard colour by the full measure (test/brightVehicles.test.ts).
  */
-export const LIVERY_STYLES = ['gloss', 'twin stripes', 'broad stripe', 'two-tone', 'side flash', 'delivery', 'racing'] as const;
+export const LIVERY_STYLES = ['gloss', 'twin stripes', 'broad stripe', 'two-tone', 'side flash', 'delivery', 'racing', 'own'] as const;
 export type LiveryStyle = (typeof LIVERY_STYLES)[number];
 /** The stripes' and second colours: white, black, signal yellow, tangerine, cobalt, deep red, gold, navy (clear of every palette's hazard colour). */
 export const LIVERY_COLOURS: readonly number[] = [0xecebe6, 0x111114, 0xf2c414, 0xff8f1f, 0x1d4cc4, 0x6e1424, 0xc89a1a, 0x1a2a6c];
@@ -441,7 +443,7 @@ export const CAMO_GLSL = {
   vec3 lB = livColour(mod(floor(vCamoK.y / 64.0), 8.0));
   // Its paint clear of the live palette's hazard colour: near it, another bright paint, the finish's shading kept.
   float lP = floor(vCamoK.y / 512.0);
-  float lQ = livClear(lP, uHazardColor);
+  float lQ = lSt > 6.5 ? lP : livClear(lP, uHazardColor);
   if (lQ != lP) {
     vec3 lw = vec3(0.2126, 0.7152, 0.0722);
     vec3 lOld = brightColour(lP);

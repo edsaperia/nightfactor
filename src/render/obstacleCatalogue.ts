@@ -150,7 +150,8 @@ function carSpec(box: Box, body: Body, rng: Rng, over: Partial<CarSpec> = {}): C
 
 /** The light a thing without fire gives off: a neutral warm white, so its paint reads true. */
 const NEUTRAL = new THREE.Color(1.0, 0.84, 0.66);
-const lightOf = (s: CarSpec): THREE.Color => (s.damage?.burnt ? new THREE.Color(1, 0.42, 0.06) : s.livery === 'police' ? new THREE.Color(0.9, 0.5, 0.9) : NEUTRAL.clone());
+// (A police car's light a cool blue-white, so its white reads as white; Ed, 2026-12-12: "white and blue police colours".)
+const lightOf = (s: CarSpec): THREE.Color => (s.damage?.burnt ? new THREE.Color(1, 0.42, 0.06) : s.livery === 'police' ? new THREE.Color(0.62, 0.72, 1.0) : NEUTRAL.clone());
 
 // --- The big machines (tuning.bigMachines; models in bigMachines.ts) ---------------------
 
@@ -1564,7 +1565,7 @@ export const CATALOGUE: Variant[] = [
       k.tint = 0.6;
       const top = skewed(k, s, b ? 'backward' : 'forward', skew, box);
       k.tint = 0;
-      return { top, debris: POLICE, light: new THREE.Color(0.9, 0.3, 0.9), lightPower: 26 };
+      return { top, debris: POLICE, light: new THREE.Color(0.55, 0.66, 1.0), lightPower: 26 };
     },
   },
   {
