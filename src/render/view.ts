@@ -3707,9 +3707,11 @@ export class View {
           const xa = this.laneToX(pl.x);
           if (xa >= this.laneToX(a.left - 0.5) + shift && xa <= this.laneToX(a.right + 0.5) + shift) return null;
         }
-        // (on the ribbon, with its lanes, as its poles are; beside it, on the floor it stands on, which is not eased across
-        // when a split taken moves the corridor (laneShift): so it never slides)
-        return pl.poles ? this.laneToX(pl.x) : this.corridorToX(pl.x) + this.floorBend(pl.d);
+        // (with the road's lanes, as the poles are, on the ribbon and beside it alike: when a split taken moves the corridor
+        // the road, the bikes and the camera are eased across the floor together (laneShift), and a tree fixed to the floor
+        // slid across the screen with it; Ed, 2026-12-12, "I still see trees move, I think mostly after taking the smaller
+        // side lane")
+        return this.laneToX(pl.x);
       },
     }, dt);
     // (the transition: below tuning.starfieldAt the mountains alone, from it the Dirichlet dots, eased over a couple of
