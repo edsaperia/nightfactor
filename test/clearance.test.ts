@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { classTop, clearOver, modelTop, tallSpans } from '../src/render/clearance';
 import { drawnTop, numberReach } from '../src/render/numberPlace';
-import { CATALOGUE, catalogueModel, variantModel } from '../src/render/obstacleCatalogue';
+import { CATALOGUE, catalogueModel, pickVariant, variantModel } from '../src/render/obstacleCatalogue';
 import { colossusTier } from '../src/sim/sizeClasses';
 import { OBSTACLE_SCALE, type Obstacle, type ObstacleKind } from '../src/sim/sim';
 
@@ -36,8 +36,22 @@ describe('gantries and footbridges stand aside for tall things', () => {
     for (const cls of ['cone', 'tyres', 'barrel', 'wreck', 'skip', 'car', 'van', 'truck', 'heavy'] as const) {
       const guess = classTop(cls);
       for (const v of CATALOGUE.filter((x) => x.classes.includes(cls))) for (let b = 0; b < v.builds * (v.angles ?? 1); b++) {
-        expect(drawnTop(variantModel(v, b, cls, 1)), `${cls} ${v.id} build ${b}`).toBeLessThanOrEqual(guess + 1e-3);
+        // (a kind standing far over its class, the old ladder's billboard among the tiny things, carries its own top)
+        expect(drawnTop(variantModel(v, b, cls, 1)), `${cls} ${v.id} build ${b}`).toBeLessThanOrEqual((v.ownTop ?? guess) + 1e-3);
       }
+    }
+  });
+
+  it('counts the tall billboard among the tiny things where one is worn, and not for every cone (Ed, 2026-12-12, question 609)', () => {
+    for (const [kind, level] of [['cone', 2], ['tyres', 3], ['barrel', 5]] as const) {
+      const worn = (id: number) => pickVariant(level, id, 1, kind)?.variant.id;
+      const tall = [...Array(400).keys()].find((id) => worn(id) === 'billboard')!;
+      const low = [...Array(400).keys()].find((id) => worn(id) !== 'billboard')!;
+      expect(tall, kind).toBeDefined();
+      const at = (id: number) => ({ ...thing(kind, level), id });
+      expect(drawnTop(catalogueModel(level, tall, 1, kind))).toBeLessThanOrEqual(modelTop(at(tall)) + 1e-3);
+      expect(modelTop(at(tall))).toBeGreaterThan(11);
+      expect(modelTop(at(low))).toBeLessThan(3);
     }
   });
 
