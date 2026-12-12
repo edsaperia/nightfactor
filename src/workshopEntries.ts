@@ -328,19 +328,18 @@ export function workshopEntries(built: (v: Variant, b: number, cls: SizeClass) =
     });
   }
   out.push({
-    key: 'scenery:crystal-tree', group: 'Hyperspace scenery (not in play yet)', name: 'crystal tree', id: 'crystal-tree', builds: CRYSTAL_LEVELS.length, subject: { type: 'crystal' },
+    key: 'scenery:crystal-tree', group: 'Hyperspace scenery', name: 'crystal tree', id: 'crystal-tree', builds: CRYSTAL_LEVELS.length, subject: { type: 'crystal' },
     buildName: (b) => `${CRYSTAL_LEVELS[b]} levels, growing over and over`,
     facts: (b) => ({
-      note: 'Not in the game yet: built first here and on the test page (/crystals.html) to judge the growth and the glass (Ed, 2026-12-12, question 617); it goes into hyperspace later.',
-      view: true,
+      note: 'In hyperspace, beside the road: built first here and on the test page (/crystals.html) to judge the growth and the glass, then set in place in hyperspace (Ed, 2026-12-12, question 617).',
       rows: [
         ['What', 'A fractal tree of dichroic glass that grows out of the ground as the bikes come towards it, its roots spreading under the surface (docs/LOOK.md, Crystal trees).'],
         ['Levels', `${CRYSTAL_LEVELS[b]}: ${CRYSTAL_LEVELS[b] === 6 ? 'planted when the bikes take 9 s or more to reach it' : 'planted when the bikes are faster'}; none are planted towards the starfield.`],
         ['Dice', 'Each roll is another seed: another tree, its shape, size and colours picked from the ranges.'],
       ],
-      switches: [],
+      switches: [['?crystals', 'the trees\' panel in play (with &arches=1&autopilot&hyperspace=near&score=10000000019; trees grow only with arches)'], ['?crystals=0', 'no trees']],
     }),
-    status: 'view',
+    status: 'play',
   });
   return out;
 }

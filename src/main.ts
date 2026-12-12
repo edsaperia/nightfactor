@@ -400,9 +400,10 @@ if (params.has('duel')) look.duels = params.get('duel') === 'often' ? 1 : Math.m
 if (params.has('obstaclemotion')) look.obstacleMotion = Number(params.get('obstaclemotion')) || 0;
 if (params.has('leanmodel')) look.laneLeanModel = Number(params.get('leanmodel')) || 0;
 if (params.has('zeta')) look.zetaRange = Number(params.get('zeta')) || 0;
-// ?crystals: the crystal trees in hyperspace on trial, with a panel of their own to place and scale them (src/render/grove.ts;
-// Ed, 2026-12-12). With &arches=1&hyperspace=near&score=30 it starts just short of hyperspace with the arches.
-if (params.has('crystals')) look.crystals = true;
+// ?crystals: the crystal trees' panel, to place, scale and colour them in play (src/render/grove.ts; Ed, 2026-12-12); ?crystals=0
+// no trees. With &autopilot&hyperspace=near&score=10000000019 it starts just short of hyperspace, nothing hitting the bikes.
+const grovePanel = params.has('crystals') && params.get('crystals') !== '0';
+if (params.get('crystals') === '0') look.crystals = false;
 // ?autopilot: nothing harms the bikes, every obstacle smashed (tuning.noHits), for looking at the trees without steering.
 if (params.has('autopilot')) tuning.noHits = params.get('autopilot') !== '0';
 if (tuning.noHits) recorder.spoil('autopilot');
@@ -536,7 +537,7 @@ function setUpSplitFork(s: SimState, up: boolean): void {
 // Unlit materials' switches that change nothing drawn are evened out before anything is drawn (src/render/programShare.ts).
 installProgramShare();
 const view = new View(canvas, tuning, state);
-if (look.crystals) void openGrovePanel();
+if (look.crystals && grovePanel) void openGrovePanel();
 watchCompiles(view.renderer.getContext(), () => {
   const names = new Map<WebGLProgram, string>();
   for (const p of (view.renderer.info.programs ?? []) as unknown as { program: WebGLProgram; name: string; type: string }[]) names.set(p.program, `${p.type}${p.name ? ` ${p.name}` : ''}`);

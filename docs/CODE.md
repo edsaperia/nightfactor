@@ -198,9 +198,12 @@ src/workshop.ts, workshop/index.html  The workshop at /workshop (Ed, question 60
 src/workshopEntries.ts  The workshop's list of models and how and where each appears, derived from the catalogue, the tuning, the stages'
                tables and the default obstacle mix (no DOM, no drawing; tested in test/workshop.test.ts).
 src/render/crystalTree.ts  The crystal trees' shape, growth plan, planting (from how long the bikes take to reach a tree) and Ed's ranges
-               (`TREE_RANGES`, `pickTree`): plain numbers, tested in test/crystals.test.ts ([HYPERSPACE](HYPERSPACE.md#crystal-trees-hyperspace-scenery-not-in-play-yet)).
+               (`TREE_RANGES`, `pickTree`): plain numbers, tested in test/crystals.test.ts ([HYPERSPACE](HYPERSPACE.md#crystal-trees)).
 src/render/crystals.ts  The crystal trees drawn: the one dichroic-glass material (growth in its vertex shader), a tree's mesh and its roots.
-               Not used by the game yet: the test page and the workshop.
+               Used by the test page, the workshop and hyperspace (grove.ts).
+src/render/grove.ts  The crystal trees in hyperspace: planted beside the road (and any split's or merge's lanes) once the bikes are on
+               the strip past its start, in road space so the bend and the twist carry them; groveKnobs and groveGlass, the
+               ?crystals panel's knobs (main.ts openGrovePanel).
 src/crystals/, crystals.html  The crystal trees' test page (/crystals.html): Ride and One tree, the knobs (a least and a most for each
                per-tree knob), Copy settings. Not used by the game.
 src/rhythm/, rhythm.html  The rhythm test page (see [Hyperspace as a rhythm game: the test page](HYPERSPACE.md#hyperspace-as-a-rhythm-game-the-test-page)): chart.ts its rules (pure,

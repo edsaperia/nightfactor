@@ -76,8 +76,8 @@ import { shareBloomBlurs, shareUnder } from './programShare';
 import { begin as loadBegin, count as loadCount, end as loadEnd } from '../loadProfile';
 
 export const look = {
-  /** the crystal trees in hyperspace, on trial (?crystals; Ed, 2026-12-12; src/render/grove.ts) */
-  crystals: false,
+  /** the crystal trees in hyperspace (Ed, 2026-12-12: "great - ship it"; ?crystals=0 off; src/render/grove.ts) */
+  crystals: true,
   /** the nearest riders in the sculpted bodies, as rigid pieces (Ed, 2026-12-08, question 487; ?bodies=0 off; src/render/gameBodies.ts) */
   riderBodies: true,
   bloomStrength: 0.42,
@@ -3659,8 +3659,10 @@ export class View {
     }
     updateBend(this.t.hyperspacePuzzle ? this.bendAlong : dist, look.bend * (this.t.hyperspacePuzzle ? 1 - (1 - look.puzzleShape.bend) * this.hyperspace.here : 1));
     this.drawStrip(state, roads, dist, dt);
+    // (only with arches, where the strip is one flat floor to stand them on: without, the ribbon twists and rolls with
+    // nothing beside it, and a tree would hang in space)
     this.grove?.update({
-      dist, speed: state.speed, here: this.hyperspace.here,
+      dist, speed: state.speed, here: this.t.hyperspaceArches ? this.hyperspace.here : 0,
       onStrip: state.hyperspace.some((x) => dist >= x.from && dist < x.to),
       // (beside the road and any split's or merge's lanes there, never on them: Ed, 2026-12-12, "we will want to avoid
       // putting trees on merge and split lanes", "The trees can be by the side of a road, just not on top of it")
