@@ -192,7 +192,7 @@ void main() {
 const FRAG = /* glsl */ `
 uniform vec3 uColorBase;
 uniform float uPhase, uWave, uTime, uR, uRise, uSunk;
-uniform vec3 uFull, uSome;
+uniform vec3 uFull, uSome, uHazard;
 varying float vFill;
 varying vec2 vQ;
 varying float vS, vFlare, vFade, vLast, vLine, vDepth, vFar, vSides, vTurn, vScale, vThin;
@@ -223,13 +223,18 @@ void main() {
   bool archRow = vSides < -1.5;
   float aL = 0.0;
   float aR = 0.0;
+  // (and, plus 4, the whole arch glowing in the hazard colour while the bikes are too many to fit it: Ed, 2026-12-12)
+  float aWide = 0.0;
   if (archRow) {
     uColor = uColorBase;
     float f = vFill - 3.0;
+    aWide = step(3.5, f);
+    f -= 4.0 * aWide;
     aR = step(1.5, f);
     aL = step(0.5, f - 2.0 * aR);
+    if (aWide > 0.5) uColor = uHazard;
   }
-  float sideLit = archRow ? (vQ.x < 0.0 ? aL : aR) : 0.0;
+  float sideLit = archRow && aWide < 0.5 ? (vQ.x < 0.0 ? aL : aR) : 0.0;
   // (the puzzle field's unfilled rows a bright white, past the bloom's threshold like the riders and the poles: Ed,
   // 2026-12-09, "the white ones should also be a bright white, like the other white things"; they were the hot colour
   // part way to white, under RING_CAP)
@@ -251,7 +256,7 @@ void main() {
   float wave = pulse(vS) * (1.0 - burst) * (1.0 - uSunk);
   // the ring's line, and a soft halo round it (wider as a pulse goes through it, and in a burst)
   float d = abs(r - 1.0);
-  float w = vLine * (1.0 + 0.6 * last + 0.8 * wave + (uSunk > 0.5 ? 3.0 : 2.0) * burst) * (1.0 + 1.3 * sideLit);
+  float w = vLine * (1.0 + 0.6 * last + 0.8 * wave + (uSunk > 0.5 ? 3.0 : 2.0) * burst) * (1.0 + 1.3 * sideLit + 0.8 * aWide);
   float line = exp(-d * d / (w * w)) * vThin;
   // (the halo kept within its quad: far off, where the line is widened to stay a pixel and more, a halo as wide grew
   // past the quad's edges and was cut off square, its corners showing; Ed, 2026-12-09)
@@ -289,9 +294,11 @@ void main() {
     sh = 0.55 + 0.45 * sin(ang * 13.0 + uTime * 7.0) * sin(ang * 5.0 - uTime * 3.1);
     lit *= mix(0.6, 1.0, sh);
   }
-  lit += 1.6 * sideLit;
+  lit += 1.6 * sideLit + 1.3 * aWide;
   vec3 col = uColor * (line * 1.8 + halo) * lit * edgeQ;
-  col = mix(col, vec3(1.0) * lit * line, clamp(0.45 * wave * near + 0.6 * vFlare + 0.25 * sh * near + 0.55 * sideLit, 0.0, 0.9));
+  // (the white part cut round as the rest is, edgeQ: a lit arch far off, its line widened, was cut square at its quad,
+  // its glow showing corners; Ed, 2026-12-12)
+  col = mix(col, vec3(1.0) * lit * line * edgeQ, clamp(0.45 * wave * near + 0.6 * vFlare + 0.25 * sh * near + 0.55 * sideLit, 0.0, 0.9));
   if (archRow) {
     float up = vQ.y / max(length(vQ), 0.001);
     col *= 1.0 - smoothstep(0.55, 0.97, up) * (1.0 - 0.6 * burst);
@@ -307,7 +314,7 @@ void main() {
   // bloom's threshold), so a hazard is never lost behind a ring row; a pulse close by goes a little over it, still under
   // a pole's beam, and only the flare as the bikes go through a ring, by the bikes, goes far above it.
   if (white) col *= ${WHITE_BOOST.toFixed(1)};
-  float cap = mix(mix(white ? ${WHITE_CAP.toFixed(2)} : sideLit > 0.5 ? ${ARCH_LIT_CAP.toFixed(2)} : ${RING_CAP.toFixed(2)}, 1.3, wave * near), archRow ? ${ARCH_LIT_CAP.toFixed(2)} : 3.0, clamp(vFlare, 0.0, 1.0));
+  float cap = mix(mix(white ? ${WHITE_CAP.toFixed(2)} : sideLit > 0.5 || aWide > 0.5 ? ${ARCH_LIT_CAP.toFixed(2)} : ${RING_CAP.toFixed(2)}, 1.3, wave * near), archRow ? ${ARCH_LIT_CAP.toFixed(2)} : 3.0, clamp(vFlare, 0.0, 1.0));
   float peak = max(col.r, max(col.g, col.b));
   if (peak > cap) col *= cap / peak;
   gl_FragColor = vec4(col, 1.0);
@@ -389,6 +396,7 @@ export class RingRows {
         uColorBase: { value: new THREE.Color() },
         uFull: { value: new THREE.Color(PUZZLE_BLUE) },
         uSome: { value: new THREE.Color(PUZZLE_RED) },
+        uHazard: { value: new THREE.Color(PUZZLE_RED) },
         uPhase: { value: 0 },
         uWave: { value: RUNUP_RIPPLE_GAP * 4 },
         uTime: { value: 0 },
@@ -447,6 +455,7 @@ export class RingRows {
     this.time += dt;
     const u = this.mat.uniforms;
     u.uColorBase.value.copy(this.sunk && this.gateColor ? this.gateColor : live.ramp.color);
+    u.uHazard.value.copy(live.hazard.color);
     u.uTime.value = this.time;
     u.uPixel.value = pixel;
     u.uR.value = RING_RADIUS * this.laneWidth;
@@ -481,14 +490,14 @@ export class RingRows {
         const hi = r.lane + (r.span ?? 1) - 1;
         const L = bikeLanes.some((l) => Math.abs(l - r.lane) < 0.5) && !bikeLanes.some((l) => l < r.lane - 0.5);
         const R = bikeLanes.some((l) => Math.abs(l - hi) < 0.5) && !bikeLanes.some((l) => l > hi + 0.5);
-        return 3 + (L ? 1 : 0) + (R ? 2 : 0);
+        // (plus 4 while the bikes are too many to fit it, however they stand: it glows in the hazard colour)
+        return 3 + (L ? 1 : 0) + (R ? 2 : 0) + (bikeLanes.length > (r.span ?? 1) ? 4 : 0);
       };
       const fillState = r.arch ? archFill() : !r.span || r.span < 2 || filled === 0 ? 0 : exact ? 2 : 1;
       // through it with only some lanes filled: it flashes red, as a paid one does blue (the rules' +1 bursts it: burst())
       // (and white when none, so every circle bursts as you go past: Ed, 2026-12-09, "White circles should also burst as you go past")
       if (r.span && !r.arch && fillState !== 2 && r.d <= dist && r.d > this.lastDist) this.burst(laneToX(rowMid(r)), r.id, -1, ringScale(r.span), fillState);
-      // (an arch not filled exactly: a faint flash as it goes by, its sides as they were)
-      if (r.arch && !exact && r.d <= dist && r.d > this.lastDist) this.burst(laneToX(rowMid(r)), r.id, -2, ringScale(r.span), fillState, 0.35);
+      // (an arch bursts only when it pays, filled exactly: the rules' +1 bursts it, burst(); Ed, 2026-12-12)
       const x = laneToX(rowMid(r));
       const sides = sidesOf(r);
       const g = ringScale(r.span) * (this.sunk ? STANDING : 1);

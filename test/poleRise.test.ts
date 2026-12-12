@@ -69,15 +69,17 @@ function drive(speed: number, seconds: number, seed = 1) {
 }
 
 describe('poles growing from flat', () => {
-  it('grow fast at first and settle gently, never going back, whole at the end', () => {
+  it('grow eased at both ends, never going back, whole at the end', () => {
     const r: PoleRise = { start: 2, dur: 1.5, k: 3 };
     expect(riseAt(r, 1.9)).toBe(0);
     expect(riseAt(r, 2)).toBe(0);
     expect(riseAt(r, 3.5)).toBe(1);
     expect(riseAt(r, 9)).toBe(1);
-    // ease-out: half way through the time it is well over half grown, and the last part is slow
-    expect(riseAt(r, 2.75)).toBeGreaterThan(0.8);
-    expect(riseAt(r, 3.5) - riseAt(r, 3.35)).toBeLessThan(0.01);
+    // eased at both ends (Ed, 2026-12-12): about half grown half way through the time, and slow at its start and its end
+    expect(riseAt(r, 2.75)).toBeGreaterThan(0.35);
+    expect(riseAt(r, 2.75)).toBeLessThan(0.65);
+    expect(riseAt(r, 2.15)).toBeLessThan(0.06);
+    expect(riseAt(r, 3.5) - riseAt(r, 3.35)).toBeLessThan(0.04);
     let prev = 0;
     for (let t = 1.9; t < 3.6; t += 0.01) {
       const g = riseAt(r, t);

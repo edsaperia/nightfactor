@@ -298,15 +298,15 @@ export const POLE_SEAR = 0.6;
  * over a longer period. Vary the easing and appearance distance so they don't look mechanical. Don't have more than one
  * appear simultaneously"; then "They should be flat and then stretch up rather than rigid and rise up"; drawing only,
  * where poles stand and the rules unchanged): each pole starts flat on the surface, its skirt flat too, and stretches up
- * from its base (its height scaled from nothing to whole) as its skirt swells, fast at first and settling gently
- * (1 − (1 − u)^k). Each pole's own (from its id): how long it takes (RISE_DUR, times look.poleRise), the ease's k
+ * from its base (its height scaled from nothing to whole) as its skirt swells, eased at both ends (riseAt; it was fast
+ * at first and settling gently until 2026-12-12). Each pole's own (from its id): how long it takes (RISE_DUR, times look.poleRise), the ease's k
  * (RISE_K) and how far nearer than where it was placed it starts (up to RISE_DELAY metres). No two start together: each
  * takes the soonest start at least RISE_STAGGER seconds from every other pole's; the poles not yet started are planned
  * again together whenever new ones come, the one with the least time to spare first (planRises). Fully grown by RISE_DONE_BY metres
  * ahead (the nearest the rules ever place a pole): a pole placed too near for its whole growth grows quicker, never in
  * under RISE_MIN seconds.
  */
-export const RISE_DUR: readonly [number, number] = [1.0, 1.9];
+export const RISE_DUR: readonly [number, number] = [1.8, 3.0];
 export const RISE_K: readonly [number, number] = [2, 4.5];
 export const RISE_DELAY = 160;
 export const RISE_STAGGER = 0.12;
@@ -372,11 +372,16 @@ export function planRises(
   }
   return out;
 }
-/** how far grown a pole is at time t (0 flat to 1 whole): fast at first, settling gently, never going back */
+/**
+ * How far grown a pole is at time t (0 flat to 1 whole), never going back: eased at both ends (Ed, 2026-12-12: "Poles
+ * should grow more slowly, eased at both ends"; it was fast at first and settling), each pole's own ease (its k) leaning
+ * it a little earlier or later.
+ */
 export function riseAt(r: PoleRise, t: number): number {
   if (r.dur <= 0) return t >= r.start ? 1 : 0;
   const u = Math.max(0, Math.min(1, (t - r.start) / r.dur));
-  return 1 - Math.pow(1 - u, r.k);
+  const e = u * u * (3 - 2 * u);
+  return Math.pow(e, 0.8 + (0.5 * (r.k - RISE_K[0])) / (RISE_K[1] - RISE_K[0]));
 }
 /**
  * Riding over the swells at speed (Ed, 2026-12-08: "to smooth out going over bumps in the ribbon at high speed, the bikes
