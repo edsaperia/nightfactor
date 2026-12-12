@@ -1563,15 +1563,31 @@ class Ribbon {
   }
 
   /** row i: from xL to xR (metres) at height y, `lanes` lanes, seen `alpha` (0 for none) */
-  set(i: number, xL: number, xR: number, y: number, z: number, lanes: number, alpha: number, edge = 0): void {
+  /**
+   * `dense`: metres across (from, to) where most of the row's points are gathered (three quarters of them), the rest
+   * spread over what is left either side. The one floor is very wide, and spread evenly its points were 2.6 m and more
+   * apart: too few to follow a pole's skirt, so the floor stood in flat facets over the lane dots round each pole and
+   * hid them in patches (Ed, 2026-12-12: "something that covers the lane dots so they can't be seen for patches").
+   */
+  set(i: number, xL: number, xR: number, y: number, z: number, lanes: number, alpha: number, edge = 0, dense: readonly [number, number] | null = null): void {
     const k = Ribbon.ACROSS;
     const w = Math.max(0.5, xR - xL);
     // MARGIN road widths beyond each rail, where the surface carries on and fades out (it was a road's width, and 3 m first)
     const margin = w * MARGIN;
     // on an even number of lanes σ slides half a lane (eased with the lane count as an edge lane tapers in or out)
     const slide = (0.25 * (1 + Math.cos(Math.PI * lanes))) / Math.max(1, lanes);
+    const x0 = xL - margin, x1 = xL + w + margin;
+    const dLo = dense ? Math.max(x0 + 0.01, Math.min(dense[0], x1 - 0.02)) : 0;
+    const dHi = dense ? Math.max(dLo + 0.01, Math.min(dense[1], x1 - 0.01)) : 0;
+    const nMid = Math.floor(k * 0.75), nSide = (k - nMid) >> 1;
     for (let j = 0; j < k; j++) {
-      const f = j / (k - 1);
+      let f = j / (k - 1);
+      if (dense) {
+        const x = j < nSide ? x0 + ((dLo - x0) * j) / nSide
+          : j < nSide + nMid ? dLo + ((dHi - dLo) * (j - nSide)) / (nMid - 1)
+          : dHi + ((x1 - dHi) * (j - nSide - nMid + 1)) / (k - nSide - nMid);
+        f = (x - x0) / (x1 - x0);
+      }
       const v = i * k + j;
       this.pos.setXYZ(v, xL - margin + (w + 2 * margin) * f, y, z);
       const fr = (-margin + (w + 2 * margin) * f) / w;
@@ -2226,7 +2242,13 @@ export class Hyperspace {
       const e = floor ? { left: floor[0] + 0.5 - FLOOR_MARGIN, right: floor[1] - 0.5 + FLOOR_MARGIN } : edgesAt(p.road, d);
       const fx = floor && p.floorToX ? p.floorToX : p.laneToX;
       const fb = floor ? p.floorBendAt?.(d) ?? 0 : 0;
-      this.main.set(i, fx(e.left - 0.5) + fb, fx(e.right + 0.5) + fb, p.lift(d) - 0.02, -a, e.right - e.left + 1, alpha, e.left - 0.5);
+      // (its points gathered over your road and three lanes either side, where the poles' skirts are)
+      let dense: [number, number] | null = null;
+      if (floor) {
+        const r = edgesAt(p.road, d);
+        dense = [p.laneToX(r.left - 3.5), p.laneToX(r.right + 3.5)];
+      }
+      this.main.set(i, fx(e.left - 0.5) + fb, fx(e.right + 0.5) + fb, p.lift(d) - 0.02, -a, e.right - e.left + 1, alpha, e.left - 0.5, dense);
     }
     this.main.done(anyMain, edgeK > 0 && !p.flat);
     const splits = p.aux.filter((a) => a.kind === 'split' && a.d < dist + AHEAD_MAX && a.d > dist - 400).slice(0, this.branches.length);
