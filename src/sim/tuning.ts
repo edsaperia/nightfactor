@@ -632,18 +632,27 @@ export const tuning = {
   /**
    * With arches, the transition from the mountains to the starfield (Ed, 2026-12-12: "a more defined transition between
    * mountains and starfield, like we have in the city between synthwave and liquid ... The transition happens at a set
-   * number partway through hyperspace"): below this number the snake plants crystal trees, across the whole strip; from
-   * it on, poles; the mountains give way to the Dirichlet dots at it. A knob on the ?crystals panel for now (Ed's choice);
+   * number partway through hyperspace"): below it the snake's crystal trees change towards their slim, one-lane look,
+   * which they keep past it (Ed, 2026-12-12: "Actually we should just use trees past the transition instead of poles");
+   * the mountains give way to the Dirichlet dots at it. A knob on the ?crystals panel for now (Ed's choice);
    * the music reads it too.
    */
   starfieldAt: 1e13,
+  /** with arches, the snake plants crystal trees (Ed, 2026-12-12); off, the poles it stood before them (the arches' own tests) */
+  archTrees: true,
   /**
    * Below the transition, how far the snake swings beyond the road: its half-width as a multiple of the road's, at
    * hyperspace's entry and at the transition, eased between them on the number's scale (Ed: "They're scattered in a sine
    * wave pattern across the whole strip (including outside the lanes). At the start, hardly any of them fall within the
    * lanes. As you go faster, the pattern tightens and more fall in the lanes"). A tree in a lane is a pole to the rules.
    */
-  archTreeSwing: [40, 1] as [number, number],
+  archTreeSwing: [40, 6] as [number, number],
+  /**
+   * The trees' wave's frequency: turns across and back a second, at hyperspace's entry and at the transition, eased
+   * between on the number's scale (Ed, 2026-12-12: "The key parameter is the sine frequency - how often it crosses the
+   * ribbon"); past the transition, the transition's.
+   */
+  archTreeHz: [0.0875, 0.0875] as [number, number],
   /**
    * Below the transition the snake plants on the beat (Ed, 2026-12-12: "I think we should have trees spawn on the beat,
    * or every other beat. This still gives us control over where they land because we control the curve"): one every

@@ -1562,7 +1562,7 @@ async function openGrovePanel(): Promise<void> {
   try {
     Object.assign(groveKnobs, JSON.parse(localStorage.getItem(STORE) || '{}'));
     Object.assign(groveGlass, JSON.parse(localStorage.getItem(`${STORE}.glass`) || '{}'));
-    const r = JSON.parse(localStorage.getItem(`${STORE}.rules`) || '{}') as { starfieldAt?: number; archTreeSwing?: [number, number]; archTreeBeats?: number; archTreeBpm?: number; archTreeTrunk?: [number, number]; archTreeEdge?: number };
+    const r = JSON.parse(localStorage.getItem(`${STORE}.rules`) || '{}') as { starfieldAt?: number; archTreeSwing?: [number, number]; archTreeBeats?: number; archTreeBpm?: number; archTreeTrunk?: [number, number]; archTreeEdge?: number; archTreeHz?: [number, number] };
     if (r.starfieldAt || r.archTreeSwing) recorder.spoil('the transition moved');
     if (r.starfieldAt) tuning.starfieldAt = r.starfieldAt;
     if (r.archTreeSwing) [tuning.archTreeSwing[0], tuning.archTreeSwing[1]] = r.archTreeSwing;
@@ -1570,6 +1570,7 @@ async function openGrovePanel(): Promise<void> {
     if (r.archTreeBpm) tuning.archTreeBpm = r.archTreeBpm;
     if (r.archTreeTrunk) [tuning.archTreeTrunk[0], tuning.archTreeTrunk[1]] = r.archTreeTrunk;
     if (r.archTreeEdge) tuning.archTreeEdge = r.archTreeEdge;
+    if (r.archTreeHz) [tuning.archTreeHz[0], tuning.archTreeHz[1]] = r.archTreeHz;
   } catch {
     /* the defaults */
   }
@@ -1589,7 +1590,7 @@ async function openGrovePanel(): Promise<void> {
     try {
       localStorage.setItem(STORE, JSON.stringify(groveKnobs));
       localStorage.setItem(`${STORE}.glass`, JSON.stringify(groveGlass));
-      localStorage.setItem(`${STORE}.rules`, JSON.stringify({ starfieldAt: tuning.starfieldAt, archTreeSwing: tuning.archTreeSwing, archTreeBeats: tuning.archTreeBeats, archTreeBpm: tuning.archTreeBpm, archTreeTrunk: tuning.archTreeTrunk, archTreeEdge: tuning.archTreeEdge }));
+      localStorage.setItem(`${STORE}.rules`, JSON.stringify({ starfieldAt: tuning.starfieldAt, archTreeSwing: tuning.archTreeSwing, archTreeBeats: tuning.archTreeBeats, archTreeBpm: tuning.archTreeBpm, archTreeTrunk: tuning.archTreeTrunk, archTreeEdge: tuning.archTreeEdge, archTreeHz: tuning.archTreeHz }));
     } catch {
       /* fine */
     }
@@ -1611,8 +1612,10 @@ async function openGrovePanel(): Promise<void> {
   trans.add(sf, 'exponent', 10, 15.95, 0.05).name('at 10^ (now 10^13)').onChange((v: number) => {
     tuning.starfieldAt = 10 ** v;
   }).onFinishChange(rulesMoved('the transition moved'));
-  trans.add(tuning.archTreeSwing, '0', 1, 40, 0.1).name('wave width at entry (× road)').onFinishChange(rulesMoved('the trees\' wave changed'));
-  trans.add(tuning.archTreeSwing, '1', 0.3, 6, 0.05).name('wave width at transition (× road)').onFinishChange(rulesMoved('the trees\' wave changed'));
+  trans.add(tuning.archTreeSwing, '0', 1, 60, 0.1).name('wave width at entry (× road)').onFinishChange(rulesMoved('the trees\' wave changed'));
+  trans.add(tuning.archTreeSwing, '1', 0.3, 40, 0.05).name('wave width at transition (× road)').onFinishChange(rulesMoved('the trees\' wave changed'));
+  trans.add(tuning.archTreeHz, '0', 0.005, 1, 0.005).name('wave turns a second, at entry').onFinishChange(rulesMoved('the trees\' wave changed'));
+  trans.add(tuning.archTreeHz, '1', 0.005, 1, 0.005).name('wave turns a second, at transition').onFinishChange(rulesMoved('the trees\' wave changed'));
   trans.add(tuning.archTreeTrunk, '0', 1, 12, 0.1).name('trunk width: lanes at entry').onFinishChange(rulesMoved('the trees\' trunks changed'));
   trans.add(tuning.archTreeTrunk, '1', 0.5, 6, 0.1).name('trunk width: lanes at transition').onFinishChange(rulesMoved('the trees\' trunks changed'));
   trans.add(tuning, 'archTreeEdge', 1, 6, 1).name('trunks cover at most n outer lanes, at entry').onFinishChange(rulesMoved('the trees\' trunks changed'));
@@ -1728,6 +1731,7 @@ async function openGrovePanel(): Promise<void> {
       changed.archTreeBpm = tuning.archTreeBpm;
       changed.archTreeTrunk = [...tuning.archTreeTrunk];
       changed.archTreeEdge = tuning.archTreeEdge;
+      changed.archTreeHz = [...tuning.archTreeHz];
       const text = `Crystal trees in hyperspace: ${JSON.stringify(changed)}`;
       navigator.clipboard?.writeText(text).then(() => alertBox(text, true), () => alertBox(text, false));
       if (!navigator.clipboard) alertBox(text, false);

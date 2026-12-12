@@ -27,7 +27,7 @@ describe('the transition', () => {
     expect(towardsStarfield(Math.sqrt(tuning.hyperspaceEnter * tuning.starfieldAt), tuning)).toBeCloseTo(0.5, 5);
   });
 
-  it('plants trees mostly beside the road at the start, more in the lanes as the number climbs, poles from the transition', () => {
+  it('plants trees mostly beside the road at the start, more in the lanes as the number climbs, and trees past the transition', () => {
     const start = ride(10000000019);
     const near = ride(9000000000059);
     const past = ride(20000000000021);
@@ -35,9 +35,9 @@ describe('the transition', () => {
     const share = (r: { inLane: number; beside: number }) => r.inLane / (r.inLane + r.beside);
     expect(share(start)).toBeLessThan(0.15);
     expect(share(near)).toBeGreaterThan(share(start) * 3);
-    expect(start.poles + near.poles).toBe(0);
-    expect(past.poles).toBeGreaterThan(10);
-    expect(past.inLane + past.beside).toBe(0);
+    // (trees past the transition too, never poles: Ed, 2026-12-12)
+    expect(start.poles + near.poles + past.poles).toBe(0);
+    expect(past.inLane).toBeGreaterThan(5);
   });
 
   it('plants nothing without arches', () => {

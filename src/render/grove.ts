@@ -42,7 +42,7 @@ export const groveKnobs = {
   bushyFrom: 0.75,
   bushyTo: 0.2,
   thinFrom: 0.6,
-  thinTo: 0.62,
+  thinTo: 0.6,
   /** how much the branches turn up (1 straight up), the angle at a fork (radians), and how wide the branches grow */
   liftFrom: 0.15,
   liftTo: 0.95,

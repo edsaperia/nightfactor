@@ -3854,7 +3854,7 @@ function snakePoles(s: SimState, t: Tuning): void {
   for (let guard = 0; guard < 64; guard++) {
     if (k.d < s.dist + 60) k.d = s.dist + 60;
     // (below the transition, on the beat: the planting reached on a beat of the rules' clock, Ed, 2026-12-12)
-    const onBeat = s.score < t.starfieldAt && t.archTreeBeats > 0 && t.archTreeBpm > 0;
+    const onBeat = t.archTrees && t.archTreeBeats > 0 && t.archTreeBpm > 0;
     const beatGap = onBeat ? (t.archTreeBeats * 60) / t.archTreeBpm : 0;
     // (the next planting's beat is counted, not found again each time: the speed changing between frames tipped a
     // re-snapped beat onto the next, and the planting crept away ahead of the bikes)
@@ -3870,7 +3870,9 @@ function snakePoles(s: SimState, t: Tuning): void {
     const v = Math.max(s.speed, targetSpeed(s.score, t), 20);
     // (so many poles to each turn of the wave, evenly along it: Ed, 2026-12-12, "about 6 or 7 poles approx equally
     // placed on each cycle"; how fast the wave turns drifts, and the poles' rate with it)
-    const hz = between(t.archSnakeHz[0], t.archSnakeHz[1], d / t.archSnakeDrift[1] + k.wave0);
+    // (the trees' wave: Ed's frequency knob, eased from the entry's to the transition's: archTreeHz)
+    const way = towardsStarfield(s.score, t);
+    const hz = t.archTrees ? t.archTreeHz[0] + (t.archTreeHz[1] - t.archTreeHz[0]) * way : between(t.archSnakeHz[0], t.archSnakeHz[1], d / t.archSnakeDrift[1] + k.wave0);
     const rate = hz * between(t.archSnakePoles[0], t.archSnakePoles[1], d / t.archSnakeDrift[0] + k.rate0) * share;
     const x = s.hyperspace.find((y) => d >= y.from && d < y.to);
     if (x && d >= (x.quietTo ?? x.from) && !(x.calmFrom !== undefined && d >= x.calmFrom)) {
@@ -3880,7 +3882,8 @@ function snakePoles(s: SimState, t: Tuning): void {
       const roads = split ? [split.left.road, split.right.road] : [roadAt(s, d)];
       // (below the transition the snake plants crystal trees, swinging beyond the road and tightening as the number
       // climbs: Ed, 2026-12-12; tuning.starfieldAt, archTreeSwing)
-      const p = s.score < t.starfieldAt ? towardsStarfield(s.score, t) : -1;
+      // (trees past the transition too, in the transition's look: Ed, 2026-12-12, "just use trees past the transition")
+      const p = t.archTrees ? way : -1;
       roads.forEach((road, i) => {
         const mid = (road.left + road.right) / 2;
         const reach = p < 0 ? (road.right - road.left) / 2 : ((road.right - road.left) / 2 + 0.5) * (t.archTreeSwing[0] + (t.archTreeSwing[1] - t.archTreeSwing[0]) * p);
@@ -3892,6 +3895,7 @@ function snakePoles(s: SimState, t: Tuning): void {
           return;
         }
         if (p < 0) {
+          // (the poles before the trees: archTrees off)
           const lane = Math.max(road.left, Math.min(road.right, Math.round(x)));
           // (room for the whole formation on one side of it)
           const room = Math.max(lane - road.left, road.right - lane) >= s.factors.length;
