@@ -1343,9 +1343,14 @@ function planRoad(s: SimState, t: Tuning): void {
         const fewest = Math.max(2, t.minLanes - width);
         const most = Math.max(fewest, (wide ? wideMost : t.maxLanes) - width);
         let lanes = Math.max(1, Math.min(room, fewest + Math.floor(rand(s.rng) * (most - fewest + 1))));
-        // (with arches the merge is now and then the smallest there can be, so the strip's road is sometimes narrow, and
-        // its arches with it: Ed, 2026-12-12, "We should allow the road to become narrower sometimes")
-        if (arched && chance(s.rng, t.archNarrowShare)) lanes = fewest;
+        // With arches the merge always brings the road back to archMergeTo lanes, 7 to 9 (Ed, 2026-12-12: "we should set a
+        // minimum size for the merge so that the road width stays wide, I suggest that it's always 7-9 lanes after a
+        // merge, and we don't let 2 or 3 width arches appear"): a road that wide never splits with a wider half under 4.
+        if (arched) {
+          const least = Math.max(t.archMergeTo[0], width + 1);
+          const to = least + Math.floor(rand(s.rng) * (Math.max(least, t.archMergeTo[1]) - least + 1));
+          lanes = to - width;
+        }
         return { side, lanes };
       };
       s.forkGap = range(s.rng, t.forkMinGap, t.forkMaxGap);

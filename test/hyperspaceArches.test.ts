@@ -99,8 +99,6 @@ describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
     // and every split well inside a strip has its arch
     for (const f of fitted.forks) {
       if (!fitted.strips.some((x) => f.d - t.archBefore > x.from && f.d + 50 < x.to)) continue;
-      // (but for a road so narrow that every split of it makes the one width, 4 or 5 lanes, when that width was the last scored)
-      if (f.right - f.left + 1 <= 5) continue;
       expect(fitted.arches.some((a) => Math.abs(f.d - t.archBefore - a.d) < 1e-6), `an arch at the split at ${f.d.toFixed(0)}`).toBe(true);
     }
   });
@@ -170,7 +168,7 @@ describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
     const inStrip = fitted.forks.filter((f) => fitted.strips.some((x) => f.d > x.from && f.d < x.to));
     expect(inStrip.length).toBeGreaterThanOrEqual(4);
     for (const f of inStrip) {
-      for (const j of f.joins) expect(j.lanes).toBeGreaterThanOrEqual(2);
+      for (const j of f.joins) expect(j.lanes).toBeGreaterThanOrEqual(1);
       expect(f.joinD - f.d).toBeGreaterThanOrEqual(t.archMergeMin);
     }
     expect(new Set(inStrip.flatMap((f) => f.joins.map((j) => j.side))).size).toBe(2);
@@ -302,5 +300,23 @@ describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
     expect(turns).toBeGreaterThan(8);
     const lanes = poles.map((o) => o.lane);
     expect(Math.max(...lanes) - Math.min(...lanes)).toBeGreaterThanOrEqual(8);
+  });
+
+  it('is 7 to 9 lanes after every merge, so no arch is narrower than 4 lanes', () => {
+    let arches = 0;
+    for (const seed of [1, 2, 3, 4]) {
+      const r = ride(300, false, Infinity, seed);
+      for (const f of r.forks) {
+        if (!r.strips.some((x) => f.d - t.archBefore > x.from && f.d + 50 < x.to)) continue;
+        expect(f.right - f.left + 1, `seed ${seed}: the road at the split at ${f.d.toFixed(0)}`).toBeGreaterThanOrEqual(t.archMergeTo[0]);
+        expect(f.right - f.left + 1).toBeLessThanOrEqual(t.archMaxLanes);
+      }
+      for (const a of r.arches) {
+        arches++;
+        expect(a.span!, `seed ${seed}`).toBeGreaterThanOrEqual(4);
+        expect(a.span!).toBeLessThanOrEqual(t.archMaxLanes - 2);
+      }
+    }
+    expect(arches).toBeGreaterThan(40);
   });
 });
