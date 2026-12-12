@@ -67,6 +67,10 @@ const ARCH_BURST = 0.3;
 /** how much an arch flares as the bikes go through it (times a ring's), and the brightest its lit sides are drawn */
 const ARCH_FLARE = 0.12;
 const ARCH_LIT_CAP = 1.5;
+// (the flash of an arch's half as it lights: how much brighter, how far past the cap, and how long it takes to settle)
+const ARCH_FLASH = 3;
+const ARCH_FLASH_CAP = 1.6;
+const ARCH_FLASH_TIME = 0.22;
 /** polygons in a puzzle field row before its circle */
 const PUZZLE_POLYGONS = 7;
 const SUNK_BURST_AHEAD = 2;
@@ -228,9 +232,15 @@ void main() {
   // (and a side glows in the hazard colour, plus 4 its left and plus 8 its right, while the formation overlaps that edge:
   // bikes in the arch's lanes and bikes beyond that edge of it, across the split; Ed, 2026-12-12. Only that side.)
   float aWide = 0.0;
+  float aFlash = 0.0;
   if (archRow) {
     uColor = uColorBase;
-    float f = vFill - 3.0;
+    float code = floor(vFill + 0.005);
+    float f = code - 3.0;
+    // (the flash of a side just lit, in the hundredths: the left's in the units, the right's in the tens, each 0 to 9)
+    float fr = (vFill - code) * 100.0 + 0.5;
+    float qR = floor(fr / 10.0);
+    aFlash = (vQ.x < 0.0 ? floor(fr - 10.0 * qR) : qR) / 9.0;
     float hR = step(7.5, f);
     f -= 8.0 * hR;
     float hL = step(3.5, f);
@@ -241,6 +251,9 @@ void main() {
     if (aWide > 0.5) uColor = uHazard;
   }
   float sideLit = archRow && aWide < 0.5 ? (vQ.x < 0.0 ? aL : aR) : 0.0;
+  // (a half flashes brighter at the moment it lights, then settles: Ed, 2026-12-12, "When arch-halves light up, they
+  // should flash brighter")
+  float flash = aFlash * sideLit;
   // (the puzzle field's unfilled rows a bright white, past the bloom's threshold like the riders and the poles: Ed,
   // 2026-12-09, "the white ones should also be a bright white, like the other white things"; they were the hot colour
   // part way to white, under RING_CAP)
@@ -262,7 +275,7 @@ void main() {
   float wave = pulse(vS) * (1.0 - burst) * (1.0 - uSunk);
   // the ring's line, and a soft halo round it (wider as a pulse goes through it, and in a burst)
   float d = abs(r - 1.0);
-  float w = vLine * (1.0 + 0.6 * last + 0.8 * wave + (uSunk > 0.5 ? 3.0 : 2.0) * burst) * (1.0 + 1.3 * sideLit + 0.8 * aWide);
+  float w = vLine * (1.0 + 0.6 * last + 0.8 * wave + (uSunk > 0.5 ? 3.0 : 2.0) * burst) * (1.0 + 1.3 * sideLit + 0.8 * aWide + 0.9 * flash);
   float line = exp(-d * d / (w * w)) * vThin;
   // (the halo kept within its quad: far off, where the line is widened to stay a pixel and more, a halo as wide grew
   // past the quad's edges and was cut off square, its corners showing; Ed, 2026-12-09)
@@ -300,7 +313,7 @@ void main() {
     sh = 0.55 + 0.45 * sin(ang * 13.0 + uTime * 7.0) * sin(ang * 5.0 - uTime * 3.1);
     lit *= mix(0.6, 1.0, sh);
   }
-  lit += 1.6 * sideLit + 1.3 * aWide;
+  lit += 1.6 * sideLit + 1.3 * aWide + ${ARCH_FLASH.toFixed(2)} * flash;
   vec3 col = uColor * (line * 1.8 + halo) * lit * edgeQ;
   // (the white part cut round as the rest is, edgeQ: a lit arch far off, its line widened, was cut square at its quad,
   // its glow showing corners; Ed, 2026-12-12)
@@ -320,7 +333,7 @@ void main() {
   // bloom's threshold), so a hazard is never lost behind a ring row; a pulse close by goes a little over it, still under
   // a pole's beam, and only the flare as the bikes go through a ring, by the bikes, goes far above it.
   if (white) col *= ${WHITE_BOOST.toFixed(1)};
-  float cap = mix(mix(white ? ${WHITE_CAP.toFixed(2)} : sideLit > 0.5 || aWide > 0.5 ? ${ARCH_LIT_CAP.toFixed(2)} : ${RING_CAP.toFixed(2)}, 1.3, wave * near), archRow ? ${ARCH_LIT_CAP.toFixed(2)} : 3.0, clamp(vFlare, 0.0, 1.0));
+  float cap = mix(mix(white ? ${WHITE_CAP.toFixed(2)} : sideLit > 0.5 || aWide > 0.5 ? ${ARCH_LIT_CAP.toFixed(2)} : ${RING_CAP.toFixed(2)}, 1.3, wave * near), archRow ? ${ARCH_LIT_CAP.toFixed(2)} : 3.0, clamp(vFlare, 0.0, 1.0)) + ${ARCH_FLASH_CAP.toFixed(2)} * flash;
   float peak = max(col.r, max(col.g, col.b));
   if (peak > cap) col *= cap / peak;
   gl_FragColor = vec4(col, 1.0);
@@ -338,6 +351,8 @@ export class RingRows {
   private readonly m4 = new THREE.Matrix4();
   /** when each row (by its ramp's id) was first drawn, for its fade-in */
   private seen = new Map<number, number>();
+  /** When each side of each arch last lit (-1 while it is not), by the arch's id: the flash. */
+  private litAt = new Map<number, { l: number; r: number }>();
   private time = 0;
   /** the bursts through a last ring: its lane's x, when */
   private bursts: { x: number; at: number; sides: number; scale: number; fill: number; strength: number; ahead: number }[] = [];
@@ -493,6 +508,7 @@ export class RingRows {
     const info = this.info.array as Float32Array;
     const shape = this.shape.array as Float32Array;
     const seenNow = new Map<number, number>();
+    const litNow = new Map<number, { l: number; r: number }>();
     let n = 0;
     for (const r of ramps) {
       if (!r.ring || r.d - dist > RING_SHOW + 20 || r.d - dist < -30) continue;
@@ -522,6 +538,17 @@ export class RingRows {
       const fillState = r.arch ? archFill() : !r.span || r.span < 2 || filled === 0 ? 0 : exact ? 2 : 1;
       // through it with only some lanes filled: it flashes red, as a paid one does blue (the rules' +1 bursts it: burst())
       // (and white when none, so every circle bursts as you go past: Ed, 2026-12-09, "White circles should also burst as you go past")
+      let flashPart = 0;
+      if (r.arch) {
+        const was = this.litAt.get(r.id) ?? { l: -1, r: -1 };
+        const code = fillState - 3;
+        const onL = code === 1 || code === 3;
+        const onR = code === 2 || code === 3;
+        const at = { l: onL ? (was.l < 0 ? this.time : was.l) : -1, r: onR ? (was.r < 0 ? this.time : was.r) : -1 };
+        litNow.set(r.id, at);
+        const q = (t0: number) => (t0 < 0 ? 0 : Math.round(9 * Math.exp(-(this.time - t0) / ARCH_FLASH_TIME)));
+        flashPart = (q(at.l) + 10 * q(at.r)) / 100;
+      }
       if (r.span && !r.arch && fillState !== 2 && r.d <= dist && r.d > this.lastDist) this.burst(laneToX(rowMid(r)), r.id, -1, ringScale(r.span), fillState);
       // (an arch bursts only when it pays, filled exactly: the rules' +1 bursts it, burst(); Ed, 2026-12-12)
       const x = laneToX(rowMid(r));
@@ -574,13 +601,14 @@ export class RingRows {
         // (the puzzle field's polygons point straight up, not turned along the row)
         shape[n * 3 + 1] = r.span && r.span > 1 ? ringTurn(kSides, 0) : ringTurn(sides, k);
         shape[n * 3 + 2] = r.arch ? ringScale(r.span) : g;
-        (this.fill.array as Float32Array)[n] = fillState;
+        (this.fill.array as Float32Array)[n] = fillState + flashPart;
         n++;
       }
     }
     if (!this.labelUsed) this.plus.material.opacity = 0;
     this.labelUsed = false;
     this.seen = seenNow;
+    this.litAt = litNow;
     this.lastDist = dist;
     // through the last ring: its light bursts outward round the bikes, carried with them (its centre kept where it was)
     this.bursts = this.bursts.filter((b) => this.time - b.at < RING_BURST_TIME);
