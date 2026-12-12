@@ -148,6 +148,15 @@ export class Kit {
    * its colour from the pattern in the shader.
    */
   camo = 0;
+  /**
+   * A vehicle's livery (question 605; `liveryFrame`): its painted parts (those in `paint`) carry `code` and take its own
+   * coordinates as their texture coordinates (across / `hw`, up / `h`, in the frame it was begun in), and little tint.
+   */
+  livery: { inv: THREE.Matrix4; paint: number; code: number; hw: number; h: number } | null = null;
+  /** Begin a vehicle's livery in the current frame (its centre on the ground, its width `2 hw` across x, `h` tall). */
+  liveryFrame(paint: number, code: number, hw: number, h: number): void {
+    this.livery = { inv: this.frames[this.frames.length - 1].clone().invert(), paint, code, hw, h };
+  }
   constructor(seed = 77) {
     this.seeds = makeRng(seed);
     // The phase of its idle motion, from its seed (so from the obstacle's id), never from the dice.
@@ -248,10 +257,13 @@ export class Kit {
       col = this.recolour(col, g.boundingBox!.getCenter(new THREE.Vector3()));
     }
     let tint = slot === 'paint' ? this.tint : 0;
+    const liv = !this.camo && this.livery && slot === 'paint' && colour === this.livery.paint ? this.livery : null;
     if (this.camo && slot === 'paint' && col.r + col.g + col.b >= 0.06) {
       col = WHITE;
       tint = packTint(tint, this.camo);
     }
+    // (bright paint takes little of the palette's light: question 605)
+    if (liv) tint = packTint(Math.min(tint, 0.15), liv.code);
     const colours = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) colours.set([col.r, col.g, col.b], i * 3);
     g.setAttribute('color', new THREE.BufferAttribute(colours, 3));
@@ -267,6 +279,16 @@ export class Kit {
       }
     }
     if (slot !== 'sign' && slot !== 'decal') boxMapUV(g);
+    if (liv) {
+      // Its own coordinates in place of the worn finish's: across and up over the vehicle, wherever it stands.
+      const p = g.attributes.position;
+      const uv = g.attributes.uv as THREE.BufferAttribute;
+      const v = new THREE.Vector3();
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i).applyMatrix4(liv.inv);
+        uv.setXY(i, v.x / liv.hw, v.y / liv.h);
+      }
+    }
     g.clearGroups();
     for (const name of Object.keys(g.attributes)) {
       if (!['position', 'normal', 'uv', 'color', 'aBlink', 'aTint', 'aTrim', 'aMoveA', 'aMoveB'].includes(name)) g.deleteAttribute(name);

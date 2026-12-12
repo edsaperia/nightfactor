@@ -339,6 +339,9 @@ function decay(amount: number, hazard: HazardUniforms, stripes: boolean): (shade
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vObj;\nattribute vec3 aEdge;\nvarying vec3 vEdge;\nvarying vec3 vObjN;\nattribute float aTint;\nvarying float vTint;\nattribute float aTrim;\nvarying float vTrim;\n${stripes ? CAMO_GLSL.vertexHead : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvObj = position;\nvEdge = aEdge;\nvObjN = normal;\nvTint = aTint;\nvTrim = aTrim;\n${stripes ? CAMO_GLSL.vertexMain : ''}`);
+    if (stripes) shader.fragmentShader = shader.fragmentShader
+      .replace('#include <map_fragment>', GLOSS_GLSL.map)
+      .replace('#include <normal_fragment_maps>', GLOSS_GLSL.normal);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
 varying vec3 vObj;
@@ -386,7 +389,7 @@ float rust = smoothstep(0.66, 0.84, dN * 0.8 + dS * 0.25 + dLow * 0.32) * uRust 
 #ifdef USE_COLOR
 rust *= smoothstep(0.015, 0.06, max(vColor.r, max(vColor.g, vColor.b)));
 #endif
-${stripes ? '// A pattern is fresh paint: a third of the rust.\nif (vCamoK.x > 0.5) rust *= 0.35;' : ''}
+${stripes ? '// A pattern is fresh paint: a third of the rust; a bright vehicle\'s gloss paint (question 605) a tenth.\nif (vCamoK.x > 0.5) rust *= vCamoK.x > 5.5 ? 0.1 : 0.35;' : ''}
 vec3 rustCol = mix(vec3(0.16, 0.06, 0.025), vec3(0.36, 0.15, 0.05), dNoise(vObj * 9.0));
 float hzStripe = 0.0;
 float dFloor = 0.45;
@@ -431,10 +434,25 @@ if (uHazard > 0.0) {
   gl_FragColor.rgb += uHazardColor * ((hzLine * ${HAZARD.edgeGlow.toFixed(2)} + hzRim * ${HAZARD.farRim.toFixed(2)}) * ${HAZARD.throughFog.toFixed(2)} + ${HAZARD.farWash.toFixed(2)} * uHazard * uHzMix2.x) * hzFar;
 }
 #endif`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 1.0, rust);')
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${stripes ? GLOSS_GLSL.roughness : ''}\nroughnessFactor = mix(roughnessFactor, 1.0, rust);`)
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - rust;');
   };
 }
+
+/**
+ * A bright vehicle's gloss paint (Ed, 2026-12-12, question 605: "they can be as glossy as the bikes"): on the paint
+ * that carries a livery code (camo.ts), the worn finish's colour, roughness and bumps kept to a trace (light wear) and
+ * the surface smooth, as a bike's gloss (roughness 0.2). In the one paint program: no program or draw call added.
+ */
+const GLOSS_GLSL = {
+  map: `vec4 glossPre = diffuseColor;
+#include <map_fragment>
+if (vCamoK.x > 5.5) diffuseColor = mix(glossPre, diffuseColor, 0.15);`,
+  roughness: 'if (vCamoK.x > 5.5) roughnessFactor = mix(0.2, roughnessFactor, 0.12);',
+  normal: `vec3 glossN = normal;
+#include <normal_fragment_maps>
+if (vCamoK.x > 5.5) normal = normalize(mix(glossN, normal, 0.15));`,
+};
 
 /** The palette light that faded paint is tinted toward (the live haze), and how far at most. */
 const TINT = { value: live.haze.color };
