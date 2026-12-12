@@ -122,6 +122,7 @@ uniform float uTime;
 uniform float uFade;
 uniform float uFogNear;
 uniform float uFogFar;
+uniform float uMute;
 varying vec3 vWorld;
 varying vec3 vBary;
 varying float vGlow;
@@ -162,6 +163,9 @@ void main() {
   // The points glow in their colour, white only at the very end.
   col += vGlow * uTipGlow * mix(refl, vec3(1.0), 0.6 * vGlow * vGlow);
   float fog = 1.0 - smoothstep(uFogNear, uFogFar, vDepth);
+  // Muted (the roots): greyer and dimmer, the points hardly glowing.
+  float lum = dot(col, vec3(0.299, 0.587, 0.114));
+  col = mix(col, vec3(lum), uMute * 0.65) * (1.0 - uMute * 0.6);
   float seen = fog * uFade;
   gl_FragColor = vec4(col * uBright * seen, uBody * seen * (0.4 + 0.6 * fres));
   #include <tonemapping_fragment>
@@ -176,7 +180,7 @@ export function makeCrystalMaterial(): THREE.ShaderMaterial {
     vertexShader: VERT,
     fragmentShader: FRAG,
     uniforms: {
-      uGrow: u(1), uFade: u(1), uTime: u(0), uGrowGlow: u(GLASS_DEFAULTS.growGlow),
+      uGrow: u(1), uFade: u(1), uMute: u(0), uTime: u(0), uGrowGlow: u(GLASS_DEFAULTS.growGlow),
       uC0: u(new THREE.Color()), uC1: u(new THREE.Color()), uC2: u(new THREE.Color()), uC3: u(new THREE.Color()),
       uSkyTop: u(new THREE.Color(0x1a1430)), uSkyLow: u(new THREE.Color(0x4e1c2c)),
       uFilm: u(0), uIor: u(0), uFacetShift: u(0), uReflect: u(0), uThrough: u(0), uEdge: u(0), uEdgeWidth: u(0), uBody: u(0),
@@ -235,24 +239,64 @@ export function treeGeometry(s: TreeShape): THREE.BufferGeometry {
   return g;
 }
 
-/** One tree: its mesh, and how far grown and how faded it is drawn. */
+export interface RootOptions {
+  levels: number;
+  /** metres down to the deepest root, roughly */
+  depth: number;
+  width: number;
+  spread: number;
+  /** 0 (as bright as the tree) to 1 (grey and dim) */
+  mute: number;
+  /** how far ahead of the tree they grow: 0 with it, 0.3 their growth a third done when the tree's starts */
+  lead: number;
+}
+
+/** One tree, and its roots if it has them: their meshes, and how far grown and how faded they are drawn. */
 export class CrystalTree {
   readonly mesh: THREE.Mesh;
   readonly shape: TreeShape;
+  readonly roots: THREE.Mesh | null = null;
+  readonly rootShape: TreeShape | null = null;
   grow = 0;
   fade = 1;
-  constructor(material: THREE.ShaderMaterial, options: TreeOptions) {
+  mute = 0;
+  rootMute = 0.6;
+  rootLead = 0.15;
+  constructor(material: THREE.ShaderMaterial, options: TreeOptions, roots?: RootOptions) {
     this.shape = buildTree(options);
     this.mesh = new THREE.Mesh(treeGeometry(this.shape), material);
-    this.mesh.frustumCulled = true;
-    this.mesh.onBeforeRender = (_r, _s, _c, _g, mat) => {
-      const m = mat as THREE.ShaderMaterial;
-      m.uniforms.uGrow.value = this.grow;
-      m.uniforms.uFade.value = this.fade;
-      m.uniformsNeedUpdate = true;
-    };
+    this.mesh.renderOrder = 2;
+    this.mesh.onBeforeRender = (_r, _s, _c, _g, mat) => this.uniforms(mat as THREE.ShaderMaterial, this.grow, this.mute);
+    if (roots && roots.levels > 0) {
+      this.rootMute = roots.mute;
+      this.rootLead = roots.lead;
+      this.rootShape = buildTree({
+        ...options, seed: options.seed ^ 0x2f6b, levels: roots.levels, height: roots.depth, width: roots.width, spread: roots.spread,
+        crystals: 0, lift: -0.25, stem: 0.3, shrink: 0.82, bushy: 0.6, girth: ((options.girth ?? 0.05) * options.height) / Math.max(1, roots.depth), down: true,
+      });
+      this.roots = new THREE.Mesh(treeGeometry(this.rootShape), material);
+      this.roots.geometry.boundingSphere!.center.y *= -1;
+      // Drawn before the ground, which is drawn over them: seen through it, under the surface.
+      this.roots.renderOrder = 0;
+      this.roots.onBeforeRender = (_r, _s, _c, _g, mat) => {
+        const g = Math.min(1, (this.grow + this.rootLead) / (1 + this.rootLead));
+        this.uniforms(mat as THREE.ShaderMaterial, g, this.rootMute);
+      };
+      this.mesh.add(this.roots);
+    }
+  }
+  private uniforms(m: THREE.ShaderMaterial, grow: number, mute: number): void {
+    m.uniforms.uGrow.value = grow;
+    m.uniforms.uFade.value = this.fade;
+    m.uniforms.uMute.value = mute;
+    m.uniformsNeedUpdate = true;
+  }
+  /** triangles, tree and roots */
+  get triangles(): number {
+    return (this.shape.vertices + (this.rootShape?.vertices ?? 0)) / 3;
   }
   dispose(): void {
     this.mesh.geometry.dispose();
+    this.roots?.geometry.dispose();
   }
 }

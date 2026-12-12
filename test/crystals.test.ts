@@ -60,4 +60,12 @@ describe('crystal trees', () => {
     expect(fast.levels).toBe(PLANT_DEFAULTS.minLevels);
     expect(slow.growSeconds).toBeGreaterThan(mid.growSeconds);
   });
+
+  it('grow roots downwards, under the ground, and the width knob spreads the branches out', () => {
+    const roots = buildTree({ seed: 4, levels: 4, height: 18, down: true, stem: 0.3, crystals: 0, lift: -0.25 });
+    for (let i = 0; i < roots.vertices; i++) expect(roots.position[i * 3 + 1]).toBeLessThan(1);
+    const narrow = buildTree({ seed: 4, levels: 5, height: 40, width: 0.5 });
+    const wide = buildTree({ seed: 4, levels: 5, height: 40, width: 2 });
+    expect(wide.reach).toBeGreaterThan(narrow.reach * 1.5);
+  });
 });

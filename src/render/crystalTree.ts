@@ -50,6 +50,12 @@ export interface TreeOptions {
   crystalSize?: number;
   /** a third child at a fork, 0 to 1 (0: every fork in two) */
   bushy?: number;
+  /** how wide the branches grow: above 1 they reach out further sideways, below 1 they keep closer to their parent's line */
+  width?: number;
+  /** the trunk's length as a share of what the height gives it (roots: a short taproot) */
+  stem?: number;
+  /** grown downwards, as roots: the same branching, mirrored under the ground */
+  down?: boolean;
 }
 
 export const TREE_DEFAULTS: Required<Omit<TreeOptions, 'seed' | 'levels' | 'height'>> = {
@@ -62,6 +68,9 @@ export const TREE_DEFAULTS: Required<Omit<TreeOptions, 'seed' | 'levels' | 'heig
   crystals: 3,
   crystalSize: 0.9,
   bushy: 0.35,
+  width: 1,
+  stem: 1,
+  down: false,
 };
 
 export interface TreeShape {
@@ -136,7 +145,7 @@ function plan(o: TreeOptions): Piece[] {
   /** growth rate: metres a unit of time; the tree is normalised afterwards, so only its shape matters */
   const rate = 1;
   const leaves: Piece[] = [];
-  const grow = (foot: V3, d: V3, length: number, r: number, level: number, t0: number, az: number): void => {
+  const grow = (foot: V3, d: V3, length: number, r: number, level: number, t0: number, az: number, nominal = length): void => {
     const dur = (length / rate) * (0.75 + 0.5 * rand(rng)) * (1 + level * 0.12);
     const last = level === levels - 1;
     const r1 = r * (last ? 0.55 : 0.78);
@@ -158,9 +167,11 @@ function plan(o: TreeOptions): Piece[] {
       const tilt = k.spread * (leader ? range(rng, 0.25, 0.55) : range(rng, 0.8, 1.25));
       let cd = lean(d, tilt, azimuth);
       cd = norm(add(cd, [0, 1, 0], k.lift * 0.6));
-      // Never down into the ground.
-      if (cd[1] < -0.1) cd = norm([cd[0], -0.1, cd[2]]);
-      const cl = length * k.shrink * range(rng, leader ? 0.9 : 0.75, leader ? 1.08 : 1);
+      cd = norm([cd[0] * k.width, cd[1], cd[2] * k.width]);
+      // Never down into the ground (roots: never up out of it).
+      const floor = k.down ? 0.06 : -0.1;
+      if (cd[1] < floor) cd = norm([cd[0], floor, cd[2]]);
+      const cl = nominal * k.shrink * range(rng, leader ? 0.9 : 0.75, leader ? 1.08 : 1);
       const cr = r * k.thin * (leader ? 1.05 : 0.9) * (at < 1 ? 0.95 : 1);
       const childFoot = add(foot, d, length * at);
       // A child starts once its parent's tip has passed its fork.
@@ -168,7 +179,7 @@ function plan(o: TreeOptions): Piece[] {
     }
   };
   const trunkDir = lean([0, 1, 0], range(rng, 0, 0.12), rand(rng) * Math.PI * 2);
-  grow([0, -0.4, 0], trunkDir, trunkLen + 0.4, trunkR, 0, 0, rand(rng) * Math.PI * 2);
+  grow([0, -0.4, 0], trunkDir, trunkLen * k.stem + 0.4, trunkR, 0, 0, rand(rng) * Math.PI * 2, trunkLen);
   // The crystal points at every tip of the last level, last of all.
   const branchEnd = Math.max(...pieces.map((p) => p.t1));
   const tipStart = branchEnd * 0.82;
@@ -249,6 +260,14 @@ export function buildTree(o: TreeOptions): TreeShape {
       put(p, hi[i], p.length, g1, [1, 0, 0], fp);
       put(p, hi[j], p.length, g1, [0, 1, 0], fp);
       put(p, apex, apexW, g2, [0, 0, 1], fp);
+    }
+  }
+  if (o.down) {
+    // Roots: the same tree mirrored under the ground (its trunk the taproot, its top the deepest point).
+    for (let i = 0; i < n; i++) {
+      position[i * 3 + 1] *= -1;
+      base[i * 3 + 1] *= -1;
+      dir[i * 4 + 1] *= -1;
     }
   }
   return { position, base, dir, when, bary, facet, vertices: n, branches: pieces.length - crystals, crystals, top, reach };

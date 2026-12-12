@@ -45,6 +45,18 @@ interface Knobs extends GlassKnobs, PlantKnobs {
   crystals: number;
   crystalSize: number;
   girth: number;
+  /** how wide the branches grow (1: as the angles give them) */
+  width: number;
+  roots: boolean;
+  rootLevels: number;
+  /** the roots' depth as a share of the tree's height */
+  rootDepth: number;
+  rootWidth: number;
+  rootSpread: number;
+  rootMute: number;
+  rootLead: number;
+  /** how much of the roots shows through the ground (1: all of it) */
+  seeThrough: number;
   /** most trees in view at once */
   most: number;
   /** metres between trees planted, at least */
@@ -77,6 +89,15 @@ const DEFAULTS: Knobs = {
   crystals: TREE_DEFAULTS.crystals,
   crystalSize: TREE_DEFAULTS.crystalSize,
   girth: TREE_DEFAULTS.girth,
+  width: TREE_DEFAULTS.width,
+  roots: true,
+  rootLevels: 4,
+  rootDepth: 0.35,
+  rootWidth: 2.2,
+  rootSpread: 1.1,
+  rootMute: 0.6,
+  rootLead: 0.15,
+  seeThrough: 0.55,
   most: 4,
   gap: 160,
   near: 24,
@@ -129,12 +150,18 @@ const material = makeCrystalMaterial();
 /** A stand-in for hyperspace's ground: the faint ζ surface as a grid, the ribbon dark down the middle with studs of
  * light along its rails. It follows the camera; the pattern stays put in the world. */
 const groundMat = new THREE.ShaderMaterial({
-  uniforms: { uGrid: { value: new THREE.Color() }, uEdge0: { value: new THREE.Color() }, uEdge1: { value: new THREE.Color() }, uHalf: { value: 12 }, uFar: { value: 1400 } },
+  uniforms: { uGrid: { value: new THREE.Color() }, uEdge0: { value: new THREE.Color() }, uEdge1: { value: new THREE.Color() }, uHalf: { value: 12 }, uFar: { value: 1400 }, uCover: { value: 0.45 } },
+  // Drawn over the roots (which are drawn first) and under the trees: the roots show through it, dimmed.
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.CustomBlending,
+  blendSrc: THREE.OneFactor,
+  blendDst: THREE.OneMinusSrcAlphaFactor,
   vertexShader: /* glsl */ `
     varying vec3 vW; varying float vD;
     void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vec4 mv = viewMatrix * w; vD = -mv.z; gl_Position = projectionMatrix * mv; }`,
   fragmentShader: /* glsl */ `
-    uniform vec3 uGrid; uniform vec3 uEdge0; uniform vec3 uEdge1; uniform float uHalf; uniform float uFar;
+    uniform vec3 uGrid; uniform vec3 uEdge0; uniform vec3 uEdge1; uniform float uHalf; uniform float uFar; uniform float uCover;
     varying vec3 vW; varying float vD;
     void main() {
       float ax = abs(vW.x);
@@ -145,12 +172,13 @@ const groundMat = new THREE.ShaderMaterial({
       // the rails: a stud every 6 m
       float stud = step(abs(ax - uHalf + 0.3), 0.18) * step(fract(vW.z / 6.0), 0.1);
       col += mix(uEdge0, uEdge1, step(0.0, vW.x)) * (stud * 2.0 + 0.06 * step(abs(ax - uHalf + 0.3), 0.3));
-      gl_FragColor = vec4(col * fade, 1.0);
+      gl_FragColor = vec4(col * fade, uCover);
       #include <colorspace_fragment>
     }`,
 });
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(800, 3200), groundMat);
 ground.rotation.x = -Math.PI / 2;
+ground.renderOrder = 1;
 scene.add(ground);
 
 function applyPalette(): void {
@@ -182,13 +210,18 @@ let lastBuildMs = 0;
 function treeOptions(seed: number, levels: number, height: number) {
   return {
     seed, levels, height, spread: knobs.spread, shrink: knobs.shrink, thin: knobs.thin, lift: knobs.lift, bushy: knobs.bushy,
-    crystals: Math.round(knobs.crystals), crystalSize: knobs.crystalSize, girth: knobs.girth,
+    crystals: Math.round(knobs.crystals), crystalSize: knobs.crystalSize, girth: knobs.girth, width: knobs.width,
   };
+}
+
+function rootOptions(height: number) {
+  if (!knobs.roots) return undefined;
+  return { levels: Math.round(knobs.rootLevels), depth: height * knobs.rootDepth, width: knobs.rootWidth, spread: knobs.rootSpread, mute: knobs.rootMute, lead: knobs.rootLead };
 }
 
 function makeTree(seed: number, levels: number, height: number): { tree: CrystalTree; ms: number } {
   const t0 = performance.now();
-  const tree = new CrystalTree(material, treeOptions(seed, levels, height));
+  const tree = new CrystalTree(material, treeOptions(seed, levels, height), rootOptions(height));
   return { tree, ms: performance.now() - t0 };
 }
 
@@ -269,8 +302,10 @@ function frameOne(): void {
   const t = planted[0]?.tree;
   if (!t) return;
   const h = Math.max(t.shape.top, 4);
-  controls.target.set(0, h * 0.5, 0);
-  camera.position.set(h * 0.9, h * 0.55, h * 1.25);
+  const below = t.rootShape ? t.rootShape.top : 0;
+  const span = h + below;
+  controls.target.set(0, (h - below) * 0.5, 0);
+  camera.position.set(span * 0.8, h * 0.45, span * 1.1);
   camera.lookAt(controls.target);
   ground.position.set(0, 0, 0);
   groundMat.uniforms.uFar.value = h * 30;
@@ -316,6 +351,7 @@ function step(dt: number): void {
   material.uniforms.uTime.value = time;
   if (mode === 'ride') ride(dt);
   else one(dt);
+  groundMat.uniforms.uCover.value = 1 - knobs.seeThrough;
   bloom.strength = knobs.bloom;
   bloom.threshold = knobs.bloomThreshold;
   composer.render();
@@ -324,7 +360,7 @@ function step(dt: number): void {
 
 function showInfo(): void {
   const plan = plantFor(knobs.speed, knobs);
-  const tris = planted.reduce((a, p) => a + p.tree.shape.vertices / 3, 0);
+  const tris = planted.reduce((a, p) => a + p.tree.triangles, 0);
   const lines = [
     `<b>${Math.round(knobs.speed)} m/s</b>  reach in ${(knobs.plantAt / knobs.speed).toFixed(1)} s, grown in ${plan.growSeconds.toFixed(1)} s`,
     mode === 'ride'
@@ -423,10 +459,20 @@ async function buildKnobs(): Promise<void> {
   shape.add(knobs, 'shrink', 0.4, 0.95, 0.01).name('length each level').onFinishChange(changed(true));
   shape.add(knobs, 'thin', 0.3, 0.95, 0.01).name('thickness each level').onFinishChange(changed(true));
   shape.add(knobs, 'girth', 0.01, 0.15, 0.005).name('trunk thickness').onFinishChange(changed(true));
+  shape.add(knobs, 'width', 0.2, 3, 0.05).name('width (how wide branches grow)').onFinishChange(changed(true));
   shape.add(knobs, 'lift', 0, 1, 0.01).name('turn up').onFinishChange(changed(true));
   shape.add(knobs, 'bushy', 0, 1, 0.01).name('three-way forks').onFinishChange(changed(true));
   shape.add(knobs, 'crystals', 0, 6, 1).name('crystals a tip').onFinishChange(changed(true));
   shape.add(knobs, 'crystalSize', 0.1, 2.5, 0.05).name('crystal size').onFinishChange(changed(true));
+  const roots = gui.addFolder('Roots').close();
+  roots.add(knobs, 'roots').name('roots').onChange(changed(true));
+  roots.add(knobs, 'rootLevels', 1, 5, 1).name('levels').onFinishChange(changed(true));
+  roots.add(knobs, 'rootDepth', 0.1, 1, 0.01).name('depth (share of height)').onFinishChange(changed(true));
+  roots.add(knobs, 'rootWidth', 0.2, 4, 0.05).name('width').onFinishChange(changed(true));
+  roots.add(knobs, 'rootSpread', 0.1, 1.5, 0.01).name('spread (rad)').onFinishChange(changed(true));
+  roots.add(knobs, 'rootMute', 0, 1, 0.01).name('muted').onFinishChange(changed(true));
+  roots.add(knobs, 'rootLead', 0, 1, 0.01).name('grow ahead of the tree').onFinishChange(changed(true));
+  roots.add(knobs, 'seeThrough', 0, 1, 0.01).name('ground see-through').onChange(changed(false));
   const glass = gui.addFolder('Glass').close();
   glass.add(knobs, 'ring', COLOUR_RINGS).name('colours').onChange(() => {
     applyPalette();
