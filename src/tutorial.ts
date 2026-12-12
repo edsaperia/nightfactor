@@ -69,7 +69,6 @@ const DOWN = TOUCH ? 'Swipe <b>down</b>' : 'Press the <b>down</b> arrow';
 
 /** Ed's words (2026-12-08); "<br>" is his "/". */
 export const CARDS = {
-  // "Go as fast as you can" moved to the score card (Ed, 2026-12-08).
   // (Ed, 2026-12-09: "Swipe up to go faster/Swipe down to go slower", second, after the lane changes.)
   goal: TOUCH ? 'Swipe <b>up</b> to go faster<br>Swipe <b>down</b> to go slower' : 'Press <b>up</b> to go faster<br>Press <b>down</b> to go slower',
   steer: TOUCH ? 'Swipe <b>left</b> and <b>right</b><br>to change lanes' : 'Press the <b>left</b> and <b>right</b><br>arrows to change lanes',
@@ -77,8 +76,7 @@ export const CARDS = {
   thirty: '30 = 5 × 3 × 2<br>One prime per lane<br>Now go down to <b>19</b>',
   smash: 'Big numbers beat small numbers',
   crash: 'Try crashing',
-  // "Go as fast as you can" moved here from the first card (Ed, 2026-12-08).
-  score: 'Your speed is your score<br>Go as fast as you can',
+  score: 'Your speed is your score<br>Find ways to go faster',
   proof: 'The proof lies at<br>the end of the road',
   luck: 'Good luck!',
 };

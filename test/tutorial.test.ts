@@ -246,7 +246,7 @@ describe('tutorial (Ed’s script, 2026-12-08)', () => {
     expect(tut.stage).toBe('crash');
     tut.nav(1);
     until(() => tut.stage === 'score', () => [], 0.1);
-    expect(hud.shown).toBe('Your speed is your score<br>Go as fast as you can');
+    expect(hud.shown).toBe('Your speed is your score<br>Find ways to go faster');
     expect(hud.view).toMatchObject({ index: 6, forward: true });
     tut.nav(1);
     until(() => tut.stage === 'proof', () => [], 0.1);
