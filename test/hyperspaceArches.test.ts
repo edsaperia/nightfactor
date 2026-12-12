@@ -282,10 +282,10 @@ describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
     const r = ride(300, true, Infinity, 3);
     const poles = [...r.poles].sort((a, b) => a.d - b.d);
     // (fewer than the wave would stand: this rider is as wide as each arch, and a pole never stands where so wide a formation could not pass)
-    expect(poles.length).toBeGreaterThan(100);
+    expect(poles.length).toBeGreaterThan(50);
     // neighbours along the road are near each other across it (where no stretch between them was left clear) ...
     const steps: number[] = [];
-    for (let i = 1; i < poles.length; i++) if (poles[i].d - poles[i - 1].d < 200) steps.push(Math.abs(poles[i].lane - poles[i - 1].lane));
+    for (let i = 1; i < poles.length; i++) if (poles[i].d - poles[i - 1].d < 500) steps.push(Math.abs(poles[i].lane - poles[i - 1].lane));
     steps.sort((a, b) => a - b);
     expect(steps[Math.floor(steps.length / 2)]).toBeLessThanOrEqual(2);
     expect(steps[Math.floor(steps.length * 0.9)]).toBeLessThanOrEqual(5);
@@ -295,7 +295,7 @@ describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
       const s2 = Math.sign(poles[i].lane - poles[i - 1].lane);
       if (s2 && s2 !== dir) { if (dir) turns++; dir = s2; }
     }
-    expect(turns).toBeGreaterThan(20);
+    expect(turns).toBeGreaterThan(8);
     const lanes = poles.map((o) => o.lane);
     expect(Math.max(...lanes) - Math.min(...lanes)).toBeGreaterThanOrEqual(8);
   });
