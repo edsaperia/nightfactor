@@ -227,7 +227,8 @@ describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
       }
     }
     // (some of these runs do come to the calm exit wider than the city's road, or this shows nothing)
-    expect(wide).toBeGreaterThan(0);
+    // (only where the strip's road can be wider than the city's: archMaxLanes over maxLanes)
+    if (t.archMaxLanes > t.maxLanes) expect(wide).toBeGreaterThan(0);
   });
 
   it('spaces its arches at varied gaps, never nearer than an arch is drawn from (one on screen at a time)', () => {

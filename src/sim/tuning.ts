@@ -568,7 +568,9 @@ export const tuning = {
    */
   hyperspaceArches: false,
   /** the most lanes a merge makes in the strip with arches (Ed: "increase the max lane number slightly because the numbers are bigger") */
-  archMaxLanes: 11,
+  // (9, the city's most, again: Ed, 2026-12-12, "It's almost impossible for players to fill arches that are 7, 8, or 9
+  // wide"; it was 11 from 2026-12-11, when the widest arch was 9 lanes; it is 7 now)
+  archMaxLanes: 9,
   /** metres before a fork's divide its arch stands, so it is passed before the branch is taken */
   archBefore: 4,
   /** seconds of riding after an arch kept clear of poles in its lanes (Ed: "if you fill an archway you shouldn't crash before you have time to change") */
