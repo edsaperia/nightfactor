@@ -7,13 +7,14 @@
  * The faces are painted once into the signs' atlas (`paintSignAtlas`, one texture shared by every sign: obstacles.ts
  * `makeSignTexture`), in the page's first palette and carried onto the live one by the sign material's remap. Made-up
  * adverts (no real brands), warning signs and mathematics; neon tubes, and printed posters peeling. The models:
- * `billboardTower`, a tall sign on a lattice tower in one lane, at a few heights; `billboardHoarding`, a square face
- * two lanes across on two legs, at a few heights or come down across both lanes. Both read as blocked from the
+ * `billboardTower`, a tall sign on a lattice tower in one lane, at a few heights; `billboardHoarding`, a face two lanes
+ * across, wide, square or a tall rectangle (Ed: "two lane billboards can have a few different heights: wide, square,
+ * tall rectangles"), on two legs, at a few heights or come down across both lanes. Both read as blocked from the
  * rider's seat (laneReads) and keep everything below 2.5 m within their lanes.
  */
 import * as THREE from 'three';
 import { pick, range, type Rng } from '../sim/rng';
-import { C, dim, Kit, lattice, SIGN_SQUARE, SIGN_TALL, signCell, TAG_CHOICES } from './obstacleModels';
+import { C, dim, Kit, lattice, SIGN_RECT, SIGN_SQUARE, SIGN_TALL, SIGN_WIDE, signCell, TAG_CHOICES, type SignShape } from './obstacleModels';
 import { COLUMN, LX } from './obstacleKit';
 
 type G = CanvasRenderingContext2D;
@@ -45,6 +46,22 @@ export const SQUARE_FACES: readonly Face[] = [
   { name: 'PRIME TIME, printed, peeling', kind: 'advert', neon: false },
   { name: 'ROAD CLOSED 封路', kind: 'warning', neon: false },
   { name: 'NIGHT FACTOR: 2⁵³ − 1, printed, peeling', kind: 'advert', neon: false },
+];
+
+/** The wide faces (twice as wide as tall): a square face's design with a slogan panel beside it. */
+export const WIDE_FACES: readonly (Face & { of: number; line: string[] })[] = [
+  { name: 'ZETA COLA: TASTE THE ZEROS', kind: 'advert', neon: true, of: 0, line: ['TASTE', 'THE', 'ZEROS'] },
+  { name: 'DANGER AHEAD: SLOW 减速', kind: 'warning', neon: false, of: 1, line: ['SLOW', '减速', '▲'] },
+  { name: 'the critical strip: ALL ZEROS ON THE LINE?', kind: 'maths', neon: true, of: 2, line: ['ALL ZEROS', 'ON THE', 'LINE?'] },
+  { name: 'NIGHT FACTOR: RIDE YOUR NUMBER, printed, peeling', kind: 'advert', neon: false, of: 7, line: ['RIDE', 'YOUR', 'NUMBER'] },
+];
+
+/** The tall rectangles (half as tall again as wide): a square face's design over a band of slogan. */
+export const RECT_FACES: readonly (Face & { of: number; line: string[] })[] = [
+  { name: 'the Euler product: FACTOR EVERYTHING', kind: 'maths', neon: true, of: 3, line: ['FACTOR', 'EVERYTHING'] },
+  { name: '∞: NO LARGEST PRIME', kind: 'maths', neon: true, of: 4, line: ['NO LARGEST', 'PRIME'] },
+  { name: 'PRIME TIME: TONIGHT 23:59, printed, peeling', kind: 'advert', neon: false, of: 5, line: ['TONIGHT', '23:59'] },
+  { name: 'ROAD CLOSED 封路: DETOUR', kind: 'warning', neon: false, of: 6, line: ['DETOUR', '→'] },
 ];
 
 const LATIN = `900 {px}px 'Arial Black', 'Helvetica Neue', Arial, sans-serif`;
@@ -508,11 +525,32 @@ function paintSquare(g: G, face: number, x: number, y: number, neon: readonly st
   }
 }
 
+/** A slogan panel `w` by `h`: neon on black for a neon face, printed on its board colour otherwise. */
+function slogan(g: G, x: number, y: number, w: number, h: number, f: Face & { line: string[] }, neon: readonly string[], cjk: boolean, sign: string, r: () => number): void {
+  const bg = f.neon ? '#07050d' : f.kind === 'warning' ? '#e8b818' : '#16121e';
+  g.fillStyle = bg;
+  g.fillRect(x, y, w, h);
+  if (f.kind === 'warning') {
+    stripes(g, x, y, w, 18);
+    stripes(g, x, y + h - 18, w, 18);
+  }
+  const lines = f.line.filter((l) => cjk || !/[\u3000-\u9fff]/.test(l));
+  const px = Math.min(h / (lines.length + 1.2), (w / Math.max(...lines.map((l) => l.length))) * 1.45);
+  lines.forEach((l, i) => {
+    const yy = y + h / 2 + (i - (lines.length - 1) / 2) * px * 1.05;
+    const face = /[\u3000-\u9fff]/.test(l) ? `700 {px}px ${sign}` : LATIN;
+    if (f.neon) neonText(g, l, x + w / 2, yy, px * 0.82, neon[i % neon.length], face);
+    else printText(g, l, x + w / 2, yy, px * 0.82, f.kind === 'warning' ? '#141210' : '#f0c040', f.kind === 'warning' ? '#e8b818' : '#000', face);
+  });
+  if (f.neon) neonFrame(g, x, y, w, h, neon[1 % neon.length], 6);
+  else if (f.kind !== 'warning') peel(g, x, y, w, h, r, 2);
+}
+
 /** Paints every sign face into the atlas canvas (`SIGN_ATLAS_W` by `SIGN_ATLAS_H`), in the palette's `neon`. */
 export function paintSignAtlas(g: G, neon: readonly string[], cjk: boolean, signFont: string): void {
   const r = seeded(6099);
   for (let f = 0; f < SIGN_TALL; f++) {
-    const [x, y, w, h] = signCell(f, false);
+    const [x, y, w, h] = signCell(f, 'tall');
     g.save();
     g.beginPath();
     g.rect(x, y, w, h);
@@ -521,12 +559,33 @@ export function paintSignAtlas(g: G, neon: readonly string[], cjk: boolean, sign
     g.restore();
   }
   for (let f = 0; f < SIGN_SQUARE; f++) {
-    const [x, y, w, h] = signCell(f, true);
+    const [x, y, w, h] = signCell(f, 'square');
     g.save();
     g.beginPath();
     g.rect(x, y, w, h);
     g.clip();
     paintSquare(g, f, x, y, neon, cjk, signFont, r);
+    g.restore();
+  }
+  // The wide faces: the square design on the left, the slogan to its right; the tall rectangles: the design over it.
+  for (let f = 0; f < SIGN_WIDE; f++) {
+    const [x, y, w, h] = signCell(f, 'wide');
+    g.save();
+    g.beginPath();
+    g.rect(x, y, w, h);
+    g.clip();
+    paintSquare(g, WIDE_FACES[f].of, x, y, neon, cjk, signFont, r);
+    slogan(g, x + h, y, w - h, h, WIDE_FACES[f], neon, cjk, signFont, r);
+    g.restore();
+  }
+  for (let f = 0; f < SIGN_RECT; f++) {
+    const [x, y, w, h] = signCell(f, 'rect');
+    g.save();
+    g.beginPath();
+    g.rect(x, y, w, h);
+    g.clip();
+    paintSquare(g, RECT_FACES[f].of, x, y, neon, cjk, signFont, r);
+    slogan(g, x, y + w, w, h - w, RECT_FACES[f], neon, cjk, signFont, r);
     g.restore();
   }
 }
@@ -554,7 +613,7 @@ export function billboardTower(k: Kit, face: number, height: number, rng: Rng): 
   k.box('paint', C.concrete, [0, 0.3, 0], [2.1, 0.6, 1.9]);
   lattice(k, -0.85, 0.85, -0.7, 0.4, 0.6, top + 0.1, 1.5, C.gunmetal, 0.12);
   k.box('paint', C.dark, [0, mid, 0.62], [1.95, signH + 0.3, 0.24]);
-  k.sign(face, false, [0, mid, 0.745], 1.8, signH, [0, 0, 0], f.neon ? k.failing() : 0);
+  k.sign(face, 'tall', [0, mid, 0.745], 1.8, signH, [0, 0, 0], f.neon ? k.failing() : 0);
   if (f.neon) {
     // Tubes up both edges, one dead.
     k.cyl('paint', 0x1a1a1e, [-1.0, mid, 0.7], 0.04, signH + 0.3, 'y', 6);
@@ -585,24 +644,30 @@ export function billboardTower(k: Kit, face: number, height: number, rng: Rng): 
 
 /** The two-lane hoarding's lifts, model units (the face's foot off the road): a few, by the build (Ed). */
 export const HOARDING_LIFTS = [0.15, 0.55, 1.0] as const;
+/** A two-lane face's height over its width, by its shape. */
+export const HOARDING_ASPECT: Record<Exclude<SignShape, 'tall'>, number> = { wide: 0.5, square: 1, rect: 1.5 };
+/** The two-lane billboard's shapes, by its build. */
+export const HOARDING_SHAPES = ['wide', 'square', 'rect'] as const;
 
 /**
  * A square billboard two lanes across (Ed: "The two lane billboards can be square rather than tall"): its face about
  * as tall as it is wide, on two I-beam legs braced behind, its foot `lift` off the road (a few heights); or, `fallen`,
  * come down backwards across both lanes, its legs buckled. Built across lane 0 (x 0) and lane 1 (x COLUMN).
  */
-export function billboardHoarding(k: Kit, face: number, lift: number, fallen: boolean, rng: Rng): { top: number; light: THREE.Color; debris: number } {
-  const f = SQUARE_FACES[face % SQUARE_FACES.length];
+export function billboardHoarding(k: Kit, face: number, lift: number, fallen: boolean, rng: Rng, shape: Exclude<SignShape, 'tall'> = 'square'): { top: number; light: THREE.Color; debris: number } {
+  const faces = shape === 'wide' ? WIDE_FACES : shape === 'rect' ? RECT_FACES : SQUARE_FACES;
+  const f = faces[face % faces.length];
   const cx = COLUMN / 2;
   const w = COLUMN + 1.9;
-  const side = w;
+  // Its face's height: half its width (wide), its width (square), or half as much again (a tall rectangle).
+  const side = w * HOARDING_ASPECT[shape];
   const legX = [cx - w * 0.36, cx + w * 0.36];
   const steel = pick(k.seeds, [C.gunmetal, C.steel, 0x3a3430]);
   const board = (): void => {
     // The face's backing and frame, the face, the bracing behind; lamps over a printed one.
     k.box('paint', C.dark, [cx, side / 2, -0.06], [w + 0.1, side + 0.1, 0.14]);
     k.box('metal', dim(steel, 0.8), [cx, side + 0.04, 0], [w + 0.14, 0.1, 0.2]);
-    k.sign(face, true, [cx, side / 2, 0.015], w - 0.05, side - 0.05, [0, 0, 0], f.neon ? k.failing() : 0);
+    k.sign(face, shape, [cx, side / 2, 0.015], w - 0.05, side - 0.05, [0, 0, 0], f.neon ? k.failing() : 0);
     for (const y of [side * 0.25, side * 0.75]) k.box('metal', steel, [cx, y, -0.22], [w * 0.9, 0.08, 0.08]);
     if (!f.neon) for (const x of [cx - w * 0.3, cx + w * 0.3]) {
       k.beam('metal', C.gunmetal, [x, side + 0.05, -0.1], [x, side + 0.05, 0.7], 0.05);

@@ -17,7 +17,7 @@ import { tuning } from '../sim/tuning';
 import { CLASS_SHAPE, classForLevel, colossusTier, hugeKind, hugeStackHeight, PILLAR_DECK, type MachineClass, type SizeClass } from '../sim/sizeClasses';
 import { launchCrawler, radarCrawler } from './hugeVehicles';
 import { walkerMech, WALKER_DESIGNS, type WalkerDesign, type WalkerFoot, type WalkerLanes } from './walkers';
-import { billboardHoarding, billboardTower, HOARDING_LIFTS, SQUARE_FACES, TALL_FACES, TOWER_HEIGHTS } from './billboards';
+import { billboardHoarding, billboardTower, HOARDING_ASPECT, HOARDING_LIFTS, HOARDING_SHAPES, RECT_FACES, SQUARE_FACES, TALL_FACES, TOWER_HEIGHTS, WIDE_FACES } from './billboards';
 import { aim, tankBody, tankLook, TANK_PAINTS, type TankSpec, type TankState, type TankStyle } from './tanks';
 import { bastionMech, hunchMech, hunkerMech, ovoidMech, stiltMech } from './mechConcepts';
 import { FACTION_IDS, FACTIONS, felledMech, livery, type Faction, heavyMech, linePlan, scoutMech, siegeMech, fortressMech, MECH_DESIGNS, planName, MECH_NAMES, type MechDesign, type MechFoot, type MechPlan } from './mechs';
@@ -1238,14 +1238,21 @@ export const CATALOGUE: Variant[] = [
       return { ...out, lightPower: 55 };
     },
   },
-  // Two lanes across, square ("The two lane billboards can be square rather than tall"): its face on legs at three
-  // heights, or come down across both lanes.
+  // Two lanes across ("The two lane billboards can be square rather than tall", then "two lane billboards can have a few
+  // different heights: wide, square, tall rectangles"): its face wide, square or a tall rectangle by its build, on legs
+  // at three heights, or come down across both lanes.
   {
-    id: 'billboard-wide', name: 'square billboard across two lanes', classes: ['cone', 'tyres', 'barrel'], lanes: 2, weight: 0.5, builds: 12,
-    buildName: (b) => `${SQUARE_FACES[b % 8].name}, ${b < 9 ? `standing ${['low', 'raised', 'high'][b % 3]}` : 'come down across both lanes'}`,
-    ownTop: HOARDING_LIFTS[HOARDING_LIFTS.length - 1] + COLUMN + 2.4,
+    id: 'billboard-wide', name: 'billboard across two lanes', classes: ['cone', 'tyres', 'barrel'], lanes: 2, weight: 0.5, builds: 24,
+    buildName: (b) => {
+      const shape = HOARDING_SHAPES[b % 3];
+      const faces = shape === 'wide' ? WIDE_FACES : shape === 'rect' ? RECT_FACES : SQUARE_FACES;
+      const face = b < 21 ? Math.floor(b / 3) : b;
+      return `${{ wide: 'wide', square: 'square', rect: 'tall rectangle' }[shape]}, ${faces[face % faces.length].name}, ${b < 21 ? `standing ${['low', 'raised', 'high'][Math.floor(b / 3) % 3]}` : 'come down across both lanes'}`;
+    },
+    ownTop: HOARDING_LIFTS[HOARDING_LIFTS.length - 1] + (COLUMN + 1.9) * HOARDING_ASPECT.rect + 0.5,
     build(k, _box, b, rng) {
-      const out = b < 9 ? billboardHoarding(k, b % 8, HOARDING_LIFTS[b % 3], false, rng) : billboardHoarding(k, (b * 3) % 8, 0, true, rng);
+      const shape = HOARDING_SHAPES[b % 3];
+      const out = b < 21 ? billboardHoarding(k, Math.floor(b / 3), HOARDING_LIFTS[Math.floor(b / 3) % 3], false, rng, shape) : billboardHoarding(k, b, 0, true, rng, shape);
       return { ...out, lightPower: 50 };
     },
   },

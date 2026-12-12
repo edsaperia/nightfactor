@@ -27,23 +27,34 @@ export const SLOTS: Slot[] = ['paint', 'metal', 'glow', 'accent', 'sign', 'decal
 /** How many graffiti choices a model's dice pick between (`Kit.tag`'s `cell`; each is turned into a piece by graffiti.ts). */
 export const TAG_CHOICES = 8;
 /**
- * The signs' atlas (one texture, obstacles.ts `makeSignTexture`, painted by billboards.ts `paintSignAtlas`): a row of
- * SIGN_TALL tall faces (SIGN_TALL_W by SIGN_TALL_H pixels each) along the top, then SIGN_SQUARE square faces
- * (SIGN_SQUARE_PX across), SIGN_SQUARE_COLS to a row, below. Face 0 of the tall ones is the tower's 黎曼复仇.
+ * The signs' atlas (one texture, obstacles.ts `makeSignTexture`, painted by billboards.ts `paintSignAtlas`), in bands
+ * down it: SIGN_TALL tall faces (SIGN_TALL_W by SIGN_TALL_H pixels) along the top; then SIGN_SQUARE square faces
+ * (SIGN_SQUARE_PX across, four to a row); then SIGN_WIDE wide ones (twice as wide as tall, two to a row); then
+ * SIGN_RECT tall rectangles (half as tall again as wide, four to a row). Tall face 0 is the tower's 黎曼复仇.
  */
+export type SignShape = 'tall' | 'square' | 'wide' | 'rect';
 export const SIGN_TALL = 8;
 export const SIGN_TALL_W = 128;
 export const SIGN_TALL_H = 576;
 export const SIGN_SQUARE = 8;
 export const SIGN_SQUARE_PX = 256;
-export const SIGN_SQUARE_COLS = 4;
+export const SIGN_WIDE = 4;
+export const SIGN_RECT = 4;
 export const SIGN_ATLAS_W = SIGN_TALL * SIGN_TALL_W;
-export const SIGN_ATLAS_H = SIGN_TALL_H + Math.ceil(SIGN_SQUARE / SIGN_SQUARE_COLS) * SIGN_SQUARE_PX;
+const SQUARE_Y = SIGN_TALL_H;
+const WIDE_Y = SQUARE_Y + Math.ceil(SIGN_SQUARE / 4) * SIGN_SQUARE_PX;
+const RECT_Y = WIDE_Y + Math.ceil(SIGN_WIDE / 2) * SIGN_SQUARE_PX;
+export const SIGN_ATLAS_H = RECT_Y + Math.ceil(SIGN_RECT / 4) * SIGN_SQUARE_PX * 1.5;
+/** How many faces of a shape the atlas holds. */
+export const SIGN_FACES: Record<SignShape, number> = { tall: SIGN_TALL, square: SIGN_SQUARE, wide: SIGN_WIDE, rect: SIGN_RECT };
 /** A sign face's place in the atlas, pixels from the top left: x, y, width, height. */
-export function signCell(face: number, square: boolean): [number, number, number, number] {
-  if (!square) return [(face % SIGN_TALL) * SIGN_TALL_W, 0, SIGN_TALL_W, SIGN_TALL_H];
-  const f = face % SIGN_SQUARE;
-  return [(f % SIGN_SQUARE_COLS) * SIGN_SQUARE_PX, SIGN_TALL_H + Math.floor(f / SIGN_SQUARE_COLS) * SIGN_SQUARE_PX, SIGN_SQUARE_PX, SIGN_SQUARE_PX];
+export function signCell(face: number, shape: SignShape): [number, number, number, number] {
+  const P = SIGN_SQUARE_PX;
+  const f = face % SIGN_FACES[shape];
+  if (shape === 'tall') return [f * SIGN_TALL_W, 0, SIGN_TALL_W, SIGN_TALL_H];
+  if (shape === 'square') return [(f % 4) * P, SQUARE_Y + Math.floor(f / 4) * P, P, P];
+  if (shape === 'wide') return [(f % 2) * P * 2, WIDE_Y + Math.floor(f / 2) * P, P * 2, P];
+  return [(f % 4) * P, RECT_Y + Math.floor(f / 4) * P * 1.5, P, P * 1.5];
 }
 
 /**
@@ -375,10 +386,10 @@ export class Kit {
    * A sign face from the signs' atlas (`signCell`): a plane `w` by `h` at `at`, facing +z turned by `rot`, its light
    * blinking as `blink` says (LIGHT_KINDS).
    */
-  sign(face: number, square: boolean, at: V3, w: number, h: number, rot: V3 = [0, 0, 0], blink = 0): this {
+  sign(face: number, shape: SignShape, at: V3, w: number, h: number, rot: V3 = [0, 0, 0], blink = 0): this {
     const g = PLANE.clone();
     const uv = g.attributes.uv;
-    const [x, y, cw, ch] = signCell(face, square);
+    const [x, y, cw, ch] = signCell(face, shape);
     for (let i = 0; i < uv.count; i++) uv.setXY(i, (x + uv.getX(i) * cw) / SIGN_ATLAS_W, 1 - (y + (1 - uv.getY(i)) * ch) / SIGN_ATLAS_H);
     this.put('sign', 0xffffff, g, at, [w, h, 1], rot, blink);
     g.dispose();
@@ -1113,7 +1124,7 @@ export const BUILDERS: Record<LadderKind, Builder> = {
     k.tag([1.055, 0.32, 0], 1.6, 0.5, 'x', 6);
     lattice(k, -0.85, 0.85, -0.7, 0.4, 0.6, 11.1, 1.5, C.gunmetal, 0.12);
     k.box('paint', C.dark, [0, 6.6, 0.62], [1.95, 8.4, 0.24]);
-    k.sign(0, false, [0, 6.6, 0.745], 1.8, 8.2, [0, 0, 0], k.failing());
+    k.sign(0, 'tall', [0, 6.6, 0.745], 1.8, 8.2, [0, 0, 0], k.failing());
     // A smashed panel near the foot of the sign, dark, its frame bent.
     k.box('paint', 0x050506, [0.45, 3.1, 0.75], [0.9, 1.2, 0.02], [0, 0, 0.08]);
     k.box('metal', C.gunmetal, [0.45, 3.7, 0.77], [1.0, 0.06, 0.04], [0, 0, 0.3]);
@@ -1260,7 +1271,7 @@ export function buildSpire(k: Kit, height: number, rng: Rng): void {
   lattice(k, -0.7, 0.7, 1.5, 1.85, 1.3, 9.4, 1.35, C.gunmetal, 0.06);
   // A tall neon sign down the face you see, stuttering.
   k.box('paint', C.dark, [0.42, 6.9, 1.47], [1.0, 7.6, 0.06]);
-  k.sign(0, false, [0.42, 6.9, 1.505], 0.9, 7.4, [0, 0, 0], k.failing());
+  k.sign(0, 'tall', [0.42, 6.9, 1.505], 0.9, 7.4, [0, 0, 0], k.failing());
   // Crown: a spike, an antenna leaning, a beacon still blinking.
   k.put('metal', C.tower, cylGeo(4, 0.02, 0.5), [0, y0 + (height - y0) * 0.4, 0], [1.3, (height - y0) * 0.8, 1.8], [0, Math.PI / 4, 0]);
   k.box('metal', C.steel, [0.1, height - 0.6, 0], [0.06, 1.2, 0.06], [0, 0, 0.12]);

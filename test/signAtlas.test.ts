@@ -3,13 +3,13 @@
  * face's cell lies inside the one texture and no two overlap, and the billboards wear each face.
  */
 import { describe, expect, it } from 'vitest';
-import { SIGN_ATLAS_H, SIGN_ATLAS_W, SIGN_SQUARE, SIGN_TALL, signCell } from '../src/render/obstacleModels';
-import { SQUARE_FACES, TALL_FACES } from '../src/render/billboards';
+import { SIGN_ATLAS_H, SIGN_ATLAS_W, SIGN_FACES, SIGN_RECT, SIGN_SQUARE, SIGN_TALL, SIGN_WIDE, signCell, type SignShape } from '../src/render/obstacleModels';
+import { RECT_FACES, SQUARE_FACES, TALL_FACES, WIDE_FACES } from '../src/render/billboards';
 import { CATALOGUE } from '../src/render/obstacleCatalogue';
 
 describe('the signs’ atlas', () => {
   it('holds every face in its own cell, inside the texture', () => {
-    const cells = [...Array(SIGN_TALL).keys()].map((f) => signCell(f, false)).concat([...Array(SIGN_SQUARE).keys()].map((f) => signCell(f, true)));
+    const cells = (['tall', 'square', 'wide', 'rect'] as SignShape[]).flatMap((shape) => [...Array(SIGN_FACES[shape]).keys()].map((f) => signCell(f, shape)));
     for (const [x, y, w, h] of cells) {
       expect(x >= 0 && y >= 0 && x + w <= SIGN_ATLAS_W && y + h <= SIGN_ATLAS_H).toBe(true);
     }
@@ -20,6 +20,11 @@ describe('the signs’ atlas', () => {
     }
     expect(TALL_FACES.length).toBe(SIGN_TALL);
     expect(SQUARE_FACES.length).toBe(SIGN_SQUARE);
+    expect(WIDE_FACES.length).toBe(SIGN_WIDE);
+    expect(RECT_FACES.length).toBe(SIGN_RECT);
+    // (wide twice as wide as tall, a tall rectangle half as tall again as wide: Ed, "wide, square, tall rectangles")
+    for (let f = 0; f < SIGN_WIDE; f++) { const [, , w, h] = signCell(f, 'wide'); expect(w / h).toBe(2); }
+    for (let f = 0; f < SIGN_RECT; f++) { const [, , w, h] = signCell(f, 'rect'); expect(h / w).toBe(1.5); }
   });
 
   it('has adverts, warnings and mathematics among both kinds, and both billboards in the tiny classes', () => {
