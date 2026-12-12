@@ -43,19 +43,20 @@ export interface GlassKnobs {
 }
 
 export const GLASS_DEFAULTS: GlassKnobs = {
-  // Ed's settings on the test page, 2026-12-12
+  // Ed's settings on the test page, 2026-12-12, then set again seeing them in hyperspace (index, reflected, let through,
+  // tip glow, growing glow, brightness)
   film: 3.2,
-  ior: 1.55,
+  ior: 1.19,
   facetShift: 0.97,
-  reflect: 0.63,
-  through: 0.42,
+  reflect: 0.39,
+  through: 0.23,
   edge: 1.84,
   edgeWidth: 0.3,
   body: 0.4,
-  tipGlow: 1.35,
-  growGlow: 3,
+  tipGlow: 0.95,
+  growGlow: 1.35,
   drift: 0.3,
-  bright: 0.83,
+  bright: 0.54,
 };
 
 export type ColourRing = 'palette' | 'spectral' | 'neon';
