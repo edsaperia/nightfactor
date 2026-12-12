@@ -19,7 +19,7 @@
  * Three takes to choose from (MusicSettings.starLead, ?starlead=): 'bright', 'harsh' and 'raw', from least to most
  * aggressive. One stack of oscillators a melody note: the gate is an envelope on it, not new notes.
  */
-import { type Chord, hz, type Mode, modeScale } from './harmony';
+import { type Chord, hz, MODE_PITCHES, MODE_SECTIONS, type Mode, modeScale } from './harmony';
 import { type BarPlan, type MusicMix, type StarLeadSound, stepTime } from './tempo';
 
 export { STAR_LEADS, type StarLeadSound } from './tempo';
@@ -90,7 +90,7 @@ export const STAR_TAKE_RANGES: Record<keyof StarTake, [number, number, number, s
   verb: [0, 1.5, 0.01, 'Reverb send'],
   low: [33, 84, 1, 'Lowest note'],
   high: [45, 96, 1, 'Highest note'],
-  melody: [0, 4, 1, 'Melody'],
+  melody: [0, 5, 1, 'Melody'],
 };
 
 /** The takes (the lead lab changes them in place, to hear a change from the next bar). */
@@ -101,10 +101,10 @@ export const STAR_TAKES: Record<Exclude<StarLeadSound, 'off'>, StarTake> = {
   },
   // Ed's own, from the lead lab (2026-12-12), started from the first harsh take; then "The lead melody goes too high, and
   // the volume is a bit high": the melody an octave down and the level after the drive 0.4 → 0.32 (about 2 dB). Then "C:
-  // rising" (melody 2), between A3 and E5.
+  // rising" (melody 2), between A3 and E5; then generated (melody 5), sets of four rising phrases.
   harsh: {
     voices: 4, spread: 40, octave: 0.1, square: 0, sync: 0, ceiling: 16000, q: 1.5, snap: 0.84, drive: 13, lean: 0.1,
-    presence: 6, cut: 400, tame: 13500, scoop: 0, level: 0.14, post: 0.32, echo: 1.2, verb: 0.2, low: 57, high: 76, melody: 2,
+    presence: 6, cut: 400, tame: 13500, scoop: 0, level: 0.14, post: 0.32, echo: 1.2, verb: 0.2, low: 57, high: 76, melody: 5,
   },
   // (Ed, 2026-12-12: "Raw is not raw enough"; then, of this: "raw is bad in the wrong direction")
   raw: {
@@ -173,7 +173,9 @@ const PHRASES: Note[][][][] = [
  * notes, as scale steps from A4, in PHRASES' order, its starts and lengths kept; long notes on a chord's downbeats on its
  * tones. [section][chord][pass] as PHRASES. Melody 0 is PHRASES itself.
  */
-export const STAR_MELODY_NAMES = ['Current', 'Falling', 'Rising', 'Hover', 'Leaps'];
+export const STAR_MELODY_NAMES = ['Current', 'Falling', 'Rising', 'Hover', 'Leaps', 'Generated'];
+/** The generated melody's number (generatedPhrase). */
+export const GENERATED = 5;
 const MELODIES: number[][][][][] = [
   // 1 Falling: each phrase starts high and steps down.
   [
@@ -202,6 +204,63 @@ export function starPhrase(m: number, section: number, slot: number, pass: numbe
   const base = PHRASES[section][slot][pass];
   const alt = m > 0 ? MELODIES[m - 1]?.[section]?.[slot]?.[pass] : undefined;
   return alt ? base.map(([s, l], i) => [s, l, alt[i] ?? base[i][2]] as Note) : base;
+}
+
+/**
+ * The generated melody (Ed, 2026-12-12: "same rhythm and gate, generated ... four phrases, each phrase rising, and the
+ * starting note of each higher than the starting note of the previous one"), made afresh for every set of four phrases
+ * (one pass of a section's four chords, 16 bars) from a seed and the set's number, so a bar drawn again gets the same
+ * notes. Each phrase keeps PHRASES' starts and lengths; its notes rise one after another; its first note is higher than
+ * the last phrase's first; a long note on a chord's downbeat is one of the chord's notes. Scale steps from A4, 0 to 11,
+ * as written.
+ */
+export function generatedPhrase(seed: number, set: number, section: number, slot: number, pass: number, mode: Mode): Note[] {
+  let x = (Math.imul(seed | 0, 0x9e3779b1) ^ Math.imul(set + 1, 0x85ebca77)) >>> 0;
+  const rnd = () => {
+    x = (x + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(x ^ (x >>> 15), x | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const pcs = MODE_PITCHES[mode];
+  const chords = [0, 1, 2, 3].map((k) => MODE_SECTIONS[mode][section].chords[k * 2]);
+  const isTone = (k: number, deg: number) => chords[k].tones.some((t) => (chords[k].root + t) % 12 === pcs[((deg % 7) + 7) % 7]);
+  const tonesIn = (k: number, lo: number, hi: number) => {
+    const out: number[] = [];
+    for (let d = lo; d <= hi; d++) if (isTone(k, d)) out.push(d);
+    return out;
+  };
+  const pick = <T,>(list: T[]) => list[Math.floor(rnd() * list.length)];
+  // The four starts, each higher than the last: low for the first, room left above the last to rise, and each chosen so
+  // the next chord still has a note to start on within reach.
+  const starts: number[] = [];
+  const reach = (k: number, from: number) => Math.min(from + 3, k + 3);
+  for (let k = 0; k < 4; k++) {
+    const lo = k === 0 ? 0 : starts[k - 1] + 1;
+    const all = tonesIn(k, lo, Math.max(lo, k === 0 ? 2 : reach(k, starts[k - 1])));
+    const ok = all.filter((d) => k === 3 || tonesIn(k + 1, d + 1, reach(k + 1, d)).length > 0);
+    starts.push(pick(ok.length ? ok : all) ?? tonesIn(k, lo, lo + 3)[0] ?? lo);
+  }
+  // The phrase for this chord: rising from its start, a few tries for one that stays within the written range.
+  const rhythm = PHRASES[section][slot][pass];
+  const rise = (minimal: boolean): Note[] => {
+    let prev = starts[slot] - 1;
+    return rhythm.map(([s, l], i) => {
+      let d: number;
+      if (i === 0) d = starts[slot];
+      else if (s % 16 === 0 && l >= 8) {
+        const up = tonesIn(slot, prev + 1, prev + 4);
+        d = minimal ? up[0] ?? prev + 1 : pick(up.slice(0, 2)) ?? prev + 1;
+      } else d = prev + (minimal ? 1 : pick([1, 1, 2]));
+      prev = d;
+      return [s, l, d] as Note;
+    });
+  };
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const notes = rise(false);
+    if (notes.every((n) => n[2] <= 11)) return notes;
+  }
+  return rise(true);
 }
 
 /** The trance gate, sixteenth by sixteenth: 1 open, 0 shut. */
@@ -233,12 +292,17 @@ export function starPlace(bar: number, sixteenBarSections: boolean): StarPlace {
 }
 
 /** The notes that start in one bar: [sixteenth in the bar, length in sixteenths, MIDI note]. */
-export function starNotes(place: StarPlace, chord: Chord, mode: Mode, melody = 0): [number, number, number][] {
+export function starNotes(
+  place: StarPlace, chord: Chord, mode: Mode, melody = 0, gen: { seed: number; set: number } = { seed: 0, set: 0 },
+): [number, number, number][] {
   const scale = modeScale(mode, 45, 100);
   const a4 = scale.indexOf(69);
   const tones = chord.tones.map((s) => (chord.root + s) % 12);
   const out: [number, number, number][] = [];
-  for (const [step, len, deg] of starPhrase(melody, place.section, place.slot, place.pass)) {
+  const phrase = melody === GENERATED
+    ? generatedPhrase(gen.seed, gen.set, place.section, place.slot, place.pass, mode)
+    : starPhrase(melody, place.section, place.slot, place.pass);
+  for (const [step, len, deg] of phrase) {
     if (Math.floor(step / 16) !== place.barInChord) continue;
     let midi = scale[Math.max(0, Math.min(scale.length - 1, a4 + deg))];
     // A long note on a downbeat sits on the chord (it always does in minor; the brighter modes change some chords).
@@ -303,12 +367,15 @@ export class StarLead {
    * One bar of the lead. `sinceIn` counts bars since it came in (0 on the downbeat it lands on): the filter opens the
    * rest of the way over the first four. `leaving`: the last bar, the filter closing and the level falling away.
    */
-  bar(p: BarPlan, place: StarPlace, chord: Chord, mode: Mode, sound: StarLeadSound, sinceIn: number, leaving: boolean): void {
+  bar(
+    p: BarPlan, place: StarPlace, chord: Chord, mode: Mode, sound: StarLeadSound, sinceIn: number, leaving: boolean,
+    gen: { seed: number; set: number } = { seed: 0, set: 0 },
+  ): void {
     if (sound === 'off') return;
     const lead = this.k.mix().lead;
     if (lead <= 0) return;
     const take = TAKES[sound];
-    const notes = fitNotes(starNotes(place, chord, mode, Math.round(take.melody)), take, mode);
+    const notes = fitNotes(starNotes(place, chord, mode, Math.round(take.melody), gen), take, mode);
     if (!notes.length) return;
     const open = Math.min(1, Math.max(0, sinceIn) / 4);
     const ceiling = take.ceiling * (0.45 + 0.55 * open);
