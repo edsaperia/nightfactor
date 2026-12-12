@@ -271,6 +271,14 @@ export class Whisper {
   private dueAt: number | null = null;
   private source: AudioBufferSourceNode | null = null;
   private playingId: string | null = null;
+  /**
+   * When the line playing (or the last one) is heard, on the audio clock: [start, end]. The starfield lead ducks under it
+   * (src/audio/starLead.ts); known from the moment the line is started, a lead-in before it is heard.
+   */
+  private heardWindow: [number, number] | null = null;
+  get speaking(): [number, number] | null {
+    return this.heardWindow;
+  }
   private buffers = new Map<string, AudioBuffer>();
   private fetching = new Set<string>();
   private played: string[] = [];
@@ -629,6 +637,7 @@ export class Whisper {
     // play key and the answering machine's beep first.
     const lead = mark?.start ? 0.25 + this.tapeIn(now + 0.25) : 0.35;
     src.start(now + lead);
+    this.heardWindow = [now + lead, now + lead + buffer.duration / 2 ** (this.pitch / 1200)];
     this.lineNoise(now + lead, buffer.duration / 2 ** (this.pitch / 1200));
   }
 
@@ -741,6 +750,7 @@ export class Whisper {
     this.source = null;
     this.playingId = null;
     this.lineEnd = null;
+    if (this.heardWindow) this.heardWindow = [this.heardWindow[0], Math.min(this.heardWindow[1], this.ctx.currentTime)];
     try {
       src.stop();
       this.hiss?.stop();

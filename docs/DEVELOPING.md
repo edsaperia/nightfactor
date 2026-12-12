@@ -126,7 +126,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?whisperphone=0.5` | the phone line's strength | `main.ts` | [The whisper](#the-whisper) |
 | `?music=synth` | the synthwave alone; `=fixed` the old fixed-108 soundtrack | `main.ts` | [CODE](CODE.md) |
 | `&musicset=` | the music lab's copied settings | `main.ts` | [CODE](CODE.md) |
-| `?starlead=gate` | the starfield lead's sound: `anthem` (the default), `gate`, `pluck` or `off` | `main.ts` | [HYPERSPACE](HYPERSPACE.md#two-phases-mountains-and-starfield) |
+| `?starlead=raw` | the starfield lead's take: `bright`, `harsh` (the default), `raw` or `off` | `main.ts` | [HYPERSPACE](HYPERSPACE.md#two-phases-mountains-and-starfield) |
 | `?ahead=0` | the music played live anywhere; `=1` drawn ahead anywhere | `main.ts` | [The audio check](#the-audio-check-and-the-whisper-lab) |
 | `?audiocheck` | the audio check panel | `main.ts` | [The audio check](#the-audio-check-and-the-whisper-lab) |
 | `?latency=` | the audio output buffer for one load | `audio/audio.ts` | [The audio check](#the-audio-check-and-the-whisper-lab) |
@@ -188,7 +188,7 @@ The debug panel itself opens with `/#debug` (a hash, not a switch).
 | `?mute` | a steady clock without sound | `rhythm/main.ts` | [HYPERSPACE](HYPERSPACE.md) |
 | `?seed=` | fixes the chart | `rhythm/main.ts` | [HYPERSPACE](HYPERSPACE.md) |
 | `?palette=` | another palette | `rhythm/main.ts` | [HYPERSPACE](HYPERSPACE.md) |
-| `?starfield` | the starfield lead comes in 12 s after the music starts; `?starfield=20` after 20 s, `?starfield=12,60` out again at 60 s; `&lead=gate` or `pluck` for its other sounds | `rhythm/main.ts` | [HYPERSPACE](HYPERSPACE.md#two-phases-mountains-and-starfield) |
+| `?starfield` | the starfield lead comes in 12 s after the music starts; `?starfield=20` after 20 s, `?starfield=12,60` out again at 60 s; `&lead=bright`, `harsh` or `raw` for its takes | `rhythm/main.ts` | [HYPERSPACE](HYPERSPACE.md#two-phases-mountains-and-starfield) |
 
 ### The crystal trees' test page (`/crystals.html`)
 

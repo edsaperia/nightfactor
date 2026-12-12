@@ -7,7 +7,9 @@
  */
 import '@fontsource/zen-dots/400.css';
 import { HYPER_STYLE_NOTES } from './audio/hyper';
+import { masterLimiter } from './audio/masterLimiter';
 import { Music } from './audio/music';
+import { gapFor, lineIds, Whisper, type WhisperEntry } from './audio/whisper';
 import {
   defaultMusicSettings,
   DNB_STYLE_NAMES,
@@ -462,7 +464,7 @@ const bind = (id: string, apply: (el: HTMLInputElement & HTMLSelectElement) => v
 bind('dnbOn', (el) => (settings.dnbOn = el.checked));
 bind('dnbTempo', (el) => (settings.dnbTempo = el.value === 'own' ? 'own' : 'same'));
 bind('hyperMode', (el) => (settings.hyperMode = el.value === 'dorian' || el.value === 'lydian' ? el.value : 'minor'));
-bind('starLead', (el) => (settings.starLead = (STAR_LEADS as readonly string[]).includes(el.value) ? (el.value as StarLeadSound) : 'anthem'));
+bind('starLead', (el) => (settings.starLead = (STAR_LEADS as readonly string[]).includes(el.value) ? (el.value as StarLeadSound) : 'harsh'));
 bind('switchAt', (el) => {
   const v = Number(el.value);
   if (Number.isFinite(v) && v >= (settings.switchUnit === 'number' ? 2 : 28)) settings.switchAt = v;
@@ -574,6 +576,12 @@ export interface RenderOptions {
   hyper?: [number, number];
   /** [in, out] of the starfield at these times, seconds (the lead: src/audio/starLead.ts) */
   star?: [number, number];
+  /**
+   * The whisper over it as in play (Ed, 2026-12-12: "when you're making samples, please put the voiceover over them"):
+   * its lines from the `first` (0 the opening line), the first at `from` seconds, the run's gaps (`seed`) between them,
+   * through the game's own voice chain at its level, the music and the voice summed into the game's master limiter.
+   */
+  voice?: { from: number; seed: number; first?: number; silent?: boolean };
   /** ease the speed like the throttle (default true) */
   ease?: boolean;
   rate?: number;
@@ -581,8 +589,15 @@ export interface RenderOptions {
 export async function render(o: RenderOptions): Promise<{ rate: number; left: Float32Array; right: Float32Array; bpm: [number, number, string][] }> {
   const rate = o.rate ?? 44100;
   const off = new OfflineAudioContext(2, Math.floor(rate * o.seconds), rate);
-  const m = new Music(off, off.destination);
+  let dest: AudioNode = off.destination;
+  if (o.voice) {
+    const lim = masterLimiter(off);
+    lim.output.connect(off.destination);
+    dest = lim.input;
+  }
+  const m = new Music(off, dest);
   m.settings = o.settings ?? settings;
+  if (o.voice) m.setVoiceWindows(await scheduleVoice(off, dest, o.voice, o.seconds, !!o.hyper));
   m.dnbEnabled = true;
   const at = (t: number) => {
     const p = o.speeds;
@@ -608,6 +623,34 @@ export async function render(o: RenderOptions): Promise<{ rate: number; left: Fl
   }
   const buf = await off.startRendering();
   return { rate, left: buf.getChannelData(0), right: buf.getChannelData(1), bpm };
+}
+
+/** The whisper's lines on an offline render, each started on the render's clock by suspending it there. */
+async function scheduleVoice(off: OfflineAudioContext, dest: AudioNode, v: { from: number; seed: number; first?: number; silent?: boolean }, seconds: number, hyper: boolean): Promise<[number, number][]> {
+  const w = new Whisper(off, dest);
+  w.setHyperspace(hyper);
+  const doc = (await import('./audio/reading/lines.json')) as unknown as { entries: WhisperEntry[] };
+  const ids = lineIds(doc.entries);
+  let t = v.from;
+  const heard: [number, number][] = [];
+  for (let i = v.first ?? 0; t < seconds - 1 && i < ids.length; i++) {
+    const id = ids[i];
+    const bytes = await (await fetch(`whisper/${id}.m4a`)).arrayBuffer();
+    const buf = await off.decodeAudioData(bytes);
+    const at = Math.round((t * off.sampleRate) / 128) * (128 / off.sampleRate);
+    // (silent: only when it would be heard, for measuring the lead's duck without the voice)
+    if (!v.silent) {
+      void off.suspend(at).then(() => {
+        w.playNow(id, buf);
+        void off.resume();
+      });
+    }
+    // (the line's lead-in, the line at its pitch, then the gap the game would leave; when it is heard, for the lead's duck)
+    const len = buf.duration / 2 ** (w.pitch / 1200);
+    heard.push([at + 0.35, at + 0.35 + len]);
+    t = at + 0.6 + len + gapFor(v.seed, i + 1);
+  }
+  return heard;
 }
 
 (window as unknown as { musicLab: unknown }).musicLab = { render, speedOfNumber, numberOfSpeed, defaultMusicSettings };

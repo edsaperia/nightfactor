@@ -576,7 +576,7 @@ function startSounds(): void {
 // bass gear takes over at the same tempo (Ed: "include the liquid gear"). ?music=synth keeps to the
 // synthwave alone; ?music=fixed is the old soundtrack (the synthwave at a fixed 108 beats a minute);
 // &musicset= takes the music lab's copied settings (JSON). ?music=dnb, from before, is the default now.
-// ?starlead=gate (or pluck, anthem, off): the starfield lead's sound (src/audio/starLead.ts; Ed, 2026-12-12).
+// ?starlead=bright (or harsh, raw, off): the starfield lead's sound (src/audio/starLead.ts; Ed, 2026-12-12).
 {
   const m = params.get('music');
   let settings = params.has('musicset') ? parseMusicSettings(params.get('musicset')) : undefined;

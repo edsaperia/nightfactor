@@ -41,4 +41,16 @@ describe('the starfield lead (src/audio/starLead.ts)', () => {
       expect(starNotes(starPlace(bar, false), chord, 'minor')[0][0]).toBe(0);
     }
   });
+
+  it('leaves room (Ed: "it needs more space"): four notes at most to a chord, its last bar a rest', () => {
+    const sections = MODE_SECTIONS.minor;
+    for (let bar = 0; bar < 64; bar += 4) {
+      const chord = sections[Math.floor(bar / 32) % 2].chords[(Math.floor(bar / 4) * 2) % 8];
+      const notes = [0, 1, 2, 3].flatMap((k) => starNotes(starPlace(bar + k, false), chord, 'minor').map((n) => ({ k, n })));
+      expect(notes.length).toBeLessThanOrEqual(4);
+      // (nothing starts in the chord's last bar, and nothing held into it from before)
+      expect(notes.filter(({ k }) => k === 3)).toEqual([]);
+      for (const { k, n } of notes) expect(k * 16 + n[0] + n[1]).toBeLessThanOrEqual(48);
+    }
+  });
 });

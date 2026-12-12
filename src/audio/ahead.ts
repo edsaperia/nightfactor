@@ -13,7 +13,7 @@
  * - **Dropped and drawn again when what it hangs on changes**: a queued bar not yet heard (more than `REDO` seconds
  *   off) is dropped, with every bar after it, and the song taken back to just before it (`Music.snapshot`), when the
  *   speed's tempo moves by 2 beats a minute or more, the speed crosses the drum & bass switch, the energy moves by 0.15,
- *   hyperspace or the starfield comes or goes, or the settings change. So a new speed is heard from the next bar more than `REDO` off,
+ *   hyperspace or the starfield comes or goes, a whisper line starts or stops, or the settings change. So a new speed is heard from the next bar more than `REDO` off,
  *   as soon as live (where a bar is laid 0.35 s ahead).
  * - **Late**: a bar that cannot be drawn in time is held (the clock moved on, as live); one whose render comes back
  *   after its downbeat (a stall while it rendered) is played from where the clock is, its start lost, and counted
@@ -58,6 +58,7 @@ export function inputsDiffer(a: MusicInputs, b: MusicInputs): boolean {
     Math.abs(a.energy - b.energy) >= 0.15 ||
     a.hyper !== b.hyper ||
     a.star !== b.star ||
+    a.voice !== b.voice ||
     a.flags !== b.flags ||
     (a.settings !== b.settings && JSON.stringify(a.settings) !== JSON.stringify(b.settings))
   );

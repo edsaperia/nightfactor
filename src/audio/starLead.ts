@@ -4,28 +4,54 @@
  * hyperspace's music from the moment the number passes `tuning.starfieldAt` (the mountains phase giving way to the
  * starfield phase), until it falls back below it or hyperspace ends.
  *
- * The style only, not that record: a detuned supersaw stack (five saws spread in pitch and across the stereo field, two
- * more an octave up), a low-pass that opens over the first eight bars, a slow vibrato that comes in on the long notes,
- * and a lot of the dotted-eighth echo and the reverb. The melody is our own, written here for the soundtrack's chords
- * (src/audio/hyper.ts chordFor): long notes, mostly chord tones on the downbeats, in A minor.
+ * Ed, on the first three clips (2026-12-12): "The gate melody is closest, but it needs more space. None of the
+ * instruments are lead-synth-y enough; they need to be much harsher." So: the gate only, a sparser melody, and a classic
+ * hard trance lead. The style only, not that record: a stack of detuned saws spread across the stereo field (more of
+ * them, wider, the harsher the take), a square layer and a sync-like buzz for bite, through a resonant low-pass that
+ * snaps open on every gate pulse, then one drive, a presence boost and a mud cut shared by the bar's notes, with the
+ * dotted-eighth echo and some reverb. The melody is our own, written here for the soundtrack's chords
+ * (src/audio/hyper.ts chordFor): a few long notes to each chord, chord tones on the downbeats, rests between phrases.
  *
  * Its entry: a bar's riser (a noise sweep, a growing snare roll and the lead's first note swelling up through a closed
  * filter), then a crash and a sub boom on the next downbeat, where the melody starts. Its exit: one bar with the filter
  * closing and the level falling away.
  *
- * Three sounds to choose from (MusicSettings.starLead): 'anthem' (long legato notes), 'gate' (the same notes chopped in a
- * trance gate) and 'pluck' (each note struck again on every eighth). One stack of oscillators a melody note in each:
- * the gate and the pluck are envelopes on that one stack, not new notes.
+ * Three takes to choose from (MusicSettings.starLead, ?starlead=): 'bright', 'harsh' and 'raw', from least to most
+ * aggressive. One stack of oscillators a melody note: the gate is an envelope on it, not new notes.
  */
 import { type Chord, hz, type Mode, modeScale } from './harmony';
 import { type BarPlan, type MusicMix, type StarLeadSound, stepTime } from './tempo';
 
 export { STAR_LEADS, type StarLeadSound } from './tempo';
 export const STAR_LEAD_NOTES: Record<StarLeadSound, string> = {
-  anthem: 'Long legato supersaw notes, the filter opening over eight bars, slow vibrato, big echo and reverb',
-  gate: 'The same notes chopped in a sixteenth-note trance gate',
-  pluck: 'The same notes struck again on every eighth: a plucked supersaw',
+  bright: 'Seven detuned saws, a resonant filter that snaps open, a little drive',
+  harsh: 'Nine wider saws and a square layer, more resonance, drive and presence',
+  raw: 'Eleven saws, a square and a sync-like buzz, the filter wide open, heavy drive',
   off: 'No lead at the starfield',
+};
+
+
+/** How each take is made. */
+interface Take {
+  /** detune of each saw at the note, cents (spread left to right) */
+  saws: number[];
+  /** the square layer's level, and the sync-like buzz's (0 for none) */
+  square: number;
+  sync: number;
+  /** the filter's ceiling once open (Hz) and its resonance */
+  ceiling: number;
+  q: number;
+  /** the drive (tanh gain), the presence boost at 3 kHz (dB), and the level (before the mix's lead level) */
+  drive: number;
+  presence: number;
+  level: number;
+  /** its level while a whisper line is heard (the harsher, the further down: the voice as clear as under the harsh take) */
+  duck: number;
+}
+const TAKES: Record<Exclude<StarLeadSound, 'off'>, Take> = {
+  bright: { saws: [-22, -12, -5, 0, 6, 13, 21], square: 0, sync: 0, ceiling: 9000, q: 2.5, drive: 1.6, presence: 4, level: 0.095, duck: 0.36 },
+  harsh: { saws: [-32, -22, -13, -6, 0, 7, 14, 23, 31], square: 0.35, sync: 0, ceiling: 12000, q: 4.5, drive: 3.5, presence: 6, level: 0.065, duck: 0.32 },
+  raw: { saws: [-42, -32, -23, -14, -7, 0, 8, 15, 24, 33, 41], square: 0.4, sync: 0.35, ceiling: 16000, q: 6.5, drive: 7, presence: 8, level: 0.055, duck: 0.18 },
 };
 
 export interface StarKit {
@@ -46,46 +72,23 @@ type Note = [number, number, number];
 
 /**
  * The melody, four bars to each chord of hyperspace's sections: [section][chord in the section, 0 to 3][first or second
- * time through]. Scale steps from A4: 0 A4, 2 C5, 4 E5, 7 A5, 9 C6.
+ * time through]. Scale steps from A4: 0 A4, 2 C5, 4 E5, 7 A5, 9 C6. Room to breathe (Ed: "it needs more space"): no
+ * more than four notes to a chord, held, the last bar of each chord a rest, and the last chord of each four a rest of two.
  */
 const PHRASES: Note[][][][] = [
   // Section A: Am, F, Dm, Em
   [
-    [
-      [[0, 12, 4], [12, 4, 7], [16, 8, 6], [24, 8, 4], [32, 12, 2], [44, 4, 3], [48, 16, 4]],
-      [[0, 12, 7], [12, 4, 9], [16, 8, 8], [24, 8, 6], [32, 12, 4], [44, 4, 6], [48, 16, 7]],
-    ],
-    [
-      [[0, 12, 5], [12, 4, 7], [16, 16, 9], [32, 8, 7], [40, 8, 6], [48, 12, 5], [60, 4, 4]],
-      [[0, 12, 5], [12, 4, 7], [16, 16, 9], [32, 8, 7], [40, 8, 6], [48, 12, 5], [60, 4, 4]],
-    ],
-    [
-      [[0, 12, 3], [12, 4, 5], [16, 8, 7], [24, 4, 6], [28, 4, 5], [32, 8, 4], [40, 8, 3], [48, 16, 5]],
-      [[0, 12, 10], [12, 4, 9], [16, 8, 7], [24, 8, 5], [32, 8, 4], [40, 8, 5], [48, 16, 7]],
-    ],
-    [
-      [[0, 8, 4], [8, 4, 6], [12, 4, 8], [16, 16, 8], [32, 8, 7], [40, 8, 6], [48, 16, 4]],
-      [[0, 12, 8], [12, 4, 9], [16, 8, 8], [24, 4, 7], [28, 4, 6], [32, 16, 4], [56, 8, 1]],
-    ],
+    [[[0, 14, 4], [16, 6, 7], [24, 8, 6], [32, 16, 4]], [[0, 14, 7], [16, 6, 9], [24, 8, 8], [32, 16, 7]]],
+    [[[0, 14, 5], [16, 16, 9], [40, 8, 7]], [[0, 14, 9], [16, 16, 7], [40, 8, 5]]],
+    [[[0, 14, 3], [16, 6, 5], [24, 8, 7], [32, 16, 5]], [[0, 14, 10], [16, 6, 9], [24, 8, 7], [32, 16, 5]]],
+    [[[0, 16, 4], [16, 8, 8], [24, 8, 6]], [[0, 16, 8], [16, 8, 6], [24, 8, 4]]],
   ],
   // Section B: F, G, Am, Em
   [
-    [
-      [[0, 12, 7], [12, 4, 6], [16, 8, 5], [24, 8, 2], [32, 8, 5], [40, 8, 6], [48, 16, 7]],
-      [[0, 12, 9], [12, 4, 7], [16, 8, 5], [24, 8, 7], [32, 8, 9], [40, 8, 10], [48, 16, 9]],
-    ],
-    [
-      [[0, 12, 8], [12, 4, 7], [16, 8, 6], [24, 8, 3], [32, 8, 6], [40, 8, 7], [48, 16, 8]],
-      [[0, 12, 10], [12, 4, 8], [16, 8, 6], [24, 8, 8], [32, 8, 10], [40, 8, 11], [48, 16, 10]],
-    ],
-    [
-      [[0, 16, 9], [16, 8, 8], [24, 8, 7], [32, 12, 4], [44, 4, 9], [48, 16, 7]],
-      [[0, 16, 11], [16, 8, 10], [24, 8, 9], [32, 12, 7], [44, 4, 11], [48, 16, 9]],
-    ],
-    [
-      [[0, 12, 6], [12, 4, 7], [16, 16, 8], [32, 8, 6], [40, 8, 1], [48, 16, 4]],
-      [[0, 12, 8], [12, 4, 9], [16, 16, 11], [32, 8, 10], [40, 8, 8], [48, 16, 7]],
-    ],
+    [[[0, 14, 7], [16, 8, 5], [24, 8, 2], [32, 16, 5]], [[0, 14, 9], [16, 8, 7], [24, 8, 5], [32, 16, 7]]],
+    [[[0, 14, 8], [16, 16, 6]], [[0, 14, 10], [16, 16, 8]]],
+    [[[0, 16, 9], [16, 8, 7], [24, 8, 8], [32, 16, 4]], [[0, 16, 11], [16, 8, 9], [24, 8, 10], [32, 16, 7]]],
+    [[[0, 16, 6], [16, 16, 8]], [[0, 16, 8], [16, 16, 4]]],
   ],
 ];
 
@@ -148,27 +151,32 @@ export class StarLead {
   constructor(private k: StarKit) {}
 
   /**
-   * One bar of the lead. `sinceIn` counts bars since it came in (0 on the downbeat it lands on): the filter opens over
-   * the first eight. `leaving`: the last bar, the filter closing and the level falling away.
+   * One bar of the lead. `sinceIn` counts bars since it came in (0 on the downbeat it lands on): the filter opens the
+   * rest of the way over the first four. `leaving`: the last bar, the filter closing and the level falling away.
    */
-  bar(p: BarPlan, place: StarPlace, chord: Chord, mode: Mode, sound: StarLeadSound, sinceIn: number, leaving: boolean): void {
+  bar(
+    p: BarPlan, place: StarPlace, chord: Chord, mode: Mode, sound: StarLeadSound, sinceIn: number, leaving: boolean,
+    voice: readonly [number, number][] = [],
+  ): void {
     if (sound === 'off') return;
     const lead = this.k.mix().lead;
     if (lead <= 0) return;
-    const open = Math.min(1, Math.max(0, sinceIn) / 8);
-    // (the filter's ceiling: 1.8 kHz on the landing, 7.2 kHz eight bars on)
-    const ceiling = 1800 * Math.pow(4, open);
-    const octave = place.pass === 1 || place.section === 1;
-    for (const [s, len, midi] of starNotes(place, chord, mode)) {
+    const take = TAKES[sound];
+    const notes = starNotes(place, chord, mode);
+    if (!notes.length) return;
+    const open = Math.min(1, Math.max(0, sinceIn) / 4);
+    const ceiling = take.ceiling * (0.45 + 0.55 * open);
+    const out = this.shaped(take, p.beats[0], leaving ? p.end : null, p.beats[0], voice, p.end + (p.end - p.beats[0]) * 0.6 + 0.2);
+    for (const [s, len, midi] of notes) {
       const t = stepTime(p, s);
       // (a note may ring past the bar, but not past what a bar drawn ahead keeps: about a bar and a half)
       const end = Math.min(stepTime(p, s + len), p.end + (p.end - p.beats[0]) * 0.6);
-      this.note(p, midi, t, end, ceiling, sound, lead, octave, leaving ? p.end : null);
+      this.note(p, take, midi, t, end, ceiling, lead, out, false);
     }
   }
 
   /** The bar before it comes in: a noise sweep, a growing snare roll, and its first note swelling up out of nothing. */
-  riser(p: BarPlan, chord: Chord, mode: Mode): void {
+  riser(p: BarPlan, chord: Chord, mode: Mode, sound: StarLeadSound): void {
     const ctx = this.k.ctx;
     const m = this.k.mix();
     const t0 = p.beats[0];
@@ -191,11 +199,12 @@ export class StarLead {
       const steps = [0, 4, 8, 10, 12, 13, 14, 14.5, 15, 15.5];
       steps.forEach((s, i) => this.snare(stepTime(p, s), (0.06 + 0.22 * (i / steps.length)) * m.fx));
     }
-    if (m.lead <= 0) return;
-    // The swell: a note of the coming chord from D5 up, the filter rising from closed.
+    if (m.lead <= 0 || sound === 'off') return;
+    // The swell: a note of the coming chord from D5 up, the filter rising from closed, ungated.
+    const take = TAKES[sound];
     const tones = chord.tones.map((s) => chord.root + s);
     const first = modeScale(mode, 69, 81).find((n) => tones.some((c) => (c - n) % 12 === 0) && n >= 74) ?? 76;
-    this.note(p, first, t0, t1, 1800, 'anthem', m.lead, false, null, true);
+    this.note(p, take, first, t0, t1, take.ceiling * 0.45, m.lead, this.shaped(take, t0, null, t0), true);
   }
 
   /** The downbeat it lands on: a crash and a falling sub boom. */
@@ -228,117 +237,134 @@ export class StarLead {
   }
 
   /**
-   * One note: the supersaw stack through a low-pass, shaped by the sound's envelope. `fadeBy`: the level falls to
-   * nothing by then (the last bar). `swell`: rises from nothing over the whole note (the riser's).
+   * The bar's shared tone after the notes: a mud cut, the drive, a presence boost at 3 kHz and a top-end tame, then the
+   * sends. `fadeBy`: the last bar, its level dying away from `from` to then. `voice`: when the whisper's lines are heard;
+   * the lead ducks under each (Take.duck) where it overlaps the bar's sound, up to `until`. Returns its input.
    */
-  private note(
-    p: BarPlan, midi: number, t: number, end: number, ceiling: number, sound: StarLeadSound, lead: number, octave: boolean,
-    fadeBy: number | null, swell = false,
-  ): void {
+  private shaped(take: Take, t: number, fadeBy: number | null, from: number, voice: readonly [number, number][] = [], until = t): AudioNode {
+    const ctx = this.k.ctx;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 220;
+    const drive = ctx.createWaveShaper();
+    const curve = new Float32Array(1024);
+    const norm = Math.tanh(take.drive);
+    for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(((i / (curve.length - 1)) * 2 - 1) * take.drive) / norm;
+    drive.curve = curve;
+    drive.oversample = '2x';
+    const presence = ctx.createBiquadFilter();
+    presence.type = 'peaking';
+    presence.frequency.value = 3000;
+    presence.Q.value = 0.9;
+    presence.gain.value = take.presence;
+    const tame = ctx.createBiquadFilter();
+    tame.type = 'lowpass';
+    tame.frequency.value = 11000;
+    const level = ctx.createGain();
+    level.gain.setValueAtTime(1, t);
+    if (fadeBy !== null) {
+      level.gain.setValueAtTime(1, from);
+      level.gain.exponentialRampToValueAtTime(0.0001, Math.max(from + 0.05, fadeBy));
+    }
+    // Under the whisper (Ed: the clips with the voice over them; the lead must not bury it): down by its duck while a line
+    // is heard, in over 80 ms before it, back over 400 ms after.
+    const duck = ctx.createGain();
+    duck.gain.setValueAtTime(1, t);
+    for (const [a, b] of [...voice].sort((x, y) => x[0] - y[0])) {
+      if (b < t - 0.4 || a > until) continue;
+      if (b <= t) {
+        // (a line that ended just before the bar: its release carries on into it)
+        duck.gain.setValueAtTime(take.duck + (1 - take.duck) * ((t - b) / 0.4), t);
+        duck.gain.linearRampToValueAtTime(1, b + 0.4);
+        continue;
+      }
+      const down = Math.max(t, a - 0.08);
+      duck.gain.setValueAtTime(down > t ? 1 : take.duck, down);
+      duck.gain.linearRampToValueAtTime(take.duck, Math.max(down + 0.001, a));
+      duck.gain.setValueAtTime(take.duck, Math.max(a, b));
+      duck.gain.linearRampToValueAtTime(1, Math.max(a, b) + 0.4);
+    }
+    hp.connect(drive);
+    drive.connect(presence);
+    presence.connect(tame);
+    tame.connect(duck);
+    duck.connect(level);
+    level.connect(this.k.out);
+    const delaySend = ctx.createGain();
+    delaySend.gain.value = 0.5;
+    level.connect(delaySend);
+    delaySend.connect(this.k.delay);
+    const verbSend = ctx.createGain();
+    verbSend.gain.value = 0.45;
+    level.connect(verbSend);
+    verbSend.connect(this.k.reverb);
+    return hp;
+  }
+
+  /**
+   * One note: the stack through a resonant low-pass, gated in sixteenths (GATE), the filter snapping open on each pulse.
+   * `swell`: ungated, rising from nothing over the whole note (the riser's).
+   */
+  private note(p: BarPlan, take: Take, midi: number, t: number, end: number, ceiling: number, lead: number, out: AudioNode, swell: boolean): void {
     const ctx = this.k.ctx;
     const f = hz(midi);
     const dur = Math.max(0.08, end - t);
-    const level = 0.11 * lead;
-    const release = sound === 'pluck' ? 0.25 : 0.45;
+    const level = take.level * lead;
+    const release = 0.12;
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.Q.value = 1.2;
+    filter.Q.value = take.q;
     const amp = ctx.createGain();
     const fc = filter.frequency;
     const g = amp.gain;
     if (swell) {
-      fc.setValueAtTime(250, t);
+      fc.setValueAtTime(300, t);
       fc.exponentialRampToValueAtTime(ceiling, end);
       // (heard from the start of the bar, growing to full by its end, then cut for the downbeat)
       g.setValueAtTime(0.0001, t);
-      g.linearRampToValueAtTime(level * 0.25, t + (end - t) * 0.4);
+      g.linearRampToValueAtTime(level * 0.25, t + dur * 0.4);
       g.linearRampToValueAtTime(level, end - 0.02);
       g.linearRampToValueAtTime(0.0001, end + 0.03);
-    } else if (sound === 'anthem') {
-      fc.setValueAtTime(ceiling * 0.45, t);
-      fc.exponentialRampToValueAtTime(ceiling, t + Math.min(0.4, dur * 0.5));
-      g.setValueAtTime(0.0001, t);
-      g.linearRampToValueAtTime(level, t + 0.035);
-      g.setValueAtTime(level, end);
-      g.exponentialRampToValueAtTime(0.0001, end + release);
     } else {
-      // The gate and the pluck: the envelope again on every sixteenth that is open, or on every eighth.
-      fc.setValueAtTime(ceiling, t);
+      // The gate: on each open sixteenth the level jumps up and the filter snaps open from a third of its ceiling.
+      fc.setValueAtTime(ceiling * 0.3, t);
       g.setValueAtTime(0.0001, t);
-      const s0 = this.stepOf(p, t);
-      const pulses = sound === 'gate' ? 1 : 2;
-      for (let s = s0; ; s += pulses) {
+      for (let s = this.stepOf(p, t); ; s++) {
         const a = stepTime(p, s);
         if (a >= end - 0.01) break;
-        const b = Math.min(end, stepTime(p, s + pulses));
-        if (sound === 'gate' && !GATE[((s % 16) + 16) % 16]) continue;
-        const span = b - a;
+        if (!GATE[((s % 16) + 16) % 16]) continue;
+        const span = Math.min(end, stepTime(p, s + 1)) - a;
         g.setValueAtTime(0.0001, a);
-        g.linearRampToValueAtTime(level, a + 0.006);
-        if (sound === 'gate') {
-          g.setValueAtTime(level, a + span * 0.7);
-          g.linearRampToValueAtTime(0.0001, a + span * 0.95);
-        } else {
-          fc.setValueAtTime(ceiling * 1.4, a);
-          fc.exponentialRampToValueAtTime(Math.max(300, ceiling * 0.25), a + span * 0.9);
-          g.exponentialRampToValueAtTime(level * 0.12, a + span * 0.95);
-          g.linearRampToValueAtTime(0.0001, b);
-        }
+        g.linearRampToValueAtTime(level, a + 0.004);
+        g.setValueAtTime(level, a + span * 0.72);
+        g.linearRampToValueAtTime(0.0001, a + span * 0.92);
+        fc.setValueAtTime(ceiling, a);
+        fc.exponentialRampToValueAtTime(Math.max(400, ceiling * 0.3), a + span * 0.9);
       }
     }
-    if (fadeBy !== null) {
-      // (the last bar: the filter shuts and the level dies away, whatever the envelope was doing)
-      fc.cancelScheduledValues(t + 0.001);
-      fc.setValueAtTime(ceiling, t + 0.001);
-      fc.exponentialRampToValueAtTime(220, Math.max(t + 0.05, fadeBy));
-    }
-    const fadeGain = ctx.createGain();
-    if (fadeBy !== null) {
-      // (one curve through the bar, from full on its downbeat to nothing at its end: a later note starts lower)
-      const from = p.beats[0];
-      const by = Math.max(t + 0.05, fadeBy);
-      const u = Math.max(0, Math.min(1, (t - from) / Math.max(0.05, by - from)));
-      fadeGain.gain.setValueAtTime(Math.max(0.0001, Math.pow(0.0001, u)), t);
-      fadeGain.gain.exponentialRampToValueAtTime(0.0001, by);
-    }
 
-    // The stack: five saws at the note (spread in pitch and from left to right), two an octave up; a third octave
-    // up, quieter, from the second time through.
     const left = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
     const right = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
     if (left && right) {
-      left.pan.value = -0.6;
-      right.pan.value = 0.6;
+      left.pan.value = -0.7;
+      right.pan.value = 0.7;
       left.connect(filter);
       right.connect(filter);
     }
-    // A slow vibrato that comes in a little way into a long note.
+    // A slow vibrato a little way into a long note.
     const vib = ctx.createOscillator();
-    vib.frequency.value = 5.2;
+    vib.frequency.value = 5.5;
     const vibDepth = ctx.createGain();
     vibDepth.gain.setValueAtTime(0, t);
     if (dur > 0.5 && !swell) {
-      vibDepth.gain.setValueAtTime(0, t + 0.35);
-      vibDepth.gain.linearRampToValueAtTime(9, t + Math.min(1.2, dur));
+      vibDepth.gain.setValueAtTime(0, t + 0.3);
+      vibDepth.gain.linearRampToValueAtTime(8, t + Math.min(1, dur));
     }
     vib.connect(vibDepth);
-    const stack: [number, number, number, AudioNode | null][] = [
-      [1, -24, 0.8, left],
-      [1, -10, 1, left],
-      [1, 0, 1, null],
-      [1, 11, 1, right],
-      [1, 23, 0.8, right],
-      [2, -8, 0.4, left],
-      [2, 9, 0.4, right],
-    ];
-    if (octave) stack.push([4, 0, 0.18, null]);
-    const stop = end + release + 0.1;
-    for (const [mul, detune, gain, pan] of stack) {
-      const osc = ctx.createOscillator();
-      osc.type = 'sawtooth';
-      osc.frequency.value = f * mul;
-      osc.detune.value = detune;
+    const stop = end + release + 0.05;
+    let made = 1;
+    const voice = (osc: OscillatorNode, gain: number, to: AudioNode) => {
       vibDepth.connect(osc.detune);
       let node: AudioNode = osc;
       if (gain !== 1) {
@@ -347,25 +373,61 @@ export class StarLead {
         osc.connect(og);
         node = og;
       }
-      node.connect(pan ?? filter);
+      node.connect(to);
       osc.start(t);
       osc.stop(stop);
+      made++;
+    };
+    const n = take.saws.length;
+    take.saws.forEach((detune, i) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.value = f;
+      osc.detune.value = detune;
+      const side = i < (n - 1) / 2 ? left : i > (n - 1) / 2 ? right : null;
+      voice(osc, 0.8, side ?? filter);
+    });
+    // An octave up, a pair, for the top.
+    for (const [detune, side] of [[-9, left], [10, right]] as const) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.value = f * 2;
+      osc.detune.value = detune;
+      voice(osc, 0.35, side ?? filter);
+    }
+    if (take.square > 0) {
+      const osc = ctx.createOscillator();
+      osc.type = 'square';
+      osc.frequency.value = f;
+      osc.detune.value = 4;
+      voice(osc, take.square, filter);
+    }
+    if (take.sync > 0) {
+      const osc = ctx.createOscillator();
+      osc.setPeriodicWave(this.syncWave());
+      osc.frequency.value = f;
+      voice(osc, take.sync, filter);
     }
     vib.start(t);
     vib.stop(stop);
-    this.k.made(stack.length + 1);
+    this.k.made(made);
     filter.connect(amp);
-    amp.connect(fadeGain);
-    fadeGain.connect(this.k.out);
-    // Lots of echo and reverb: the trance lead's space.
-    const delaySend = ctx.createGain();
-    delaySend.gain.value = 0.7;
-    fadeGain.connect(delaySend);
-    delaySend.connect(this.k.delay);
-    const verbSend = ctx.createGain();
-    verbSend.gain.value = 0.9;
-    fadeGain.connect(verbSend);
-    verbSend.connect(this.k.reverb);
+    amp.connect(out);
+  }
+
+  private sync: PeriodicWave | null = null;
+  /**
+   * A buzz like a hard-synced oscillator's (Web Audio has no sync): a saw's harmonics with a resonant hump around the
+   * seventh, where a synced slave tuned a little under three octaves up would sit. Made once a context.
+   */
+  private syncWave(): PeriodicWave {
+    if (this.sync) return this.sync;
+    const N = 40;
+    const real = new Float32Array(N);
+    const imag = new Float32Array(N);
+    for (let h = 1; h < N; h++) imag[h] = (1 / h) * (1 + 3.5 * Math.exp(-((h - 7) ** 2) / 6));
+    this.sync = this.k.ctx.createPeriodicWave(real, imag);
+    return this.sync;
   }
 
   /** The sixteenth of the bar `t` falls on (a note starts on one). */

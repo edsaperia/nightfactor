@@ -124,6 +124,8 @@ export interface MusicInputs {
   hyper: boolean;
   /** past the starfield (tuning.starfieldAt): the lead wanted */
   star: boolean;
+  /** when the whisper's lines are heard (setVoiceWindows), as text: the lead ducks under them */
+  voice: string;
   settings: MusicSettings;
   flags: string;
 }
@@ -607,6 +609,8 @@ export class Music {
       energy: this.energy,
       hyper: this.hyperWanted,
       star: this.starWanted,
+      // (only while the lead is wanted: a line starting redraws the bars queued, which matters to nothing else)
+      voice: !this.starWanted ? '' : this.voiceWindows.map(([a, b]) => `${a.toFixed(2)}-${b.toFixed(2)}`).join(','),
       settings: this.settings,
       flags: `${this.tempoFollowsSpeed}${this.dnbEnabled}`,
     };
@@ -864,11 +868,11 @@ export class Music {
     } else if (this.starPhase === 'on' && !want) this.starPhase = 'fall';
     else if (this.starPhase === 'off' && want) {
       this.starPhase = 'rise';
-      this.star.riser(plan, this.hyper.chordFor(hb + 1, style, st.hyperMode), st.hyperMode);
+      this.star.riser(plan, this.hyper.chordFor(hb + 1, style, st.hyperMode), st.hyperMode, st.starLead);
       return;
     }
     if (this.starPhase === 'on' || this.starPhase === 'fall') {
-      this.star.bar(plan, place, chord, st.hyperMode, st.starLead === 'off' ? 'anthem' : st.starLead, this.starBar++, this.starPhase === 'fall');
+      this.star.bar(plan, place, chord, st.hyperMode, st.starLead, this.starBar++, this.starPhase === 'fall', this.voiceWindows);
     }
   }
 
@@ -878,6 +882,12 @@ export class Music {
    */
   setStarfield(on: boolean): void {
     this.starWanted = on;
+  }
+
+  /** When the whisper's lines are heard, on the audio clock ([start, end] each; the last few): the starfield lead ducks under them. */
+  private voiceWindows: [number, number][] = [];
+  setVoiceWindows(windows: [number, number][]): void {
+    this.voiceWindows = windows;
   }
 
   /** Go into hyperspace or come out (heard from the next bar; a change already under way finishes first). */

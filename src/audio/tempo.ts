@@ -63,7 +63,7 @@ export type DnbStyle = (typeof DNB_STYLES)[number];
 
 /** Hyperspace's four directions (Ed, 2026-12-07), all at the clock's tempo; see src/audio/hyper.ts. */
 /** The starfield's lead sounds (src/audio/starLead.ts): 'off' for none. */
-export const STAR_LEADS = ['anthem', 'gate', 'pluck', 'off'] as const;
+export const STAR_LEADS = ['bright', 'harsh', 'raw', 'off'] as const;
 export type StarLeadSound = (typeof STAR_LEADS)[number];
 
 export const HYPER_STYLES = ['autonomic', 'intelligent', 'dubtechno', 'ambient', 'sequencer', 'cinematic', 'minimal', 'spacedisco'] as const;
@@ -192,7 +192,7 @@ export function defaultMusicSettings(): MusicSettings {
     style: 'liquid',
     hyperStyle: 'sequencer',
     hyperMode: 'minor',
-    starLead: 'anthem',
+    starLead: 'harsh',
     bpmStep: 4.5,
     // Ed's mix and bass tone from the lab (2026-12-06, third paste); "Bass as made" in the lab is defaultBassTone().
     mix: { drums: 1, bass: 0.7, chords: 1, lead: 0.8, fx: 1 },
