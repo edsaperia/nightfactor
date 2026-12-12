@@ -239,6 +239,11 @@ const RIM_PAINTED = 2;
  * obstacleSelfLit, 0 to 2) scale these, all in the obstacles' own shaders (uniforms; no program added).
  */
 const WHITE_LIGHT = new THREE.Color(1, 1, 1);
+/**
+ * The five values' defaults: Ed's, from the tuning page (2026-12-12: "hzlight=0 wash=0 rim=0.1 fill=0.1 selflit=0.5");
+ * until then 1, 0, 0, 0, 0. The game's look (view.ts), the garage and the workshop all start from these.
+ */
+export const OBSTACLE_LIGHT_DEFAULTS = { highlight: 0, wash: 0, rim: 0.1, fill: 0.1, selfLit: 0.5 };
 export const OBSTACLE_LIGHT = {
   /** the headlight wash at 1: its strength, half strength this far ahead (m), how much less beside the formation, over how far (m) */
   wash: 1.6, washHalf: 70, washSide: 0.7, washLaneFade: 8,
@@ -608,11 +613,11 @@ export class Obstacles {
   private hz: HazardUniforms = {
     uHazard: { value: 1 }, uHazardColor: { value: live.hazard.color }, uStripeYellow: { value: 0 },
     uHzMix: { value: new THREE.Vector4() }, uHzMix2: { value: new THREE.Vector4() },
-    uLightLook: { value: new THREE.Vector4(1, 0, 0, 0) }, uWash: { value: new THREE.Vector4(0, 1.5, 0, 0) },
+    uLightLook: { value: new THREE.Vector4(OBSTACLE_LIGHT_DEFAULTS.highlight, OBSTACLE_LIGHT_DEFAULTS.wash, OBSTACLE_LIGHT_DEFAULTS.rim, OBSTACLE_LIGHT_DEFAULTS.fill) }, uWash: { value: new THREE.Vector4(0, 1.5, 0, 0) },
     uWashCol: { value: new THREE.Color(1.0, 0.94, 0.85) }, uRimCol: { value: new THREE.Color() }, uFillCol: { value: new THREE.Color() },
   };
   /** the models' own lamps, panels, screens and accents: extra brightness (0: as built) */
-  private selfLit = { value: 0 };
+  private selfLit = { value: OBSTACLE_LIGHT_DEFAULTS.selfLit };
 
   /**
    * How the obstacles are seen (Ed, 2026-12-12; OBSTACLE_LIGHT): the hazard highlight (1: as before, 0: none), the

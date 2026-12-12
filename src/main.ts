@@ -1670,7 +1670,7 @@ async function openLightsPanel(): Promise<void> {
       sliders.forEach((c) => c.updateDisplay());
       save();
     },
-  }, 'reset').name('Back to today\'s look');
+  }, 'reset').name('Back to the game\'s defaults');
   if (window.innerWidth < 600) gui.domElement.style.width = 'min(300px, calc(100vw - 16px))';
   if (knobs.stage !== 'street (1,000)' || !params.has('score')) restartAt(STAGES[knobs.stage]);
   save();

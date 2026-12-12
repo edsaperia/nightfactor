@@ -25,7 +25,7 @@ import type { DuelSound } from './duels';
 import { hugeColours } from './hugeColours';
 import { PALETTES } from './palettes';
 import { aside, currentPalette, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
-import { HAZARD, obstacleDebris, Obstacles, type BurnCut } from './obstacles';
+import { HAZARD, OBSTACLE_LIGHT_DEFAULTS, obstacleDebris, Obstacles, type BurnCut } from './obstacles';
 import { columnShift } from './coneColumns';
 import { Roadside } from './roadside';
 import { tallSpans, type TallSpan } from './clearance';
@@ -141,14 +141,15 @@ export const look = {
   hazardCalm: 1,
   /**
    * Seeing the obstacles (Ed, 2026-12-12; OBSTACLE_LIGHT in obstacles.ts), each 0 to 2: the hazard highlight on the
-   * obstacle models (1: as before, 0: none; the numbers are left alone), the bikes' headlight wash on the faces turned
+   * obstacle models (1: the look until 2026-12-12, 0: none, Ed's choice; the numbers are left alone), the bikes' headlight wash on the faces turned
    * toward them, a neutral rim in the sky's colour, more fill light, and their own lamps, panels and screens brighter.
    */
-  obstacleHighlight: 1,
-  obstacleWash: 0,
-  obstacleRim: 0,
-  obstacleFill: 0,
-  obstacleSelfLit: 0,
+  // (Ed's values from the tuning page: OBSTACLE_LIGHT_DEFAULTS)
+  obstacleHighlight: OBSTACLE_LIGHT_DEFAULTS.highlight,
+  obstacleWash: OBSTACLE_LIGHT_DEFAULTS.wash,
+  obstacleRim: OBSTACLE_LIGHT_DEFAULTS.rim,
+  obstacleFill: OBSTACLE_LIGHT_DEFAULTS.fill,
+  obstacleSelfLit: OBSTACLE_LIGHT_DEFAULTS.selfLit,
   /**
    * The ramp run-up: chevrons painted along a jump ramp's lane for the last 100 m before it,
    * closer together and brighter as it nears, with ripples of light running toward it. 0 = none.
