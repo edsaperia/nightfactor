@@ -22,7 +22,10 @@ export default defineConfig(({ mode }) => ({
   base: './',
   // The rules tests ride long seeded runs; CI's machines are slower than ours (several sat just past 5 s).
   test: { testTimeout: 30000 },
-  define: { __BUILD__: JSON.stringify(build) },
+  // NF_QUERY=... bakes an address's switches into a build (main.ts reads them in place of the address's own): a single-file
+  // page for Ed, e.g. NF_QUERY='lights&harness' npx vite build --mode single (the tuning page for seeing the obstacles).
+  // @ts-ignore: no Node types in this project
+  define: { __BUILD__: JSON.stringify(build), ...(process.env.NF_QUERY ? { __QUERY__: JSON.stringify(process.env.NF_QUERY) } : {}) },
   plugins: mode === 'single' || mode === 'lab' || mode === 'whisperlab' ? [viteSingleFile()] : [],
   build: {
     outDir: mode === 'single' ? 'dist-single' : mode === 'lab' ? 'dist-lab' : mode === 'whisperlab' ? 'dist-whisperlab' : 'dist',

@@ -140,6 +140,16 @@ export const look = {
    */
   hazardCalm: 1,
   /**
+   * Seeing the obstacles (Ed, 2026-12-12; OBSTACLE_LIGHT in obstacles.ts), each 0 to 2: the hazard highlight on the
+   * obstacle models (1: as before, 0: none; the numbers are left alone), the bikes' headlight wash on the faces turned
+   * toward them, a neutral rim in the sky's colour, more fill light, and their own lamps, panels and screens brighter.
+   */
+  obstacleHighlight: 1,
+  obstacleWash: 0,
+  obstacleRim: 0,
+  obstacleFill: 0,
+  obstacleSelfLit: 0,
+  /**
    * The ramp run-up: chevrons painted along a jump ramp's lane for the last 100 m before it,
    * closer together and brighter as it nears, with ripples of light running toward it. 0 = none.
    */
@@ -3709,6 +3719,16 @@ export class View {
     this.world.deckThickness = look.deckThickness;
     this.obstacles.hazard = look.hazard;
     this.obstacles.hazardCalm = look.hazardCalm;
+    this.obstacles.setLight({ highlight: look.obstacleHighlight, wash: look.obstacleWash, rim: look.obstacleRim, fill: look.obstacleFill, selfLit: look.obstacleSelfLit });
+    if (this.slots.length) {
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (const sl of this.slots) {
+        lo = Math.min(lo, sl.x);
+        hi = Math.max(hi, sl.x);
+      }
+      this.obstacles.setWash((lo + hi) / 2, (hi - lo) / 2 + this.lane * 0.5);
+    }
     this.walls.calmK = look.hazardCalm;
     this.obstacles.mechMotion.value = look.mechMotion;
     this.obstacles.mechTrack.value = look.mechTrack;

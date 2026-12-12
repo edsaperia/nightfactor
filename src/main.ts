@@ -366,6 +366,11 @@ if (params.get('bodies') === '0') look.riderBodies = false;
 // for the branch that drops, with the road clear from here to past the landing so a broken deck fits.
 // ?drops=0 (or any share) sets look.drops.
 if (params.has('hzcalm')) look.hazardCalm = Number(params.get('hzcalm')) || 0;
+// Seeing the obstacles (Ed, 2026-12-12; OBSTACLE_LIGHT): ?hzlight= the hazard highlight, ?wash= the headlight wash,
+// ?rim= the neutral rim, ?fill= the fill, ?selflit= their own lights, each 0 to 2.
+for (const [k, key] of [['hzlight', 'obstacleHighlight'], ['wash', 'obstacleWash'], ['rim', 'obstacleRim'], ['fill', 'obstacleFill'], ['selflit', 'obstacleSelfLit']] as const) {
+  if (params.has(k)) look[key] = Math.max(0, Math.min(2, Number(params.get(k)) || 0));
+}
 if (params.has('drops')) look.drops = Number(params.get('drops')) || 0;
 // ?zeta=0 (or any strength) sets look.zetaRange, the mountain range in the sky.
 // ?follow=0.5 sets how far the camera follows the bikes across the road; ?nearfade=0 turns the near fade off.
@@ -405,6 +410,10 @@ if (params.has('zeta')) look.zetaRange = Number(params.get('zeta')) || 0;
 // ?crystals: the crystal trees' panel, to place, scale and colour them in play (src/render/grove.ts; Ed, 2026-12-12); ?crystals=0
 // no trees. With &autopilot&hyperspace=near&score=10000000019 it starts just short of hyperspace, nothing hitting the bikes.
 const grovePanel = params.has('crystals') && params.get('crystals') !== '0';
+// ?lights: the tuning page for seeing the obstacles (Ed, 2026-12-12): the five sliders, a palette and a city stage, Copy
+// settings; nothing hits the bikes, and the lanes they do not ride in are lined with obstacles of every size (showcase).
+const lightsPanel = params.has('lights');
+if (lightsPanel) tuning.noHits = true;
 if (params.get('crystals') === '0') look.crystals = false;
 // ?autopilot: nothing harms the bikes, every obstacle smashed (tuning.noHits), for looking at the trees without steering.
 if (params.has('autopilot')) tuning.noHits = params.get('autopilot') !== '0';
@@ -540,6 +549,7 @@ function setUpSplitFork(s: SimState, up: boolean): void {
 installProgramShare();
 const view = new View(canvas, tuning, state);
 if (look.crystals && grovePanel) void openGrovePanel();
+if (lightsPanel) void openLightsPanel();
 watchCompiles(view.renderer.getContext(), () => {
   const names = new Map<WebGLProgram, string>();
   for (const p of (view.renderer.info.programs ?? []) as unknown as { program: WebGLProgram; name: string; type: string }[]) names.set(p.program, `${p.type}${p.name ? ` ${p.name}` : ''}`);
@@ -1050,6 +1060,7 @@ function frame(now: number): void {
     // ?ending=now rides in untouched: nothing stays on the road within 40 m of the bikes until the ending is set off.
     if (endingArmed) state.obstacles = state.obstacles.filter((o) => o.d - state.dist > 40);
     const events = step(state, intents, tuning);
+    if (lightsPanel) showcase();
     // The tutorial's last card has already put the number back to the start, nothing banked (src/tutorial.ts).
     const over = tutorial ? tutorial.update(state, events) : false;
     if (tutorial?.takeHandOver()) handOver();
@@ -1555,6 +1566,116 @@ crashes = startCrashLog(
   perf: { set: setPerf, data: perfData, last: perfLast },
 };
 
+/** the showcase's rows are numbered from here (the ordinary rows never get so far in a page's life) */
+const SHOWCASE_ROW = 1_000_000;
+/** where the showcase (?lights) placed its last row */
+let showcaseAt = -Infinity;
+/**
+ * The showcase (?lights): every 0.8 s of riding, a row of obstacles 300 m ahead in each lane no bike rides in, of a
+ * spread of sizes at the number now (far smaller to far bigger), drawn as the stages draw them: wrecks, cars, vans and
+ * trucks in the street, machines, tanks and mechs further on.
+ */
+function showcase(): void {
+  const n = Math.max(2, state.score);
+  const v = Math.max(28, targetSpeed(n, tuning));
+  const ahead = state.dist + 300;
+  // Only the showcase's own: the ordinary obstacles ahead are taken away (nothing smashed in front of you, no wreckage
+  // in the way of looking), and the walls, columns and ramps with them.
+  if (state.obstacles.some((o) => o.row < SHOWCASE_ROW && o.d > state.dist + 40)) state.obstacles = state.obstacles.filter((o) => o.row >= SHOWCASE_ROW || o.d <= state.dist + 40);
+  if (state.walls.length) state.walls = state.walls.filter((w) => w.d <= state.dist + 40);
+  if (showcaseAt > ahead + 50) showcaseAt = -Infinity;
+  if (ahead < showcaseAt + v * 0.8) return;
+  showcaseAt = ahead;
+  const road = roadAt(state, ahead);
+  const bikes = new Set(state.factors.map((_, i) => Math.round(state.lead + state.facing * i)));
+  const levels = [Math.pow(n, 0.35), n * 0.3, n * 0.9, n * 1.5, n * 30, n * 300];
+  let k = Math.floor(ahead / 7);
+  for (let lane = road.left; lane <= road.right; lane++) {
+    if (bikes.has(lane)) continue;
+    const level = prevPrime(Math.max(3, Math.min(Number.MAX_SAFE_INTEGER / 4, levels[k++ % levels.length])));
+    placeStaged(state, tuning, lane, ahead, level, SHOWCASE_ROW + k);
+  }
+}
+
+/** The tuning page for seeing the obstacles (?lights; Ed, 2026-12-12): five sliders, palette, city stage, Copy settings. */
+async function openLightsPanel(): Promise<void> {
+  const { PALETTES } = await import('./render/palettes');
+  const { default: GUI } = await import('lil-gui');
+  const STORE = 'nightfactor.lights.v1';
+  const KEYS = [['obstacleHighlight', 'hzlight', 'hazard highlight'], ['obstacleWash', 'wash', 'headlight wash'], ['obstacleRim', 'rim', 'neutral rim'], ['obstacleFill', 'fill', 'fill'], ['obstacleSelfLit', 'selflit', 'self-lit detail']] as const;
+  const STAGES: Record<string, number> = { 'street (1,000)': 1001, 'industry (30,000)': 30031, 'military (3,000,000)': 3000017, 'war zone (300,000,000)': 300000007 };
+  const knobs = { stage: 'street (1,000)', settings: '' };
+  const defaults = Object.fromEntries(KEYS.map(([k]) => [k, look[k]]));
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORE) || '{}');
+    for (const [k] of KEYS) if (typeof saved[k] === 'number' && !params.has(KEYS.find((x) => x[0] === k)![1])) look[k] = saved[k];
+    if (typeof saved.palette === 'string' && paletteById(saved.palette) && !params.has('palette')) {
+      look.palette = saved.palette;
+      palettePinned = true;
+      setPalette(saved.palette);
+    }
+    if (typeof saved.stage === 'string' && saved.stage in STAGES) knobs.stage = saved.stage;
+  } catch {
+    /* the defaults */
+  }
+  const text = () => `${KEYS.map(([k, q]) => `${q}=${+look[k].toFixed(2)}`).join(' ')} palette=${look.palette}`;
+  const gui = new GUI({ title: 'Seeing the obstacles' });
+  gui.domElement.style.zIndex = '30';
+  // (no max-height: at the default 100% a tall phone screen showed a dark box under the panel in the screenshots)
+  Object.assign(gui.domElement.style, { maxWidth: 'calc(100vw - 16px)', maxHeight: 'none' });
+  const save = () => {
+    knobs.settings = text();
+    settings.updateDisplay();
+    try {
+      localStorage.setItem(STORE, JSON.stringify({ ...Object.fromEntries(KEYS.map(([k]) => [k, look[k]])), palette: look.palette, stage: knobs.stage }));
+    } catch {
+      /* fine */
+    }
+  };
+  const restartAt = (n: number) => {
+    tuning.startScore = n;
+    state = createState(state.seed, tuning);
+    recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount, mixNow);
+    recorder.spoil('autopilot');
+    replaying = null;
+    view.reset(state);
+    slowMo = 0;
+    freeze = 0;
+    hud.clear();
+    showcaseAt = -Infinity;
+    beginRun();
+  };
+  gui.add(knobs, 'stage', Object.keys(STAGES)).name('city stage').onChange((v: string) => {
+    restartAt(STAGES[v]);
+    save();
+  });
+  gui.add(look, 'palette', PALETTES.map((p) => p.id)).name('palette').onChange((id: string) => {
+    palettePinned = true;
+    setPalette(id);
+    save();
+  });
+  const sliders = KEYS.map(([k, , name]) => gui.add(look, k, 0, 2, 0.01).name(name).onChange(save));
+  const settings = gui.add(knobs, 'settings').name('settings');
+  gui.add({
+    copy: () => {
+      save();
+      const t = text();
+      navigator.clipboard?.writeText(t).then(() => (copyBtn.name('Copied ✓'), setTimeout(() => copyBtn.name('Copy settings'), 1500)), () => window.prompt('Copy these settings:', t));
+    },
+  }, 'copy').name('Copy settings');
+  const copyBtn = gui.controllers[gui.controllers.length - 1];
+  gui.add({
+    reset: () => {
+      for (const [k] of KEYS) look[k] = defaults[k];
+      sliders.forEach((c) => c.updateDisplay());
+      save();
+    },
+  }, 'reset').name('Back to today\'s look');
+  if (window.innerWidth < 600) gui.domElement.style.width = 'min(300px, calc(100vw - 16px))';
+  if (knobs.stage !== 'street (1,000)' || !params.has('score')) restartAt(STAGES[knobs.stage]);
+  save();
+}
+
 /** The crystal trees' panel (?crystals): where they stand and how big, the planting, and Copy settings. */
 async function openGrovePanel(): Promise<void> {
   const grove = view.grove;
@@ -1783,6 +1904,11 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'uneven', 0, 1.5, 0.05);
   looks.add(look, 'hazard', 0, 1, 0.05).name('hazard (obstacles stand out)');
   looks.add(look, 'hazardCalm', 0, 1, 0.05).name('hazard calm (0 = full look)');
+  looks.add(look, 'obstacleHighlight', 0, 2, 0.05).name('obstacles: hazard highlight');
+  looks.add(look, 'obstacleWash', 0, 2, 0.05).name('obstacles: headlight wash');
+  looks.add(look, 'obstacleRim', 0, 2, 0.05).name('obstacles: neutral rim');
+  looks.add(look, 'obstacleFill', 0, 2, 0.05).name('obstacles: fill');
+  looks.add(look, 'obstacleSelfLit', 0, 2, 0.05).name('obstacles: self-lit detail');
   looks.add(look, 'rampRunup', 0, 1, 0.05).name('ramp run-up (chevrons)');
   looks.add(look, 'drops', 0, 1, 0.05).name('drops (broken decks)');
   looks.add(look, 'zetaRange', 0, 1, 0.05).name('zeta range (sky)');
