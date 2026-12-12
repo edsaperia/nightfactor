@@ -15,10 +15,10 @@ import { makeRng, pick, range, type Rng } from '../sim/rng';
 import { STAGE_VARIANTS, type Stage } from '../sim/stages';
 import { CLASS_SHAPE, classForLevel, colossusTier, hugeKind, hugeStackHeight, PILLAR_DECK, type MachineClass, type SizeClass } from '../sim/sizeClasses';
 import { launchCrawler, militaryTransporter, radarCrawler, siegeTower } from './hugeVehicles';
-import { walkerMech, WALKER_DESIGNS, type WalkerDesign, type WalkerFoot, type WalkerLanes } from './walkers';
+import { fallenWalker, FALLEN, walkerMech, WALKER_DESIGNS, type WalkerDesign, type WalkerFoot, type WalkerLanes } from './walkers';
 import { aim, tankBody, tankLook, TANK_PAINTS, type TankSpec, type TankState, type TankStyle } from './tanks';
 import { bastionMech, hunchMech, hunkerMech, ovoidMech, stiltMech } from './mechConcepts';
-import { FACTION_IDS, FACTIONS, felledMech, livery, type Faction, heavyMech, linePlan, scoutMech, siegeMech, fortressMech, MECH_DESIGNS, planName, MECH_NAMES, type MechDesign, type MechFoot, type MechPlan } from './mechs';
+import { FACTION_IDS, FACTIONS, livery, type Faction, heavyMech, linePlan, scoutMech, siegeMech, fortressMech, MECH_DESIGNS, planName, MECH_NAMES, type MechDesign, type MechFoot, type MechPlan } from './mechs';
 import { CAMO_PATTERNS, CAMO_SETS, HAZARD_SET } from './camo';
 import { AMBER, BUILDERS, buildSpire, buildStack, C, Kit, type Model } from './obstacleModels';
 import {
@@ -330,9 +330,18 @@ export function footBuild(foot: { stomp: boolean; right: boolean } | undefined, 
 }
 const FOOT_DOES = ['stomps on the left', 'stomps on the right', 'lifts on the left', 'lifts on the right'];
 const FOOT_BUILD_NAMES = [...FOOT_DOES, ...FOOT_DOES.map((d) => `walking toward you, ${d}`), ...FOOT_DOES.map((d) => `walking away, ${d}`), 'walking toward you', 'walking away'];
+/**
+ * A felled mech (Ed, 2026-12-12: "it will change to match the new mech designs. We should have fallen versions of all
+ * of them, using the models re-orientated"): a walker of its lanes (walkers.ts `fallenWalker`), its design and faction
+ * from the dice, laid face down, on its back or on its side, its head toward you or away; burning in build 2.
+ */
 function felledOf(k: Kit, box: Box, lanes: 2 | 3, b: number, rng: Rng): MachineBuilt {
-  const { cx, hw } = spanOf(lanes, box.W);
-  return felledMech(k, box, lanes, cx, hw, b, rng, designOf(rng));
+  const faction = factionOf(rng);
+  const how = pick(rng, FALLEN);
+  const head: 1 | -1 = range(rng, 0, 1) < 0.5 ? 1 : -1;
+  const picked = pick(rng, WALKER_DESIGNS);
+  const design = (WALKER_DESIGNS as string[]).includes(WALKER_ONLY ?? '') ? (WALKER_ONLY as WalkerDesign) : picked;
+  return fallenWalker(k, rng, { lanes, design, col: COLUMN, b: b % 3, faction }, how, head, box.L);
 }
 
 
