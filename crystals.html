@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#07040d" />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" href="data:," />
+    <title>Night Factor crystal trees</title>
+    <style>
+      /* A test page (not linked from the game): the crystal trees for hyperspace (Ed, 2026-12-12, question 617), to judge
+         their growth and their glass before they go into the game. */
+      :root { --ink: #f3e9e2; --mute: #a99aa6; --accent: #f6d474; }
+      html, body { margin: 0; height: 100%; background: #07040d; overflow: hidden; }
+      body { font: 13px/1.4 system-ui, -apple-system, sans-serif; color: var(--ink); -webkit-user-select: none; user-select: none; touch-action: none; overscroll-behavior: none; }
+      #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+      #info { position: fixed; left: max(12px, env(safe-area-inset-left)); bottom: max(12px, env(safe-area-inset-bottom)); color: var(--mute); font: 12px/1.45 ui-monospace, 'SF Mono', Menlo, monospace; pointer-events: none; text-shadow: 0 1px 2px #000; white-space: pre; }
+      #info b { color: var(--accent); font-weight: 400; }
+      #buttons { position: fixed; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); display: flex; gap: 8px; z-index: 3; flex-wrap: wrap; max-width: calc(100vw - 24px); }
+      #buttons button { font: 12px system-ui, -apple-system, sans-serif; color: var(--ink); background: rgba(20, 14, 26, 0.72); border: 1px solid #3a2f40; border-radius: 18px; min-height: 36px; padding: 0 12px; cursor: pointer; }
+      #buttons button[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
+      #knobs { position: fixed; top: calc(max(12px, env(safe-area-inset-top)) + 46px); right: max(12px, env(safe-area-inset-right)); z-index: 3; max-height: calc(100% - 70px); overflow: auto; touch-action: pan-y; }
+      #knobs .lil-gui { --width: min(320px, calc(100vw - 32px)); font-size: 12px; }
+      #knobs.hidden { display: none; }
+    </style>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="buttons">
+      <button id="ride" aria-pressed="true">Ride</button>
+      <button id="one" aria-pressed="false">One tree</button>
+      <button id="replant">Replant</button>
+      <button id="knobsBtn">Knobs</button>
+    </div>
+    <div id="knobs"></div>
+    <div id="info"></div>
+    <script type="module" src="/src/crystals/main.ts"></script>
+  </body>
+</html>
