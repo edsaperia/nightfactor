@@ -24,6 +24,7 @@ import type { Ramp } from '../sim/sim';
 import { CHEVRON_LEAD, inRampLanes, rowSides } from '../sim/shapeRows';
 import { live, quietly } from './colors';
 import { PUZZLE_BLUE, PUZZLE_RED } from './puzzleColours';
+import { NUMBER_FONT } from './font';
 import { MAX_SING, SKIRT_GLSL, SKIRT_HEIGHT } from './skirtShape';
 import { RAMP_LENGTH } from './ramps';
 import { RUNUP_RIPPLE_GAP, rippleLead, runupLength, RUNUP_MAX_LENGTH, RUNUP_MIN_LENGTH } from './runupPattern';
@@ -59,6 +60,9 @@ const MAX_RINGS = 160;
  * metres ahead of the bikes, carried with them.
  */
 const SUNK_BURST_GROW = 1.9;
+/** an arch's +1: Audiowide, then the game's number font */
+const PLUS_FONT = `'Audiowide', ${NUMBER_FONT}`;
+const PLUS_WHITE = new THREE.Color(1, 1, 1);
 /** an arch's burst: how far it grows, and how bright it flashes (times a ring's) */
 const ARCH_BURST_GROW = 1.35;
 const ARCH_BURST = 0.3;
@@ -344,11 +348,22 @@ export class RingRows {
   private archLabel(x: number, y: number, z: number, fade: number, fill: number): void {
     if (this.labelUsed) return;
     this.labelUsed = true;
-    const both = fill === 6;
+    // Its states (Ed, 2026-12-12: "a dormant state and a lit state"): dormant, dim in the arch's own colour; half lit, one
+    // side of the arch filled, brighter and part way to white; lit, both sides, white and larger; and a warning in the
+    // hazard colour while the bikes are too many for the arch.
+    const wide = fill >= 7;
+    const both = !wide && fill === 6;
+    const half = !wide && (fill === 4 || fill === 5);
     this.plus.position.set(x, y, z);
-    const w = this.laneWidth * (both ? 1.5 : 1.1);
+    const w = this.laneWidth * (both ? 1.6 : half ? 1.3 : 1.15);
     this.plus.scale.set(w, w * 0.5, 1);
-    this.plus.material.opacity = fade * (both ? 1 : 0.4);
+    const m = this.plus.material;
+    const base = this.mat.uniforms.uColorBase.value as THREE.Color;
+    if (wide) m.color.copy(this.mat.uniforms.uHazard.value as THREE.Color);
+    else if (both) m.color.setRGB(1, 1, 1);
+    else if (half) m.color.copy(base).lerp(PLUS_WHITE, 0.5);
+    else m.color.copy(base);
+    m.opacity = fade * (wide ? 0.95 : both ? 1 : half ? 0.75 : 0.4);
   }
 
   /** The bikes went through a ring row's last ring (the +1), in the lane at x: a ring of its light bursts round them. */
@@ -419,17 +434,28 @@ export class RingRows {
       const c = document.createElement('canvas');
       c.width = 256;
       c.height = 128;
-      const x = c.getContext('2d');
-      if (x) {
-        x.font = '700 96px system-ui, sans-serif';
+      const tex = new THREE.CanvasTexture(c);
+      // In Audiowide (Ed, 2026-12-12), white, tinted by the sprite for each of its states (archLabel); drawn again once
+      // the face has loaded (until then, and if it never does, the game's number font stands in).
+      const draw = () => {
+        const x = c.getContext('2d');
+        if (!x) return;
+        x.clearRect(0, 0, c.width, c.height);
+        x.font = `400 88px ${PLUS_FONT}`;
         x.textAlign = 'center';
         x.textBaseline = 'middle';
-        x.shadowColor = 'rgba(255,255,255,.9)';
-        x.shadowBlur = 14;
+        x.shadowColor = 'rgba(255,255,255,.85)';
+        x.shadowBlur = 12;
         x.fillStyle = '#ffffff';
         x.fillText('+1', 128, 68);
+        tex.needsUpdate = true;
+      };
+      draw();
+      if (typeof document !== 'undefined' && document.fonts) {
+        document.fonts.load("88px 'Audiowide'").then(draw, () => undefined);
+        document.fonts.addEventListener?.('loadingdone', draw);
       }
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, opacity: 0 }));
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0 }));
       sp.renderOrder = 3;
       sp.name = 'arch +1';
       return sp;
