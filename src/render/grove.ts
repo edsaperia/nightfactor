@@ -26,18 +26,31 @@ export const groveKnobs = {
   /** metres ahead a tree is planted (the rules': POLE_AHEAD) and fully grown */
   plantAt: 650,
   grownAt: 145,
-  /** a tree's height before its own size (×1.65 to 1.8), at hyperspace's entry and at the transition */
-  heightFrom: 40,
+  // Each from hyperspace's entry to the transition (Ed, 2026-12-12: "start with trees with thick trunks, not very tall,
+  // many thick branches that spread wide ... As you go faster, the trunks get thinner and thinner").
+  /** height before its own size (×1.65 to 1.8) */
+  heightFrom: 22,
   heightTo: 130,
-  /** levels of branching at hyperspace's entry and at the transition */
+  /** levels of branching */
   levelsFrom: 5,
   levelsTo: 4,
-  /** by the transition: how much the branches turn up (1 straight up), the angle at a fork as a share of the tree's own, and the width */
+  /** a tree beside the road: its trunk's thickness at its foot as a share of its height (on the ribbon its trunk is its lanes wide) */
+  girthFrom: 0.16,
+  girthTo: 0.03,
+  /** three-way forks (many branches), and each level's thickness as a share of its parent's (thick branches) */
+  bushyFrom: 0.75,
+  bushyTo: 0.2,
+  thinFrom: 0.8,
+  thinTo: 0.62,
+  /** how much the branches turn up (1 straight up), the angle at a fork (radians), and how wide the branches grow */
+  liftFrom: 0.15,
   liftTo: 0.95,
-  spreadTo: 0.3,
+  spreadFrom: 0.95,
+  spreadTo: 0.2,
+  widthFrom: 2.75,
   widthTo: 0.6,
-  /** a tree in a lane: its trunk at most this share of a lane across (its branches above head height may reach over others) */
-  trunkInLane: 0.7,
+  /** a trunk on the ribbon: the share of its lanes it fills across (its branches, above head height, may reach over others) */
+  trunkFill: 0.85,
   roots: true,
   /** the trees fade out from here to `fogFar` metres from the camera */
   fogNear: 800,
@@ -62,6 +75,10 @@ export interface GroveScene {
   toX(x: number, d: number): number | null;
   /** metres across a lane */
   lane: number;
+  /** the poles (by id) planted as trees that a bike would ride into if you don't steer: lit in the hazard colour */
+  threats: ReadonlySet<number>;
+  /** the hazard colour now */
+  hazard: THREE.Color;
 }
 
 const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
@@ -116,6 +133,7 @@ export class Grove {
     this.material.uniforms.uTime.value = this.time;
     this.material.uniforms.uFogNear.value = k.fogNear;
     this.material.uniforms.uFogFar.value = k.fogFar;
+    (this.material.uniforms.uHazardCol.value as THREE.Color).copy(p.hazard);
     const wanted = new Set<number>();
     let built = 0;
     // (one tree built a frame; all at once after the ride has jumped on undrawn, as the frame scripts step it)
@@ -139,6 +157,8 @@ export class Grove {
         s.tree.mesh.position.set(x, 0, -ahead);
         s.tree.grow = Math.min(1, Math.max(0, (k.plantAt - ahead) / Math.max(1, k.plantAt - k.grownAt)));
         s.tree.fade = Math.min(1, Math.max(0, (k.plantAt - ahead) / 90)) * Math.min(1, p.here * 1.5);
+        const lit = pl.poles?.some((id) => p.threats.has(id)) ? 1 : 0;
+        s.tree.hazard += (lit - s.tree.hazard) * Math.min(1, dt * 10);
       }
     }
     for (const [id, s] of this.shown) {
@@ -157,11 +177,15 @@ export class Grove {
     const levels = Math.round(lerp(k.levelsFrom, k.levelsTo, u));
     const pick = pickTree(pl.id * 7919 + 17, levels, lerp(k.heightFrom, k.heightTo, u), { ...TREE_RANGES, film: [groveGlass.film, Math.max(groveGlass.film, groveGlass.filmMax)] }, k.roots);
     const o = pick.tree;
-    o.lift = lerp(o.lift ?? 0.6, k.liftTo, u);
-    o.spread = (o.spread ?? 0.7) * lerp(1, k.spreadTo, u);
-    o.width = lerp(o.width ?? 2, k.widthTo, u);
-    // (in a lane, its trunk fits the lane: the trunk is what hits)
-    if (pl.pole !== undefined) o.girth = Math.min(o.girth ?? 0.075, (k.trunkInLane * lane * 0.5) / Math.max(1, o.height));
+    // (each tree a little its own: its picked spread and width against the middle of their ranges)
+    const mid = (r: [number, number]) => (r[0] + r[1]) / 2;
+    o.spread = lerp(k.spreadFrom, k.spreadTo, u) * ((o.spread ?? 1) / mid(TREE_RANGES.spread));
+    o.width = lerp(k.widthFrom, k.widthTo, u) * ((o.width ?? 1) / mid(TREE_RANGES.width));
+    o.lift = lerp(k.liftFrom, k.liftTo, u);
+    o.bushy = lerp(k.bushyFrom, k.bushyTo, u);
+    o.thin = lerp(k.thinFrom, k.thinTo, u);
+    // (on the ribbon its trunk is its lanes wide: the trunk is what hits; beside it, as thick as its look)
+    o.girth = pl.lanes ? (k.trunkFill * pl.lanes * lane * 0.5) / Math.max(1, o.height) : lerp(k.girthFrom, k.girthTo, u);
     const tree = new CrystalTree(this.material, o, pick.roots ? { ...pick.roots, mute: 0.47, lead: 0.15 } : undefined);
     tree.filmShift = pick.film - (this.material.uniforms.uFilm.value as number);
     tree.mesh.rotation.y = ((pl.id * 2654435761) % 6283) / 1000;

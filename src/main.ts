@@ -1562,10 +1562,14 @@ async function openGrovePanel(): Promise<void> {
   try {
     Object.assign(groveKnobs, JSON.parse(localStorage.getItem(STORE) || '{}'));
     Object.assign(groveGlass, JSON.parse(localStorage.getItem(`${STORE}.glass`) || '{}'));
-    const r = JSON.parse(localStorage.getItem(`${STORE}.rules`) || '{}') as { starfieldAt?: number; archTreeSwing?: [number, number] };
+    const r = JSON.parse(localStorage.getItem(`${STORE}.rules`) || '{}') as { starfieldAt?: number; archTreeSwing?: [number, number]; archTreeBeats?: number; archTreeBpm?: number; archTreeTrunk?: [number, number]; archTreeEdge?: number };
     if (r.starfieldAt || r.archTreeSwing) recorder.spoil('the transition moved');
     if (r.starfieldAt) tuning.starfieldAt = r.starfieldAt;
     if (r.archTreeSwing) [tuning.archTreeSwing[0], tuning.archTreeSwing[1]] = r.archTreeSwing;
+    if (r.archTreeBeats) tuning.archTreeBeats = r.archTreeBeats;
+    if (r.archTreeBpm) tuning.archTreeBpm = r.archTreeBpm;
+    if (r.archTreeTrunk) [tuning.archTreeTrunk[0], tuning.archTreeTrunk[1]] = r.archTreeTrunk;
+    if (r.archTreeEdge) tuning.archTreeEdge = r.archTreeEdge;
   } catch {
     /* the defaults */
   }
@@ -1585,7 +1589,7 @@ async function openGrovePanel(): Promise<void> {
     try {
       localStorage.setItem(STORE, JSON.stringify(groveKnobs));
       localStorage.setItem(`${STORE}.glass`, JSON.stringify(groveGlass));
-      localStorage.setItem(`${STORE}.rules`, JSON.stringify({ starfieldAt: tuning.starfieldAt, archTreeSwing: tuning.archTreeSwing }));
+      localStorage.setItem(`${STORE}.rules`, JSON.stringify({ starfieldAt: tuning.starfieldAt, archTreeSwing: tuning.archTreeSwing, archTreeBeats: tuning.archTreeBeats, archTreeBpm: tuning.archTreeBpm, archTreeTrunk: tuning.archTreeTrunk, archTreeEdge: tuning.archTreeEdge }));
     } catch {
       /* fine */
     }
@@ -1607,6 +1611,11 @@ async function openGrovePanel(): Promise<void> {
   }).onFinishChange(rulesMoved('the transition moved'));
   trans.add(tuning.archTreeSwing, '0', 1, 12, 0.1).name('wave width at entry (× road)').onFinishChange(rulesMoved('the trees\' wave changed'));
   trans.add(tuning.archTreeSwing, '1', 0.3, 6, 0.05).name('wave width at transition (× road)').onFinishChange(rulesMoved('the trees\' wave changed'));
+  trans.add(tuning.archTreeTrunk, '0', 1, 5, 1).name('trunk on the ribbon: lanes at entry').onFinishChange(rulesMoved('the trees\' trunks changed'));
+  trans.add(tuning.archTreeTrunk, '1', 1, 5, 1).name('trunk on the ribbon: lanes at transition').onFinishChange(rulesMoved('the trees\' trunks changed'));
+  trans.add(tuning, 'archTreeEdge', 1, 6, 1).name('trunks within n lanes of an edge, at entry').onFinishChange(rulesMoved('the trees\' trunks changed'));
+  trans.add(tuning, 'archTreeBeats', [1, 2, 4, 8]).name('a tree every n beats').onChange(rulesMoved('the trees\' beat changed'));
+  trans.add(tuning, 'archTreeBpm', 60, 240, 0.5).name('beats a minute').onFinishChange(rulesMoved('the trees\' beat changed'));
   // (to see the trees change without riding all the way up: the number set to the next prime above 10^x, one bike)
   const jump = { exponent: 12, ride: () => {
     const n = nextPrime(Math.round(10 ** jump.exponent));
@@ -1621,14 +1630,19 @@ async function openGrovePanel(): Promise<void> {
   trans.add(info2, 'now').name('number / transition').listen().disable();
   setInterval(() => (info2.now = `10^${Math.log10(Math.max(1, state.score)).toFixed(2)} / 10^${Math.log10(tuning.starfieldAt).toFixed(2)}`), 500);
   const shape = gui.addFolder('Trees as you go faster');
-  shape.add(groveKnobs, 'heightFrom', 5, 300, 1).name('height at entry (m, × size)').onFinishChange(replant);
-  shape.add(groveKnobs, 'heightTo', 5, 500, 1).name('height at transition (m, × size)').onFinishChange(replant);
-  shape.add(groveKnobs, 'levelsFrom', 1, 7, 1).name('levels at entry').onFinishChange(replant);
-  shape.add(groveKnobs, 'levelsTo', 1, 7, 1).name('levels at transition').onFinishChange(replant);
-  shape.add(groveKnobs, 'liftTo', 0, 1, 0.01).name('branches up, by the transition').onFinishChange(replant);
-  shape.add(groveKnobs, 'spreadTo', 0.05, 1.5, 0.01).name('fork angle at transition (× own)').onFinishChange(replant);
-  shape.add(groveKnobs, 'widthTo', 0.1, 3, 0.05).name('width at transition').onFinishChange(replant);
-  shape.add(groveKnobs, 'trunkInLane', 0.1, 1, 0.01).name('trunk in a lane (× lane)').onFinishChange(replant);
+  const pair = (from: keyof typeof groveKnobs, to: keyof typeof groveKnobs, lo: number, hi: number, step: number, name: string) => {
+    shape.add(groveKnobs, from, lo, hi, step).name(`${name}: at entry`).onFinishChange(replant);
+    shape.add(groveKnobs, to, lo, hi, step).name(`${name}: at transition`).onFinishChange(replant);
+  };
+  pair('heightFrom', 'heightTo', 5, 400, 1, 'height (m, × size)');
+  pair('levelsFrom', 'levelsTo', 1, 7, 1, 'levels');
+  pair('girthFrom', 'girthTo', 0.005, 0.3, 0.005, 'trunk beside the road (× height)');
+  pair('bushyFrom', 'bushyTo', 0, 1, 0.01, 'three-way forks');
+  pair('thinFrom', 'thinTo', 0.3, 0.95, 0.01, 'branch thickness each level');
+  pair('liftFrom', 'liftTo', 0, 1, 0.01, 'branches turn up');
+  pair('spreadFrom', 'spreadTo', 0.05, 1.5, 0.01, 'fork angle (rad)');
+  pair('widthFrom', 'widthTo', 0.1, 4, 0.05, 'how wide branches grow');
+  shape.add(groveKnobs, 'trunkFill', 0.1, 1, 0.01).name('trunk on the ribbon (× its lanes)').onFinishChange(replant);
   shape.add(groveKnobs, 'roots').onFinishChange(replant);
   shape.add(groveKnobs, 'grownAt', 0, 600, 5).name('grown at (m ahead)').onFinishChange(save);
   shape.add(groveKnobs, 'fogNear', 100, 2000, 10).name('fade from (m)').onFinishChange(save);
@@ -1676,6 +1690,10 @@ async function openGrovePanel(): Promise<void> {
       for (const [key, v] of Object.entries(groveGlass)) if (v !== (glassDefaults as Record<string, unknown>)[key]) changed[`glass.${key}`] = typeof v === 'number' ? Math.round(v * 1000) / 1000 : v;
       changed.starfieldAt = `10^${Math.log10(tuning.starfieldAt).toFixed(2)}`;
       changed.archTreeSwing = tuning.archTreeSwing.map((v) => Math.round(v * 100) / 100);
+      changed.archTreeBeats = tuning.archTreeBeats;
+      changed.archTreeBpm = tuning.archTreeBpm;
+      changed.archTreeTrunk = [...tuning.archTreeTrunk];
+      changed.archTreeEdge = tuning.archTreeEdge;
       const text = `Crystal trees in hyperspace: ${JSON.stringify(changed)}`;
       navigator.clipboard?.writeText(text).then(() => alertBox(text, true), () => alertBox(text, false));
       if (!navigator.clipboard) alertBox(text, false);

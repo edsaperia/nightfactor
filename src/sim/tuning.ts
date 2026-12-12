@@ -645,6 +645,25 @@ export const tuning = {
    */
   archTreeSwing: [5, 1] as [number, number],
   /**
+   * Below the transition the snake plants on the beat (Ed, 2026-12-12: "I think we should have trees spawn on the beat,
+   * or every other beat. This still gives us control over where they land because we control the curve"): one every
+   * `archTreeBeats` beats at `archTreeBpm`, the hyperspace music's tempo (the top of the tempo curve, src/audio/tempo.ts),
+   * counted on the rules' clock (SimState.time) and timed to be reached on its beat at the speed then. The music lines
+   * its beat up with that clock to land on them.
+   */
+  /**
+   * Below the transition, a tree on the ribbon (Ed, 2026-12-12: "start with trees with thick trunks ... When they
+   * intersect with the ribbon, they can be on the outer 1 or 2 lanes. As you go faster, the trunks get thinner and
+   * thinner, until the transition to starfield, when the trunks are only one lane wide, and can land anywhere on the
+   * ribbon"): its trunk's width in lanes at hyperspace's entry and at the transition (rounded), each lane of it a pole to
+   * the rules; and how many lanes in from either edge a trunk may stand at the entry, widening to the whole road by the
+   * transition (one landing further in is moved out to the edge's band, keeping the beat).
+   */
+  archTreeTrunk: [2, 1] as [number, number],
+  archTreeEdge: 2,
+  archTreeBeats: 2,
+  archTreeBpm: 167.5,
+  /**
    * Metres from one split in the strip to the next, with arches, each gap drawn afresh between these (Ed, 2026-12-12:
    * "I want the frequency to vary. The current distance feels quite long but is okay for the very top of the range. You
    * should only ever see one arch on screen at a time"): the least is further than an arch is first drawn from (640 m,

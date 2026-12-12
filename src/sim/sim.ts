@@ -749,8 +749,10 @@ export interface Planting {
   x: number;
   /** how far the number had come towards the transition when it was planted, 0 to 1 */
   p: number;
-  /** in a lane: its pole's id */
-  pole?: number;
+  /** on the ribbon: its trunk's poles' ids, one a lane (Ed: a thick trunk is several lanes wide) */
+  poles?: number[];
+  /** on the ribbon: its trunk's width in lanes */
+  lanes?: number;
   /** past a split not yet taken: the half it stands beside */
   half?: 'left' | 'right';
 }
@@ -3847,6 +3849,14 @@ function snakePoles(s: SimState, t: Tuning): void {
   if (!(share > 0)) return;
   for (let guard = 0; guard < 64; guard++) {
     if (k.d < s.dist + 60) k.d = s.dist + 60;
+    // (below the transition, on the beat: the planting reached on a beat of the rules' clock, Ed, 2026-12-12)
+    const onBeat = s.score < t.starfieldAt && t.archTreeBeats > 0 && t.archTreeBpm > 0;
+    const beatGap = onBeat ? (t.archTreeBeats * 60) / t.archTreeBpm : 0;
+    if (onBeat) {
+      const vb = Math.max(s.speed, targetSpeed(s.score, t), 20);
+      const snapped = Math.ceil((s.time + (k.d - s.dist) / vb) / beatGap - 1e-6) * beatGap;
+      k.d = s.dist + (snapped - s.time) * vb;
+    }
     const d = k.d;
     if (d >= s.dist + POLE_AHEAD) break;
     // (beyond a merge whose split is not yet taken, or a split not yet planned, the road is not known: wait)
@@ -3875,20 +3885,41 @@ function snakePoles(s: SimState, t: Tuning): void {
           if (!roads.some((r) => x >= r.left - 0.5 && x <= r.right + 0.5)) (s.plantings ??= []).push({ id: s.nextId++, d, x, p, half });
           return;
         }
-        const lane = Math.max(road.left, Math.min(road.right, Math.round(x)));
-        // (room for the whole formation on one side of it)
-        const room = Math.max(lane - road.left, road.right - lane) >= s.factors.length;
-        if (room && !inArchClear(s, t, lane, d)) {
+        if (p < 0) {
+          const lane = Math.max(road.left, Math.min(road.right, Math.round(x)));
+          // (room for the whole formation on one side of it)
+          const room = Math.max(lane - road.left, road.right - lane) >= s.factors.length;
+          if (room && !inArchClear(s, t, lane, d)) {
+            s.obstacles.push({
+              id: s.nextId++, kind: 'pole', row: s.rows, lane, d, level: POLE_LEVEL, size: sizeForLevel(61), passed: false,
+              v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0,
+            });
+          }
+          return;
+        }
+        // A tree on the ribbon: its trunk `trunk` lanes wide, thinning as the number climbs, within `band` lanes of an
+        // edge, the band widening to the whole road by the transition (archTreeTrunk, archTreeEdge).
+        const width = road.right - road.left + 1;
+        const trunk = Math.max(1, Math.min(width, Math.round(t.archTreeTrunk[0] + (t.archTreeTrunk[1] - t.archTreeTrunk[0]) * p)));
+        const band = Math.max(trunk, Math.round(t.archTreeEdge + (width / 2 - t.archTreeEdge) * p));
+        let a = Math.max(road.left, Math.min(road.right - trunk + 1, Math.round(x - (trunk - 1) / 2)));
+        if (a - road.left >= band && road.right - (a + trunk - 1) >= band) a = x < mid ? road.left + band - trunk : road.right - band + 1;
+        const lanes = Array.from({ length: trunk }, (_, j) => a + j);
+        // (room for the whole formation on one side of it, and none of it in an arch's clear stretch)
+        const room = Math.max(a - road.left, road.right - (a + trunk - 1)) >= s.factors.length;
+        if (!room || lanes.some((lane) => inArchClear(s, t, lane, d))) return;
+        const poles = lanes.map((lane) => {
           const id = s.nextId++;
           s.obstacles.push({
             id, kind: 'pole', row: s.rows, lane, d, level: POLE_LEVEL, size: sizeForLevel(61), passed: false,
-            v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0, ...(p >= 0 ? { tree: p } : {}),
+            v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0, tree: p,
           });
-          if (p >= 0) (s.plantings ??= []).push({ id, d, x: lane, p, pole: id, half });
-        }
+          return id;
+        });
+        (s.plantings ??= []).push({ id: poles[0], d, x: a + (trunk - 1) / 2, p, poles, lanes: trunk, half });
       });
     }
-    const gap = v / rate;
+    const gap = onBeat ? beatGap * v : v / rate;
     k.phase = (k.phase + TAU * hz * (gap / v)) % TAU;
     k.d += gap;
   }

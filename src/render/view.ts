@@ -3681,6 +3681,9 @@ export class View {
       dist, here: this.t.hyperspaceArches ? this.hyperspace.here : 0,
       plantings: state.plantings ?? [],
       lane: this.lane,
+      hazard: live.hazard.color,
+      // (a tree in a lane a bike is in: lit in the hazard colour, as a pole is; Ed, 2026-12-12)
+      threats: new Set(state.obstacles.filter((o) => o.tree !== undefined && state.factors.some((_, i) => Math.abs(o.lane - (state.lead + state.facing * i)) < 0.5)).map((o) => o.id)),
       toX: (x, d) => {
         // (a side road only where it is: a split's other half for a way past its start, a joining road for a way before
         // it joins; awayShift alone says "where it stays" everywhere else)
