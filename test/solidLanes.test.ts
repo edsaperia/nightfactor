@@ -98,7 +98,8 @@ describe('a titan arch\'s passage is clear', () => {
   const arches = CATALOGUE.filter((v) => v.arch);
 
   it('there are arches, each three lanes wide', () => {
-    expect(arches.length).toBeGreaterThanOrEqual(3);
+    // (the straddle crane alone since Ed's workshop notes of 2026-12-12 took the gatehouse crawler and the bridge-layer)
+    expect(arches.length).toBeGreaterThanOrEqual(1);
     for (const v of arches) expect(v.lanes).toBe(3);
   });
 

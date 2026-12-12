@@ -15,7 +15,7 @@ import { makeRng, pick, range, type Rng } from '../sim/rng';
 import { STAGE_VARIANTS, type Stage } from '../sim/stages';
 import { tuning } from '../sim/tuning';
 import { CLASS_SHAPE, classForLevel, colossusTier, hugeKind, hugeStackHeight, PILLAR_DECK, type MachineClass, type SizeClass } from '../sim/sizeClasses';
-import { launchCrawler, militaryTransporter, radarCrawler, siegeTower } from './hugeVehicles';
+import { launchCrawler, radarCrawler } from './hugeVehicles';
 import { walkerMech, WALKER_DESIGNS, type WalkerDesign, type WalkerFoot, type WalkerLanes } from './walkers';
 import { aim, tankBody, tankLook, TANK_PAINTS, type TankSpec, type TankState, type TankStyle } from './tanks';
 import { bastionMech, hunchMech, hunkerMech, ovoidMech, stiltMech } from './mechConcepts';
@@ -30,7 +30,7 @@ import {
 import { diagonalOf, frontBands } from '../sim/diagonal';
 import { primeIndex } from '../sim/primes';
 import {
-  artillery, bridgeLayer, crawlerCrane, crawlerTransporter, gatehouseCrawler, hoverTank, landship, missileCarrier, mobileFactory,
+  artillery, crawlerCrane, crawlerTransporter, hoverTank, landship, missileCarrier, mobileFactory,
   MACHINE, spanOf, straddleCrane, superTank, type MachineBuilt,
 } from './bigMachines';
 import type { Obstacle, ObstacleKind, Wall } from '../sim/sim';
@@ -539,17 +539,10 @@ export const MACHINES: Variant[] = [
   machine('mobile-factory', 'mobile factory', 'titan', 3, 1, mobileFactory),
   machine('felled-titan-3', 'felled mech across three lanes', 'titan', 3, 1, (k, box, b, rng) => felledOf(k, box, 3, b, rng)),
   // Titan arches (tuning.titanArches): three lanes, the middle a lit passage, open in the rules.
-  { ...machine('gatehouse-crawler', 'gatehouse crawler (arch)', 'titan', 3, 1, gatehouseCrawler), arch: true, tallness: 1.4 },
-  { ...machine('bridge-layer', 'bridge-layer (arch)', 'titan', 3, 1, bridgeLayer), arch: true },
   { ...machine('straddle-crane', 'straddle crane (arch)', 'titan', 3, 1, straddleCrane), arch: true, tallness: 1.35 },
   // The huge band's own colossi (tuning.hugeVehicles; Ed, 2026-12-08, question 491), taller decade by decade.
   { ...machine('launch-crawler', 'launch crawler', 'colossus', 1, 2.5, launchCrawler), colossus: { base: 9, grow: 0.22 } },
-  { ...machine('siege-tower', 'siege tower crawler', 'colossus', 1, 2.5, siegeTower), colossus: { base: 9, grow: 0.22 } },
   { ...machine('radar-crawler', 'radar crawler', 'colossus', 1, 2.5, radarCrawler), colossus: { base: 9, grow: 0.22 } },
-  {
-    ...machine('military-transporter', 'military hardware on a modular transporter', 'colossus', 2, 4, militaryTransporter),
-    builds: 4, buildName: (b: number) => ['tank', 'personnel carrier', 'armoured car', 'missile launcher'][b], colossus: { base: 7, grow: 0.1 },
-  },
 ];
 
 /**
@@ -1405,8 +1398,6 @@ export const CATALOGUE: Variant[] = [
     id: 'cargo-trike', name: 'cargo trike', classes: ['skip'], lanes: 1, tallness: 1.45, weight: 2, builds: 2,
     build(k, box, b) {
       trike(k, [0, 0, 0], b ? Math.PI + 0.1 : 0.08, box.L * 1.9, { cargo: true });
-      // Sacks spilt under its cargo bed (nothing to ride under).
-      for (const z of [-0.35, 0.05, 0.45]) for (const x of [-0.32, 0, 0.32]) k.bag([x, 0, z * box.L], 0.5, 0x4a4030);
       return { top: box.H * 1.35, debris: FADED.mustard, light: new THREE.Color(1, 0.6, 0.3), lightPower: 20 };
     },
   },
@@ -1418,8 +1409,6 @@ export const CATALOGUE: Variant[] = [
       skipBin(k, [0, 0, 0.1], box.L * 2, box.W * 2, box.H * 0.82, { paint: FADED.mustard, fire: b === 0, turn: 0.05 });
       skipBin(k, [COLUMN, 0, -0.1], box.L * 2, box.W * 2, box.H * 0.82, { paint: FADED.sage, fire: b === 1, turn: -0.04 });
       k.tint = 0;
-      // A plank across the gap, so nothing slips between.
-      k.box('paint', 0x4a3a2c, [COLUMN / 2, box.H * 0.5, box.L * 0.5], [COLUMN, 0.08, 0.3], [0, 0, 0.05]);
       trestle(k, [COLUMN / 2, 0, box.L + 0.15], COLUMN * 0.6, 0.8);
       return { top: box.H, debris: FADED.mustard, lightPower: 30 };
     },
@@ -1431,9 +1420,6 @@ export const CATALOGUE: Variant[] = [
         const t = i / 2;
         jerseyBlock(k, [-box.W * 0.3 + t * (COLUMN + box.W * 0.6), 0, (b ? 1 : -1) * (t - 0.5) * box.L * 1.1], 1.7, 0.85, (b ? -1 : 1) * 0.45, i !== 1);
       }
-      // Sandbags heaped in the gaps between the blocks (no gap to slip through).
-      for (const x of [-0.2, 0.2, COLUMN - 0.2, COLUMN + 0.2]) k.bag([x, 0, 0], 0.6, 0x5a5036);
-      for (const t of [0.25, 0.75]) for (let j = 0; j < 3; j++) k.bag([-box.W * 0.3 + t * (COLUMN + box.W * 0.6) + (j - 1) * 0.3, j === 1 ? 0.28 : 0, (b ? 1 : -1) * (t - 0.5) * box.L * 1.1], 0.55, 0x5a5036);
       return { top: 1.0, debris: C.concrete, lightPower: 22 };
     },
   },
