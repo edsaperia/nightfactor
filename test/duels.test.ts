@@ -6,7 +6,8 @@
  * open lane at ride height (tracers 3 m up or more, a tank's muzzle flash over its own lane, a blow's sparks high).
  * The mechs' fight poses are checked against their lanes in `mechs.test.ts`.
  */
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { tuning } from '../src/sim/tuning';
 import * as THREE from 'three';
 import { catalogueModel, ROADSIDE_MECH, variantModel } from '../src/render/obstacleCatalogue';
 import { FOES, foeFor, ROADSIDE } from '../src/render/roadside';
@@ -16,6 +17,14 @@ import { DUEL_SLOTS, DUEL_TANK_REACH, motionAngle, tankDuel, type Duel } from '.
 import { OBSTACLE_SCALE } from '../src/sim/sim';
 
 /** Models by obstacle id, as the road draws them (see scripts/duel-frames.cjs for what each id picks). */
+// (The one-lane mechs as drawn for codes made before rules 22: since then no mech stands in one lane, tuning.mechLanes,
+// and a fighting pair is two tanks, test/duelPairs.test.ts. Ed, 2026-12-12, question 607.)
+beforeAll(() => {
+  tuning.mechLanes = false;
+});
+afterAll(() => {
+  tuning.mechLanes = true;
+});
 const model = (level: number, id: number, kind: string): Model => catalogueModel(level, id, 1, kind as never);
 /** A fighter of a model standing in a lane (3 m lanes), `ahead` metres up the road. */
 function stand(id: number, m: Model, lane: number, ahead: number): Fighter {
@@ -78,10 +87,10 @@ describe('who can fight', () => {
   it('a tank only fights what its turret can face within its idle swing', () => {
     // A land fortress facing away, its gun up the road, and one facing you 20 m beyond it a lane over.
     const away = stand(1, model(79, 60019, 'industry'), 0, 40);
-    const toward = stand(2, model(79, 60025, 'industry'), -1, 60);
+    const toward = stand(2, model(79, 60045, 'industry'), -1, 60);
     expect(canDuel(away, toward)).toBe(true);
     // Behind it, its turret would have to swing round.
-    expect(canDuel(away, stand(3, model(79, 60025, 'industry'), -1, 20))).toBe(false);
+    expect(canDuel(away, stand(3, model(79, 60045, 'industry'), -1, 20))).toBe(false);
   });
 
   it('pairs are picked from the ids, a share of them (look.duels): none at 0, every one that can at 1', () => {
@@ -155,7 +164,7 @@ describe('fighting', () => {
   it('nothing a fight draws crosses an open lane at ride height: tracers high, a tank\'s flash over its lane, sparks high', () => {
     const scenes: Fighter[][] = [
       [stand(1, model(163, 60000, 'titan'), 1, 62), stand(2, model(163, 60045, 'titan'), 3, 62), stand(3, model(163, 60013, 'titan'), -3, 70), stand(4, model(163, 60024, 'titan'), -2, 82)],
-      [stand(5, model(79, 60019, 'industry'), -2, 36), stand(6, model(79, 60025, 'industry'), -3, 56), stand(7, model(79, 60013, 'industry'), 2, 44), stand(8, model(79, 60078, 'industry'), 1, 60)],
+      [stand(5, model(79, 60019, 'industry'), -2, 36), stand(6, model(79, 60045, 'industry'), -3, 56), stand(7, model(79, 60013, 'industry'), 2, 44), stand(8, model(79, 60078, 'industry'), 1, 60)],
     ];
     for (const fighters of scenes) {
       const d = new Duels();

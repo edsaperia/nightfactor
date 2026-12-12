@@ -19,6 +19,7 @@
  *
  * &palette=steel (any palette id) paints it in another palette.
  */
+import { FACTION_COUNT } from './render/mechs';
 import * as THREE from 'three';
 import { currentPalette, live } from './render/colors';
 import { HAZARD, Obstacles } from './render/obstacles';
@@ -197,7 +198,7 @@ function conceptCells(params: URLSearchParams): Cell[] {
  */
 function familyCells(params: URLSearchParams): Cell[] {
   const cells: Cell[] = [];
-  // &factions: the line mechs in the factions' liveries (question 567): every design, the factions in turn, half facing you.
+  // &factions: the line mechs in the factions' liveries (questions 567, 613): every faction, the designs in turn.
   // &camo=0 (1, 2): the whole-body patterns (camo.ts), a row each, four colour sets across; all twelve over three pages.
   if (params.has('camo')) {
     const page = Math.max(0, Math.min(2, Number(params.get('camo')) || 0));
@@ -217,9 +218,9 @@ function familyCells(params: URLSearchParams): Cell[] {
     return cells;
   }
   if (params.has('factions')) {
-    for (let i = 0; i < 12; i++) {
-      // Each faction twice: once facing away (top row), once facing you (bottom row), on another design.
-      const b = (i < 6 ? i : (i + 3) % 6) + 6 * (i % 6) + (i >= 6 ? 36 : 0);
+    for (let i = 0; i < FACTION_COUNT; i++) {
+      // Each faction once, facing away, the designs in turn (17 factions since question 613).
+      const b = (i % 6) + 6 * i;
       const model = variantModel(LINE_PREVIEW, b, 'titan', i);
       cells.push({ caption: LINE_PREVIEW.buildName!(b), pieces: [{ model, level: 151, x: 0 }] });
     }

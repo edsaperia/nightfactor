@@ -8,6 +8,7 @@
  */
 import * as THREE from 'three';
 import { applyHeadlights } from './headlights';
+import { applyHoles } from './burnHoles';
 
 /** x: sideways curve, y: rise or fall, in metres per metre-squared of distance. */
 export const bend = { value: new THREE.Vector2(0, 0) };
@@ -97,7 +98,24 @@ function nearCacheKey(this: THREE.Material): string {
   const near = this.userData.nearFade
     ? `|nearFade${softFade(this) ? (this.blending === THREE.AdditiveBlending ? '+' : '~') : ''}${nearReach(this) === 1 ? '' : `x${nearReach(this)}`}`
     : '';
-  return `${this.onBeforeCompile.toString()}${near}${this.userData.farMist ? '|farMist' : ''}${this.userData.onRoad ? '|onRoad' : ''}`;
+  return `${this.onBeforeCompile.toString()}${near}${this.userData.farMist ? '|farMist' : ''}${this.userData.onRoad ? '|onRoad' : ''}${this.userData.holes ? '|holes' : ''}`;
+}
+
+/**
+ * Mark a material to carry the burnt holes' code (burnHoles.ts): its programs told apart from the unmarked. Everything
+ * marked reads no holes unless it is a burnt model's own clone (`holedClone`).
+ */
+export function markHoles(m: THREE.Material): void {
+  if (m.userData.holes) return;
+  m.userData.holes = true;
+  const own = m.customProgramCacheKey;
+  if (own === THREE.Material.prototype.customProgramCacheKey) m.customProgramCacheKey = nearCacheKey;
+  else if (own !== nearCacheKey) {
+    m.customProgramCacheKey = function (this: THREE.Material) {
+      return `${own.call(this)}|holes`;
+    };
+  }
+  m.needsUpdate = true;
 }
 
 /**
@@ -422,6 +440,7 @@ export function applyBend(shader: Shader, material?: THREE.Material): void {
   if (material?.userData.farMist) applyFarMist(shader, material);
   if (material?.userData.voidSink) applyVoid(shader, material);
   if (!material?.userData.noTwist) applyTwist(shader);
+  if (material?.userData.holes) applyHoles(shader, material);
   // The bikes' headlights, on everything lit (headlights.ts).
   applyHeadlights(shader);
   const frag = shader.fragmentShader;

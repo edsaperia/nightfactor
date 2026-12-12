@@ -87,6 +87,115 @@ export function unpackCamo(code: number): { pattern: CamoPattern; set: number; s
   return { pattern: CAMO_PATTERNS[p], set, s: 2 ** ((q - 32) / 8), seed: Math.floor(c / 64) };
 }
 
+// --- Vehicle liveries (Ed, 2026-12-12, question 605: "Vehicles (cars, buses, etc) seem to all come in a dark metal
+// texture. can we vary this to include bright colours and stripes like bikes have?", then "they can be as glossy as the
+// bikes"). A bright vehicle's paint carries a livery code in the same `aTint` (pattern slot 5, after the camo's five):
+// its style and two colours. Its parts' texture coordinates are its own (across: -1 to 1 over its width; up: 0 to 1
+// over its height; `Kit.liveryFrame`), so the shader lays stripes, two-tone and bands on the vehicle however it is
+// turned or tipped; and every part so coded is gloss paint (smooth, little wear, little of the palette's tint).
+
+/**
+ * The styles: plain gloss; twin stripes over the top, nose to tail; one broad stripe; two-tone (the upper body in the
+ * second colour); a flash along each side at the belt; a delivery firm's (the lower body in one colour, a band in the
+ * other); racing (twin stripes and a side band). Original, no real firm's or team's. And `own`: plain gloss in a colour
+ * that is the vehicle's own (a taxi's yellow, a police car's white: Ed, 2026-12-12), never swapped, since it is clear of
+ * every palette's hazard colour by the full measure (test/brightVehicles.test.ts).
+ */
+export const LIVERY_STYLES = ['gloss', 'twin stripes', 'broad stripe', 'two-tone', 'side flash', 'delivery', 'racing', 'own'] as const;
+export type LiveryStyle = (typeof LIVERY_STYLES)[number];
+/** The stripes' and second colours: white, black, signal yellow, tangerine, cobalt, deep red, gold, navy (clear of every palette's hazard colour). */
+export const LIVERY_COLOURS: readonly number[] = [0xecebe6, 0x111114, 0xf2c414, 0xff8f1f, 0x1d4cc4, 0x6e1424, 0xc89a1a, 0x1a2a6c];
+/**
+ * The bright paints, saturated and fresh (question 605): racing red, hot pink, lime, green, sky blue, sunflower, signal
+ * yellow, amber, tangerine, orange, cobalt, royal blue, violet, white, black, deep red, navy, gold, teal. Each palette's
+ * hazard colour is near a few of them; while that palette is on, a vehicle in one of those wears another
+ * (`clearOfHazard`), so no vehicle's paint is ever near the hazard colour of the palette it is seen in (Ed, 2026-12-12:
+ * "this only has to be when that particular palette is active; you can use the other colours during that time").
+ */
+export const BRIGHT_PAINTS: readonly number[] = [
+  0xc8161c, 0xe0368a, 0x9ac81c, 0x1e9a3a, 0x3a9ad8, 0xffd21a, 0xf2c414, 0xe8a010, 0xff8f1f, 0xf07a14,
+  0x1d4cc4, 0x3a2aa8, 0x6a28b0, 0xecebe6, 0x111114, 0x6e1424, 0x1a2a6c, 0xc89a1a, 0x10a8a0,
+];
+/**
+ * When a paint counts as near a hazard colour: its OKLab distance (the colour axes weighted `w`) under `t`. Chosen so
+ * that every paint at least that far is at least ΔE2000 25 from it, and at least 25° round the hue circle unless much
+ * further in lightness (test/brightVehicles.test.ts), as the hazard colour keeps from the primes and the city.
+ */
+export const HAZARD_CLEAR = { w: 2, t: 0.337 };
+/** A paint's step through the list for another when it is near the hazard colour (coprime with its length). */
+const CLEAR_STEP = 7;
+
+/** OKLab of a linear colour (as the shader works it out). */
+function oklab(c: [number, number, number]): [number, number, number] {
+  const l = Math.cbrt(0.4122214708 * c[0] + 0.5363325363 * c[1] + 0.0514459929 * c[2]);
+  const m = Math.cbrt(0.2119034982 * c[0] + 0.6806995451 * c[1] + 0.1073969566 * c[2]);
+  const s = Math.cbrt(0.0883024619 * c[0] + 0.2817188376 * c[1] + 0.6299787005 * c[2]);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+}
+const linear = (hex: number): [number, number, number] => {
+  const c = new THREE.Color(hex);
+  return [c.r, c.g, c.b];
+};
+/** How far a paint is from a hazard colour, by HAZARD_CLEAR's measure. */
+export function hazardDistance(paint: number, hazard: number): number {
+  const p = oklab(linear(paint));
+  const q = oklab(linear(hazard));
+  return Math.hypot(p[0] - q[0], HAZARD_CLEAR.w * (p[1] - q[1]), HAZARD_CLEAR.w * (p[2] - q[2]));
+}
+/** The bright paint a vehicle painted BRIGHT_PAINTS[i] wears under a hazard colour (its index): itself unless near it. */
+export function clearOfHazard(i: number, hazard: number): number {
+  const n = BRIGHT_PAINTS.length;
+  for (let k = 0; k < n; k++) {
+    const j = (i + k * CLEAR_STEP) % n;
+    if (hazardDistance(BRIGHT_PAINTS[j], hazard) >= HAZARD_CLEAR.t) return j;
+  }
+  return i;
+}
+
+/** The code of a livery (a whole number for `aTint`): its style, its two colours (indices into LIVERY_COLOURS) and its paint (an index into BRIGHT_PAINTS). */
+export function packLivery(style: LiveryStyle, a: number, b: number, paint: number): number {
+  return 1 + 5 + 8 * (LIVERY_STYLES.indexOf(style) + 8 * ((a & 7) + 8 * ((b & 7) + 8 * (paint & 31))));
+}
+/** The inverse of `packLivery` (for tests), or null for a camo code or none. */
+export function unpackLivery(code: number): { style: LiveryStyle; a: number; b: number; paint: number } | null {
+  if (code < 1) return null;
+  let c = code - 1;
+  if (c % 8 !== 5) return null;
+  c = Math.floor(c / 8);
+  return { style: LIVERY_STYLES[c % 8], a: Math.floor(c / 8) % 8, b: Math.floor(c / 64) % 8, paint: Math.floor(c / 512) % 32 };
+}
+const glslColour = (hex: number): string => {
+  const c = new THREE.Color(hex);
+  return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`;
+};
+const LIVERY_GLSL_COLOURS = `vec3 livColour(float i) {
+${LIVERY_COLOURS.map((c, i) => `  if (i < ${i}.5) return ${glslColour(c)};`).join('\n')}
+  return vec3(1.0);
+}
+vec3 brightColour(float i) {
+${BRIGHT_PAINTS.map((c, i) => `  if (i < ${i}.5) return ${glslColour(c)};`).join('\n')}
+  return vec3(1.0);
+}
+vec3 livOklab(vec3 c) {
+  c = max(c, vec3(0.0));
+  float l = pow(0.4122214708 * c.r + 0.5363325363 * c.g + 0.0514459929 * c.b, 1.0 / 3.0);
+  float m = pow(0.2119034982 * c.r + 0.6806995451 * c.g + 0.1073969566 * c.b, 1.0 / 3.0);
+  float s = pow(0.0883024619 * c.r + 0.2817188376 * c.g + 0.6299787005 * c.b, 1.0 / 3.0);
+  return vec3(0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s);
+}
+float livHazardDist(vec3 c, vec3 hz) {
+  vec3 d = livOklab(c) - livOklab(hz);
+  return length(vec3(d.x, ${HAZARD_CLEAR.w.toFixed(2)} * d.yz));
+}
+// (clearOfHazard: the paint itself, or the next of the list by its step that stands clear of the live hazard colour)
+float livClear(float i, vec3 hz) {
+  for (int k = 0; k < ${BRIGHT_PAINTS.length}; k++) {
+    float j = mod(i + float(k) * ${CLEAR_STEP}.0, ${BRIGHT_PAINTS.length}.0);
+    if (livHazardDist(brightColour(j), hz) >= ${HAZARD_CLEAR.t.toFixed(3)}) return j;
+  }
+  return i;
+}`;
+
 /** The tint a part's `aTint` carries alongside a code: tints of 0.98 and over are taken as 0.98. */
 export const packTint = (tint: number, code: number): number => (code ? Math.min(tint, 0.98) + code : tint);
 
@@ -301,14 +410,21 @@ export function camoPaletteTexture(): THREE.DataTexture {
  * patterned part is white, so the worn finish and everything after still apply).
  */
 export const CAMO_GLSL = {
-  vertexHead: 'varying vec3 vCamoP;\nvarying vec2 vCamoK;',
+  vertexHead: 'varying vec3 vCamoP;\nvarying vec2 vCamoK;\nvarying vec2 vLivUv;',
   /** after `vTint = aTint;`: splits it */
   vertexMain: `{
   float camoCode = floor(aTint);
   vTint = aTint - camoCode;
   vCamoK = vec2(0.0);
   vCamoP = vec3(0.0);
+  vLivUv = uv;
   if (camoCode > 0.5) {
+    float cc = camoCode - 1.0;
+    float cPat = mod(cc, 8.0); cc = floor(cc / 8.0);
+    // (a vehicle's livery: its style and colours whole in .y, its own coordinates in uv)
+    if (cPat > 4.5) vCamoK = vec2(cPat + 1.0, cc);
+  }
+  if (camoCode > 0.5 && vCamoK.x < 5.5) {
     float cc = camoCode - 1.0;
     float cPat = mod(cc, 8.0); cc = floor(cc / 8.0);
     float cSet = mod(cc, 32.0); cc = floor(cc / 32.0);
@@ -318,9 +434,39 @@ export const CAMO_GLSL = {
     vCamoP = position / (${CAMO_TILE.toFixed(1)} * cS) + vec3(0.37, 0.61, 0.13) * cSeed + vec3(0.0, 0.0, 0.29) * cSet;
   }
 }`,
-  fragmentHead: 'varying vec3 vCamoP;\nvarying vec2 vCamoK;\nuniform sampler2D uCamoTex;\nuniform sampler2D uCamoPal;',
+  fragmentHead: `varying vec3 vCamoP;\nvarying vec2 vCamoK;\nvarying vec2 vLivUv;\nuniform sampler2D uCamoTex;\nuniform sampler2D uCamoPal;\n${LIVERY_GLSL_COLOURS}`,
   /** after `#include <color_fragment>` */
-  fragmentMain: `if (vCamoK.x > 0.5) {
+  fragmentMain: `if (vCamoK.x > 5.5) {
+  // A vehicle's livery, on its own coordinates: across (-1 to 1) and up (0 to 1).
+  float lSt = mod(vCamoK.y, 8.0);
+  vec3 lA = livColour(mod(floor(vCamoK.y / 8.0), 8.0));
+  vec3 lB = livColour(mod(floor(vCamoK.y / 64.0), 8.0));
+  // Its paint clear of the live palette's hazard colour: near it, another bright paint, the finish's shading kept.
+  float lP = floor(vCamoK.y / 512.0);
+  float lQ = lSt > 6.5 ? lP : livClear(lP, uHazardColor);
+  if (lQ != lP) {
+    vec3 lw = vec3(0.2126, 0.7152, 0.0722);
+    vec3 lOld = brightColour(lP);
+    vec3 lNew = brightColour(lQ);
+    diffuseColor.rgb = lNew * (dot(diffuseColor.rgb, lw) / max(dot(lOld, lw), 1e-3));
+  }
+  float lX = abs(vLivUv.x);
+  float lY = vLivUv.y;
+  float lW = fwidth(lX) + 0.004;
+  float twin = smoothstep(0.07 + lW, 0.07, abs(lX - 0.2));
+  float broad = smoothstep(0.17 + lW, 0.17, lX);
+  float sideBand = step(0.82, lX) * smoothstep(0.31, 0.32, lY) * smoothstep(0.43, 0.42, lY);
+  float mA = 0.0;
+  float mB = 0.0;
+  if (lSt > 0.5 && lSt < 1.5) mA = twin;
+  else if (lSt < 2.5) mA = broad;
+  else if (lSt < 3.5) mA = smoothstep(0.6, 0.61, lY);
+  else if (lSt < 4.5) mA = sideBand;
+  else if (lSt < 5.5) { mA = smoothstep(0.38, 0.37, lY); mB = step(0.82, lX) * smoothstep(0.38, 0.39, lY) * smoothstep(0.47, 0.46, lY); }
+  else if (lSt < 6.5) { mA = twin; mB = sideBand; }
+  diffuseColor.rgb = mix(diffuseColor.rgb, lA, mA);
+  diffuseColor.rgb = mix(diffuseColor.rgb, lB, mB);
+} else if (vCamoK.x > 0.5) {
   // On the face's main axis (a box projection): the pattern runs on across panels and round corners.
   vec3 cN = abs(vObjN);
   vec2 cQ = (cN.x >= cN.y && cN.x >= cN.z) ? vCamoP.zy : (cN.y >= cN.z ? vCamoP.xz : vCamoP.xy);

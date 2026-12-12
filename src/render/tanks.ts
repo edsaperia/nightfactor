@@ -16,10 +16,11 @@
  * lifts on the turret on their own (`turret`, `elevation`). Real kinds of vehicle drawn plainly, no film's or
  * game's tank, nor any real one by name or look.
  */
-import { range } from '../sim/rng';
+import { makeRng, range } from '../sim/rng';
 import { C, cylGeo, dim, Kit, PLASMA, type Colour, type V3 } from './obstacleModels';
 import { CHAR, FADED, fire, lamp, LX, OLIVE, rearEnd, runningGear, SQ, underShadow } from './obstacleKit';
 import { beacons, flood, MACHINE } from './bigMachines';
+import { FACTIONS, livery, type Faction, type FactionLook } from './mechs';
 
 export type TankStyle = 'drone' | 'scout' | 'battle' | 'heavy' | 'fortress';
 export type TankState = 'sound' | 'abandoned' | 'burning' | 'burnt' | 'blown';
@@ -38,6 +39,76 @@ export interface TankSpec {
   state: TankState;
   /** the guns' length against the style's own (one-lane tanks carry shorter guns, so they stay near their box) */
   gunScale?: number;
+  /**
+   * Its faction's paint (mechs.ts FACTIONS; Ed, 2026-12-12: "tanks can have the same faction paints as the mechs do"),
+   * from the build's dice, and the dice its livery is laid with (`dye`). Only a sound or burning tank wears it: a
+   * wreck stays burnt black, an abandoned one its old faded war paint.
+   */
+  faction?: Faction;
+  dye?: number;
+}
+
+/** The faction a tank wears, or none: none on a wreck, nor on one abandoned long ago. */
+export function tankLook(s: TankSpec): FactionLook | null {
+  return s.faction && (s.state === 'sound' || s.state === 'burning') ? FACTIONS[s.faction] : null;
+}
+
+/** Hazard stripes' paint, as on the mechs' chests: a fixed yellow and black the palette never tints. */
+const HAZARD_YELLOW = 0xf0c018;
+const HAZARD_BLACK = 0x161616;
+const GOLD = 0xd8a838;
+
+/**
+ * A faction's marks on a turret (its own frame, the gun toward -z, its roof at `th`), as the mechs wear theirs on the
+ * chest: Spire's hazard stripes across the turret's back, the garrison's gold-rimmed crest on both cheeks and a gold
+ * band, the neon crews' strips down the cheeks and a tag, a stencilled number board, the scrap rebuilds' welded patches;
+ * and every faction's accent light, a strip across the turret's brow over the gun, in its colour.
+ */
+function turretMarks(k: Kit, look: FactionLook, tl: number, tw: number, th: number, seed: number): void {
+  const tint = k.tint;
+  const recolour = k.recolour;
+  const camo = k.camo;
+  k.tint = 0;
+  k.recolour = null;
+  k.camo = 0;
+  const rng = makeRng(seed);
+  const plate = (colour: number, at: V3, size: V3, rot: V3 = [0, 0, 0]): void => void k.box('paint', colour, at, size, rot);
+  const back = tl * 0.5;
+  if (look.badge === 'hazard') {
+    // Fat yellow and black stripes across the turret's back (the face toward you when it points away).
+    plate(HAZARD_BLACK, [0, th * 0.5, back], [tw * 0.8, th * 0.5, 0.06]);
+    const n = Math.max(3, Math.round(tw / 0.35));
+    for (let i = 0; i < n; i++) plate(HAZARD_YELLOW, [(-0.5 + (i + 0.5) / n) * tw * 0.72, th * 0.5, back + 0.035], [tw * 0.72 / n * 0.45, th * 0.62, 0.01], [0, 0, 0.6]);
+  } else if (look.badge === 'crest') {
+    // A gold-rimmed parade-blue crest on each cheek, and a gold band round the turret's back.
+    for (const sx of [-1, 1]) {
+      k.box('metal', GOLD, [sx * (tw / 2 + 0.03), th * 0.5, 0], [0.04, th * 0.5, th * 0.5]);
+      plate(look.paints[0], [sx * (tw / 2 + 0.055), th * 0.5, 0], [0.01, th * 0.4, th * 0.4]);
+      k.box('metal', GOLD, [sx * (tw / 2 + 0.065), th * 0.5, 0], [0.01, th * 0.2, th * 0.2], [Math.PI / 4, 0, 0]);
+    }
+    k.box('metal', GOLD, [0, th * 0.72, back], [tw * 0.8, th * 0.1, 0.06]);
+  } else if (look.badge === 'neon') {
+    // Neon strips along both cheeks, and a tag on the turret's back.
+    for (const sx of [-1, 1]) lamp(k, look.light, [sx * (tw / 2 + 0.02), th * 0.62, 0], [0.02, 0.06, tl * 0.6]);
+    plate([0xff3aa8, 0x2ad8e8, 0xf8e830][Math.floor(range(rng, 0, 3))], [0, th * 0.5, back], [tw * 0.5, th * 0.45, 0.04]);
+  } else if (look.badge === 'stencil') {
+    // A stencilled number board on the turret's back.
+    plate(0x1a1a1a, [0, th * 0.5, back], [tw * 0.45, th * 0.4, 0.05]);
+    for (let i = 0; i < 3; i++) plate(look.mark ?? 0xf0f0e8, [(-0.13 + i * 0.13) * tw, th * 0.5, back + 0.03], [tw * 0.07, th * 0.25, 0.01]);
+    if (look.mark !== undefined) plate(look.mark, [0, th * 0.27, back + 0.03], [tw * 0.4, th * 0.05, 0.01]);
+  } else {
+    // Patches welded over the turret, each from another wreck.
+    for (let i = 0; i < 3; i++) {
+      const sx = range(rng, 0, 1) < 0.5 ? -1 : 1;
+      plate(look.paints[Math.floor(range(rng, 0, look.paints.length))], [sx * (tw / 2 + 0.03), th * range(rng, 0.3, 0.7), range(rng, -0.3, 0.3) * tl], [0.05, th * range(rng, 0.25, 0.4), tl * range(rng, 0.15, 0.3)]);
+    }
+  }
+  // The faction's light: a strip across the brow, over the gun; Spire and the city works carry lamps on the roof too.
+  lamp(k, look.light, [0, th * 0.9, -tl * 0.5], [tw * 0.6, 0.06, 0.03]);
+  if (look.badge === 'hazard' || look.name === FACTIONS.works.name) for (const sx of [-1, 1]) lamp(k, look.light, [sx * tw * 0.35, th + 0.06, tl * 0.35], [0.14, 0.1, 0.14], look.name === FACTIONS.works.name ? 1 : 0);
+  k.tint = tint;
+  k.recolour = recolour;
+  k.camo = camo;
 }
 
 /** War paints for the tanks: dead olive, war grey, faded sand, slate, a dark urban scheme. */
@@ -146,7 +217,16 @@ function turretBody(k: Kit, s: TankSpec, tl: number, tw: number, th: number, ope
       // A tall slab gun house, two fat barrels side by side, exhaust stacks rising behind it.
       k.side('paint', paint, [[-tl * 0.55, th * 0.1], [-tl * 0.45, th * 0.85], [-tl * 0.25, th], [tl * 0.5, th], [tl * 0.55, th * 0.2], [tl * 0.45, 0], [-tl * 0.45, 0]], tw);
       k.box('paint', dark, [0, th * 0.45, -tl * 0.55], [tw * 0.75, th * 0.55, 0.3]);
-      for (const sx of [-1, 1]) gun(k, [sx * tw * 0.22, th * 0.45, -tl * 0.65], s.len * 0.45 * (s.gunScale ?? 1), 0.1 + s.width * 0.016, s.elevation, true);
+      // The two barrels lift together, parallel, on one trunnion (Ed, 2026-12-12, in the workshop: "the two barrels
+      // should stay parallel rather than moving independently").
+      const twin = (): void => {
+        const live = alive;
+        alive = false;
+        for (const sx of [-1, 1]) gun(k, [sx * tw * 0.22, th * 0.45, -tl * 0.65], s.len * 0.45 * (s.gunScale ?? 1), 0.1 + s.width * 0.016, s.elevation, true);
+        alive = live;
+      };
+      if (alive) k.moving('lift', [0, th * 0.45, -tl * 0.65], [1, 0, 0], twin);
+      else twin();
       for (const sx of [-1, 1]) k.put('metal', C.gunmetal, cylGeo(10), [sx * tw * 0.3, th + th * 0.35, tl * 0.38], [0.22 * SQ, th * 0.7, 0.22]);
       for (const sx of [-1, 1]) k.put('metal', C.dark, cylGeo(10), [sx * tw * 0.3, th + th * 0.72, tl * 0.38], [0.3 * SQ, 0.1, 0.3]);
       eyes(k, [0, th * 0.82, -tl * 0.52], tw * 0.5, 4, s.state === 'sound');
@@ -173,6 +253,8 @@ function turretBody(k: Kit, s: TankSpec, tl: number, tw: number, th: number, ope
     if (s.state !== 'burnt' && s.state !== 'blown') beacons(k, [-tw * 0.15, th + 0.06, tl * 0.3], tw * 0.4, 0.12 + s.width * 0.02);
     k.tag([tw / 2 + 0.01, th * 0.55, tl * 0.1], Math.min(1.4, tl * 0.6), th * 0.4, 'x', Math.floor(range(k.seeds, 0, 8)));
   }
+  const look = tankLook(s);
+  if (look) turretMarks(k, look, tl, tw, th, (s.dye ?? 0) + Math.round(tl * 100));
 }
 
 /**
@@ -186,6 +268,7 @@ export function tankBody(k: Kit, s: TankSpec): number {
   const hw = s.width / 2;
   const H = s.height;
   const wreck = s.state === 'burnt' || s.state === 'blown';
+  const look = tankLook(s);
   const paint = wreck ? CHAR : s.paint;
   const dark = dim(paint, 0.8);
   // Only a crewed (or driverless) tank still running moves: not wrecks, nor the abandoned, nor the burning.
@@ -206,8 +289,11 @@ export function tankBody(k: Kit, s: TankSpec): number {
   // The hull's underside between the tracks: at most 1.0 (1.3 m drawn) off the road however big the tank, so the
   // rider meets its plating below head height and the lane reads as blocked; daylight and shadow under it.
   const under = Math.min(trackH * 0.62, 1.0);
-  k.trim = 0.5;
-  k.tint = wreck ? 0 : 0.6;
+  k.trim = look ? look.trim : 0.5;
+  k.tint = wreck ? 0 : look ? look.tint : 0.6;
+  // In its faction's livery (mechs.ts `livery`): a pattern over the whole body, sized to the tank as a mech's is to the
+  // mech (a repeat about one and a half hull lengths), or the scrap rebuilds' plates each another paint.
+  if (look) livery(k, look, s.len / 10, makeRng(s.dye ?? 0));
   underShadow(k, 0, 0, s.width - trackW * 2, s.len * 0.9);
   // The battle and fortress tanks ride on four track pods, front and back, each under an armoured cowl with a
   // slanted nose; the others on a track the whole length. Running gear open to see either way.
@@ -305,6 +391,8 @@ export function tankBody(k: Kit, s: TankSpec): number {
   }
   k.tint = 0;
   k.trim = 1;
+  k.camo = 0;
+  k.recolour = null;
   return Math.max(H, hullTop + th) * (s.state === 'blown' ? 0.75 : 1);
 }
 

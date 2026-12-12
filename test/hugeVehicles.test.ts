@@ -104,17 +104,26 @@ describe('the huge band: vehicles and machines, no spires', () => {
 });
 
 describe('the colossi as drawn', () => {
-  it('keeps the military hardware two-lane only', () => {
+  it('has no military hardware among the colossi (the transporter that carried it went: Ed, 2026-12-12, "remove")', () => {
     const military = ['tank', 'apc', 'armoured-car', 'launcher', 'military-transporter'];
-    for (const v of variantsFor('colossus', 1)) expect(military).not.toContain(v.id);
-    expect(variantsFor('colossus', 2).map((v) => v.id)).toContain('military-transporter');
+    for (const lanes of [1, 2] as const) for (const v of variantsFor('colossus', lanes)) expect(military).not.toContain(v.id);
+    for (const id of ['military-transporter', 'siege-tower']) expect(CATALOGUE.map((v) => v.id)).not.toContain(id);
   });
 
   it('mixes mechs, tanks, war machines and titans with the band\'s own machines, one lane and two, and no industrial machinery', () => {
     const one = variantsFor('colossus', 1).map((v) => v.id);
-    for (const id of ['light-mech', 'heavy-tank', 'land-fortress', 'hover-tank', 'line-mech', 'war-mech', 'launch-crawler', 'siege-tower', 'radar-crawler']) expect(one).toContain(id);
+    for (const id of ['heavy-tank', 'land-fortress', 'hover-tank', 'launch-crawler', 'radar-crawler']) expect(one).toContain(id);
+    // (no mech in one lane since rules 22, tuning.mechLanes: Ed, 2026-12-12, question 607; before it, the light, line and heavy mechs)
+    for (const id of ['light-mech', 'line-mech', 'war-mech']) expect(one).not.toContain(id);
+    tuning.mechLanes = false;
+    try {
+      const before = variantsFor('colossus', 1).map((v) => v.id);
+      for (const id of ['light-mech', 'line-mech', 'war-mech']) expect(before).toContain(id);
+    } finally {
+      tuning.mechLanes = true;
+    }
     const two = variantsFor('colossus', 2).map((v) => v.id);
-    for (const id of ['light-mech-striding', 'fortress-two', 'super-tank', 'war-mech-striding', 'military-transporter']) expect(two).toContain(id);
+    for (const id of ['light-mech-striding', 'fortress-two', 'super-tank', 'war-mech-striding']) expect(two).toContain(id);
     // Ed, 2026-12-09: "remove the industrial machinery, replace with smaller mechs / bigger tanks".
     const gone = ['spider-tank', 'haul-truck', 'road-train', 'harvester', 'bucket-wheel', 'tunnel-borer', 'drill-rig'];
     for (const id of gone) expect(CATALOGUE.map((v) => v.id)).not.toContain(id);

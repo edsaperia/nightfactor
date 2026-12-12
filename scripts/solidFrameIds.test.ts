@@ -9,9 +9,9 @@ const env = (globalThis as { process?: { env: Record<string, string | undefined>
 
 it.skipIf(!env.IDS_OUT)('writes the ids', async () => {
   const out: Record<string, number> = {};
-  const asks: [number, 'industry' | 'war' | 'titan' | 'heavy' | 'truck', 1 | 2 | 3][] = [
+  const asks: [number, 'industry' | 'war' | 'titan' | 'heavy' | 'truck' | 'cone', 1 | 2 | 3][] = [
     [97, 'industry', 1], [97, 'industry', 2], [127, 'war', 1], [127, 'war', 2], [167, 'titan', 1], [167, 'titan', 2], [167, 'titan', 3],
-    [53, 'heavy', 1], [41, 'truck', 2], [53, 'heavy', 2],
+    [53, 'heavy', 1], [41, 'truck', 2], [53, 'heavy', 2], [2, 'cone', 1], [2, 'cone', 2],
   ];
   const take = (key: string, id: number) => { if (!(key in out)) out[key] = id; };
   for (const [level, kind, lanes] of asks) for (let id = 5000; id < 9000; id++) {

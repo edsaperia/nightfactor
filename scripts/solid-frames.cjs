@@ -27,6 +27,14 @@ const SCENES = [
     { off: 2, ahead: 100, level: 83, kind: 'industry', model: 'land-fortress' },
     { off: -2, ahead: 120, level: 79, kind: 'industry', model: 'light-mech' },
   ] },
+  // The old huge ladder's pieces brought back (Ed, 2026-12-12, question 609): the crane and the rocket among the industry
+  // machines, the tall billboard among the tiny things.
+  { name: 'ladder-returns', query: 'score=97&palette=ink', shots: [30, 55, 75], stand: [
+    { off: -1, ahead: 80, level: 2, kind: 'cone', model: 'billboard' },
+    { off: 1, ahead: 60, level: 2, kind: 'cone', model: 'billboard-wide', more: [2] },
+    { off: 1, ahead: 95, level: 79, kind: 'industry', model: 'ladder-crane' },
+    { off: -2, ahead: 125, level: 89, kind: 'industry', model: 'ladder-rocket' },
+  ] },
   // 67 to 97 since Ed, 2026-12-09 ("remove the industrial machinery, replace with smaller mechs / bigger tanks"): every
   // one-lane and two-lane piece of the class.
   { name: 'industry-mechs-tanks', query: 'score=97&palette=ink&lanes=7', shots: [20, 50, 70], stand: [
@@ -54,27 +62,20 @@ const SCENES = [
     { off: -1, ahead: 132, level: 47, kind: 'heavy', model: 'scout-heavy' },
   ] },
   // A titan's arch over the lead bike's lane, ridden through.
-  { name: 'arch-ride', query: 'score=193&palette=ink&lanes=7', shots: [20, 44, 62, 70], stand: [
-    { off: -1, ahead: 72, level: 157, kind: 'titan', model: 'gatehouse-crawler', more: [163, 167], arch: true },
-  ] },
-  { name: 'arch-ride-steel', query: 'score=193&palette=steel&lanes=7', shots: [20, 44, 62, 70], stand: [
-    { off: -1, ahead: 72, level: 173, kind: 'titan', model: 'bridge-layer', more: [179, 181], arch: true },
-  ] },
   { name: 'arch-ride-jade', query: 'score=193&palette=jade&lanes=7', shots: [20, 44, 62, 70], stand: [
     { off: -1, ahead: 72, level: 191, kind: 'titan', model: 'straddle-crane', more: [193, 197], arch: true },
   ] },
   // An arch beside a solid three-lane titan, as Ed would meet them: which is the way through?
   { name: 'arch-and-solid', query: 'score=193&palette=dusk&lanes=9', shots: [20, 40], stand: [
     { off: -4, ahead: 90, level: 149, kind: 'titan', model: 'landship', more: [151, 157] },
-    { off: -1, ahead: 90, level: 163, kind: 'titan', model: 'gatehouse-crawler', more: [167, 173], arch: true },
+    { off: -1, ahead: 90, level: 163, kind: 'titan', model: 'straddle-crane', more: [167, 173], arch: true },
     { off: 2, ahead: 90, level: 179, kind: 'titan', model: 'crawler-transporter', more: [181, 191] },
   ] },
   // The huge band's colossi standing in the road (each id picked for its model), grown for their numbers.
   { name: 'colossi-1e6', query: 'score=1000003&palette=steel&lanes=7', shots: [30, 60], stand: [
     { off: -2, ahead: 100, level: 999983, kind: 'colossus', model: 'c1:launch-crawler' },
     { off: 1, ahead: 118, level: 999979, kind: 'colossus', model: 'c1:heavy-tank' },
-    { off: -3, ahead: 150, level: 999961, kind: 'colossus', model: 'c2:military-transporter', more: [999959] },
-    { off: 2, ahead: 160, level: 999953, kind: 'colossus', model: 'c1:siege-tower' },
+    { off: -3, ahead: 150, level: 999961, kind: 'colossus', model: 'c2:super-tank', more: [999959] },
     { off: 0, ahead: 190, level: 999931, kind: 'colossus', model: 'c1:radar-crawler' },
   ] },
   { name: 'colossi-1e4', query: 'score=10007&palette=ink&lanes=7', shots: [30, 60], stand: [

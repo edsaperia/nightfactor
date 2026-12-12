@@ -18,6 +18,12 @@ export const tuning = {
    * 2026-12-08, question 523). Off, the lead bike's side, as before it: kept so the seeded runs recorded before stay checkable.
    */
   forkMajority: true,
+  /**
+   * At a fork, the branch taken is the side whose bikes leave the larger number: the product of the numbers of the bikes
+   * lined up for it, riders and powers and all (a 2 carrying three riders counts 8); the lead bike's side on a tie (Ed,
+   * 2026-12-11, question 604). It stands in for forkMajority. Off for codes made before rules 21 (the majority's, as before).
+   */
+  forkLarger: true,
   /** metres to the first fork, and from each merge to the next fork: at least, and at most */
   firstForkDist: 700,
   forkMinGap: 700,
@@ -437,6 +443,19 @@ export const tuning = {
    * question 595), by hash; 0 for codes made before rules 16.
    */
   mechPairs: 0.75,
+  /**
+   * Every mech spans two to five lanes (Ed, 2026-12-12, questions 607 and 608; rules 22): no mech is drawn in one lane
+   * (a one-lane piece is drawn as its class's other things: vehicles, machines, tanks); a standing two-lane mech
+   * (mechPairUp) is always drawn as a mech, and stands among the war machines and colossi too; a three-lane mech is an
+   * arch (mechArches), its middle lane open. False for codes made before rules 22.
+   */
+  mechLanes: true,
+  /**
+   * With mechLanes, the share of the three-lane titans that are not arches (titanArches) that become three-lane mechs,
+   * by hash: arches, a foot in each outer lane and the middle lane open, drawn as mechs. 0.27 is the share of the
+   * three-lane titans drawn as mechs before (the siege mech and the stilt lander, 2 of 7.5 by weight).
+   */
+  mechArches: 0.27,
   mechWalkSpeed: 2,
   mechWalkReach: 20,
   footLead: 1.5,
@@ -470,8 +489,8 @@ export const tuning = {
   titanArches: 1 / 3,
   /**
    * Vehicles in the huge band (Ed, 2026-12-08, question 491): from 211 up, this share of things (decided by hash, no
-   * random number drawn) is a colossus, a heavy vehicle or machine on the titans' box (mechs, tanks, tanks on transporters,
-   * war machines, titans and the huge band's own: launch crawler, siege tower, radar crawler), the rest a
+   * random number drawn) is a colossus, a heavy vehicle or machine on the titans' box (mechs, tanks,
+   * war machines, titans and the huge band's own: launch crawler, radar crawler), the rest a
    * spire. Since Ed, 2026-12-08 ("ditch the spires and just use the other big things - it just doesn't make sense for
    * permanent structures to be on roads"), every one: 1, no spires. A colossus counts its whole length like every
    * machine; two neighbours of the huge band pair as one colossus across both lanes. 0.65 was two in three (spires

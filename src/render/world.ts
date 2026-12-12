@@ -9,6 +9,7 @@ import type { Tuning } from '../sim/tuning';
 import { applyBend, BEND_START, cutWithRoad, fadeFromFarMist, fadeNearCamera, farMistHaze, layOnRoad, rideSurface, roadCut } from './bend';
 import { roadCut as drawbridgeCut, humpY } from './drawbridge';
 import { applySurfaceOffset, SHEET_UP, SURFACES } from './surfaces';
+import { graffitiAtlas, GRAF_GLSL, grafUniforms, SQUARE_PIECES, WIDE_PIECES } from './graffiti';
 import { makeSigns, type SignSet } from './signs';
 import { live, paletteBlend, quietly, Tints } from './colors';
 import { skyLight } from './skyLight';
@@ -211,6 +212,63 @@ export function makeGroundGlow(tex: THREE.Texture, color: number, w: number, l: 
   mesh.renderOrder = 1;
   mesh.layers.set(NO_REFLECT);
   return mesh;
+}
+
+/**
+ * Graffiti on the barriers (graffiti.ts): a piece in `share` of the stretches, each `stretch` metres long, a side; `low`
+ * above the road, in a band `room` tall under the neon strip (0.75 m up), each `height` tall (larger since Ed, 2026-12-12:
+ * "Graffiti should be larger"), turned up to `tilt` radians either way.
+ */
+export const BARRIER_GRAF = { share: 0.3, stretch: 11, low: 0.06, room: 0.68, height: [0.56, 0.66] as const, tilt: 0.12 };
+
+/**
+ * Paint graffiti on a barrier's inner face (the face toward its road) in its own shader: no mesh or draw call of its
+ * own. Each stretch of road along the barrier (by the distance along it, so a piece stays where it was sprayed) has a
+ * piece now and then, chosen by a hash of the stretch and the side, low on the face, under the neon strip.
+ * Runs after followEdge's own hook (it reads `vEdgeD` and `uSide`).
+ */
+function sprayBarrier(shader: THREE.WebGLProgramParametersWithUniforms): void {
+  const g = BARRIER_GRAF;
+  Object.assign(shader.uniforms, grafUniforms);
+  shader.vertexShader = shader.vertexShader
+    .replace('void main() {', 'varying vec3 vBarL;\nvoid main() {')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBarL = position;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>\nuniform sampler2D tGraf;\nvarying vec3 vBarL;\n${GRAF_GLSL}`)
+    .replace('#include <map_fragment>', `#include <map_fragment>
+      vec3 grafC = vec3(0.0);
+      float grafA = 0.0;
+      {
+        float cell = floor(vEdgeD / ${g.stretch.toFixed(1)});
+        float h1 = grafHash(vec2(cell, uSide * 7.0 + 3.0));
+        float h2 = grafHash(vec2(cell + 17.0, uSide));
+        float h3 = grafHash(vec2(cell, uSide + 41.0));
+        bool square = h3 < 0.3;
+        int piece = square ? ${SQUARE_PIECES[0]} + int(h2 * ${SQUARE_PIECES.length.toFixed(1)}) : ${WIDE_PIECES[0]} + int(h2 * ${WIDE_PIECES.length.toFixed(1)});
+        float ph = mix(${g.height[0].toFixed(2)}, ${g.height[1].toFixed(2)}, h3);
+        float pw = square ? ph : ph * 2.0;
+        // turned a little about its middle, and made smaller if need be so it still stands under the strip
+        float tilt = (fract(h1 * 4099.0) * 2.0 - 1.0) * ${g.tilt.toFixed(3)};
+        float cs = cos(tilt), sn = sin(tilt);
+        float k = min(1.0, ${g.room.toFixed(2)} / (pw * abs(sn) + ph * cs));
+        pw *= k;
+        ph *= k;
+        float len = pw * cs + ph * abs(sn);
+        float mid = cell * ${g.stretch.toFixed(1)} + 0.5 + len * 0.5 + h2 * (${(g.stretch - 1).toFixed(1)} - len);
+        // read from the road: its right is down the road on the right-hand barrier, up it on the left
+        float across = uSide > 0.0 ? mid - vEdgeD : vEdgeD - mid;
+        float up = vBarL.y + 0.5 - ${g.low.toFixed(2)} - ${(g.room / 2).toFixed(2)};
+        vec2 local = vec2((across * cs + up * sn) / pw + 0.5, (-across * sn + up * cs) / ph + 0.5);
+        vec4 t = texture2D(tGraf, grafPieceUV(piece, local));
+        bool inner = abs(vBarL.x + uSide * 0.25) < 0.02;
+        bool inside = local.x > 0.0 && local.x < 1.0 && local.y > 0.0 && local.y < 1.0;
+        if (inner && inside && h1 < ${g.share.toFixed(2)} && t.a > 0.5) {
+          grafA = 1.0;
+          grafC = grafPaint(t.rgb, int(h2 * 977.0) % 16);
+        }
+      }
+      diffuseColor.rgb = mix(diffuseColor.rgb, grafC, grafA);`)
+    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n      totalEmissiveRadiance += grafC * grafA * 0.3;');
 }
 
 /** How `edgeParts` makes a long thing follow one edge of its road (World's `followEdge`). */
@@ -553,9 +611,13 @@ export class World {
         // A side road comes out of the far mist (bend.ts), as the street furniture does.
         if (!main) mat.userData.farMist = true;
         mat.customProgramCacheKey = () => `edge:${options.dashed ? 'd' : ''}${options.flat ? 'f' : ''}:${options.seam ?? ''}${main ? '' : ':mist'}`;
+        // The barriers (neither the dashed strip nor the flat wash) carry graffiti on their inner faces (graffiti.ts).
+        const sprayed = !options.dashed && !options.flat;
+        if (sprayed) graffitiAtlas();
         mat.onBeforeCompile = (shader) => {
           applyBend(shader, mat);
           Object.assign(shader.uniforms, edges, seam, { uSide: { value: side } });
+          if (sprayed) sprayBarrier(shader);
           shader.vertexShader = shader.vertexShader
             .replace('void main() {', `${EDGE_GLSL}\nuniform float uSide;\nuniform vec2 uSeam;\nvarying float vEdgeD;\nvarying float vEdgeOn;\nvoid main() {`)
             .replace('#include <begin_vertex>', `#include <begin_vertex>

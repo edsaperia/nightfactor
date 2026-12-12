@@ -108,7 +108,11 @@ function jumper(seed: number, start: number, t: Tuning, swipes: number): { passe
   const queue: Intent[] = [];
   let entered = false;
   let hyperProofs = 0;
-  for (let i = 0; i < 60 * 240 && !s.proved; i++) {
+  // (four minutes; a run that has reached the threshold rides on up to 30 s more, to meet the strip: since rules 21 one
+  // run here reaches it 2.5 s before the four minutes are up)
+  let reachedAt = Infinity;
+  for (let i = 0; (i < 60 * 240 || (s.peak >= H && !entered && i < reachedAt + 60 * 30)) && !s.proved; i++) {
+    if (s.peak >= H && reachedAt === Infinity) reachedAt = i;
     clear(s);
     let intents: Intent[] = [];
     if (s.cooldown <= 0 && !s.factors.some((b) => b.air)) {

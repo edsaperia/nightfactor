@@ -4,6 +4,7 @@
  * pair is two factions facing each other, the nearer a gunner; a river standoff's lines exchange fire across the water,
  * each pair with a gun. Their fighter ids never clash with the opponents' given to road fighters, nor with each other.
  */
+import { FACTION_COUNT } from '../src/render/mechs';
 import { describe, expect, it } from 'vitest';
 import { riverScene, roadsideScene, ROADSIDE, sceneFid, yawOf, type Member } from '../src/render/roadside';
 import { BESIDE_ALONG, canDuel, Duels, SCENE_ALONG, type Fighter } from '../src/render/duels';
@@ -28,7 +29,7 @@ describe('fights among the scenes beside the road', () => {
       pairs++;
       expect(s.foes).toEqual([[0, 1]]);
       const [a, b] = s.members;
-      expect(Math.floor(a.build / 6) % 6).not.toBe(Math.floor(b.build / 6) % 6);
+      expect(Math.floor(a.build / 6) % FACTION_COUNT).not.toBe(Math.floor(b.build / 6) % FACTION_COUNT);
       expect([a.facing, b.facing]).toEqual(['up', 'down']);
       expect(fightOf(a)?.gun).toBe(true);
       expect(fightOf(b)).toBeDefined();
@@ -69,7 +70,7 @@ describe('fights among the scenes beside the road', () => {
 
   it('a scene reach is for scenery alone: past it, or a road fighter that far from scenery, no fight', () => {
     const scene = riverScene(1000, 1300);
-    const m: Member = { build: 1 + 6 * 2 + 36 * 7, variation: 1, facing: 'up' };
+    const m: Member = { build: 1 + 6 * 2 + 6 * FACTION_COUNT * 7, variation: 1, facing: 'up' };
     const n: Member = { ...m, facing: 'down' };
     const s = OBSTACLE_SCALE * ROADSIDE.river.scale;
     expect(canDuel(fighter(-5, m, 1, 30, 50, s), fighter(-6, n, 1, 30, 50 + SCENE_ALONG - 10, s))).toBe(true);

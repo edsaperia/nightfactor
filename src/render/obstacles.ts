@@ -21,14 +21,16 @@ import { columnModel, dressFor, dressReady } from './obstacleCatalogue';
 import { ConeColumns } from './coneColumns';
 import { MarketScenery } from './market';
 import { perfNote } from '../perf';
-import { makeRng, range } from '../sim/rng';
 import { bikeDetail, bikeEnvironment, generateBike, wornTexture, type Bike, type Era } from './bike';
-import { basePalette, hazardHolo, live, liveColorVersion, livePrime, paletteMoved, primeTier, colourKey } from './colors';
-import { fadeNearCamera, markNearFade, nearFade, withBend } from './bend';
+import { basePalette, hazardHolo, live, liveColorVersion, livePrime, primeTier, colourKey } from './colors';
+import { fadeNearCamera, markHoles, markNearFade, nearFade, withBend } from './bend';
+import { HOLES_MAX, holedClone, makeHoleUniforms, rimColour, type HoleUniforms } from './burnHoles';
 import { addRemap } from './remap';
 import { easeLit, LIT_FLOOR, litOf, makeLabel, setHologram, setHologramLit } from './labels';
 import { drawnTop, NUMBER_ABOVE, NUMBER_LIFT, NUMBER_SCALE, NUMBER_SIZE, TALL_TOP } from './numberPlace';
-import { BUILDERS, modelFor, SLOTS, TAG_COLS, TAG_ROWS, type Model, type Slot } from './obstacleModels';
+import { BUILDERS, modelFor, SIGN_ATLAS_H, SIGN_ATLAS_W, SLOTS, type Model, type Slot } from './obstacleModels';
+import { graffitiAtlas, graffitiShader, updateGraffitiInks } from './graffiti';
+import { paintSignAtlas } from './billboards';
 import { cjkWorks } from './signs';
 import { addMotion } from './motion';
 import { CAMO_GLSL, camoPaletteTexture, camoPatternTexture } from './camo';
@@ -190,6 +192,45 @@ interface Visual {
   braking: number;
 }
 
+/** a rider's hole through a burnt model (Obstacles.burn) */
+export interface BurnCut {
+  /** metres across, as obstacles are placed */
+  x: number;
+  /** metres: its middle's height above the road, and its half width and half height */
+  y: number;
+  rx: number;
+  ry: number;
+  color: THREE.Color;
+}
+
+/** a model burnt through and kept (Obstacles.burn) */
+interface Burnt {
+  v: Visual;
+  /** the obstacle it is drawn for, and every lane of the piece (one for a one-lane thing) */
+  id: number;
+  ids: number[];
+  /** where along the road it stands */
+  d: number;
+  holes: HoleUniforms;
+  /** each hole's rider's colour, and its age when burnt */
+  cuts: { color: THREE.Color; born: number }[];
+  /** seconds since the first burn */
+  age: number;
+  /** its age already counted this frame (settled from a piece) */
+  counted?: boolean;
+  /** its parts' own materials, and the copies with its holes they wear meanwhile */
+  worn: { mesh: THREE.Mesh; own: THREE.Material; copy: THREE.Material }[];
+}
+
+/** the most burnt models kept at once */
+const BURNT_MOST = 8;
+/** metres behind the bikes (toward the camera and past it) a burnt model is let go */
+const BURNT_BEHIND = 15;
+/** seconds a burnt model is kept at most (stopped, the road never takes it behind the camera) */
+const BURNT_LONGEST = 12;
+/** seconds after which a rim has gone out, and no longer needs painting */
+const RIM_PAINTED = 2;
+
 /**
  * Moving traffic's look (tuning.carTraffic; Ed, 2026-12-10, question 569: "note that cars don't swing the way that
  * bikes do"): no lean into the turn and no swing past the lane centre. A running car is drawn where the rules have it
@@ -270,133 +311,18 @@ function makeArrowTexture(): THREE.Texture {
 const SIGN_FONT = `'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'Heiti SC', sans-serif`;
 
 /**
- * The billboard tower's sign: "Riemann's revenge" in Chinese, top to bottom, in
- * the palette's neon. Where the device has no Chinese font, made-up glyphs.
+ * The signs' atlas (obstacleModels.ts `signCell`): the billboard tower's "Riemann's revenge" in Chinese (made-up glyphs
+ * where the device has no Chinese font) and the billboards' other faces (billboards.ts: adverts, warnings,
+ * mathematics), in the page's first palette, carried onto the live one by a remap (its first neon's). One texture.
  */
 function makeSignTexture(): THREE.Texture {
   const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 576;
+  c.width = SIGN_ATLAS_W;
+  c.height = SIGN_ATLAS_H;
   const g = c.getContext('2d')!;
-  // In the page's first palette, carried onto the live one by a remap (its first neon's).
-  const neon = basePalette().neon;
   g.fillStyle = '#07050d';
-  g.fillRect(0, 0, 128, 576);
-  g.strokeStyle = neon[0];
-  g.shadowColor = neon[0];
-  g.shadowBlur = 14;
-  g.lineWidth = 6;
-  g.strokeRect(9, 9, 110, 558);
-  g.shadowColor = neon[neon.length - 1];
-  g.fillStyle = '#fff6ee';
-  g.strokeStyle = '#fff6ee';
-  const chars = ['黎', '曼', '复', '仇'];
-  if (cjkWorks()) {
-    g.font = `700 96px ${SIGN_FONT}`;
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    chars.forEach((ch, i) => g.fillText(ch, 64, 82 + i * 136));
-  } else {
-    const r = makeRng(31337);
-    g.lineWidth = 10;
-    g.lineCap = 'square';
-    for (let i = 0; i < 4; i++) {
-      const top = 40 + i * 136;
-      for (let k = 0; k < 5; k++) {
-        const x1 = Math.floor(range(r, 0, 3));
-        const y1 = Math.floor(range(r, 0, 3));
-        const across = range(r, 0, 1) < 0.5;
-        g.beginPath();
-        g.moveTo(26 + x1 * 38, top + y1 * 36);
-        g.lineTo(26 + (across ? Math.floor(range(r, 0, 3)) : x1) * 38, top + (across ? y1 : Math.floor(range(r, 0, 3))) * 36);
-        g.stroke();
-      }
-    }
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-/**
- * Graffiti: tags sprayed in the palette's neon, outlined, dripping, a few in
- * Chinese. One atlas, `TAG_COLS` by `TAG_ROWS`, shared by every model.
- */
-function makeTagTexture(inksUsed: number[]): THREE.Texture {
-  const cell = 128;
-  const c = document.createElement('canvas');
-  c.width = cell * TAG_COLS;
-  c.height = cell * TAG_ROWS;
-  const g = c.getContext('2d')!;
-  const r = makeRng(5150);
-  // In the page's first palette; `inksUsed` notes each tag's ink (0 to 4 the neons, 5 and 6 greys) for the remap.
-  const neon = basePalette().neon;
-  const inks = [...neon, '#e8e4dc', '#d0d0c8'];
-  const words = ['反', '乱', '黑', '死'];
-  for (let i = 0; i < TAG_COLS * TAG_ROWS; i++) {
-    const x0 = (i % TAG_COLS) * cell;
-    const y0 = Math.floor(i / TAG_COLS) * cell;
-    const inkIndex = Math.floor(range(r, 0, inks.length));
-    inksUsed[i] = inkIndex;
-    const ink = inks[inkIndex];
-    g.save();
-    g.beginPath();
-    g.rect(x0, y0, cell, cell);
-    g.clip();
-    g.lineCap = 'round';
-    g.lineJoin = 'round';
-    if ((i === 2 || i === 6) && cjkWorks()) {
-      g.font = `900 ${cell * 0.78}px ${SIGN_FONT}`;
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      const ch = words[i === 2 ? 0 : 1];
-      g.lineWidth = 12;
-      g.strokeStyle = '#08070a';
-      g.strokeText(ch, x0 + cell / 2, y0 + cell / 2);
-      g.fillStyle = ink;
-      g.fillText(ch, x0 + cell / 2, y0 + cell / 2);
-    } else {
-      // A looping scrawl: the same path stroked dark and wide, then in colour, then a pale highlight.
-      const pts: [number, number][] = [];
-      let x = x0 + range(r, 10, 30);
-      let y = y0 + cell * range(r, 0.35, 0.65);
-      for (let k = 0; k < 8; k++) {
-        pts.push([x, y]);
-        x += range(r, 8, 15);
-        y = y0 + cell * range(r, 0.22, 0.78);
-      }
-      const path = () => {
-        g.beginPath();
-        g.moveTo(pts[0][0], pts[0][1]);
-        for (let k = 1; k < pts.length - 1; k++) {
-          g.quadraticCurveTo(pts[k][0], pts[k][1], (pts[k][0] + pts[k + 1][0]) / 2, (pts[k][1] + pts[k + 1][1]) / 2);
-        }
-      };
-      path();
-      g.lineWidth = 30;
-      g.strokeStyle = '#08070a';
-      g.stroke();
-      path();
-      g.lineWidth = 19;
-      g.strokeStyle = ink;
-      g.stroke();
-      path();
-      g.lineWidth = 2.5;
-      g.strokeStyle = 'rgba(255,255,255,0.55)';
-      g.stroke();
-      // Drips.
-      g.strokeStyle = ink;
-      g.lineWidth = 3;
-      for (let k = 0; k < 4; k++) {
-        const [px, py] = pts[1 + Math.floor(range(r, 0, pts.length - 2))];
-        g.beginPath();
-        g.moveTo(px, py);
-        g.lineTo(px, Math.min(y0 + cell - 4, py + range(r, 12, 40)));
-        g.stroke();
-      }
-    }
-    g.restore();
-  }
+  g.fillRect(0, 0, c.width, c.height);
+  paintSignAtlas(g, basePalette().neon, cjkWorks(), SIGN_FONT);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -424,6 +350,9 @@ function decay(amount: number, hazard: HazardUniforms, stripes: boolean): (shade
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vObj;\nattribute vec3 aEdge;\nvarying vec3 vEdge;\nvarying vec3 vObjN;\nattribute float aTint;\nvarying float vTint;\nattribute float aTrim;\nvarying float vTrim;\n${stripes ? CAMO_GLSL.vertexHead : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvObj = position;\nvEdge = aEdge;\nvObjN = normal;\nvTint = aTint;\nvTrim = aTrim;\n${stripes ? CAMO_GLSL.vertexMain : ''}`);
+    if (stripes) shader.fragmentShader = shader.fragmentShader
+      .replace('#include <map_fragment>', GLOSS_GLSL.map)
+      .replace('#include <normal_fragment_maps>', GLOSS_GLSL.normal);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
 varying vec3 vObj;
@@ -471,7 +400,7 @@ float rust = smoothstep(0.66, 0.84, dN * 0.8 + dS * 0.25 + dLow * 0.32) * uRust 
 #ifdef USE_COLOR
 rust *= smoothstep(0.015, 0.06, max(vColor.r, max(vColor.g, vColor.b)));
 #endif
-${stripes ? '// A pattern is fresh paint: a third of the rust.\nif (vCamoK.x > 0.5) rust *= 0.35;' : ''}
+${stripes ? '// A pattern is fresh paint: a third of the rust; a bright vehicle\'s gloss paint (question 605) a tenth.\nif (vCamoK.x > 0.5) rust *= vCamoK.x > 5.5 ? 0.1 : 0.35;' : ''}
 vec3 rustCol = mix(vec3(0.16, 0.06, 0.025), vec3(0.36, 0.15, 0.05), dNoise(vObj * 9.0));
 float hzStripe = 0.0;
 float dFloor = 0.45;
@@ -516,10 +445,25 @@ if (uHazard > 0.0) {
   gl_FragColor.rgb += uHazardColor * ((hzLine * ${HAZARD.edgeGlow.toFixed(2)} + hzRim * ${HAZARD.farRim.toFixed(2)}) * ${HAZARD.throughFog.toFixed(2)} + ${HAZARD.farWash.toFixed(2)} * uHazard * uHzMix2.x) * hzFar;
 }
 #endif`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 1.0, rust);')
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${stripes ? GLOSS_GLSL.roughness : ''}\nroughnessFactor = mix(roughnessFactor, 1.0, rust);`)
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - rust;');
   };
 }
+
+/**
+ * A bright vehicle's gloss paint (Ed, 2026-12-12, question 605: "they can be as glossy as the bikes"): on the paint
+ * that carries a livery code (camo.ts), the worn finish's colour, roughness and bumps kept to a trace (light wear) and
+ * the surface smooth, as a bike's gloss (roughness 0.2). In the one paint program: no program or draw call added.
+ */
+const GLOSS_GLSL = {
+  map: `vec4 glossPre = diffuseColor;
+#include <map_fragment>
+if (vCamoK.x > 5.5) diffuseColor = mix(glossPre, diffuseColor, 0.15);`,
+  roughness: 'if (vCamoK.x > 5.5) roughnessFactor = mix(0.2, roughnessFactor, 0.12);',
+  normal: `vec3 glossN = normal;
+#include <normal_fragment_maps>
+if (vCamoK.x > 5.5) normal = normalize(mix(glossN, normal, 0.15));`,
+};
 
 /** The palette light that faded paint is tinted toward (the live haze), and how far at most. */
 const TINT = { value: live.haze.color };
@@ -659,7 +603,6 @@ export class Obstacles {
   private accentList: { level: number; m: THREE.MeshBasicMaterial }[] = [];
   private sign: THREE.MeshBasicMaterial;
   private tags: THREE.MeshStandardMaterial;
-  private tagsShader: ((shader: THREE.WebGLProgramParametersWithUniforms) => void) | null = null;
 
   /**
    * Lights in a city in decline (see \`LIGHT_KINDS\`): steady, hazard lamps
@@ -721,30 +664,12 @@ float lightLevel(float b) {
     this.sign = new THREE.MeshBasicMaterial({ map: makeSignTexture(), color: new THREE.Color(1.5, 1.5, 1.5) });
     this.sign.onBeforeCompile = withBend(this.lightsShader);
     addRemap(this.sign, { value: live.neon[0].remap });
-    const inksUsed: number[] = [];
-    const tags = makeTagTexture(inksUsed);
+    // Graffiti (graffiti.ts): the atlas painted in inks, coloured by each piece's combination in the live palette's inks.
     this.tags = new THREE.MeshStandardMaterial({
-      map: tags, emissiveMap: tags, emissive: 0xffffff, emissiveIntensity: 0.3, alphaTest: 0.5, roughness: 0.85, metalness: 0,
+      map: graffitiAtlas(), emissive: 0xffffff, emissiveIntensity: 0.3, alphaTest: 0.5, roughness: 0.85, metalness: 0,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     });
-    // Each tag follows its neon ink in the live palette (the greys stay as they are).
-    const tagUniforms = { uTagInk: { value: inksUsed }, uNeonRemap: { value: live.neon.map((l) => l.remap) } };
-    const cells = TAG_COLS * TAG_ROWS;
-    const tagRemap = `{
-      vec2 tagCell = floor(vec2(vMapUv.x * ${TAG_COLS.toFixed(1)}, (1.0 - vMapUv.y) * ${TAG_ROWS.toFixed(1)}));
-      int tagInk = int(uTagInk[int(clamp(tagCell.x + tagCell.y * ${TAG_COLS.toFixed(1)}, 0.0, ${(cells - 1).toFixed(1)}))] + 0.5);
-      if (tagInk < 5) TAG_TARGET = uNeonRemap[tagInk] * TAG_TARGET;
-    }`;
-    // Installed only once the palette first moves (see repaint): until then the graffiti draws with its
-    // plain shader, exactly as before the drift (the extra shader alone changed which of two touching
-    // surfaces wins at a few edge pixels).
-    this.tagsShader = (shader) => {
-      Object.assign(shader.uniforms, tagUniforms);
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\nuniform float uTagInk[${cells}];\nuniform mat3 uNeonRemap[5];`)
-        .replace('#include <map_fragment>', `#include <map_fragment>\n${tagRemap.replace(/TAG_TARGET/g, 'diffuseColor.rgb')}`)
-        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${tagRemap.replace(/TAG_TARGET/g, 'totalEmissiveRadiance')}`);
-    };
+    this.tags.onBeforeCompile = withBend((shader: THREE.WebGLProgramParametersWithUniforms) => graffitiShader(shader, true));
     this.materials = { paint, metal, glow, sign: this.sign, decal: this.tags };
     const moved = (m: THREE.Material, hook: (shader: THREE.WebGLProgramParametersWithUniforms) => void): THREE.Material => {
       const c = m.clone();
@@ -760,6 +685,8 @@ float lightLevel(float b) {
       return c;
     };
     this.moving = { paint: moved(paint, decay(0.9, this.hz, true)), metal: moved(metal, decay(0.6, this.hz, false)), glow: moved(glow, this.lightsShader) };
+    // Every one of them can be burnt through (burnHoles.ts): the hole code in their programs from the load on.
+    for (const m of [...Object.values(this.materials), ...Object.values(this.moving)]) markHoles(m);
 
     this.group.add(this.duels.fx.mesh);
     for (let i = 0; i < REAL_LIGHTS; i++) {
@@ -873,6 +800,7 @@ float lightLevel(float b) {
     const m = new THREE.MeshBasicMaterial({ color: livePrime(level).color.clone().multiplyScalar(ACCENT) });
     m.onBeforeCompile = withBend(this.lightsShader);
     markNearFade(m);
+    markHoles(m);
     return m;
   }
 
@@ -892,7 +820,7 @@ float lightLevel(float b) {
   /**
    * Things made only once they are first needed, made now and handed back (not kept), so the shaders they
    * need can be compiled while the loading screen is up (View.warmUp): a model's parts, its number, glow,
-   * pool and fire, an accent, the graffiti as it is drawn once the palette moves, and an enemy rider's
+   * pool and fire, an accent, and an enemy rider's
    * bike. Made quietly (no Math.random) by the caller; none of it goes in the pools, so what is made in
    * play, and when, is exactly as before.
    */
@@ -912,14 +840,6 @@ float lightLevel(float b) {
     // The moving copies of the paint, metal and lights (idle motion).
     for (const slot of ['paint', 'metal', 'glow'] as const) v.group.add(new THREE.Mesh(stub, this.moving[slot]));
     const out: THREE.Object3D[] = [v.group];
-    // The graffiti once the palette has moved (installed then; see repaint).
-    if (this.tagsShader) {
-      const tags = this.tags.clone();
-      tags.onBeforeCompile = withBend(this.tagsShader);
-      tags.userData.nearFade = this.tags.userData.nearFade;
-      tags.customProgramCacheKey = this.tags.customProgramCacheKey;
-      out.push(new THREE.Mesh(stub, tags));
-    }
     const rider = this.make('rider');
     this.group.remove(rider.group);
     const bike = generateBike(3, { tier: primeTier(3), neonColor: livePrime(3).baseColor.getHex(), hostile: true });
@@ -1171,11 +1091,8 @@ float lightLevel(float b) {
     const v = liveColorVersion();
     if (v === this.painted) return;
     this.painted = v;
-    if (this.tagsShader && paletteMoved()) {
-      this.tags.onBeforeCompile = withBend(this.tagsShader);
-      this.tags.needsUpdate = true;
-      this.tagsShader = null;
-    }
+    // The graffiti's inks (graffiti.ts), shared with the city's walls, barriers and piers.
+    updateGraffitiInks();
     for (let i = 0; i < this.accentList.length; i++) {
       const a = this.accentList[i];
       a.m.color.copy(livePrime(a.level).color).multiplyScalar(ACCENT);
@@ -1374,6 +1291,175 @@ float lightLevel(float b) {
     return { bike, x: v.group.position.x, y: v.group.position.y };
   }
 
+  /** models burnt through, kept where they stood until they pass behind the camera (burn) */
+  private burnt: Burnt[] = [];
+  private burntDist = 0;
+  /**
+   * Two- and three-lane pieces burnt through in some of their lanes while the rest still stand (Ed, 2026-12-12, question
+   * 615): kept whole, by the visual that draws them, until no lane of them is on the road; then they join `burnt`.
+   */
+  private pieces = new Map<Visual, Burnt>();
+  /** the lanes (obstacle ids) of those pieces already burnt through: gone from the rules, still drawn as part of the piece */
+  private burntAway = new Set<number>();
+  /** how many burnt models are kept now (the perf report, the tests) */
+  get burntCount(): number {
+    return this.burnt.length + this.pieces.size;
+  }
+
+  /**
+   * Burn through an obstacle the bikes have smashed (burnHoles.ts; Ed, 2026-12-12, question 612): its model is kept
+   * where it stood, with a hole straight through it along the road for each rider in `cuts`, until it passes behind the
+   * camera. A two- or three-lane piece drawn whole stays whole (question 615): each lane gets its holes as it is burnt
+   * through, and its lanes not yet burnt stay as they were (live obstacles, solid, their numbers and hazard look as
+   * normal) until they are burnt through in turn or the piece goes by. Returns whether it was kept.
+   * @param cuts each rider through this lane of it: across (metres, as obstacles are placed), the middle's height above
+   * the road, half width and half height (metres), and its colour
+   */
+  burn(o: Obstacle, cuts: readonly BurnCut[]): boolean {
+    const v0 = this.live.get(o.id);
+    if (!v0 || v0.kind === 'rider') return false;
+    const ids = v0.pairHere ? (o.trio ? trioParts(o) : o.pair !== undefined ? [o.id, o.pair] : [o.id]) : [o.id];
+    let drawerId = -1;
+    for (const id of ids) {
+      const v = this.live.get(id);
+      if (v?.model && v.group.visible) drawerId = id;
+    }
+    if (drawerId < 0) return false;
+    const v = this.live.get(drawerId)!;
+    let keep = this.pieces.get(v);
+    if (!keep) {
+      // Its own copies of its materials, holding its holes (the same programs: no compile, no draw call added).
+      keep = { v, id: drawerId, ids, d: o.d, holes: makeHoleUniforms(), cuts: [], age: 0, worn: [] };
+      for (const slot of SLOTS) {
+        const mesh = v.parts[slot];
+        if (!mesh || !mesh.visible) continue;
+        const own = mesh.material as THREE.Material;
+        const copy = holedClone(own, keep.holes);
+        keep.worn.push({ mesh, own, copy });
+        mesh.material = copy;
+      }
+      // Its fire and its lamps go with the first burn.
+      if (v.flame) v.flame.visible = false;
+      if (v.lamps) {
+        v.lamps.turn.visible = false;
+        for (const b of v.lamps.brakes) b.visible = false;
+      }
+    }
+    // This lane's number goes with it (the drawer's own, with its glow and pool; another lane's, its visual).
+    if (o.id === drawerId) v.label.visible = v.glow.visible = v.pool.visible = false;
+    else {
+      const bare = this.live.get(o.id);
+      if (bare) {
+        this.live.delete(o.id);
+        this.release(bare);
+      }
+    }
+    // Each rider's hole in the model's own units: across from its middle and up from its foot.
+    const sx = Math.abs(v.group.scale.x) || 1;
+    const sy = Math.abs(v.group.scale.y) || 1;
+    const reach = this.halfWidthOf(v) * sx;
+    for (const c of cuts) {
+      const n = keep.cuts.length;
+      if (n >= HOLES_MAX) break;
+      const dx = c.x - v.group.position.x;
+      if (Math.abs(dx) > reach + c.rx) continue;
+      keep.holes.uHole.value[n].set(dx / sx, c.y / sy, c.rx / sx, c.ry / sy);
+      keep.cuts.push({ color: c.color.clone(), born: keep.age });
+    }
+    keep.holes.uHoleN.value = keep.cuts.length;
+    this.paintHoles(keep);
+    this.burntAway.add(o.id);
+    // Still standing in another lane: kept whole until it is burnt through there too or goes by.
+    if (ids.some((id) => !this.burntAway.has(id) && this.live.has(id))) this.pieces.set(v, keep);
+    else this.settle(keep);
+    return true;
+  }
+
+  /** A burnt model with no lane left on the road: kept where it stood until it is behind the camera. */
+  private settle(b: Burnt): void {
+    this.pieces.delete(b.v);
+    for (const id of b.ids) this.burntAway.delete(id);
+    if (this.live.get(b.id) === b.v) this.live.delete(b.id);
+    b.v.label.visible = b.v.glow.visible = b.v.pool.visible = false;
+    this.burnt.push(b);
+    // Only a few at once (they go behind the camera in a second or so at speed): the oldest let go first.
+    while (this.burnt.length > BURNT_MOST) this.unburn(this.burnt.shift()!);
+  }
+
+  /** half the model's width, in its own units (from its parts' shapes, measured once each) */
+  private halfWidthOf(v: Visual): number {
+    let w = 0;
+    for (const slot of SLOTS) {
+      const mesh = v.parts[slot];
+      if (!mesh || !mesh.visible) continue;
+      const g = mesh.geometry;
+      if (!g.boundingBox) g.computeBoundingBox();
+      const b = g.boundingBox!;
+      if (!b.isEmpty()) w = Math.max(w, Math.abs(b.min.x), Math.abs(b.max.x));
+    }
+    return w;
+  }
+
+  /** each hole's rim, as hot as it is now (burnHoles.ts rimColour) */
+  private paintHoles(b: Burnt): void {
+    for (let i = 0; i < b.cuts.length; i++) rimColour(b.age - b.cuts[i].born, b.cuts[i].color, b.holes.uHoleCol.value[i]);
+  }
+
+  /** a burnt model let go: its own materials back, the copies thrown away, and it goes back to the spares */
+  private unburn(b: Burnt): void {
+    for (const w of b.worn) {
+      w.mesh.material = w.own;
+      w.copy.dispose();
+    }
+    b.worn.length = 0;
+    this.release(b.v);
+  }
+
+  /** The burnt models: where they stand as the road goes by, their rims cooling; gone once behind the camera. */
+  private updateBurnt(dist: number, dt: number): void {
+    // (a new run, or a jump back along the road: none of them stands on this road)
+    if (dist < this.burntDist - 50) this.clearBurnt();
+    this.burntDist = dist;
+    // Pieces burnt in some lanes: their rims cooling; drawn where they stand if their drawing lane is gone; settled once
+    // no lane of them is on the road.
+    for (const b of this.pieces.values()) {
+      b.age += dt;
+      if (!b.ids.some((id) => !this.burntAway.has(id) && this.present.has(id))) {
+        b.counted = true;
+        this.settle(b);
+        continue;
+      }
+      if (!this.present.has(b.id)) b.v.group.position.z = -(b.d - dist);
+      if (b.age - b.cuts[b.cuts.length - 1].born < RIM_PAINTED) this.paintHoles(b);
+    }
+    for (let i = this.burnt.length - 1; i >= 0; i--) {
+      const b = this.burnt[i];
+      // (settled this frame from a piece: its age already counted)
+      if (!b.counted) b.age += dt;
+      b.counted = false;
+      const z = -(b.d - dist);
+      b.v.group.position.z = z;
+      if (z > BURNT_BEHIND || b.age > BURNT_LONGEST) {
+        this.unburn(b);
+        this.burnt.splice(i, 1);
+        continue;
+      }
+      if (b.cuts.length && b.age - b.cuts[b.cuts.length - 1].born < RIM_PAINTED) this.paintHoles(b);
+    }
+  }
+
+  /** Let every burnt model go (a new run, the scene harness's jumps). */
+  clearBurnt(): void {
+    for (const b of this.pieces.values()) {
+      if (this.live.get(b.id) === b.v) this.live.delete(b.id);
+      this.unburn(b);
+    }
+    this.pieces.clear();
+    this.burntAway.clear();
+    for (const b of this.burnt) this.unburn(b);
+    this.burnt.length = 0;
+  }
+
   /**
    * Match the drawn obstacles to the ones the simulation currently has.
    * @param place where an obstacle sits: across the road, and how high (side roads climb), or hidden (on a road that has gone out of sight)
@@ -1493,7 +1579,7 @@ float lightLevel(float b) {
       // A two-lane column whose partner has gone (smashed, or it hit you) stands alone from now on.
       // A three-lane titan likewise: drawn whole while all three lanes are on the road.
       if (this.variety && (o.pair !== undefined || o.trio)) {
-        const here = o.trio ? trioParts(o).every((id) => this.present.has(id)) : this.present.has(o.pair!);
+        const here = o.trio ? trioParts(o).every((id) => this.present.has(id) || this.burntAway.has(id)) : this.present.has(o.pair!) || this.burntAway.has(o.pair!);
         if (here !== v.pairHere) {
           v.pairHere = here;
           v.oid = -1;
@@ -1585,11 +1671,13 @@ float lightLevel(float b) {
       }
     }
     for (const [id, v] of this.live) {
-      if (!this.present.has(id)) {
+      // (a piece burnt through in the lane that draws it, standing on in another: updateBurnt keeps it)
+      if (!this.present.has(id) && !this.pieces.has(v)) {
         this.release(v);
         this.live.delete(id);
       }
     }
+    this.updateBurnt(dist, dt);
     this.coneColumns.update(obstacles, dist, place, this.columnScale, this.litTarget, dt);
     this.lastDt = dt;
     this.lastFightDist = dist;

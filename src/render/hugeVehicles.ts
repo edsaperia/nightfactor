@@ -1,21 +1,21 @@
 /**
  * The huge band's own vehicles (Ed, 2026-12-08, question 491: "vehicles and machines share the huge band"): from
  * 211 up a third of the big things are the decaying mega-spires and the rest are colossi, the heavy vehicles and
- * machines of a cyberpunk city in decline. Alongside the big machines drawn larger (bigMachines.ts), three tall ones
+ * machines of a cyberpunk city in decline. Alongside the big machines drawn larger (bigMachines.ts), two tall ones
  * of the huge band's own, each on the titans' box (their drawn length is the hit-box's) and growing taller decade by
- * decade of its number (`colossusTier`), so bigger numbers still look bigger; and the military hardware, two lanes
- * only as ever, riding a modular transporter as long as the box.
+ * decade of its number (`colossusTier`), so bigger numbers still look bigger. (The siege tower crawler and the military
+ * hardware on a modular transporter went: Ed, 2026-12-12, "remove".)
  *
- * Original designs, each from a real kind of machine (launch pads, sieges, early-warning radar, heavy haulage; the
+ * Original designs, each from a real kind of machine (launch pads, early-warning radar; the
  * drill rig crawler went with the industrial machines, Ed, 2026-12-09), not from any film's or game's. Built like the rest of the catalogue: front toward the far end (-z), the
  * end you see first toward you (+z), centred on its first lane; its lanes read as blocked from the rider's seat
  * (`LANE_READS_BLOCKED`: plating under a rider's head, the running gear open to see beneath), and every one carries
  * lights, fire or reflective strips.
  */
 import { pick, range, type Rng } from '../sim/rng';
-import { beacons, flood, MACHINE, spanOf, stack, track, warnPanel, windows, type MachineBox, type MachineBuilt } from './bigMachines';
+import { beacons, flood, MACHINE, track, warnPanel, windows, type MachineBox, type MachineBuilt } from './bigMachines';
 import { AMBER, C, cylGeo, dim, Kit, L, lattice } from './obstacleModels';
-import { apc, armouredCar, COLUMN, FADED, fire, lamp, launcher, LX, OLIVE, SQ, tank, underShadow, wheel } from './obstacleKit';
+import { FADED, fire, lamp, LX, SQ, underShadow } from './obstacleKit';
 
 const PAINTS = [MACHINE.warGrey, MACHINE.navy, MACHINE.bone, FADED.slate, MACHINE.rustRed, MACHINE.mineYellow, FADED.sage];
 
@@ -82,50 +82,6 @@ export function launchCrawler(k: Kit, box: MachineBox, b: number, rng: Rng): Mac
 }
 
 /**
- * A siege tower crawler (invented, after the siege engines of old, grown in a city at war with itself): an armoured
- * crawler hull with decks of armour stacked on it, each set a little in, slits lit along every deck, aerials and a
- * searchlight on top. Taller with its number: more decks.
- */
-export function siegeTower(k: Kit, box: MachineBox, b: number, rng: Rng): MachineBuilt {
-  const { L: hl, W: hw, H } = box;
-  const paint = pick(rng, [OLIVE, MACHINE.warGrey, MACHINE.sand, MACHINE.ox, FADED.slate]);
-  const base = 1.7;
-  k.trim = 0.5;
-  k.tint = 0.6;
-  crawlerBase(k, hl, hw, base, paint);
-  const deckH = 1.7;
-  const decks = Math.max(2, Math.floor((H - base - 1) / deckH));
-  for (let i = 0; i < decks; i++) {
-    const y = base + 0.3 + i * deckH;
-    const inset = 1 - i * (0.35 / decks);
-    const len = hl * 1.7 * (1 - i * (0.4 / decks));
-    k.tint = 0.6;
-    k.box('paint', i % 2 ? dim(paint, 0.85) : paint, [0, y + deckH / 2, -hl * 0.05], [hw * 2 * inset, deckH - 0.12, len]);
-    k.tint = 0;
-    // Firing slits, some lit, on the end facing you and along the sides; a band of armour between decks.
-    windows(k, -hw * inset * 0.75, hw * inset * 0.75, y + deckH * 0.55, -hl * 0.05 + len / 2 + 0.01, 3, 0.2);
-    for (const s of [-1, 1]) for (let j = 0; j < 4; j++) {
-      const lit = k.roll(0.4);
-      k.box(lit ? 'glow' : 'metal', lit ? L.window : C.glass, [s * (hw * inset + 0.01), y + deckH * 0.55, -hl * 0.05 - len * 0.35 + j * len * 0.23], [0.02, 0.18, 0.5]);
-    }
-    k.box('metal', C.gunmetal, [0, y + deckH - 0.06, -hl * 0.05], [hw * 2 * inset + 0.06, 0.12, len + 0.06]);
-  }
-  const top = base + 0.3 + decks * deckH;
-  // Aerials and a searchlight on top; a drawbridge ramp raised against the front; beacons and a warning panel.
-  for (const s of [-1, 1]) k.beam('metal', C.steel, [s * hw * 0.4, top, -hl * 0.2], [s * hw * 0.45, top + 2.4, -hl * 0.25], 0.05);
-  lamp(k, L.red, [hw * 0.45, top + 2.45, -hl * 0.25], [0.12, 0.12, 0.12], k.failing());
-  flood(k, [0, top + 0.3, hl * 0.2], k.roll(0.3));
-  k.box('paint', dim(paint, 0.7), [0, base + deckH * 1.3, -hl * 0.92], [hw * 1.6, deckH * 2.2, 0.25], [-0.15, 0, 0]);
-  warnPanel(k, -hw * 0.9, hw * 0.9, base * 0.5, hl * 0.95 + 0.04, 0.5);
-  beacons(k, [0, base + 0.75, hl * 0.95], hw * 1.4, 0.24);
-  k.tag([hw * 0.98 + 0.02, base + 1.0, 0], 2.6, 1.0, 'x', Math.floor(range(k.seeds, 0, 8)));
-  if (b === 2) fire(k, [0, top, -hl * 0.3], 1.3);
-  else if (b === 1) stack(k, [-hw * 0.5, top, hl * 0.3], 0.3, 1.2, true);
-  k.trim = 1;
-  return { top: top + 2.6, debris: paint, lightPower: 56 };
-}
-
-/**
  * A radar crawler (after the early-warning radars on their tracked carriers, grown huge): a skirted crawler with an
  * equipment house, a lattice mast whose arrays still turn now and then, aviation lamps up it, guy cables to the hull.
  * Taller with its number: the mast fills the height.
@@ -167,48 +123,3 @@ export function radarCrawler(k: Kit, box: MachineBox, b: number, rng: Rng): Mach
   return { top: H + 0.4, debris: paint, lightPower: 54 };
 }
 
-/**
- * The military hardware on a modular transporter across two lanes (heavy haulage, a real kind of machine): a low deck
- * on rows of small wheels with a skirt down to the road, a power pack at its far end, and on it what was being moved
- * when the city gave up: a tank, a personnel carrier, an armoured car or a missile launcher, larger with the number.
- * Military hardware stays two-lane only, as ever.
- */
-export function militaryTransporter(k: Kit, box: MachineBox, b: number, rng: Rng): MachineBuilt {
-  const { L: hl, W, H } = box;
-  const { cx, hw } = spanOf(2, W);
-  const deck = 1.1;
-  k.trim = 0.5;
-  k.tint = 0.6;
-  const paint = pick(rng, [MACHINE.safety, MACHINE.mineYellow, FADED.offWhite]);
-  // The deck on its rows of small wheels, four lines of them across, open to see (no skirt: the redesign pass of
-  // 2026-12-10); the deck's underside under a rider's head, so its lanes read as blocked; its shadow beneath.
-  underShadow(k, cx, 0, hw * 1.9, hl * 1.9);
-  k.box('paint', paint, [cx, deck, 0], [hw * 2, 0.24, hl * 1.95]);
-  k.box('paint', dim(paint, 0.6), [cx, deck - 0.2, 0], [hw * 1.9, 0.16, hl * 1.9]);
-  k.tint = 0;
-  for (const x of [-(hw - 0.2), -hw * 0.38, hw * 0.38, hw - 0.2]) for (let i = 0; i < 9; i++) {
-    const z = -hl * 0.88 + i * hl * 0.22;
-    wheel(k, cx + x, z, 0.32, 0.36, C.gunmetal);
-    k.box('metal', C.dark, [cx + x, 0.62, z], [0.2, 0.3, 0.2]);
-  }
-  for (const s of [-1, 1]) k.box('glow', LX.reflect, [cx + s * (hw * 0.97 + 0.02), deck - 0.4, 0], [0.01, 0.08, hl * 1.8]);
-  // The power pack at the far end, its stack.
-  k.box('paint', paint, [cx, deck + 0.9, -hl * 0.85], [hw * 1.4, 1.6, 1.6]);
-  stack(k, [cx + hw * 0.4, deck + 1.7, -hl * 0.85], 0.25, 1.0, b === 0);
-  // The load, grown with the number, lashed down.
-  const g = Math.max(1, H / 7);
-  const at: [number, number, number] = [cx, deck + 0.12, hl * 0.05];
-  const len = hl * 1.45;
-  const w = Math.min(hw * 1.9, (COLUMN + W * 1.4) * Math.min(g, 1.25));
-  const h = 2.3 * g;
-  if (b === 0) tank(k, at, len, w, h, 0.04, false);
-  else if (b === 1) apc(k, at, len, w, h * 0.95, -0.04);
-  else if (b === 2) armouredCar(k, at, len * 0.9, w * 0.9, h * 0.95, 0.05);
-  else launcher(k, at, len, w * 0.85, h, -0.03);
-  for (let i = 0; i < 4; i++) k.cable([cx - hw * 0.95, deck + 0.15, -hl * 0.5 + i * hl * 0.4], [cx + hw * 0.95, deck + 0.15, -hl * 0.5 + i * hl * 0.4], -h * 0.8, 0.04, MACHINE.safety);
-  warnPanel(k, cx - hw * 0.95, cx + hw * 0.95, deck * 0.5, hl * 0.97 + 0.04, 0.5);
-  beacons(k, [cx, deck + 1.9, -hl * 0.85], hw * 1.2, 0.26);
-  for (const s of [-1, 1]) lamp(k, LX.red, [cx + s * hw * 0.85, deck * 0.55, hl * 0.97 + 0.06], [0.3, 0.2, 0.03], s > 0 ? k.failing() : 0);
-  k.trim = 1;
-  return { top: deck + h + 0.6, debris: OLIVE, lightPower: 44 };
-}

@@ -23,6 +23,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { applyBend } from './bend';
 import { SURFACES } from './surfaces';
+import { GRAF_GLSL, grafUniforms, SQUARE_PIECES, WIDE_PIECES } from './graffiti';
 
 /** How the structure is laid out. Depths are in slab thicknesses; widths and lengths in metres. */
 export const DECK = {
@@ -104,6 +105,50 @@ const DECK_GLSL = /* glsl */ `
     float c = deckHash(i.x + (i.y + 1.0) * 57.0), d = deckHash(i.x + 1.0 + (i.y + 1.0) * 57.0);
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
   }
+`;
+
+/**
+ * Graffiti on the piers' columns (graffiti.ts): a piece on `share` of the faces, its foot this high, metres; `wide` and
+ * `square` its width on a face 1.4 m across (larger since Ed, 2026-12-12), kept within `room` turned up to `tilt` radians.
+ */
+export const PIER_GRAF = { share: 0.45, foot: [0.6, 1.6] as const, wide: 1.36, square: 1.3, room: 1.36, tilt: 0.12 };
+
+/**
+ * The piers' graffiti, in the structure's own shader: on each face of a column (1.4 m square) now and then a piece,
+ * chosen by a hash of the pier, the column and the face, the right way round as seen from in front of that face.
+ */
+const PIER_GRAFFITI = /* glsl */ `
+  vec3 grafC = vec3(0.0);
+  float grafA = 0.0;
+  {
+    bool xFace = abs(abs(vPier.x) - 0.7) < 0.02;
+    bool zFace = abs(abs(vPier.z) - 0.7) < 0.02;
+    float face = xFace ? (vPier.x > 0.0 ? 0.0 : 1.0) : (vPier.z > 0.0 ? 2.0 : 3.0);
+    float h1 = grafHash(vec2(vPier.w * 1.37 + face * 0.21, vDeckInfo.y * 13.0 + 5.0));
+    float h2 = grafHash(vec2(vPier.w + face * 3.1, vDeckInfo.y * 7.0 + 61.0));
+    bool square = h2 < 0.35;
+    int piece = square ? ${SQUARE_PIECES[0]} + int(fract(h2 * 37.0) * ${SQUARE_PIECES.length.toFixed(1)}) : ${WIDE_PIECES[0]} + int(fract(h2 * 37.0) * ${WIDE_PIECES.length.toFixed(1)});
+    float pw = square ? ${PIER_GRAF.square.toFixed(2)} : ${PIER_GRAF.wide.toFixed(2)};
+    float ph = square ? pw : pw * 0.5;
+    // turned a little about its middle, made smaller if need be so it stays on the face
+    float tilt = (fract(h1 * 4099.0) * 2.0 - 1.0) * ${PIER_GRAF.tilt.toFixed(3)};
+    float cs = cos(tilt), sn = sin(tilt);
+    float k = min(1.0, ${PIER_GRAF.room.toFixed(2)} / (pw * cs + ph * abs(sn)));
+    pw *= k;
+    ph *= k;
+    float foot = mix(${PIER_GRAF.foot[0].toFixed(2)}, ${PIER_GRAF.foot[1].toFixed(2)}, fract(h1 * 53.0));
+    // across the face as seen from in front of it, centred
+    float across = face < 0.5 ? -vPier.z : face < 1.5 ? vPier.z : face < 2.5 ? vPier.x : -vPier.x;
+    float up = vPier.y - foot - ph * 0.5;
+    vec2 local = vec2((across * cs + up * sn) / pw + 0.5, (-across * sn + up * cs) / ph + 0.5);
+    vec4 t = texture2D(tGraf, grafPieceUV(piece, local));
+    bool inside = local.x > 0.0 && local.x < 1.0 && local.y > 0.0 && local.y < 1.0;
+    if (vPier.w >= 0.0 && (xFace || zFace) && inside && h1 < ${PIER_GRAF.share.toFixed(2)} && t.a > 0.5) {
+      grafA = 1.0;
+      grafC = grafPaint(t.rgb, int(fract(h1 * 91.0) * 16.0));
+    }
+  }
+  diffuseColor.rgb = mix(diffuseColor.rgb, grafC, grafA);
 `;
 
 /** One road ribbon's deck: its two meshes and the uniforms only it has. */
@@ -291,7 +336,7 @@ export function buildDeck(opts: {
   structMat.customProgramCacheKey = () => `deck-structure:${side ? 's' : 'm'}`;
   structMat.onBeforeCompile = (shader) => {
     applyBend(shader, structMat);
-    Object.assign(shader.uniforms, common, side ? { tMain: opts.mainEdges!.tEdges } : {});
+    Object.assign(shader.uniforms, common, grafUniforms, side ? { tMain: opts.mainEdges!.tEdges } : {});
     shader.vertexShader = shader.vertexShader
       .replace('void main() {', `${edgeGlsl}${DECK_GLSL}
         uniform float uSlotPhase;
@@ -299,6 +344,8 @@ export function buildDeck(opts: {
         attribute vec4 aDeck;
         varying vec4 vDeckP;
         varying vec3 vDeckInfo;
+        uniform float uSlotItem;
+        varying vec4 vPier;
         void main() {`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         {
@@ -332,6 +379,10 @@ export function buildDeck(opts: {
             // Nothing of this piece: every corner to one point.
             if (gone) transformed = vec3(0.0, uGround - 50.0, 0.0);
           }
+          // A pier's column (graffiti.ts): where on its faces, how high above the ground, and which pier (it stays one pier as the slots slide).
+          vPier = aDeck.w > 1.5 && abs(position.x) > 0.1
+            ? vec4(position.x, transformed.y - uGround, position.z, uSlotItem + floor(aDeck.z / ${DECK.pierEvery.toFixed(1)} + 0.5))
+            : vec4(0.0, 0.0, 0.0, -1.0);
         }`);
     shader.fragmentShader = shader.fragmentShader
       .replace('void main() {', `${edgeGlsl}${DECK_GLSL}
@@ -340,6 +391,9 @@ export function buildDeck(opts: {
         uniform vec3 uDeckBounce;
         varying vec4 vDeckP;
         varying vec3 vDeckInfo;
+        varying vec4 vPier;
+        uniform sampler2D tGraf;
+        ${GRAF_GLSL}
         void main() {
           float D = vDeckP.x;
           bool fascia = vDeckInfo.x > 0.5 && vDeckInfo.x < 1.5;
@@ -368,7 +422,9 @@ export function buildDeck(opts: {
           }
           diffuseColor.rgb *= tone;
         }`)
+      .replace('#include <roughnessmap_fragment>', `${PIER_GRAFFITI}\n#include <roughnessmap_fragment>`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += grafC * grafA * 0.3;
         totalEmissiveRadiance += uDeckBounce * diffuseColor.rgb * (fascia ? 0.8 : 1.0);
         if (fascia) {
           // The strip light along the fascia, in the palette's edge colours: fittings 7 m long, some dim, a few dead.
