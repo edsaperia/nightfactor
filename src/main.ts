@@ -1598,6 +1598,8 @@ async function openGrovePanel(): Promise<void> {
     save();
     grove.clear();
   };
+  // (back to the start: the page loaded again, the knobs kept as they are saved on the device)
+  gui.add({ restart: () => { save(); location.reload(); } }, 'restart').name('Restart the trial');
   gui.add(tuning, 'noHits').name('autopilot (nothing hits you)').onChange(() => recorder.spoil('autopilot'));
   // The transition and the wave are the rules' (tuning): moving them spoils the replay code.
   const rulesMoved = (what: string) => () => {
