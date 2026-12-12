@@ -49,6 +49,16 @@ export const GIANT_BUILDS: GiantBuild[] = [
   { feet: [0, 0], tracks: true, name: 'standing on tracks' },
 ];
 
+/**
+ * A giant's build from its number: its row of `GIANT_BUILDS`, or, for a number outside the table, what the old
+ * arithmetic made of it (3 × left + right). The rules can hand a negative gait (sim.ts takes each foot's move as
+ * `(h >> n) % 3`, which is negative for a negative hash, and plays such a foot as standing); the drawing has always
+ * read it this way, and the refactor keeps every picture as it was.
+ */
+export function giantBuildOf(b: number): GiantBuild {
+  return GIANT_BUILDS[b] ?? { feet: [Math.floor(b / 3) % 3 as WalkerFoot, (b % 3) as WalkerFoot], tracks: false, name: `left foot ${Math.floor(b / 3) % 3}, right foot ${b % 3}` };
+}
+
 /** A walker's garage build: its state (0 as found, 1 another pose, 2 burning), what its feet do, and whether it walks. */
 export interface WalkerBuild {
   state: 0 | 1 | 2;

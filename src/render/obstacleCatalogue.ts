@@ -16,7 +16,7 @@ import { STAGE_VARIANTS, type Stage } from '../sim/stages';
 import { tuning } from '../sim/tuning';
 import { CLASS_SHAPE, classForLevel, colossusTier, hugeKind, hugeStackHeight, PILLAR_DECK, type MachineClass, type SizeClass } from '../sim/sizeClasses';
 import { launchCrawler, radarCrawler } from './hugeVehicles';
-import { FOOT_BUILDS, footBuild, GIANT_BUILDS, WALKER_BUILDS, type Walk } from './mechBuilds';
+import { FOOT_BUILDS, footBuild, giantBuildOf, WALKER_BUILDS, type Walk } from './mechBuilds';
 import { fallenWalker, FALLEN, walkerMech, WALKER_DESIGNS, type WalkerDesign, type WalkerFoot, type WalkerLanes } from './walkers';
 import { billboardHoarding, billboardTower, HOARDING_ASPECT, HOARDING_BUILDS, HOARDING_LIFTS, hoardingName, TALL_FACES, TOWER_HEIGHTS } from './billboards';
 import { aim, tankBody, tankLook, TANK_PAINTS, type TankSpec, type TankState, type TankStyle } from './tanks';
@@ -304,13 +304,13 @@ export const MECH_HEIGHT: Record<2 | 3 | 4 | 5, number> = { 2: 10, 3: 15, 4: 20,
  */
 export const GIANTS: Variant[] = ([3, 4, 5] as const).map((n) => ({
   id: `giant-mech-${n}`, name: `giant mech over ${['', '', '', 'three', 'four', 'five'][n]} lanes`, classes: ['colossus'], lanes: n, weight: 0, builds: 10, foot: true,
-  buildName: (b: number) => GIANT_BUILDS[b].name,
+  buildName: (b: number) => giantBuildOf(b).name,
   colossus: { base: MECH_HEIGHT[n], grow: 0.2 }, tallness: 1.4,
   build: (k: Kit, box: Box, b: number, rng: Rng) => {
     const faction = factionOf(rng);
     const pose = range(rng, 0, 1) < 0.15 ? 2 : range(rng, 0, 1) < 0.4 ? 1 : 0;
     // (its height in metres, growing with its number: the model's units are 1.25 m)
-    if (walkersNow()) return walkerFor(k, rng, n, pose, undefined, undefined, GIANT_BUILDS[b].tracks, GIANT_BUILDS[b].feet, box.H / 1.25);
+    if (walkersNow()) return walkerFor(k, rng, n, pose, undefined, undefined, giantBuildOf(b).tracks, giantBuildOf(b).feet, box.H / 1.25);
     return fortressMech(k, rng, { H: box.H, n, gait: b, b: pose, col: COLUMN, halfLength: box.L, faction });
   },
 }));
