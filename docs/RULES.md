@@ -294,6 +294,7 @@ The share was chosen by measuring with the game's obstacle mix (Spread; 10 seeds
 | 1 | 3.1 | 1.83 | 0.3 | 7.03 | 4.07 | 0.67 |
 
 At 0.75 a tracked two-lane mech comes about every two minutes at 200,003 and about every four at 211 (where many of the two-lane industry pieces are cranes, gantries and fortresses rather than mechs), a standing two-lane piece every 20 to 50 seconds, while about a quarter of the lone one-lane titans and industry (among them the line mechs) become two-lane pieces. Many lone mechs have no free lane beside them, so a higher share adds less. The coordinator aimed for a tracked one every one to two minutes: met at 200,003; at 211 only by converting most of them.
+Since rules 22 (*Every mech two to five lanes*) lone war machines and colossi stand over two lanes too, and a standing two-lane piece is always drawn as a mech.
 On the `?tune` panel ("mechs standing over two lanes"); 0: none, and a seeded run is as before; replay codes made before rules 16 play back with it off.
 
 ### Fighting pairs placed on purpose
@@ -304,7 +305,7 @@ A lone one-lane big machine (heavy industry, war machine, titan or colossus; not
 
 Fairness: only where the row keeps at least one open lane and an open run as wide as the formation where it had one, whether the enemy riders' lanes are counted blocked or open; never across a fork's divide or within 60 m before it, where the road's lanes change within its reach, near hyperspace, on an open drawbridge, nor any of its length in a jump ramp's clear stretch or the clear road after a respawn.
 
-The pair are drawn as live mechs fighting each other (LOOK.md, *Mechs and tanks fighting*). 0: a seeded run exactly as before; replay codes made before carry rules 8 and play back without them (rules 9 with). `?pairs=often` every one that can, `?pairs=0` none.
+The pair are drawn as live mechs fighting each other (LOOK.md, *Mechs and tanks fighting*); since rules 22, with no mech in one lane, as tanks (or, where its look is no tank, as the machine it is, standing). 0: a seeded run exactly as before; replay codes made before carry rules 8 and play back without them (rules 9 with). `?pairs=often` every one that can, `?pairs=0` none.
 
 Measured with `node scripts/duel-rate.cjs` on Spread (seeds 3, 5, 11, 3 km each): fights a minute 0.72 at 163, 1.87 at 20,000, 1.68 at 3,000,000, against 0.36, 1.4 and 1.26 with only the opponents beside the road, and none before either.
 
@@ -321,6 +322,37 @@ A lane of the row the giant needs is taken (not an enemy rider's, nor a lane of 
 Fair as the feet are: at the moment the bikes meet it (stomped feet down, lifted ones up) its road keeps a lane open and a run as wide as the formation where it had one, a lift relied on only within two lanes of every lane. Never across a fork's split or within 60 m before one, where the lanes change within its reach, near hyperspace, on a drawbridge, nor any of it in a jump ramp's clear stretch or the clear road after a respawn.
 
 About one and a half to three and a half a minute at a steady number from 10,000 to a billion (0.9 at 300), the three shapes about evenly (a few more three-lane ones where the road is narrower). `mechGiants` 0 and `liftOpens` false: a seeded run is exactly as before; codes made on rules 9 and older play back with both so. `?giant=often` every colossus that can (`?giant=0` none), `?giant=near` a giant 300 m ahead across the lead bike's lane and those beside it (`&giantlanes=3|4|5`, `&gait=0..8`).
+
+### Every mech two to five lanes
+
+**Every mech spans two to five lanes, taller the more it spans** (Ed, 2026-12-12, question 607: "mechs where the more lanes they fill, the taller they are ... the smallest mechs should be two lanes"; question 608: "giant walkers, either legs or giant tracks. They can be arches; 3 lane mechs can fill the outer lanes, and 5 lane mechs can fill the two outer lanes"; `tuning.mechLanes`, `mechArches`; rules 22).
+
+- **No mech in one lane.** A one-lane piece is never drawn as a mech (no scout, light mech, line mech, heavy mech, armoured brick, crouched gunner or egg walker): it is drawn as its class's other things, vehicles, machines and tanks; a titan in one lane, all of whose one-lane looks were mechs, as a heavy tank, a land fortress, a siege tank, a hover tank or a missile carrier. A fighting pair (*Fighting pairs placed on purpose*) is therefore two tanks fighting. Drawing only: what stands in the lane, its prime and its hit-box are as before.
+- **Two lanes: both lanes blocked**, a foot in each (the siege mechs and hunchbacks, on legs or tracks; walking, stomping and lifting as before). A standing two-lane mech (*Lone mechs standing over two lanes*) is always drawn as a mech, and now comes among the **war machines and the colossi** too, not only heavy industry and the titans (the war machines' two-lane pieces gain the siege mech and hunchback).
+- **Three lanes: an arch.** `mechArches` (0.27, by hash) of the three-lane titans that are not already arches (*Titan arches*) become three-lane mechs: a foot in each outer lane and the **middle lane open**, exactly as a titan arch is in the rules (`arch`, the middle no obstacle at all, nothing placed under it, no rider steering into it near it), marked `mech` for the drawing. 0.27 is the share of the three-lane titans drawn as mechs before (the three-lane siege mech and the stilt lander, 2 of 7.5 by weight), which blocked their middle lane; those two are no longer drawn. A third of three-lane titans are still titan arches, so about half of all three-lane titans now have an open middle.
+- **Four lanes: all four blocked** (two two-lane feet), **five lanes: the two outer lanes each side, the middle open**: the giant mechs as they were (*Giant mechs, the fortress class*).
+- **Height by lanes** (drawing): about 10 m over two lanes, 15 over three, 20 over four, 25 over five (`MECH_HEIGHT` in `src/render/obstacleCatalogue.ts`); a giant grows from that a fifth each decade of its number after 1,000, as before.
+
+Everything placed goes through the one fairness check (*The one fairness check*): the three-lane mech opens a lane where the solid piece shut one, and the extra standing two-lane mechs are made only where `passable` says the road can still be got through.
+
+**What changed in the mix**, measured with `node scripts/mech-share.cjs` (the number held at each score, every piece counted once, a pair, a three-lane piece or a giant as one; seeds 1, 2 and 3, three minutes each, the game's tuning; a cell is mechs / pieces, then the mechs by how many lanes they take, one to five):
+
+| score | rules 21: mechs / pieces (lanes 1·2·3·4·5) | rules 22: mechs / pieces (lanes 1·2·3·4·5) |
+| --- | --- | --- |
+| 41 | 21 / 483 = 4.3% (19·1·1·0·0) | 2 / 483 = 0.4% (0·1·1·0·0) |
+| 53 | 35 / 497 = 7.0% (27·8·0·0·0) | 12 / 497 = 2.4% (0·11·1·0·0) |
+| 71 | 80 / 534 = 15.0% (51·28·1·0·0) | 37 / 534 = 6.9% (0·36·1·0·0) |
+| 89 | 83 / 499 = 16.6% (73·10·0·0·0) | 33 / 502 = 6.6% (0·32·1·0·0) |
+| 113 | 127 / 604 = 21.0% (113·14·0·0·0) | 48 / 588 = 8.2% (0·48·0·0·0) |
+| 131 | 121 / 546 = 22.2% (101·20·0·0·0) | 65 / 538 = 12.1% (0·64·1·0·0) |
+| 167 | 122 / 483 = 25.3% (89·32·1·0·0) | 57 / 483 = 11.8% (0·51·6·0·0) |
+| 193 | 150 / 539 = 27.8% (109·41·0·0·0) | 79 / 539 = 14.7% (0·78·1·0·0) |
+| 5000 | 112 / 475 = 23.6% (84·16·6·3·3) | 135 / 475 = 28.4% (0·124·5·3·3) |
+| 50000 | 143 / 485 = 29.5% (110·10·12·6·5) | 154 / 485 = 31.8% (0·131·12·6·5) |
+| 3000000 | 133 / 482 = 27.6% (110·14·7·2·0) | 137 / 482 = 28.4% (0·126·9·2·0) |
+| all | 1127 / 5627 = 20.0% (886·194·28·11·8) | 759 / 5606 = 13.5% (0·702·38·11·8) |
+
+Overall a fifth of the pieces were mechs and now about one in seven (20.0% to 13.5%); three in four of them had been in one lane. So mechs are rarer below 200, where most of them were in one lane (the scouts of 37 to 97 and the line mechs of 101 to 199 are gone with nothing in their place but the standing two-lane mechs that fit), and a little more common among the colossi, where the standing two-lane mechs are new. `mechLanes` false and `mechArches` 0: a seeded run exactly as on rules 21; codes made before rules 22 play back so (`MECH_LANES_RULES`).
 
 ## The road
 
@@ -643,7 +675,7 @@ The browser remembers it has proved it (`localStorage` `nightfactor.proved`: `{c
 
 ## Replay codes and the rules they were made on
 
-A replay code (the pause screen's, played back with `?replay=`; [SCREENS](SCREENS.md)) records the rules it was made on, a number raised each time the rules changed what a seeded run does in a way no flag covers (`RULES` in `src/replay.ts`, 17 on this build; it reads codes of rules 1 to 17 and refuses a newer one). A code made on older rules plays back with them, `olderRules` turning off what came after it, and the pause screen says so (`olderRulesText`). A code from rules 2 on starts with an escape (7) in the version's place, so an older build refuses it rather than playing it wrongly.
+A replay code (the pause screen's, played back with `?replay=`; [SCREENS](SCREENS.md)) records the rules it was made on, a number raised each time the rules changed what a seeded run does in a way no flag covers (`RULES` in `src/replay.ts`, 22 on this build; it reads codes of rules 1 to 22 and refuses a newer one). A code made on older rules plays back with them, `olderRules` turning off what came after it, and the pause screen says so (`olderRulesText`). A code from rules 2 on starts with an escape (7) in the version's place, so an older build refuses it rather than playing it wrongly.
 
 | Rules | What changed (all Ed, 2026-12-10) | A code made before it plays with |
 | --- | --- | --- |
@@ -668,3 +700,4 @@ A replay code (the pause screen's, played back with `?replay=`; [SCREENS](SCREEN
 | 19 | the standing stomping machine off the roster: no standing mech keeps a moving foot or its beacons, only walkers (`mechStandFoot` 0; `STOMPER_RULES`) | a fifth of them (0.2; rules 12 and older, every one) |
 | 20 | the one fairness check: every placement and every rider's and car's decision asks whether the road can still be got through (question 598; `passable`, markets left out; `PASS_RULES`), and a row keeps a long vehicle's open lanes (`wideKeepsOpen`) | each feature's own checks as they were |
 | 21 | at a fork, the branch taken is the side whose bikes leave the larger number (question 604; `forkLarger`; `LARGER_RULES`) | the majority of riders' side |
+| 22 | every mech two to five lanes: none drawn in one lane, a three-lane mech an arch with its middle open, standing two-lane mechs among the war machines and colossi too, heights by lanes (questions 607 and 608; `mechLanes`, `mechArches`; `MECH_LANES_RULES`) | one-lane mechs, three-lane mechs solid across |

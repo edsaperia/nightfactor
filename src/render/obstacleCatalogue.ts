@@ -13,6 +13,7 @@ import { perfEnd, perfStart } from '../perf';
 import { TextureCache } from './textureCache';
 import { makeRng, pick, range, type Rng } from '../sim/rng';
 import { STAGE_VARIANTS, type Stage } from '../sim/stages';
+import { tuning } from '../sim/tuning';
 import { CLASS_SHAPE, classForLevel, colossusTier, hugeKind, hugeStackHeight, PILLAR_DECK, type MachineClass, type SizeClass } from '../sim/sizeClasses';
 import { launchCrawler, militaryTransporter, radarCrawler, siegeTower } from './hugeVehicles';
 import { aim, tankBody, tankLook, TANK_PAINTS, type TankSpec, type TankState, type TankStyle } from './tanks';
@@ -63,6 +64,10 @@ export interface Variant {
   bomp?: boolean;
   /** a titan arch (tuning.titanArches): three lanes wide, its middle lane a lit passage, open in the rules */
   arch?: boolean;
+  /** a mech (set from `MECH_IDS`): with tuning.mechLanes (rules 22) never worn in one lane, nor three but as an arch */
+  mech?: true;
+  /** worn only with tuning.mechLanes (rules 22): the war machines' two-lane mechs */
+  mechLanesOnly?: true;
   /** a striding mech whose foot moves (tuning.mechStomp, mechLift): worn only by such a piece (`dressFor`), never picked by chance */
   foot?: boolean;
   /**
@@ -258,16 +263,27 @@ function ovoidOf(k: Kit, H: number, b: number, rng: Rng): MachineBuilt {
 }
 /** The stilt lander's height against the titans' box: 12.6 units, its hull carried high over its three lanes. */
 const STILT = 1.8;
-/** The siege mechs' heights against their class's box: 7.0 units in the industry box (67 to 97), 9.6 for the titans. */
-const SIEGE_INDUSTRY = 1.75;
-const SIEGE = 1.6;
+/**
+ * The two-lane mechs' heights against their class's box: 10 m (MECH_HEIGHT; Ed, 2026-12-12, question 607), whatever the
+ * class: 2.5 times the industry box (67 to 97), 2.2 times the war box (101 to 139), 1.43 times the titans'.
+ */
+const SIEGE_INDUSTRY = 10 / 4;
+const SIEGE_WAR = 10 / 4.5;
+const SIEGE = 10 / 7;
 const SIEGE_BUILDS = SCOUT_BUILDS;
 /** The two-lane mechs that come on tracks: each legged variant's tracked one (`?mechbase`). */
 const TO_TRACKS: Record<string, string> = {
-  'light-mech-striding': 'light-mech-tracks', 'war-mech-striding': 'war-mech-tracks', 'hunch-mech-titan': 'hunch-tracks-titan', 'hunch-mech-industry': 'hunch-tracks-industry',
+  'light-mech-striding': 'light-mech-tracks', 'war-mech-striding': 'war-mech-tracks', 'hunch-mech-titan': 'hunch-tracks-titan', 'hunch-mech-industry': 'hunch-tracks-industry', 'war-siege-2': 'war-siege-tracks',
 };
 /** A tracked two-lane mech's weight against its legged one's (1): 0.43 makes three in ten of them tracked. */
 const TRACKED_SHARE = 0.43;
+
+/**
+ * How tall a mech is drawn, by how many lanes it spans (Ed, 2026-12-12, question 607: "the more lanes they fill, the
+ * taller they are"), in metres: about 10 over two lanes, 15 over three, 20 over four, 25 over five. A giant grows from
+ * this a fifth each decade of its number after 1,000 (`colossusTier`), as before.
+ */
+export const MECH_HEIGHT: Record<2 | 3 | 4 | 5, number> = { 2: 10, 3: 15, 4: 20, 5: 25 };
 
 /**
  * The giant mechs (mechs.ts `fortressMech`; the fortress class, Ed 2026-12-10, question 567): one variant for each shape,
@@ -279,7 +295,7 @@ const GIANT_DOES = ['stands', 'stomps', 'lifts'];
 export const GIANTS: Variant[] = ([3, 4, 5] as const).map((n) => ({
   id: `giant-mech-${n}`, name: `giant mech over ${['', '', '', 'three', 'four', 'five'][n]} lanes`, classes: ['colossus'], lanes: n, weight: 0, builds: 10, foot: true,
   buildName: (b: number) => (b === 9 ? 'standing on tracks' : `left foot ${GIANT_DOES[Math.floor(b / 3) % 3]}, right foot ${GIANT_DOES[b % 3]}`),
-  colossus: { base: 10, grow: 0.2 }, tallness: 1.4,
+  colossus: { base: MECH_HEIGHT[n], grow: 0.2 }, tallness: 1.4,
   build: (k: Kit, box: Box, b: number, rng: Rng) => {
     const faction = factionOf(rng);
     const pose = range(rng, 0, 1) < 0.15 ? 2 : range(rng, 0, 1) < 0.4 ? 1 : 0;
@@ -401,6 +417,11 @@ export const MACHINES: Variant[] = [
   { ...machine('line-mech', 'line mech', 'war', 1, 1, (k, box, b, rng) => mechOf(k, box.H * LINE_WAR, b, rng, 0, 0, MECH_DESIGNS, undefined, true)), tallness: LINE_WAR * 1.15 },
   { ...machine('missile-carrier', 'missile carrier', 'war', 1, 1, missileCarrier), tallness: 1.35 },
   machine('super-tank', 'super-heavy tank', 'war', 2, 1, superTank),
+  // Two-lane mechs among the war machines (tuning.mechLanes; Ed, 2026-12-12, question 607: no mech in one lane, so the
+  // line mechs' place goes to the siege mechs and hunchbacks over two lanes), worn only with mechLanes.
+  { ...machine('war-siege-2', 'siege mech over two lanes', 'war', 2, 1, (k, box, b, rng) => siegeOf(k, box.H * SIEGE_WAR, b, rng, 2)), builds: 3, buildName: SIEGE_BUILDS, tallness: SIEGE_WAR * 1.15, mechLanesOnly: true },
+  { ...machine('war-siege-tracks', 'siege mech over two lanes, on tracks', 'war', 2, TRACKED_SHARE, (k, box, b, rng) => siegeOf(k, box.H * SIEGE_WAR, b, rng, 2, undefined, undefined, true)), builds: 3, buildName: SIEGE_BUILDS, tallness: SIEGE_WAR * 1.15, mechLanesOnly: true },
+  { ...machine('hunch-mech-war', 'hunchback mech over two lanes', 'war', 2, 1, (k, box, b, rng) => hunchOf(k, box.H * SIEGE_WAR, b, rng)), buildName: CONCEPT_BUILDS, tallness: SIEGE_WAR * 1.15, mechLanesOnly: true },
   { ...machine('artillery', 'self-propelled artillery', 'war', 2, 1, artillery), tallness: 2.1 },
   // Titans, 149 to 199: one lane, two, or three.
   // In one lane (Ed, 2026-12-08: "above the ground, mechs etc don't have to be constrained to their lane"): full size,
@@ -451,6 +472,13 @@ export const MACHINES: Variant[] = [
   },
   machine('felled-titan-2', 'felled mech', 'titan', 2, 1, (k, box, b, rng) => felledOf(k, box, 2, b, rng)),
   machine('landship', 'landship', 'titan', 3, 1, landship),
+  // A three-lane mech (tuning.mechLanes, mechArches; Ed, 2026-12-12, question 608: "3 lane mechs can fill the outer
+  // lanes"): an arch, a foot in each outer lane, the middle open; the three-lane giant for now, 15 m tall. Worn only where
+  // the rules make one (an obstacle's `mech`); build 1 on tracks.
+  {
+    ...machine('mech-arch-3', 'mech over three lanes (arch)', 'titan', 3, 0, (k, box, b, rng) => fortressMech(k, MECH_HEIGHT[3], 3, b === 1 ? 9 : 0, range(rng, 0, 1) < 0.15 ? 2 : range(rng, 0, 1) < 0.4 ? 1 : 0, rng, COLUMN, box.L, factionOf(rng))),
+    builds: 2, buildName: (b: number) => (b === 1 ? 'on tracks' : 'on legs'), arch: true, tallness: (MECH_HEIGHT[3] / 7) * 1.15, mechLanesOnly: true,
+  },
   // The giant mechs, the fortress class (Ed, 2026-12-10, question 567 and his rulings): walking platforms across three,
   // four and five lanes, worn only where the rules make one (an obstacle's `giant`), the build its gait.
   ...GIANTS,
@@ -1759,6 +1787,19 @@ export const CATALOGUE: Variant[] = [
   ...MACHINES,
 ];
 
+/**
+ * The variants that are mechs: the scouts, the light, line and heavy mechs and Ed's concepts in one lane; the siege mechs
+ * and hunchbacks over two; the siege mech and the stilt lander over three; the giants. (Not a felled mech, a wreck, nor
+ * the mech hauler, a lorry.)
+ */
+const MECH_IDS = new Set([
+  'scout-truck', 'scout-heavy', 'ovoid-heavy', 'light-mech', 'ovoid-scout', 'line-mech', 'war-mech', 'bastion-mech-war', 'bastion-mech-titan', 'hunker-mech-war', 'hunker-mech-titan',
+  'light-mech-striding', 'light-mech-tracks', 'war-mech-striding', 'war-mech-tracks', 'war-mech-foot', 'light-mech-foot',
+  'hunch-mech-titan', 'hunch-mech-industry', 'hunch-tracks-titan', 'hunch-tracks-industry', 'hunch-foot-titan', 'hunch-foot-industry',
+  'stilt-lander', 'siege-mech-3', 'war-siege-2', 'war-siege-tracks', 'hunch-mech-war', 'mech-arch-3', ...GIANTS.map((g) => g.id),
+]);
+for (const v of CATALOGUE) if (MECH_IDS.has(v.id)) v.mech = true;
+
 /** The ladder's cylinder, reused. */
 const BUILDERS_CYL = new THREE.CylinderGeometry(0.5, 0.5, 1, 12);
 
@@ -1878,7 +1919,11 @@ export function hashId(n: number, salt = 0): number {
 
 /** The variants that can stand for a class, one-lane or two-lane. */
 export function variantsFor(cls: SizeClass, lanes: 1 | 2 | 3 | 4, arch = false, diagonal = false): Variant[] {
-  return CATALOGUE.filter((v) => v.lanes === lanes && v.classes.includes(cls) && !!v.arch === arch && !v.foot && !!v.diagonal === diagonal);
+  // Every mech two to five lanes (tuning.mechLanes; Ed, 2026-12-12, questions 607 and 608): none in one lane, none over
+  // three but the arches the rules make (an obstacle's `mech`, drawn by `dressFor`); the war machines' two-lane mechs
+  // only then.
+  const worn = (v: Variant): boolean => (tuning.mechLanes ? !(v.mech && (lanes === 1 || lanes === 3)) : !v.mechLanesOnly);
+  return CATALOGUE.filter((v) => v.lanes === lanes && v.classes.includes(cls) && !!v.arch === arch && !v.foot && !!v.diagonal === diagonal && worn(v));
 }
 
 /** The class a big machine's kind stands for (tuning.bigMachines), or null for anything else. */
@@ -1896,12 +1941,14 @@ const machineClassOf = (kind: ObstacleKind | undefined): MachineClass | null => 
  * which variant stands for a machine never changes its box. A class with none falls back to the id's own.
  */
 export function fighterModel(o: { level: number; kind: ObstacleKind; cls?: SizeClass; stage?: Stage }, id: number): Model {
+  // (with tuning.mechLanes no mech stands in one lane: a live tank of its class, where it has one; Ed, 2026-12-12, question 607)
+  const want = tuning.mechLanes ? 'tank' : 'mech';
   for (let k = 0; k < 24; k++) {
     const pid = k === 0 ? id : hashId(id, 900 + k) % 0x3fffffff;
     const p = pickVariant(o.level, pid, 1, o.kind, false, undefined, o.cls, o.stage);
-    if (!p || !/mech/i.test(p.variant.name) || /felled|delivery/i.test(p.variant.name)) continue;
+    if (!p || (want === 'mech' ? !/mech/i.test(p.variant.name) || /felled|delivery/i.test(p.variant.name) : !p.variant.tank)) continue;
     const m = catalogueModel(o.level, pid, 1, o.kind, false, undefined, o.cls, o.stage);
-    if (m.fight?.kind === 'mech') return m;
+    if (m.fight?.kind === want) return m;
   }
   return catalogueModel(o.level, id, 1, o.kind, false, undefined, o.cls, o.stage);
 }
@@ -1911,17 +1958,21 @@ export function ownTopOf(o: { level: number; id: number; kind: ObstacleKind; cls
   return pickVariant(o.level, o.id, 1, o.kind, false, undefined, o.cls, o.stage)?.variant.ownTop;
 }
 
-export function pickVariant(level: number, id: number, lanes: 1 | 2 | 3 | 4 = 1, kind?: ObstacleKind, arch = false, slant?: 1 | -1, drawn?: SizeClass, stage?: Stage): { variant: Variant; build: number } | null {
+export function pickVariant(level: number, id: number, lanes: 1 | 2 | 3 | 4 = 1, kind?: ObstacleKind, arch = false, slant?: 1 | -1, drawn?: SizeClass, stage?: Stage, mechOnly = false): { variant: Variant; build: number } | null {
   // (`drawn`: the class tuning.stages chose for it, src/sim/stages.ts, whatever its prime)
   const cls = drawn ?? machineClassOf(kind) ?? classForLevel(level);
   if (lanes === 1 && (cls === 'huge' || (cls === 'industry' && kind !== 'industry'))) return null;
   // A running car (tuning.carTraffic) wears a running car, whatever its prime.
   let list = kind === 'traffic' ? RUNNING_CARS : variantsFor(cls, lanes, arch && lanes === 3, slant !== undefined);
+  // (with tuning.mechLanes, a standing two-lane mech, `stands`, always a mech: `variantsFor` has left out the others)
+  if (mechOnly && tuning.mechLanes) list = list.filter((v) => v.mech);
+  // (every titan in one lane was a mech: there, with mechLanes, the heavy tanks, the land fortress and the war machines)
+  if (tuning.mechLanes && lanes === 1 && cls === 'titan' && kind !== 'traffic' && !list.length) list = TITAN_STANDINS();
   // (tuning.stages: the stage's own variants of the class, where it names them and has one of these lanes)
   const only = stage ? STAGE_VARIANTS[stage]?.[cls] : undefined;
   // (a stage-only look is worn only where its stage names it: question 596)
   list = list.filter((v) => !v.stageOnly || (kind !== 'traffic' && !!only?.includes(v.id)));
-  if (only && kind !== 'traffic') {
+  if (only && kind !== 'traffic' && !(mechOnly && tuning.mechLanes)) {
     const mine = list.filter((v) => only.includes(v.id));
     if (mine.length) list = mine;
   }
@@ -2086,8 +2137,8 @@ export function variantModel(variant: Variant, build: number, cls: SizeClass, va
 
 
 /** The model an obstacle wears: its variant from its id, or (from 67) the huge ladder's for its prime. */
-export function catalogueModel(level: number, id: number, lanes: 1 | 2 | 3 | 4 = 1, kind?: ObstacleKind, arch = false, slant?: 1 | -1, drawn?: SizeClass, stage?: Stage): Model {
-  const pickd = pickVariant(level, id, lanes, kind, arch, slant, drawn, stage);
+export function catalogueModel(level: number, id: number, lanes: 1 | 2 | 3 | 4 = 1, kind?: ObstacleKind, arch = false, slant?: 1 | -1, drawn?: SizeClass, stage?: Stage, mechOnly = false): Model {
+  const pickd = pickVariant(level, id, lanes, kind, arch, slant, drawn, stage, mechOnly);
   if (!pickd) {
     // The huge ladder comes in 16 variations each (its own dice: pod paint, lit floors and shacks, which
     // lamps have failed, the tags), fewer than the rest because each is many times their size to build.
@@ -2156,6 +2207,8 @@ export function dressFor(o: Obstacle, partnerHere: boolean, wall: Wall | undefin
   }
   // A giant mech (tuning.mechGiants): its shape, and what its feet do, from the rules.
   if (o.giant && o.trio && partnerHere) return { model: giantModel(o), bare: o.id !== o.trio[0], block: false };
+  // A three-lane mech (tuning.mechLanes, mechArches): an arch, from the rules.
+  if (o.trio && o.mech && partnerHere) return { model: variantModel(MECH_ARCH, mechArchBuild(o), 'titan', variationOf(o.trio[0])), bare: o.id !== o.trio[0], block: false };
   if (o.trio && partnerHere) return { model: catalogueModel(o.level, o.trio[0], o.trio.length as 3 | 4, o.kind, !!o.arch, o.slant, o.cls, o.stage), bare: o.id !== o.trio[0], block: false };
   if (o.pair !== undefined && o.pairLane !== undefined && partnerHere) {
     const leadId = o.pairLane > o.lane ? o.id : o.pair;
@@ -2163,7 +2216,7 @@ export function dressFor(o: Obstacle, partnerHere: boolean, wall: Wall | undefin
     // and which way it walks, from the rules.
     const fb = footVariant(o);
     if (fb) return { model: variantModel(fb.variant, fb.build, fb.cls, variationOf(leadId)), bare: o.pairLane < o.lane, block: false };
-    return { model: catalogueModel(o.level, leadId, 2, o.kind, false, o.slant, o.cls, o.stage), bare: o.pairLane < o.lane, block: false };
+    return { model: catalogueModel(o.level, leadId, 2, o.kind, false, o.slant, o.cls, o.stage, !!o.stands), bare: o.pairLane < o.lane, block: false };
   }
   if (o.duel !== undefined) return { model: fighterModel(o, o.id), bare: false, block: false };
   return { model: catalogueModel(o.level, o.id, 1, o.kind, false, undefined, o.cls, o.stage), bare: false, block: false };
@@ -2210,6 +2263,12 @@ function giantBuild(o: Obstacle): number {
   if (MECH_BASE) return MECH_BASE === 'tracks' ? 9 : 0;
   return hashId(o.trio![0], 7) % 10 < 3 ? 9 : 0;
 }
+/** What a titan in one lane is drawn as with tuning.mechLanes, when it may not be a mech: heavy tanks and war machines. */
+let titanStandins: Variant[] | undefined;
+const TITAN_STANDINS = (): Variant[] => (titanStandins ??= ['heavy-tank', 'land-fortress', 'siege-tank', 'hover-tank', 'missile-carrier'].map((id) => CATALOGUE.find((v) => v.id === id)!));
+/** The three-lane mech (tuning.mechLanes, mechArches), and its build: on tracks three in ten of them, from its id. */
+const MECH_ARCH = MACHINES.find((v) => v.id === 'mech-arch-3')!;
+const mechArchBuild = (o: Obstacle): number => (MECH_BASE ? (MECH_BASE === 'tracks' ? 1 : 0) : hashId(o.trio![0], 7) % 10 < 3 ? 1 : 0);
 /** The model a giant mech's lanes wear (the leftmost draws it): its shape's variant, its gait the build. */
 function giantModel(o: Obstacle): Model {
   const variant = GIANTS[o.giant! - 3];
@@ -2245,12 +2304,13 @@ export function dressReady(o: Obstacle, partnerHere: boolean, wall: Wall | undef
     return segments.has(`${design}:${i % 6}:${part}`);
   }
   if (o.giant && o.trio && partnerHere) return models.has(variantKey(GIANTS[o.giant - 3], giantBuild(o), 'colossus', variationOf(o.trio[0]), colossusTier(o.level)));
+  if (o.mech && o.trio && partnerHere) return models.has(variantKey(MECH_ARCH, mechArchBuild(o), 'titan', variationOf(o.trio[0])));
   const three = !!o.trio && partnerHere;
   const two = !three && o.pair !== undefined && o.pairLane !== undefined && partnerHere;
   const id = three ? o.trio![0] : two ? (o.pairLane! > o.lane ? o.id : o.pair!) : o.id;
   const fb = two ? footVariant(o) : undefined;
   if (fb) return models.has(variantKey(fb.variant, fb.build, fb.cls, variationOf(id), 0));
-  const pickd = pickVariant(o.level, id, three ? (o.trio!.length as 3 | 4) : two ? 2 : 1, o.kind, three && !!o.arch, three || two ? o.slant : undefined, o.cls, o.stage);
+  const pickd = pickVariant(o.level, id, three ? (o.trio!.length as 3 | 4) : two ? 2 : 1, o.kind, three && !!o.arch, three || two ? o.slant : undefined, o.cls, o.stage, two && !!o.stands);
   if (!pickd) return models.has(hugeKey(o.level, variationOf(id) % HUGE_VARIATIONS));
   const cls = o.cls ?? machineClassOf(o.kind) ?? classForLevel(o.level);
   return models.has(variantKey(pickd.variant, pickd.build, cls, variationOf(id), cls === 'colossus' ? colossusTier(o.level) : 0));
@@ -2260,4 +2320,32 @@ export function dressReady(o: Obstacle, partnerHere: boolean, wall: Wall | undef
 export function bomps(o: Obstacle): boolean {
   if (o.wall !== undefined || o.kind === 'rider') return false;
   return !!dressFor(o, true, undefined).model.bomp;
+}
+
+/**
+ * How many lanes the mech an obstacle's piece is drawn as takes (0 if it is not drawn as a mech): a giant its lanes, a
+ * three-lane piece 3 (a mech arch, tuning.mechLanes, or a mech variant), a pair 2, a fighter (`fighterModel`) or a lone
+ * piece 1. For scripts/mechShare.ts and the tests (with tuning.mechLanes no mech is ever one lane); builds nothing.
+ */
+export function mechSpan(o: Obstacle): number {
+  if (o.giant) return o.giant;
+  if (o.trio) {
+    if (o.mech) return 3;
+    const p = pickVariant(o.level, o.trio[0], o.trio.length as 3 | 4, o.kind, !!o.arch, o.slant, o.cls, o.stage);
+    return p?.variant.mech ? o.trio.length : 0;
+  }
+  if (o.pair !== undefined && o.pairLane !== undefined) {
+    if (footVariant(o)) return 2;
+    const p = pickVariant(o.level, o.pairLane > o.lane ? o.id : o.pair, 2, o.kind, false, o.slant, o.cls, o.stage, !!o.stands);
+    return p?.variant.mech ? 2 : 0;
+  }
+  if (o.duel !== undefined) {
+    for (let k = 0; k < 24; k++) {
+      const pid = k === 0 ? o.id : hashId(o.id, 900 + k) % 0x3fffffff;
+      const p = pickVariant(o.level, pid, 1, o.kind, false, undefined, o.cls, o.stage);
+      if (p?.variant.mech) return 1;
+    }
+    return 0;
+  }
+  return pickVariant(o.level, o.id, 1, o.kind, false, undefined, o.cls, o.stage)?.variant.mech ? 1 : 0;
 }

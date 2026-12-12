@@ -115,18 +115,25 @@ describe('fighting pairs placed on purpose', () => {
     expect(checked).toBeGreaterThan(10);
   });
 
-  it('both of a pair are drawn as live mechs, so they can fight', () => {
-    let n0 = 0;
-    for (const startScore of AT) {
-      const { seen } = ride(2, { ...base, startScore, duelPairs: 1 }, 60 * 60);
-      let n = 0;
-      for (const o of seen.values()) {
-        if (o.duel === undefined || n > 12) continue;
-        n++;
-        expect(fighterModel(o, o.id).fight?.kind, `${o.kind} ${o.level}`).toBe('mech');
+  it('both of a pair are drawn as live mechs (before rules 22) or live tanks (since: no mech in one lane), so they can fight', () => {
+    for (const lanes of [false, true]) {
+      let n0 = 0;
+      base.mechLanes = lanes;
+      try {
+        for (const startScore of AT) {
+          const { seen } = ride(2, { ...base, startScore, duelPairs: 1 }, 60 * 60);
+          let n = 0;
+          for (const o of seen.values()) {
+            if (o.duel === undefined || n > 12) continue;
+            n++;
+            expect(fighterModel(o, o.id).fight?.kind, `${o.kind} ${o.level}`).toBe(lanes ? 'tank' : 'mech');
+          }
+          n0 += n;
+        }
+      } finally {
+        base.mechLanes = true;
       }
-      n0 += n;
+      expect(n0).toBeGreaterThan(6);
     }
-    expect(n0).toBeGreaterThan(6);
   });
 });

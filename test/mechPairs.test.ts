@@ -46,7 +46,8 @@ describe('standing two-lane mechs (tuning.mechPairs)', () => {
         expect(Math.abs(a.lane - b.lane)).toBe(1);
         expect(a.foot ?? b.foot).toBeUndefined();
         expect(a.walk ?? b.walk).toBeUndefined();
-        expect(a.kind === 'titan' || a.kind === 'industry').toBe(true);
+        // (heavy industry and titans; since rules 22, tuning.mechLanes, the war machines and colossi too)
+        expect(['titan', 'industry', 'war', 'colossus']).toContain(a.kind);
         expect(b.kind).toBe(a.kind);
         const road = roads.get(a.id)!;
         expect(Math.min(a.lane, b.lane)).toBeGreaterThanOrEqual(road.left);
@@ -66,13 +67,19 @@ describe('standing two-lane mechs (tuning.mechPairs)', () => {
     let none = 0;
     const seeds = 4;
     const minutes = 3;
+    let lanes = 0;
+    // (measured on rules 16 to 21, heavy industry and titans only; since rules 22 the colossi stand over two lanes too)
+    const R21 = { ...tuning, mechLanes: false, mechArches: 0 };
     for (let seed = 1; seed <= seeds; seed++) {
-      made += run(seed, 211, minutes).placed.filter((o) => o.stands && o.pairLane! > o.lane).length;
+      made += run(seed, 211, minutes, R21).placed.filter((o) => o.stands && o.pairLane! > o.lane).length;
+      lanes += run(seed, 211, minutes).placed.filter((o) => o.stands && o.pairLane! > o.lane).length;
       none += run(seed, 211, 1, { ...tuning, mechPairs: 0 }).placed.filter((o) => o.stands).length;
     }
     const perMin = made / (seeds * minutes);
     expect(perMin).toBeGreaterThan(1.0);
     expect(perMin).toBeLessThan(3.0);
+    expect(lanes / (seeds * minutes)).toBeGreaterThan(5);
+    expect(lanes / (seeds * minutes)).toBeLessThan(10);
     expect(none).toBe(0);
   });
 

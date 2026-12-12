@@ -166,7 +166,7 @@ let state: SimState = createState(replay ? replay.seed : Number(params.get('seed
 /** The run so far, for the pause screen's replay code. */
 let recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount, mixNow);
 // Switches that change the road or the rules' settings cannot be replayed from the code alone.
-for (const k of ['skip', 'ramp', 'wall', 'drop', 'river', 'trio', 'arch', 'runupclear', 'join', 'walk']) if (params.has(k)) recorder.spoil(`?${k}`);
+for (const k of ['skip', 'ramp', 'wall', 'drop', 'river', 'trio', 'arch', 'mecharch', 'runupclear', 'join', 'walk']) if (params.has(k)) recorder.spoil(`?${k}`);
 if (params.get('cones') === 'often' || params.get('cones')?.startsWith('near')) recorder.spoil('?cones');
 for (const k of ['jam', 'platoon']) if (params.get(k)?.startsWith('near')) recorder.spoil(`?${k}`);
 if (params.get('market') === 'near' || params.get('market') === 'often') recorder.spoil('?market');
@@ -217,6 +217,13 @@ if (params.has('longwreck')) {
 }
 // ?arch=often (with ?trio=often): every three-lane titan is an arch over its middle lane; ?arch=0 none.
 if (params.has('arch')) tuning.titanArches = params.get('arch') === 'often' ? 1 : Number(params.get('arch')) || 0;
+// ?mecharch=often (with ?trio=often): every three-lane titan a mech over three lanes, an arch with its middle open
+// (tuning.mechArches, rules 22; no titan arches); ?mecharch=0 none, or a share.
+if (params.has('mecharch')) {
+  const often = params.get('mecharch') === 'often';
+  tuning.mechArches = often ? 1 : Number(params.get('mecharch')) || 0;
+  if (often) tuning.titanArches = 0;
+}
 if (params.get('machines') === '0') tuning.bigMachines = false;
 // ?giant=often: every colossus that can is a giant mech (tuning.mechGiants); ?giant=0 none, or a share (?giant=near: below).
 if (params.has('giant') && params.get('giant') !== 'near') tuning.mechGiants = params.get('giant') === 'often' ? 1 : Number(params.get('giant')) || 0;
