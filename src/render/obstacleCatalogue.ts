@@ -15,7 +15,7 @@ import { makeRng, pick, range, type Rng } from '../sim/rng';
 import { STAGE_VARIANTS, type Stage } from '../sim/stages';
 import { CLASS_SHAPE, classForLevel, colossusTier, hugeKind, hugeStackHeight, PILLAR_DECK, type MachineClass, type SizeClass } from '../sim/sizeClasses';
 import { launchCrawler, militaryTransporter, radarCrawler, siegeTower } from './hugeVehicles';
-import { walkerMech, WALKER_DESIGNS, type WalkerDesign, type WalkerFoot } from './walkers';
+import { walkerMech, WALKER_DESIGNS, type WalkerDesign, type WalkerFoot, type WalkerLanes } from './walkers';
 import { aim, tankBody, tankLook, TANK_PAINTS, type TankSpec, type TankState, type TankStyle } from './tanks';
 import { bastionMech, hunchMech, hunkerMech, ovoidMech, stiltMech } from './mechConcepts';
 import { FACTION_IDS, FACTIONS, felledMech, livery, type Faction, heavyMech, linePlan, scoutMech, siegeMech, fortressMech, MECH_DESIGNS, planName, MECH_NAMES, type MechDesign, type MechFoot, type MechPlan } from './mechs';
@@ -213,6 +213,7 @@ const SCOUT_BUILDS = (b: number) => ['as found', 'another pose', 'burning'][b % 
  * the ones whose foot moves, low and broad on four legs, facing away or toward you in a faction's livery from the dice.
  */
 function siegeOf(k: Kit, H: number, b: number, rng: Rng, lanes: 2 | 3, foot?: MechFoot, walk?: 'toward' | 'away', tracks = false): MachineBuilt {
+  if (WALKERS_ON && lanes === 2) return walkerFor(k, rng, 2, b, foot, walk, tracks);
   const dice = range(rng, 0, 1) < 0.5;
   // A walker faces the way it walks (tuning.mechWalk).
   const toward = walk ? walk === 'toward' : MECH_FACE ? MECH_FACE === 'toward' : dice;
@@ -231,6 +232,7 @@ function conceptDice(rng: Rng, walk?: 'toward' | 'away'): { toward: boolean; fac
   return { toward: walk ? walk === 'toward' : MECH_FACE ? MECH_FACE === 'toward' : dice, faction };
 }
 function hunchOf(k: Kit, H: number, b: number, rng: Rng, foot?: MechFoot, walk?: 'toward' | 'away', tracks = false): MachineBuilt {
+  if (WALKERS_ON) return walkerFor(k, rng, 2, b, foot, walk, tracks);
   const { toward, faction } = conceptDice(rng, walk);
   return hunchMech(k, H, b % 3, rng, COLUMN / 2, COLUMN / 2, toward, foot, faction, !!walk, tracks);
 }
@@ -266,6 +268,7 @@ export const GIANTS: Variant[] = ([3, 4, 5] as const).map((n) => ({
   build: (k: Kit, box: Box, b: number, rng: Rng) => {
     const faction = factionOf(rng);
     const pose = range(rng, 0, 1) < 0.15 ? 2 : range(rng, 0, 1) < 0.4 ? 1 : 0;
+    if (WALKERS_ON) return walkerFor(k, rng, n, pose, undefined, undefined, b === 9, b === 9 ? [0, 0] : [Math.floor(b / 3) % 3 as WalkerFoot, b % 3 as WalkerFoot]);
     return fortressMech(k, box.H, n, b, pose, rng, COLUMN, box.L, faction);
   },
 }));
@@ -279,6 +282,23 @@ export const GIANTS: Variant[] = ([3, 4, 5] as const).map((n) => ({
 const WALKER_ONLY = PREVIEW_PARAMS?.get('walker') ?? null;
 const WALKER_BUILDS = ['as found', 'other pose', 'burning', 'left foot stomps', 'right foot stomps', 'left foot lifts', 'right foot lifts', 'walking toward you', 'walking away'];
 const walkerFeetOf = (b: number): [WalkerFoot, WalkerFoot] => (b === 3 ? [1, 0] : b === 4 ? [0, 1] : b === 5 ? [2, 0] : b === 6 ? [0, 2] : [0, 0]);
+/**
+ * `?walkers=1` draws the two-lane siege and hunchback pieces and the giant mechs as walkers (drawing only, for review
+ * in play before rules 22: their lanes already match, a foot in each of two lanes, the outer lanes of three and five,
+ * two two-lane feet on four). The design, faction and facing from the dice, a walker facing the way it walks.
+ */
+const WALKERS_ON = PREVIEW_PARAMS?.get('walkers') === '1';
+function walkerFor(k: Kit, rng: Rng, lanes: WalkerLanes, b: number, foot?: MechFoot, walk?: 'toward' | 'away', tracks = false, gait?: [WalkerFoot, WalkerFoot]): MachineBuilt {
+  const faction = factionOf(rng);
+  const facing = range(rng, 0, 1) < 0.5;
+  const d: WalkerFoot = foot ? (foot.stomp ? 1 : 2) : 0;
+  const feet: [WalkerFoot, WalkerFoot] = gait ?? (foot ? (foot.side < 0 ? [d, 0] : [0, d]) : [0, 0]);
+  const moves = !!(feet[0] || feet[1] || walk);
+  const designs: WalkerDesign[] = tracks ? ['tracker'] : moves ? ['brawler', 'lancer'] : WALKER_DESIGNS;
+  const picked = pick(rng, designs);
+  const design = (designs as string[]).includes(WALKER_ONLY ?? '') ? (WALKER_ONLY as WalkerDesign) : picked;
+  return walkerMech(k, rng, { lanes, design, col: COLUMN, b: b % 3, toward: walk ? walk === 'toward' : facing, faction, feet, walk: !!walk });
+}
 export const WALKER_VARIANTS: Variant[] = ([2, 3, 4, 5] as const).map((n) => ({
   id: `walker-${n}`, name: `walker over ${['', '', 'two', 'three', 'four', 'five'][n]} lanes`, classes: [n === 2 ? 'titan' : 'colossus'], lanes: n, weight: 0, builds: n === 2 ? 9 : 7,
   buildName: (b: number) => WALKER_BUILDS[b],

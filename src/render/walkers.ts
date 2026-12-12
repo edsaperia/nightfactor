@@ -17,8 +17,9 @@
  * - **brawler**: a rotary cannon on each arm, a launcher on each shoulder, flat feet with toe pads;
  * - **lancer**: a long cannon on its right arm and twin guns on its left, one launcher, a small gun turret on top that
  *   turns, clawed feet;
- * - **track walker**: a giant track unit for each foot (one under each lane it fills), twin cannons on both arms, a
- *   launcher on each shoulder. It stands: its feet never stomp, lift or walk.
+ * - **track walker**: no legs; the line mechs' tall triangular track units (Ed, 2026-12-12: "Mechs with tracks should
+ *   have large triangle tracks, as we designed before"), one under each lane a foot fills, their apexes up under its
+ *   hips; twin cannons on both arms, a launcher on each shoulder. It stands: never a moving foot nor a walk.
  *
  * Its feet fill the lanes it blocks (`WALKER_FEET`: on two lanes a foot in each; on three the outer lanes, the middle a
  * passage under its body; on four each foot two lanes; on five the two outer lanes either side, the middle a passage),
@@ -34,9 +35,9 @@
  */
 import { pick, range, type Rng } from '../sim/rng';
 import { C, cylGeo, dim, Kit, L, type V3 } from './obstacleModels';
-import { chevrons, FADED, fire, lamp, LX, OLIVE, runningGear } from './obstacleKit';
+import { chevrons, FADED, fire, lamp, LX, OLIVE } from './obstacleKit';
 import { ARCH_CLEAR, MACHINE, type MachineBuilt } from './bigMachines';
-import { arm, bell, block, FACTIONS, head, livery, outer, part, sole, warningBeacon, type Faction, type Frame } from './mechs';
+import { arm, bell, block, FACTIONS, head, laneTracks, livery, outer, part, sole, warningBeacon, type Faction, type Frame } from './mechs';
 import type { MotionKind } from './motion';
 
 export type WalkerLanes = 2 | 3 | 4 | 5;
@@ -202,6 +203,24 @@ export function walkerMech(k: Kit, rng: Rng, spec: WalkerSpec): MachineBuilt {
       const thick = Math.min(1.8 * s, 3.2);
       const shinW = Math.min(1.6 * s, 2 * rch - 0.25);
       const bootW = Math.min(1.2 * s, 2 * rch - 0.35);
+      if (tracks) {
+        // The track walker (Ed, 2026-12-12: "Mechs with tracks should have large triangle tracks, as we designed
+        // before"): the line mechs' tall triangular track units (mechs.ts `laneTracks`), one centred under each lane
+        // the foot fills, their apexes up under its hips; an armoured hull across their tops, the hip joint on it.
+        const apex = hipY - 0.3 * s;
+        const half = Math.max(2.6 * s, 0.9 * apex);
+        const front = Math.min(half * 1.3, 6.0 - 0.6 * s);
+        laneTracks(k, lanesOf, 0, apex, -front, half, half * 0.12, s);
+        const x0 = Math.min(...lanesOf) - 0.7;
+        const x1 = Math.max(...lanesOf) + 0.7;
+        block(k, dim(paint, 0.85), [(x0 + x1) / 2, apex + 0.1 * s, 0], [x1 - x0, 0.5 * s, 2.4 * s], 0.2);
+        k.cyl('metal', C.gunmetal, [hip[0], hipY, hip[2]], 0.8 * s, 1.3 * s, 'x', 12);
+        k.beam('paint', dim(paint, 0.9), [hip[0], hipY, hip[2]], [fx, apex + 0.3 * s, 0], thick, thick);
+        k.tint = 0;
+        k.box('glow', LX.reflect, [(x0 + x1) / 2, apex + 0.1 * s, 1.21 * s], [x1 - x0 - 0.2, 0.07, 0.01]);
+        k.tint = f.tint;
+        continue;
+      }
       part(f, moving, hip, null, () => part(f, 'mechStep', hip, [1, 0, 0], () => {
         // The hip joint, the thigh with its armour plate, the slab knee guard.
         k.cyl('metal', C.gunmetal, hip, 0.8 * s, 1.3 * s, 'x', 12);
@@ -216,20 +235,7 @@ export function walkerMech(k: Kit, rng: Rng, spec: WalkerSpec): MachineBuilt {
         k.tint = 0;
         k.box('glow', L.amber, [fx, knee[1] - 0.6 * s, 0.81 * s], [shinW * 0.6, 0.08, 0.02]);
         k.tint = f.tint;
-        if (tracks) {
-          // A giant track unit under each lane the foot fills, under an armoured cowl, the ankle joined into it.
-          const tl = Math.min(2.6 * s, 4.2);
-          const trackH = Math.min(1.25 * s, 2.0);
-          const trackW = 2 * LANE - 0.35;
-          for (const lx of lanesOf) runningGear(k, lx, -tl, tl, trackH, trackW, 6);
-          const x0 = Math.min(...lanesOf) - trackW / 2;
-          const x1 = Math.max(...lanesOf) + trackW / 2;
-          block(k, dim(paint, 0.85), [(x0 + x1) / 2, trackH + 0.2, 0], [x1 - x0, 0.4, tl * 1.7], 0.15);
-          block(k, paint, [fx, trackH + 0.9, 0], [bootW, CLEAR - trackH + 0.4, Math.min(1.6 * s, 2.4)], 0.25);
-          k.tint = 0;
-          k.box('glow', LX.reflect, [(x0 + x1) / 2, trackH + 0.2, tl * 0.85 + 0.01], [x1 - x0 - 0.2, 0.07, 0.01]);
-          k.tint = f.tint;
-        } else {
+        {
           // The ankle boot and joint, and the wide flat foot across its lanes: a sole plate, toe pads (claws on the
           // lancer), a heel block, its sole lit.
           block(k, dim(paint, 0.9), [fx, (0.4 + shinBot[1] + 0.3) / 2, 0], [bootW, shinBot[1] - 0.1, Math.min(1.4 * s, footL * 0.55)], 0.25);
