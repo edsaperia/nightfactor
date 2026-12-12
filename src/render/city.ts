@@ -29,6 +29,7 @@ import { basePalette, hexNum, live, paletteMoved, quietly } from './colors';
 import { CITY_RIVER_GLSL, openFromStops, towerHash, towerScale } from './rivers';
 import { GATE_LEN, GATE_WIDE, MOUTH_FROM, MOUTH_TO, type Foot } from './curveAway';
 import { LEVEL_HEIGHT } from './elevation';
+import { COMBOS, comboCode, graffitiAtlas, graffitiShader, MURAL_PIECES, pieceUV, SQUARE_PIECES, WIDE_PIECES } from './graffiti';
 
 /** Window cells: one column is this wide and one floor this tall, in metres. */
 const CELL = 2.0;
@@ -221,6 +222,8 @@ class Builder {
   facades = new Map<Style, Bucket>(STYLES.map((s) => [s, new Bucket()]));
   solid = new Bucket();
   blink = new Bucket();
+  /** graffiti at street level (graffiti.ts): the near layer's only */
+  graf = new Bucket();
   /** where along the road the tower being built stands (index × spacing) */
   slot = 0;
   /** 1 while building a sky-bridge back to the slot before */
@@ -860,6 +863,66 @@ interface Built {
   foot: { x0: number; x1: number; z0: number; z1: number } | null;
 }
 
+/** Graffiti on the near towers' walls: this far up at most, metres (the shop signs start at 6 m, so it never covers one). */
+const GRAF_TOP = 5.6;
+
+/**
+ * Spray the wall a tower turns to the road (graffiti.ts): now and then a mural on a long wall, and a run of tags,
+ * throw-ups, stencils and stickers along it at street level, from the graffiti's own dice. Never above GRAF_TOP, so
+ * never over a sign, and only on the tower's own wall, so never on the road.
+ */
+function sprayWall(B: Builder, wall: Built['roadWall'], side: number, r: Rng): void {
+  if (!chance(r, 0.62)) return;
+  const top = Math.min(GRAF_TOP, wall.top - 0.4);
+  if (top < 2) return;
+  // Just proud of the wall, toward the road.
+  const x = wall.x - side * 0.06;
+  const piece = (index: number, z: number, w: number, y0: number, h: number) => {
+    const [u0, v0, u1, v1] = pieceUV(index);
+    // Read from the road: the piece's left end is up the road (larger z) on the left, down it on the right.
+    const zl = side > 0 ? z : z + w;
+    const zr = side > 0 ? z + w : z;
+    const colour = new THREE.Color(comboCode(int(r, 0, COMBOS.length)), 0, 0);
+    B.quad(B.graf, [[x, y0, zl], [x, y0, zr], [x, y0 + h, zr], [x, y0 + h, zl]], [-side, 0, 0], colour, [u0, v0, u1, v0, u1, v1, u0, v1]);
+  };
+  let z = wall.z0 + range(r, 0.6, 3);
+  const end = wall.z1 - 0.6;
+  if (end - z > 11 && top > 4.6 && chance(r, 0.2)) {
+    const w = Math.min(end - z, 2 * (top - 0.3), range(r, 8.5, 10.8));
+    piece(pick(r, MURAL_PIECES), z, w, 0.3, w / 2);
+    z += w + range(r, 1, 4);
+  }
+  while (z < end - 1.2) {
+    const wide = chance(r, 0.65);
+    const h = wide ? range(r, 1.0, 2.0) : range(r, 1.3, 2.3);
+    const w = wide ? h * 2 : h;
+    if (z + w > end) break;
+    const y0 = Math.min(range(r, 0.3, 1.4), top - h);
+    if (y0 < 0.15) break;
+    piece(pick(r, wide ? WIDE_PIECES : SQUARE_PIECES), z, w, y0, h);
+    z += w + range(r, 0.8, 6);
+  }
+}
+
+/** The near towers' graffiti: the atlas, unlit and dimmed as paint in the street's light, slid along with its towers. */
+function graffitiMaterial(layer: Layer, fog: boolean): THREE.Material {
+  const mat = layer.material(
+    new THREE.MeshBasicMaterial({
+      map: graffitiAtlas(), color: new THREE.Color(0.75, 0.75, 0.75), alphaTest: 0.5, fog,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    }),
+  );
+  // The atlas is read as the graffiti reads it (before the city's own facade sampling, which then finds no map to read).
+  // (The city's own hook, run second, applies the bend.)
+  const before = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, renderer) => {
+    graffitiShader(shader, false);
+    before.call(mat, shader, renderer);
+  };
+  mat.customProgramCacheKey = () => 'city-graffiti';
+  return mat;
+}
+
 /** Builds towers into one layer. */
 class TowerMaker {
   /** each tower has one accent colour, and now and then a second */
@@ -1304,6 +1367,7 @@ export class City {
         this.blinkMats.push(mat);
         this.add(B.blink, mat, `${name} lights`);
       }
+      if (!B.graf.empty) this.add(B.graf, graffitiMaterial(layer, spec.fog), `${name} graffiti`);
       for (const a of layer.attachments) {
         a.mesh.name ||= `${name} sign`;
         this.group.add(a.mesh);
@@ -1319,6 +1383,8 @@ export class City {
     const NEAR: LayerSpec = { spacing: 30, count: 20, behind: 70, rise: [400, 520], fog: true, detail: true, windowScale: [2, 1.25], gaps: true };
     this.near = NEAR;
     let screenIndex = 0;
+    // The graffiti's own dice (from the city's seed, so the city's towers are exactly as they were).
+    const spray = makeRng(CITY_SEED + 606);
     this.nearLayer = build(NEAR, 'near', (B, layer) => {
       const maker = new TowerMaker(B, r, { facade: 0.8, neon: 0.85, beacon: 1.4, line: 0.25, rich: true });
       for (const side of [-1, 1]) {
@@ -1330,6 +1396,7 @@ export class City {
           const height = chance(r, 0.18) ? range(r, 210, 320) : 45 + 150 * Math.pow(range(r, 0, 1), 1.4);
           const plot: Plot = { side, inner: inner + range(r, 0, 7), outer: inner + range(r, 32, 40), depth: range(r, 15, NEAR_DEPTH_MAX), height };
           const built = maker.tower(plot, low);
+          sprayWall(B, built.roadWall, side, spray);
           if (built.foot) {
             const fx = [Math.abs(built.foot.x0), Math.abs(built.foot.x1)];
             this.feet.push({ side, slot: B.slot, x0: Math.min(fx[0], fx[1]), x1: Math.max(fx[0], fx[1]), z0: built.foot.z0, z1: built.foot.z1 });

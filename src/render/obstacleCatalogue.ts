@@ -77,6 +77,12 @@ export interface Variant {
    * footbridges stand aside without building the model (the heavy mechs stand 2.0 and 2.45 times their box, masts and stacks included).
    */
   tallness?: number;
+  /**
+   * How tall it is drawn, model units, where that is far over its class's other kinds (the old huge ladder's billboard
+   * among the tiny things): left out of its class's top (clearance.ts `classTop`), and counted for the obstacles that
+   * wear it alone (`ownTopOf`), so not every cone clears the footbridges.
+   */
+  ownTop?: number;
   /** a long vehicle on a diagonal across its lanes (layDiagonal): worn only where the rules lay one so (an obstacle's `slant`) */
   diagonal?: true;
   /**
@@ -106,6 +112,18 @@ function ladder(kind: keyof typeof BUILDERS): Variant['build'] {
   return (k, box, _b, rng) => {
     const out = BUILDERS[kind](k, 0, rng);
     return { top: out.top ?? box.H, debris: out.debris, light: out.light, lightPower: out.lightPower };
+  };
+}
+
+/**
+ * One of the old huge ladder's tall pieces (Ed, 2026-12-12, question 609: "we can bring this one back in a lower level"),
+ * drawn `scale` times its ladder size, its top the ladder's.
+ */
+function ladderPiece(kind: 'crane' | 'billboard' | 'rocket', top: number, scale = 1): Variant['build'] {
+  return (k, _box, _b, rng) => {
+    let out: ReturnType<(typeof BUILDERS)[typeof kind]> | undefined;
+    k.frame([0, 0, 0], [0, 0, 0], scale, () => { out = BUILDERS[kind](k, 0, rng); });
+    return { top: top * scale, debris: out!.debris, light: out!.light, lightPower: out!.lightPower ?? 45 };
   };
 }
 
@@ -410,6 +428,10 @@ export const MACHINES: Variant[] = [
   // The crawler crane, boom down, brought back (Ed, 2026-12-09, question 557: "bring back the crawler crane"): a fifth of
   // the one-lane pieces by weight (2 of 10), the light mechs and the heavy tanks two fifths each.
   machine('crawler-crane', 'crawler crane, boom down', 'industry', 1, 2, crawlerCrane),
+  // Two of the old huge ladder's pieces brought back among the industry machines (Ed, 2026-12-12, question 609: "the
+  // rest at industry machines"): the abandoned crane, boom raised, and the rocket on its erector truck.
+  { id: 'ladder-crane', name: 'abandoned crane, boom raised', classes: ['industry'], lanes: 1, weight: 1, builds: 1, tallness: 2.5, build: ladderPiece('crane', 8.5, 1.1) },
+  { id: 'ladder-rocket', name: 'rocket on its erector truck', classes: ['industry'], lanes: 1, weight: 1, builds: 1, tallness: 4.1, build: ladderPiece('rocket', 16, 1.0) },
   // The scouts (Ed, 2026-12-10, question 567), in the light mechs' place: one lane; over two lanes, the siege mechs.
   { ...machine('light-mech', 'scout mech', 'industry', 1, 4, (k, box, b, rng) => scoutOf(k, box.H * SCOUT_INDUSTRY, b, rng)), builds: 3, buildName: SCOUT_BUILDS, tallness: SCOUT_INDUSTRY * 1.15 },
   // The egg walker (mechConcepts.ts; Ed, 2026-12-10, his concepts), a scout: here and among the scouts of 37 to 61.
@@ -1173,6 +1195,11 @@ export const CATALOGUE: Variant[] = [
     },
   },
   { id: 'power-cell', name: 'leaking power cell', classes: ['barrel'], lanes: 1, tallness: 3.05, weight: 1, builds: 1, build: ladder('barrel') },
+  // The old huge ladder's dying holo-billboard tower among the tiny things, at its full height (Ed, 2026-12-12,
+  // question 609: "billboard can appear at the bottom road level", then "what I meant was it appears on the bottom
+  // tier of obstacles", then "No, keep it the same size - I like that it was tall, as variety"): a tiny thing's
+  // hit-box and lane, its foot and sign within the lane.
+  { id: 'billboard', name: 'dying holo-billboard tower', classes: ['cone', 'tyres', 'barrel'], lanes: 1, weight: 0.5, builds: 1, ownTop: 11.7, build: ladderPiece('billboard', 11.5) },
   {
     id: 'barrel-spill', name: 'spill of barrels', classes: ['barrel'], lanes: 2, weight: 1, builds: 2,
     build(k, box, b) {
@@ -1923,6 +1950,11 @@ export function fighterModel(o: { level: number; kind: ObstacleKind; cls?: SizeC
     if (m.fight?.kind === 'mech') return m;
   }
   return catalogueModel(o.level, id, 1, o.kind, false, undefined, o.cls, o.stage);
+}
+
+/** How tall an obstacle is drawn when the variant it wears stands far over its class (`Variant.ownTop`), else undefined. */
+export function ownTopOf(o: { level: number; id: number; kind: ObstacleKind; cls?: SizeClass; stage?: Stage }): number | undefined {
+  return pickVariant(o.level, o.id, 1, o.kind, false, undefined, o.cls, o.stage)?.variant.ownTop;
 }
 
 export function pickVariant(level: number, id: number, lanes: 1 | 2 | 3 | 4 = 1, kind?: ObstacleKind, arch = false, slant?: 1 | -1, drawn?: SizeClass, stage?: Stage): { variant: Variant; build: number } | null {

@@ -10,7 +10,7 @@
  */
 import { CLASS_SHAPE, colossusTier, hugeStackHeight, PILLAR_DECK, type SizeClass } from '../sim/sizeClasses';
 import { classOf, OBSTACLE_SCALE, OBSTACLE_SHAPE, reachOf, type Obstacle } from '../sim/sim';
-import { CATALOGUE, colossusBox } from './obstacleCatalogue';
+import { CATALOGUE, colossusBox, ownTopOf } from './obstacleCatalogue';
 import { CONTAINER_H } from './obstacleModels';
 import { numberReach } from './numberPlace';
 
@@ -42,11 +42,14 @@ export function classTop(cls: Exclude<SizeClass, 'huge' | 'colossus'>): number {
   let top = classTops.get(cls);
   if (top === undefined) {
     top = 0;
-    for (const v of CATALOGUE) if (v.classes.includes(cls)) top = Math.max(top, CLASS_SHAPE[cls].height * (v.tallness ?? 1.15));
+    for (const v of CATALOGUE) if (v.classes.includes(cls) && v.ownTop === undefined) top = Math.max(top, CLASS_SHAPE[cls].height * (v.tallness ?? 1.15));
     classTops.set(cls, top);
   }
   return top;
 }
+
+/** An obstacle's own drawn top where the kind it wears stands far over its class (`ownTopOf`), worked out once. */
+const ownTops = new WeakMap<Obstacle, number | undefined>();
 
 /** How tall a thing in the road is drawn at most, model units (before the drawing's scale). */
 export function modelTop(o: Obstacle): number {
@@ -73,7 +76,14 @@ export function modelTop(o: Obstacle): number {
       // Drawn as its class (a staged thing's own, else its prime's), whose kinds may stand well over their box.
       const cls = classOf(o);
       const own = OBSTACLE_SHAPE[o.kind].height * 1.15;
-      return cls === 'huge' || cls === 'colossus' ? own : Math.max(own, classTop(cls));
+      if (cls === 'huge' || cls === 'colossus') return own;
+      // (one of a tiny thing's kinds, the old ladder's billboard, stands far over the rest: counted where it is worn)
+      if ((cls === 'cone' || cls === 'tyres' || cls === 'barrel') && !o.cone) {
+        let tall = ownTops.get(o);
+        if (!ownTops.has(o)) ownTops.set(o, (tall = ownTopOf(o)));
+        if (tall !== undefined) return Math.max(own, tall);
+      }
+      return Math.max(own, classTop(cls));
     }
   }
 }
