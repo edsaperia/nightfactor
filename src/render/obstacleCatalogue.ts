@@ -209,7 +209,7 @@ function mechOf(k: Kit, H: number, b: number, rng: Rng, cx = 0, wide = 0, design
   // A line mech (101 to 199) is assembled from the designs' parts (mechs.ts `linePlan`), on dice of its own.
   const plan = line && MECH_PARTS ? linePlan(d, makeRng(Math.floor(range(rng, 0, 1e9))), H) : undefined;
   if (plan) based(plan);
-  return heavyMech(k, H, b, rng, d, cx, MECH_FACE ? MECH_FACE === 'toward' : toward, wide, foot, faction, undefined, plan);
+  return heavyMech(k, rng, { H, b, design: d, cx, toward: MECH_FACE ? MECH_FACE === 'toward' : toward, wide, foot, faction, plan });
 }
 /** `?mechparts=0` builds every line mech as its design's preset, no parts swapped, for review. */
 const MECH_PARTS = PREVIEW_PARAMS?.get('mechparts') !== '0';
@@ -232,7 +232,7 @@ const LINE_WAR = 2.4;
 function scoutOf(k: Kit, H: number, b: number, rng: Rng): MachineBuilt {
   const toward = range(rng, 0, 1) < 0.5;
   const faction = factionOf(rng);
-  return scoutMech(k, H, b % 3, rng, 0, MECH_FACE ? MECH_FACE === 'toward' : toward, faction);
+  return scoutMech(k, rng, { H, b: b % 3, toward: MECH_FACE ? MECH_FACE === 'toward' : toward, faction });
 }
 /** The scouts' heights against their class's box: 5.3 units at 37 to 46 (the truck box), 6.5 at 47 to 61, 7.2 at 67 to 97. */
 const SCOUT = 2.6;
@@ -250,7 +250,7 @@ function siegeOf(k: Kit, H: number, b: number, rng: Rng, lanes: 2 | 3, foot?: Me
   const toward = walk ? walk === 'toward' : MECH_FACE ? MECH_FACE === 'toward' : dice;
   const faction = factionOf(rng);
   const half = ((lanes - 1) * COLUMN) / 2;
-  return siegeMech(k, H, b % 3, rng, half, half, toward, foot, faction, lanes === 3, !!walk, tracks);
+  return siegeMech(k, rng, { H, b: b % 3, cx: half, wide: half, toward, foot, faction, middle: lanes === 3, walk: !!walk, tracks });
 }
 /**
  * Ed's five concepts (mechConcepts.ts; Ed, 2026-12-10: "Some other mech concepts you might like to make while you're at
@@ -265,7 +265,7 @@ function conceptDice(rng: Rng, walk?: 'toward' | 'away'): { toward: boolean; fac
 function hunchOf(k: Kit, H: number, b: number, rng: Rng, foot?: MechFoot, walk?: 'toward' | 'away', tracks = false): MachineBuilt {
   if (walkersNow()) return walkerFor(k, rng, 2, b, foot, walk, tracks, undefined, H / 1.25);
   const { toward, faction } = conceptDice(rng, walk);
-  return hunchMech(k, H, b % 3, rng, COLUMN / 2, COLUMN / 2, toward, foot, faction, !!walk, tracks);
+  return hunchMech(k, rng, { H, b: b % 3, cx: COLUMN / 2, wide: COLUMN / 2, toward, foot, faction, walk: !!walk, tracks });
 }
 const CONCEPT_BUILDS = SCOUT_BUILDS;
 function ovoidOf(k: Kit, H: number, b: number, rng: Rng): MachineBuilt {
@@ -311,7 +311,7 @@ export const GIANTS: Variant[] = ([3, 4, 5] as const).map((n) => ({
     const pose = range(rng, 0, 1) < 0.15 ? 2 : range(rng, 0, 1) < 0.4 ? 1 : 0;
     // (its height in metres, growing with its number: the model's units are 1.25 m)
     if (walkersNow()) return walkerFor(k, rng, n, pose, undefined, undefined, GIANT_BUILDS[b].tracks, GIANT_BUILDS[b].feet, box.H / 1.25);
-    return fortressMech(k, box.H, n, b, pose, rng, COLUMN, box.L, faction);
+    return fortressMech(k, rng, { H: box.H, n, gait: b, b: pose, col: COLUMN, halfLength: box.L, faction });
   },
 }));
 
@@ -374,7 +374,7 @@ const walkOfBuild = (b: number): Walk | undefined => FOOT_BUILDS[b].walk;
 function felledOf(k: Kit, box: Box, lanes: 2 | 3, b: number, rng: Rng): MachineBuilt {
   if (!walkersNow()) {
     const { cx, hw } = spanOf(lanes, box.W);
-    return felledMech(k, box, lanes, cx, hw, b, rng, designOf(rng));
+    return felledMech(k, rng, { box, lanes, cx, hw, b, design: designOf(rng) });
   }
   const faction = factionOf(rng);
   const how = pick(rng, FALLEN);
@@ -387,7 +387,7 @@ function felledOf(k: Kit, box: Box, lanes: 2 | 3, b: number, rng: Rng): MachineB
 
 /** Each heavy mech design as a one-lane titan, for the garage (garage.html?catalogue&page=mechs). */
 export const MECH_VARIANTS: Variant[] = MECH_DESIGNS.map((d) => ({
-  ...machine(`mech-${d}`, MECH_NAMES[d], 'titan', 1, 0, (k, box, b, rng) => heavyMech(k, box.H * 1.7, b % 3, rng, d, 0, b >= 3)),
+  ...machine(`mech-${d}`, MECH_NAMES[d], 'titan', 1, 0, (k, box, b, rng) => heavyMech(k, rng, { H: box.H * 1.7, b: b % 3, design: d, toward: b >= 3 })),
   builds: 6, buildName: (b: number) => ['as found', 'other pose', 'burning', 'facing you', 'facing you, other pose', 'facing you, burning'][b], tallness: 2.0,
 }));
 
@@ -397,7 +397,7 @@ export const MECH_VARIANTS: Variant[] = MECH_DESIGNS.map((d) => ({
  */
 export const LINE_PREVIEW: Variant = {
   ...machine('line-preview', 'line mech', 'titan', 1, 0, (k, box, b, rng) =>
-    heavyMech(k, box.H * 1.7, 0, rng, MECH_DESIGNS[b % 6], 0, b >= 6 * FACTION_COUNT, 0, undefined, FACTION_IDS[Math.floor(b / 6) % FACTION_COUNT])),
+    heavyMech(k, rng, { H: box.H * 1.7, b: 0, design: MECH_DESIGNS[b % 6], toward: b >= 6 * FACTION_COUNT, faction: FACTION_IDS[Math.floor(b / 6) % FACTION_COUNT] })),
   builds: 12 * FACTION_COUNT, buildName: (b: number) => `${MECH_NAMES[MECH_DESIGNS[b % 6]].split(' ')[0]}, ${FACTIONS[FACTION_IDS[Math.floor(b / 6) % FACTION_COUNT]].name}${b >= 6 * FACTION_COUNT ? ', facing you' : ''}`, tallness: 2.0,
 };
 
@@ -417,7 +417,7 @@ const camoCell = (b: number) => {
 export const CAMO_PREVIEW: Variant = {
   ...machine('camo-preview', 'patterned mech', 'titan', 1, 0, (k, box, b, rng) => {
     const c = camoCell(b);
-    return heavyMech(k, box.H * 1.7, 0, rng, c.design, 0, c.toward, 0, undefined, c.pattern === 'hazard' ? 'works' : CAMO_FACTION[c.set], { pattern: c.pattern, set: c.set });
+    return heavyMech(k, rng, { H: box.H * 1.7, b: 0, design: c.design, toward: c.toward, faction: c.pattern === 'hazard' ? 'works' : CAMO_FACTION[c.set], dress: { pattern: c.pattern, set: c.set } });
   }),
   builds: 60, buildName: (b: number) => {
     const c = camoCell(b);
@@ -432,7 +432,7 @@ export const CAMO_PREVIEW: Variant = {
 const linePreviewPlan = (b: number) => based(linePlan(MECH_DESIGNS[b % 6], makeRng(7919 * b + 17), boxOf('war').H * LINE_WAR));
 export const LINE_GALLERY: Variant = {
   ...machine('line-gallery', 'line mech', 'war', 1, 0, (k, box, b, rng) =>
-    heavyMech(k, box.H * LINE_WAR, 0, rng, MECH_DESIGNS[b % 6], 0, Math.floor(b / 6) % 2 === 1, 0, undefined, pick(rng, FACTION_IDS), undefined, linePreviewPlan(b))),
+    heavyMech(k, rng, { H: box.H * LINE_WAR, b: 0, design: MECH_DESIGNS[b % 6], toward: Math.floor(b / 6) % 2 === 1, faction: pick(rng, FACTION_IDS), plan: linePreviewPlan(b) })),
   builds: 48, buildName: (b: number) => planName(linePreviewPlan(b)), tallness: LINE_WAR * 1.15,
 };
 
@@ -446,7 +446,7 @@ export const ROADSIDE_MECH: Variant = {
     const design = MECH_DESIGNS[b % 6];
     const H = box.H * 1.7;
     const plan = MECH_PARTS ? based(linePlan(design, makeRng(1009 * Math.floor(b / (6 * FACTION_COUNT)) + b % 6), H)) : undefined;
-    return heavyMech(k, H, 0, rng, design, 0, false, 0, undefined, FACTION_IDS[Math.floor(b / 6) % FACTION_COUNT], undefined, plan);
+    return heavyMech(k, rng, { H, b: 0, design, faction: FACTION_IDS[Math.floor(b / 6) % FACTION_COUNT], plan });
   }),
   builds: 6 * FACTION_COUNT * 8, tallness: 2.0,
 };
@@ -528,7 +528,7 @@ export const MACHINES: Variant[] = [
     builds: 14, buildName: (b: number) => FOOT_BUILDS[b].name, tallness: SIEGE_INDUSTRY * 1.15, foot: true,
   },
   {
-    ...machine('stilt-lander', 'stilt lander over three lanes', 'titan', 3, 1, (k, box, b, rng) => { const d = conceptDice(rng); return stiltMech(k, box.H * STILT, b % 3, rng, COLUMN, COLUMN, d.toward, d.faction); }),
+    ...machine('stilt-lander', 'stilt lander over three lanes', 'titan', 3, 1, (k, box, b, rng) => { const d = conceptDice(rng); return stiltMech(k, rng, { H: box.H * STILT, b: b % 3, cx: COLUMN, wide: COLUMN, toward: d.toward, faction: d.faction }); }),
     buildName: CONCEPT_BUILDS, tallness: STILT * 1.15,
   },
   machine('felled-titan-2', 'felled mech', 'titan', 2, 1, (k, box, b, rng) => felledOf(k, box, 2, b, rng)),
@@ -537,7 +537,7 @@ export const MACHINES: Variant[] = [
   // lanes"): an arch, a foot in each outer lane, the middle open; the three-lane giant for now, 15 m tall. Worn only where
   // the rules make one (an obstacle's `mech`); build 1 on tracks.
   {
-    ...machine('mech-arch-3', 'mech over three lanes (arch)', 'titan', 3, 0, (k, box, b, rng) => walkersNow() ? walkerFor(k, rng, 3, range(rng, 0, 1) < 0.15 ? 2 : range(rng, 0, 1) < 0.4 ? 1 : 0, undefined, undefined, b === 1) : fortressMech(k, MECH_HEIGHT[3], 3, b === 1 ? 9 : 0, range(rng, 0, 1) < 0.15 ? 2 : range(rng, 0, 1) < 0.4 ? 1 : 0, rng, COLUMN, box.L, factionOf(rng))),
+    ...machine('mech-arch-3', 'mech over three lanes (arch)', 'titan', 3, 0, (k, box, b, rng) => walkersNow() ? walkerFor(k, rng, 3, range(rng, 0, 1) < 0.15 ? 2 : range(rng, 0, 1) < 0.4 ? 1 : 0, undefined, undefined, b === 1) : fortressMech(k, rng, { H: MECH_HEIGHT[3], n: 3, gait: b === 1 ? 9 : 0, b: range(rng, 0, 1) < 0.15 ? 2 : range(rng, 0, 1) < 0.4 ? 1 : 0, col: COLUMN, halfLength: box.L, faction: factionOf(rng) })),
     builds: 2, buildName: (b: number) => (b === 1 ? 'on tracks' : 'on legs'), arch: true, tallness: (MECH_HEIGHT[3] / 7) * 1.15, mechLanesOnly: true,
   },
   // The giant mechs, the fortress class (Ed, 2026-12-10, question 567 and his rulings): walking platforms across three,

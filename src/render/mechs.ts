@@ -260,6 +260,58 @@ export interface MechFoot {
   stomp: boolean;
 }
 
+/**
+ * What a mech is, as one named spec (the mech drawing refactor, Ed 2026-12-12, question 603) in place of a long list of
+ * arguments: its height (model units), its build (0 as found, 1 another pose, 2 burning), where it stands across, which
+ * way it faces, its faction, and how its feet move.
+ */
+export interface MechSpec {
+  H: number;
+  b: number;
+  /** its middle across (a one-lane mech's lane; a multi-lane mech's lanes' middle) */
+  cx?: number;
+  /** it faces you */
+  toward?: boolean;
+  faction?: Faction;
+  /** a striding mech's moving foot */
+  foot?: MechFoot;
+  /** it walks (tuning.mechWalk) */
+  walk?: boolean;
+  /** it stands on tracks */
+  tracks?: boolean;
+}
+/** A heavy (line) mech: its design, striding over two lanes `wide` from its middle to each foot's lane, a pattern put on it outright (`dress`), its parts (`plan`). */
+export interface HeavySpec extends MechSpec {
+  design: MechDesign;
+  wide?: number;
+  dress?: { pattern: CamoPattern; set: number };
+  plan?: MechPlan;
+}
+/** A mech over two or three lanes: its lanes' middle (`cx`) and from there to each outer lane (`wide`). */
+export interface LanesSpec extends MechSpec {
+  cx: number;
+  wide: number;
+}
+/** A giant mech: over `n` lanes `col` apart from x 0, its gait (3 × the left foot's + the right's; 9 on tracks), its box's half length. */
+export interface FortressSpec {
+  H: number;
+  n: 3 | 4 | 5;
+  gait: number;
+  b: number;
+  col: number;
+  halfLength: number;
+  faction?: Faction;
+}
+/** A felled mech (the old one, for replays before rules 22): its box, its lanes, their middle and half width, its build and design. */
+export interface FelledSpec {
+  box: { L: number; W: number; H: number };
+  lanes: 2 | 3;
+  cx: number;
+  hw: number;
+  b: number;
+  design: MechDesign;
+}
+
 /** Build a part of a mech moving (motion.ts) when it moves, still otherwise. `offset` 0.5 is its right side. */
 export function part(f: Frame, kind: MotionKind, pivot: V3, axis: V3 | null, build: () => void, offset = 0): void {
   if (f.moves) f.k.moving(kind, pivot, axis, build, offset);
@@ -1261,7 +1313,8 @@ const STANCE: Record<MechDesign, { hip: number; leg: number; lean: number }> = {
  * Builds: 0 as found, 1 another pose (the torso turned further), 2 burning (still, a fire in it). `foot` (striding only):
  * the foot over the lane on that side of the road (-1 the left, 1 the right, as you look up the road) moves as you approach.
  */
-export function heavyMech(k: Kit, H: number, b: number, rng: Rng, design: MechDesign, cx = 0, toward = false, wide = 0, foot?: MechFoot, faction?: Faction, dress?: { pattern: CamoPattern; set: number }, plan?: MechPlan): MachineBuilt {
+export function heavyMech(k: Kit, rng: Rng, spec: HeavySpec): MachineBuilt {
+  const { H, b, design, cx = 0, toward = false, wide = 0, foot, faction, dress, plan } = spec;
   const look = faction ? FACTIONS[faction] : null;
   const paint = pick(rng, look && look.paints.length ? look.paints : PAINTS[design]);
   const s = H / 12;
@@ -1311,7 +1364,8 @@ export function heavyMech(k: Kit, H: number, b: number, rng: Rng, design: MechDe
  * crates, rubble, a crushed car, a barricade or a fallen lamppost (`standAmong`). It moves as they do (motion.ts): steps or shifts its weight, its pod twists and turns to
  * the riders, its weapon pods lift. Builds: 0 as found, 1 another pose, 2 burning. `toward` turns it to face you.
  */
-export function scoutMech(k: Kit, H: number, b: number, rng: Rng, cx = 0, toward = false, faction?: Faction): MachineBuilt {
+export function scoutMech(k: Kit, rng: Rng, spec: MechSpec): MachineBuilt {
+  const { H, b, cx = 0, toward = false, faction } = spec;
   const look = faction ? FACTIONS[faction] : null;
   const paint = pick(rng, look && look.paints.length ? look.paints : [MACHINE.mineYellow, FADED.sage, MACHINE.warGrey, FADED.teal, OLIVE]);
   const s = H / 8;
@@ -1419,7 +1473,8 @@ export function scoutMech(k: Kit, H: number, b: number, rng: Rng, cx = 0, toward
  * behind as the near leg rises), and a dark shadow lies on that lane where the feet come down. Below 2.0 units its feet keep to their lanes. Builds: 0 as found, 1 another pose,
  * 2 burning. `toward` turns it to face you.
  */
-export function siegeMech(k: Kit, H: number, b: number, rng: Rng, cx: number, wide: number, toward = false, foot?: MechFoot, faction?: Faction, middle = false, walk = false, tracks = false): MachineBuilt {
+export function siegeMech(k: Kit, rng: Rng, spec: LanesSpec & { middle?: boolean }): MachineBuilt {
+  const { H, b, cx, wide, toward = false, foot, faction, middle = false, walk = false, tracks = false } = spec;
   const look = faction ? FACTIONS[faction] : null;
   const paint = pick(rng, look && look.paints.length ? look.paints : [MACHINE.warGrey, OLIVE, FADED.rustBrown, MACHINE.sand, MACHINE.navy]);
   const s = H / 8;
@@ -1565,7 +1620,9 @@ export function sole(k: Kit, at: V3, size: [number, number]): void {
  * under the open middle.
  * Builds: 0 as found, 1 another pose, 2 burning.
  */
-export function fortressMech(k: Kit, H: number, n: 3 | 4 | 5, gait: number, b: number, rng: Rng, col: number, halfLength: number, faction?: Faction): MachineBuilt {
+export function fortressMech(k: Kit, rng: Rng, spec: FortressSpec): MachineBuilt {
+  const { H, n, b, col, halfLength, faction } = spec;
+  let gait = spec.gait;
   const look = faction ? FACTIONS[faction] : null;
   const paint = pick(rng, look && look.paints.length ? look.paints : [MACHINE.warGrey, OLIVE, FADED.rustBrown, MACHINE.navy, FADED.slate]);
   const s = H / 10;
@@ -1719,7 +1776,8 @@ export function fortressMech(k: Kit, H: number, n: 3 | 4 | 5, gait: number, b: n
  * its legs splayed toward you, its back torn open on a reactor that still burns, lying on the road itself (no platform
  * of rubble: Ed, 2026-12-12). All of it inside its lanes. `box` is the titans'.
  */
-export function felledMech(k: Kit, box: { L: number; W: number; H: number }, lanes: 2 | 3, cx: number, hw: number, b: number, rng: Rng, design: MechDesign): MachineBuilt {
+export function felledMech(k: Kit, rng: Rng, spec: FelledSpec): MachineBuilt {
+  const { box, lanes, cx, hw, b, design } = spec;
   const paint = pick(rng, PAINTS[design]);
   const hl = box.L;
   // Its arms drawn in under it (half as wide), so a big one fits its lanes.

@@ -19,7 +19,7 @@ const cams: (number[] | undefined)[] = [undefined, [-9, 3, -40], [9, 3, -40], [-
 
 function build(plan: MechPlan, H: number, b: number, toward: boolean) {
   const k = new Kit(1234 + b);
-  const built = heavyMech(k, H, b, makeRng(99 + b), plan.body, 0, toward, 0, undefined, undefined, undefined, plan);
+  const built = heavyMech(k, makeRng(99 + b), { H, b, design: plan.body, toward, plan });
   return { geos: k.build().geos, top: built.top };
 }
 
