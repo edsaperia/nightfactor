@@ -402,6 +402,9 @@ if (params.has('zeta')) look.zetaRange = Number(params.get('zeta')) || 0;
 // ?crystals: the crystal trees in hyperspace on trial, with a panel of their own to place and scale them (src/render/grove.ts;
 // Ed, 2026-12-12). With &arches=1&hyperspace=near&score=30 it starts just short of hyperspace with the arches.
 if (params.has('crystals')) look.crystals = true;
+// ?autopilot: nothing harms the bikes, every obstacle smashed (tuning.noHits), for looking at the trees without steering.
+if (params.has('autopilot')) tuning.noHits = params.get('autopilot') !== '0';
+if (tuning.noHits) recorder.spoil('autopilot');
 // ?hyperlead=0 (or any strength) sets look.hyperLead, the lead-in to and out of hyperspace on the horizon.
 if (params.has('hyperlead')) look.hyperLead = Number(params.get('hyperlead')) || 0;
 // ?critline=0 draws hyperspace's critical line as the thin silvery line of before (look.critLine; 1 the pixel trace).
@@ -1575,6 +1578,7 @@ async function openGrovePanel(): Promise<void> {
     save();
     grove.clear();
   };
+  gui.add(tuning, 'noHits').name('autopilot (nothing hits you)').onChange(() => recorder.spoil('autopilot'));
   const place = gui.addFolder('Where and how big');
   place.add(groveKnobs, 'scale', 0.05, 3, 0.01).name('scale (× height)').onFinishChange(replant);
   place.add(groveKnobs, 'near', 0, 300, 1).name('nearest past the edge (m)').onFinishChange(replant);
