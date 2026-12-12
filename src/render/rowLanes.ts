@@ -17,7 +17,7 @@ import * as THREE from 'three';
 import type { Ramp, RoadSegment } from '../sim/sim';
 import { quietly } from './colors';
 import { CHEVRON_AFTER, CHEVRON_LEAD } from '../sim/shapeRows';
-import { MAX_SING, SKIRT_GLSL, SKIRT_HEIGHT, THIN_IN } from './hyperspace';
+import { MAX_SING, SKIRT_GLSL, SKIRT_HEIGHT, THIN_IN, THIN_OUT } from './hyperspace';
 import { PUZZLE_RED } from './puzzleColours';
 import { LIGHT_DOTS_GLSL } from './lightDots';
 import { ringOffsets, RING_PULSE, RING_SHOW } from './rings';
@@ -269,6 +269,8 @@ function stripMesh(max: number, frag: string, uniforms: Record<string, THREE.IUn
 const PIECE = 60;
 /** metres a side ribbon's lane line is drawn in, each piece straight (addSides) */
 const SIDE_PIECE = 30;
+/** metres over which the lane lines fade out at their end, where they run on past the strip's (with arches) */
+const LANE_OUT_FADE = 100;
 /** the along-coordinate of a lane line repeats every this many metres (whole beads and chevrons), keeping it small */
 const WRAP = 4608;
 
@@ -278,7 +280,8 @@ const WRAP = 4608;
  * where its lane began (lane lines; NaN for none).
  */
 function addLine(st: Strip, m4: THREE.Matrix4, x: number, dNear: number, dFar: number, dist: number, fade: number,
-  along: (d: number) => number, before: number, grownAt: number, lift: (d: number) => number, tag = 0, xAt?: (d: number) => number): void {
+  along: (d: number) => number, before: number, grownAt: number, lift: (d: number) => number, tag = 0, xAt?: (d: number) => number,
+  fadeAt?: (d: number) => number): void {
   for (let far = dFar; far > dNear + 0.01 && st.n < st.max; far -= PIECE) {
     const near = Math.max(dNear, far - PIECE);
     const n = st.n++;
@@ -291,7 +294,7 @@ function addLine(st: Strip, m4: THREE.Matrix4, x: number, dNear: number, dFar: n
     const info = st.info.array as Float32Array;
     const extra = st.extra.array as Float32Array;
     info[n * 4] = far - near;
-    info[n * 4 + 1] = fade;
+    info[n * 4 + 1] = fadeAt ? fade * fadeAt((far + near) / 2) : fade;
     info[n * 4 + 2] = -along(far);
     info[n * 4 + 3] = before;
     extra[n * 2] = lift(near) - yFar;
@@ -341,7 +344,7 @@ export class RowLanes {
    * @param laneWidth metres a lane is drawn
    */
   update(
-    on: boolean, road: readonly RoadSegment[], strips: readonly { from: number; to: number }[], ramps: readonly Ramp[], bikeLanes: readonly number[],
+    on: boolean, road: readonly RoadSegment[], strips: readonly { from: number; to: number; wipe?: boolean }[], ramps: readonly Ramp[], bikeLanes: readonly number[],
     dist: number, speed: number, dt: number, laneWidth: number, laneToX: (lane: number) => number, lift: (d: number) => number,
     outer = false, bend?: (d: number) => number,
   ): void {
@@ -350,7 +353,7 @@ export class RowLanes {
     this.updateChevrons(ramps, bikeLanes, dist, speed, dt, laneWidth, laneToX, lift);
   }
 
-  private updateLanes(on: boolean, road: readonly RoadSegment[], strips: readonly { from: number; to: number }[], dist: number,
+  private updateLanes(on: boolean, road: readonly RoadSegment[], strips: readonly { from: number; to: number; wipe?: boolean }[], dist: number,
     laneToX: (lane: number) => number, lift: (d: number) => number, outer = false, bend?: (d: number) => number): void {
     const st = this.lanes;
     st.n = 0;
@@ -365,7 +368,11 @@ export class RowLanes {
         const fade = k * k * (3 - 2 * k);
         if (fade <= 0) continue;
         const a0 = Math.max(start, dist - BEHIND);
-        const b0 = Math.min(x.to, dist + LANE_SHOW);
+        // (with arches, on past the strip's end for as long as the ribbon is still there, thinning out, THIN_OUT: up to
+        // where the city's road takes over; Ed, 2026-12-12. Fading over their last LANE_OUT_FADE metres.)
+        const end = outer && !x.wipe ? x.to + THIN_OUT : x.to;
+        const fadeAt = end > x.to ? (d: number) => Math.max(0, Math.min(1, (end - d) / LANE_OUT_FADE)) : undefined;
+        const b0 = Math.min(end, dist + LANE_SHOW);
         if (!(b0 > a0)) continue;
         for (let i = 0; i < road.length; i++) {
           const seg = road[i];
@@ -383,7 +390,7 @@ export class RowLanes {
             // (drawn under a jump's chevrons too: Ed, 2026-12-09, "where chevrons are drawn, keep drawing lines as well")
             // (bent with the road where a split's halves curve apart: each piece slants from end to end)
             const x0 = laneToX(e);
-            addLine(st, this.m4, x0, a, b, dist, fade, (d) => -(d % WRAP), 0, fresh ? seg.d : NaN, lift, 0, bend ? (d) => x0 + bend(d) : undefined);
+            addLine(st, this.m4, x0, a, b, dist, fade, (d) => -(d % WRAP), 0, fresh ? seg.d : NaN, lift, 0, bend ? (d) => x0 + bend(d) : undefined, fadeAt);
           }
         }
       }
