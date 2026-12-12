@@ -232,6 +232,28 @@ const BURNT_LONGEST = 12;
 const RIM_PAINTED = 2;
 
 /**
+ * Seeing the obstacles (Ed, 2026-12-12: "I'd like to remove the hazard highlight on obstacles in the city - I think the
+ * numbers lighting up is enough to highlight upcoming hazards - but I find many of the models are too dark so you can't
+ * see the detail, and I was relying on this highlight to make them out"; then "can we have all four plus the hazard
+ * highlight as four sliders"). Five look values (look.obstacleHighlight, obstacleWash, obstacleRim, obstacleFill,
+ * obstacleSelfLit, 0 to 2) scale these, all in the obstacles' own shaders (uniforms; no program added).
+ */
+const WHITE_LIGHT = new THREE.Color(1, 1, 1);
+/**
+ * The five values' defaults: Ed's, from the tuning page (2026-12-12: "hzlight=0 wash=0 rim=0.1 fill=0.1 selflit=0.5");
+ * until then 1, 0, 0, 0, 0. The game's look (view.ts), the garage and the workshop all start from these.
+ */
+export const OBSTACLE_LIGHT_DEFAULTS = { highlight: 0, wash: 0, rim: 0.1, fill: 0.1, selfLit: 0.5 };
+export const OBSTACLE_LIGHT = {
+  /** the headlight wash at 1: its strength, half strength this far ahead (m), how much less beside the formation, over how far (m) */
+  wash: 1.6, washHalf: 70, washSide: 0.7, washLaneFade: 8,
+  /** the neutral rim at 1: its strength, how sharp (power), its share close up, how much reads through the haze */
+  rim: 0.9, rimPower: 3, rimNear: 0.45, rimThroughFog: 0.5,
+  /** the fill at 1: its strength; the darkest paint counted as at least this bright for the fill and the wash */
+  fill: 1.2, fillFloor: 0.05,
+};
+
+/**
  * Moving traffic's look (tuning.carTraffic; Ed, 2026-12-10, question 569: "note that cars don't swing the way that
  * bikes do"): no lean into the turn and no swing past the lane centre. A running car is drawn where the rules have it
  * (their path eases onto the new lane's centre, never past it: carLaneAt in sim.ts); its body yaws a few degrees into
@@ -342,14 +364,19 @@ function decay(amount: number, hazard: HazardUniforms, stripes: boolean): (shade
     shader.uniforms.uStripeYellow = hazard.uStripeYellow;
     shader.uniforms.uHzMix = hazard.uHzMix;
     shader.uniforms.uHzMix2 = hazard.uHzMix2;
+    shader.uniforms.uLightLook = hazard.uLightLook;
+    shader.uniforms.uWash = hazard.uWash;
+    shader.uniforms.uWashCol = hazard.uWashCol;
+    shader.uniforms.uRimCol = hazard.uRimCol;
+    shader.uniforms.uFillCol = hazard.uFillCol;
     // The paint's whole-body patterns (camo.ts): the code rides in aTint, whole numbers on the tint's fraction.
     if (stripes) {
       shader.uniforms.uCamoTex = { value: camoPatternTexture() };
       shader.uniforms.uCamoPal = { value: camoPaletteTexture() };
     }
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vObj;\nattribute vec3 aEdge;\nvarying vec3 vEdge;\nvarying vec3 vObjN;\nattribute float aTint;\nvarying float vTint;\nattribute float aTrim;\nvarying float vTrim;\n${stripes ? CAMO_GLSL.vertexHead : ''}`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvObj = position;\nvEdge = aEdge;\nvObjN = normal;\nvTint = aTint;\nvTrim = aTrim;\n${stripes ? CAMO_GLSL.vertexMain : ''}`);
+      .replace('#include <common>', `#include <common>\nvarying vec3 vObj;\nvarying vec3 vObjW;\nattribute vec3 aEdge;\nvarying vec3 vEdge;\nvarying vec3 vObjN;\nattribute float aTint;\nvarying float vTint;\nattribute float aTrim;\nvarying float vTrim;\n${stripes ? CAMO_GLSL.vertexHead : ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvObj = position;\nvObjW = (modelMatrix * vec4(position, 1.0)).xyz;\nvEdge = aEdge;\nvObjN = normal;\nvTint = aTint;\nvTrim = aTrim;\n${stripes ? CAMO_GLSL.vertexMain : ''}`);
     if (stripes) shader.fragmentShader = shader.fragmentShader
       .replace('#include <map_fragment>', GLOSS_GLSL.map)
       .replace('#include <normal_fragment_maps>', GLOSS_GLSL.normal);
@@ -369,6 +396,14 @@ uniform vec3 uHazardColor;
 // The calm hazard look (look.hazardCalm, HAZARD_CALM): each part's share (body lift, chevrons, edge strips, rim; far wash,\n// edge width), what is left close up, and how calm (which turns the fade with distance on).
 uniform vec4 uHzMix;
 uniform vec4 uHzMix2;
+// Seeing the obstacles (OBSTACLE_LIGHT): x the hazard highlight's share, y the headlight wash, z the neutral rim, w the fill;
+// the formation (x across, half its width, metres), and the wash's, rim's and fill's colours.
+uniform vec4 uLightLook;
+uniform vec4 uWash;
+uniform vec3 uWashCol;
+uniform vec3 uRimCol;
+uniform vec3 uFillCol;
+varying vec3 vObjW;
 float hzNearK() { return mix(uHzMix2.z, 1.0, smoothstep(${HAZARD_CALM.fadeFrom.toFixed(1)}, ${HAZARD_CALM.fadeTo.toFixed(1)}, length(vViewPosition))); }
 float dHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float dNoise(vec3 x) {
@@ -406,7 +441,7 @@ float hzStripe = 0.0;
 float dFloor = 0.45;
 if (uHazard > 0.0) {
   // Brighter bodies: the paint lifted, the grime toward the ground kept as a tint rather than darkness.
-  diffuseColor.rgb *= 1.0 + ${HAZARD.body.toFixed(2)} * uHazard * uHzMix.x;
+  diffuseColor.rgb *= 1.0 + ${HAZARD.body.toFixed(2)} * uHazard * uHzMix.x * uLightLook.x;
   dFloor = mix(0.45, ${HAZARD.groundFloor.toFixed(2)}, uHazard);
   ${stripes ? `// Hazard chevrons in a band low across the end facing you, worn by the rust like everything else.
   float hzFacing = smoothstep(0.55, 0.8, vObjN.z);
@@ -432,9 +467,27 @@ if (uHazard > 0.0) {
   // pixel or so far off; a rim where the surface turns away from you.
   float eD = min(min(vEdge.x, vEdge.y), vEdge.z);
   float eW = max(${HAZARD.edgeWidth.toFixed(3)} * uHzMix2.y, ${HAZARD.edgePixels.toFixed(2)} * uHzMix2.y * fwidth(eD));
-  hzLine = (1.0 - smoothstep(eW * 0.5, eW, eD)) * (1.0 - rust * 0.7) * uHazard * mix(${HAZARD.lightEdges.toFixed(2)}, 1.0, step(0.999, vTrim)) * uHzMix.z * hzNearK();
-  hzRim = pow(1.0 - saturate(abs(dot(normal, normalize(vViewPosition)))), 4.0) * uHazard * uHzMix.w * hzNearK();
+  hzLine = (1.0 - smoothstep(eW * 0.5, eW, eD)) * (1.0 - rust * 0.7) * uHazard * mix(${HAZARD.lightEdges.toFixed(2)}, 1.0, step(0.999, vTrim)) * uHzMix.z * hzNearK() * uLightLook.x;
+  hzRim = pow(1.0 - saturate(abs(dot(normal, normalize(vViewPosition)))), 4.0) * uHazard * uHzMix.w * hzNearK() * uLightLook.x;
   totalEmissiveRadiance += uHazardColor * (hzLine * ${HAZARD.edgeGlow.toFixed(2)} + hzRim * ${HAZARD.rim.toFixed(2)} + hzStripe * ${HAZARD.stripeGlow.toFixed(2)});
+}
+// The neutral rim: a soft edge light in the sky's colour (never the hazard colour), stronger far off, outlining shapes.
+float nRim = 0.0;
+if (uLightLook.z > 0.0) {
+  nRim = pow(1.0 - saturate(abs(dot(normal, normalize(vViewPosition)))), ${OBSTACLE_LIGHT.rimPower.toFixed(1)}) * uLightLook.z * (1.0 - rust * 0.5);
+  totalEmissiveRadiance += uRimCol * nRim * mix(${OBSTACLE_LIGHT.rimNear.toFixed(2)}, 1.0, smoothstep(15.0, 120.0, length(vViewPosition))) * ${OBSTACLE_LIGHT.rim.toFixed(2)};
+}`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+// The fill: more of the sky's light on the obstacles alone, so dark paint and metal show their detail (whatever the metal).
+if (uLightLook.w > 0.0) reflectedLight.indirectDiffuse += uFillCol * max(diffuseColor.rgb, vec3(${OBSTACLE_LIGHT.fillFloor.toFixed(3)})) * (uLightLook.w * ${OBSTACLE_LIGHT.fill.toFixed(2)});
+// The headlight wash: the faces turned toward the bikes lit as they come, most in the formation's lanes, less farther off.
+if (uLightLook.y > 0.0 && vObjW.z < 0.0) {
+  float wAcross = max(0.0, abs(vObjW.x - uWash.x) - uWash.y);
+  float wLane = 1.0 - ${OBSTACLE_LIGHT.washSide.toFixed(2)} * smoothstep(0.0, ${OBSTACLE_LIGHT.washLaneFade.toFixed(1)}, wAcross);
+  float wFall = 1.0 / (1.0 + vObjW.z * vObjW.z / ${(OBSTACLE_LIGHT.washHalf * OBSTACLE_LIGHT.washHalf).toFixed(1)});
+  vec3 wTo = normalize(vec3(uWash.x - vObjW.x, 1.0 - vObjW.y, -vObjW.z));
+  float wNdl = max(dot(inverseTransformDirection(normal, viewMatrix), wTo), 0.0);
+  reflectedLight.indirectDiffuse += uWashCol * max(diffuseColor.rgb, vec3(${OBSTACLE_LIGHT.fillFloor.toFixed(3)})) * (uLightLook.y * ${OBSTACLE_LIGHT.wash.toFixed(2)} * wNdl * wLane * wFall);
 }`)
       .replace('#include <fog_fragment>', `#include <fog_fragment>
 #ifdef USE_FOG
@@ -442,8 +495,10 @@ if (uHazard > 0.0) {
 // Far off, where an obstacle is a few pixels, a faint wash of the colour over the whole body as well.
 if (uHazard > 0.0) {
   float hzFar = smoothstep(0.03, 0.3, fogFactor);
-  gl_FragColor.rgb += uHazardColor * ((hzLine * ${HAZARD.edgeGlow.toFixed(2)} + hzRim * ${HAZARD.farRim.toFixed(2)}) * ${HAZARD.throughFog.toFixed(2)} + ${HAZARD.farWash.toFixed(2)} * uHazard * uHzMix2.x) * hzFar;
+  gl_FragColor.rgb += uHazardColor * ((hzLine * ${HAZARD.edgeGlow.toFixed(2)} + hzRim * ${HAZARD.farRim.toFixed(2)}) * ${HAZARD.throughFog.toFixed(2)} + ${HAZARD.farWash.toFixed(2)} * uHazard * uHzMix2.x * uLightLook.x) * hzFar;
 }
+// (the neutral rim reads through the haze too)
+gl_FragColor.rgb += uRimCol * nRim * ${OBSTACLE_LIGHT.rimThroughFog.toFixed(2)} * smoothstep(0.03, 0.3, fogFactor);
 #endif`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${stripes ? GLOSS_GLSL.roughness : ''}\nroughnessFactor = mix(roughnessFactor, 1.0, rust);`)
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - rust;');
@@ -479,6 +534,13 @@ interface HazardUniforms {
   uHzMix: { value: THREE.Vector4 };
   /** far wash, edge width, the share left close up, and how calm (0..1) */
   uHzMix2: { value: THREE.Vector4 };
+  /** seeing the obstacles (OBSTACLE_LIGHT): the hazard highlight's share, the headlight wash, the neutral rim, the fill */
+  uLightLook: { value: THREE.Vector4 };
+  /** the formation, for the wash: x its middle across, y half its width (metres) */
+  uWash: { value: THREE.Vector4 };
+  uWashCol: { value: THREE.Color };
+  uRimCol: { value: THREE.Color };
+  uFillCol: { value: THREE.Color };
 }
 
 /** The hazard look, at \`look.hazard\` 1. */
@@ -551,7 +613,34 @@ export class Obstacles {
   private hz: HazardUniforms = {
     uHazard: { value: 1 }, uHazardColor: { value: live.hazard.color }, uStripeYellow: { value: 0 },
     uHzMix: { value: new THREE.Vector4() }, uHzMix2: { value: new THREE.Vector4() },
+    uLightLook: { value: new THREE.Vector4(OBSTACLE_LIGHT_DEFAULTS.highlight, OBSTACLE_LIGHT_DEFAULTS.wash, OBSTACLE_LIGHT_DEFAULTS.rim, OBSTACLE_LIGHT_DEFAULTS.fill) }, uWash: { value: new THREE.Vector4(0, 1.5, 0, 0) },
+    uWashCol: { value: new THREE.Color(1.0, 0.94, 0.85) }, uRimCol: { value: new THREE.Color() }, uFillCol: { value: new THREE.Color() },
   };
+  /** the models' own lamps, panels, screens and accents: extra brightness (0: as built) */
+  private selfLit = { value: OBSTACLE_LIGHT_DEFAULTS.selfLit };
+
+  /**
+   * How the obstacles are seen (Ed, 2026-12-12; OBSTACLE_LIGHT): the hazard highlight (1: as before, 0: none), the
+   * bikes' headlight wash, a neutral rim in the sky's colour, more fill light, and their own lights brighter. Uniforms
+   * only: no program is compiled.
+   */
+  setLight(l: { highlight: number; wash: number; rim: number; fill: number; selfLit: number }): void {
+    this.hz.uLightLook.value.set(Math.max(0, l.highlight), Math.max(0, l.wash), Math.max(0, l.rim), Math.max(0, l.fill));
+    this.selfLit.value = Math.max(0, l.selfLit);
+  }
+
+  /** The rim's and the fill's colours from the palette's sky light, as it drifts: its hue, brightened evenly. */
+  private lightColours(): void {
+    const sky = live.hemiSky.color;
+    const top = Math.max(sky.r, sky.g, sky.b, 1e-3);
+    this.hz.uRimCol.value.copy(sky).multiplyScalar(1 / top).lerp(WHITE_LIGHT, 0.35).multiplyScalar(0.8);
+    this.hz.uFillCol.value.copy(sky).multiplyScalar(1 / top).lerp(WHITE_LIGHT, 0.5).multiplyScalar(0.45);
+  }
+
+  /** Where the formation is across the road (metres: its middle and half its width), for the headlight wash. */
+  setWash(middle: number, halfWidth: number): void {
+    this.hz.uWash.value.set(middle, halfWidth, 0, 0);
+  }
 
   /** How calm the hazard look is (HAZARD_CALM): 0 the look before 2026-12-09, 1 the calm look. */
   set hazardCalm(k: number) {
@@ -613,6 +702,7 @@ export class Obstacles {
     shader.uniforms.uBlinkA = this.blink.a;
     shader.uniforms.uBlinkB = this.blink.b;
     shader.uniforms.uTime = this.time;
+    shader.uniforms.uSelfLit = this.selfLit;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aBlink;\nvarying float vBlink;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBlink = aBlink;');
@@ -621,6 +711,7 @@ export class Obstacles {
 uniform float uBlinkA;
 uniform float uBlinkB;
 uniform float uTime;
+uniform float uSelfLit;
 varying float vBlink;
 float lHash(float n) { return fract(sin(n) * 43758.5453); }
 float lightLevel(float b) {
@@ -642,7 +733,7 @@ float lightLevel(float b) {
   }
   return lHash(seed * 7.3 + tick) > 0.93 ? 0.8 : 0.03;
 }`)
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= lightLevel(vBlink);');
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= lightLevel(vBlink) * (1.0 + uSelfLit);');
   };
 
   constructor(private glowTex: THREE.Texture) {
@@ -1543,6 +1634,7 @@ float lightLevel(float b) {
   ): void {
     this.time.value += dt;
     this.idleTime.value += dt * this.idleRate;
+    this.lightColours();
     // The riders' speed, eased (a jump in the distance, a respawn or a new run, is not a speed).
     if (dt > 0 && Number.isFinite(this.lastDist)) {
       const v = (dist - this.lastDist) / dt;

@@ -25,7 +25,7 @@ import type { DuelSound } from './duels';
 import { hugeColours } from './hugeColours';
 import { PALETTES } from './palettes';
 import { aside, currentPalette, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
-import { HAZARD, obstacleDebris, Obstacles, type BurnCut } from './obstacles';
+import { HAZARD, OBSTACLE_LIGHT_DEFAULTS, obstacleDebris, Obstacles, type BurnCut } from './obstacles';
 import { columnShift } from './coneColumns';
 import { Roadside } from './roadside';
 import { tallSpans, type TallSpan } from './clearance';
@@ -139,6 +139,17 @@ export const look = {
    * paint and lights; the smash wall's panel likewise. 0 = the full hazard look as before.
    */
   hazardCalm: 1,
+  /**
+   * Seeing the obstacles (Ed, 2026-12-12; OBSTACLE_LIGHT in obstacles.ts), each 0 to 2: the hazard highlight on the
+   * obstacle models (1: the look until 2026-12-12, 0: none, Ed's choice; the numbers are left alone), the bikes' headlight wash on the faces turned
+   * toward them, a neutral rim in the sky's colour, more fill light, and their own lamps, panels and screens brighter.
+   */
+  // (Ed's values from the tuning page: OBSTACLE_LIGHT_DEFAULTS)
+  obstacleHighlight: OBSTACLE_LIGHT_DEFAULTS.highlight,
+  obstacleWash: OBSTACLE_LIGHT_DEFAULTS.wash,
+  obstacleRim: OBSTACLE_LIGHT_DEFAULTS.rim,
+  obstacleFill: OBSTACLE_LIGHT_DEFAULTS.fill,
+  obstacleSelfLit: OBSTACLE_LIGHT_DEFAULTS.selfLit,
   /**
    * The ramp run-up: chevrons painted along a jump ramp's lane for the last 100 m before it,
    * closer together and brighter as it nears, with ripples of light running toward it. 0 = none.
@@ -3726,6 +3737,16 @@ export class View {
     this.world.deckThickness = look.deckThickness;
     this.obstacles.hazard = look.hazard;
     this.obstacles.hazardCalm = look.hazardCalm;
+    this.obstacles.setLight({ highlight: look.obstacleHighlight, wash: look.obstacleWash, rim: look.obstacleRim, fill: look.obstacleFill, selfLit: look.obstacleSelfLit });
+    if (this.slots.length) {
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (const sl of this.slots) {
+        lo = Math.min(lo, sl.x);
+        hi = Math.max(hi, sl.x);
+      }
+      this.obstacles.setWash((lo + hi) / 2, (hi - lo) / 2 + this.lane * 0.5);
+    }
     this.walls.calmK = look.hazardCalm;
     this.obstacles.mechMotion.value = look.mechMotion;
     this.obstacles.mechTrack.value = look.mechTrack;
