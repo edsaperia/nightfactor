@@ -9,7 +9,7 @@
  */
 import { masterLimiter } from './audio/masterLimiter';
 import { Music } from './audio/music';
-import { STAR_MELODY_NAMES, STAR_TAKE_RANGES, STAR_TAKES, type StarTake } from './audio/starLead';
+import { noteName, STAR_MELODY_NAMES, STAR_TAKE_RANGES, STAR_TAKES, type StarTake } from './audio/starLead';
 import { defaultMusicSettings } from './audio/tempo';
 import { gapFor, Whisper } from './audio/whisper';
 
@@ -20,8 +20,8 @@ const PRESETS: Record<Preset, StarTake> = {
   harsh: { ...STAR_TAKES.harsh },
   raw: { ...STAR_TAKES.raw },
 };
-// (v2: the harsh take is Ed's own from v1, so it starts there rather than from what was saved)
-const STORE = 'nightfactor.leadlab.v2';
+// (v3: the harsh take is Ed's own, rising, between A3 and E5, so it starts there rather than from what was saved)
+const STORE = 'nightfactor.leadlab.v3';
 
 /** The take being tuned: written into the harsh take in place, which the music plays (it lays each bar 0.35 s ahead). */
 const take = STAR_TAKES.harsh;
@@ -51,12 +51,13 @@ function pick(o: unknown): Partial<StarTake> {
 // --- The controls -------------------------------------------------------------------------------
 
 const GROUPS: [string, (keyof StarTake)[]][] = [
-  ['Oscillators', ['register', 'voices', 'spread', 'octave', 'square', 'sync', 'scoop']],
-  ['Filter', ['ceiling', 'q', 'snap']],
+  ['Oscillators', ['voices', 'spread', 'octave', 'square', 'sync', 'scoop']],
+  ['Notes and filter', ['low', 'high', 'ceiling', 'q', 'snap']],
   ['Drive and tone', ['drive', 'lean', 'presence', 'cut', 'tame']],
   ['Level and space', ['level', 'post', 'echo', 'verb']],
 ];
 const fmt = (k: keyof StarTake, v: number) => {
+  if (k === 'low' || k === 'high') return noteName(v);
   const step = STAR_TAKE_RANGES[k][2];
   return step >= 1 ? String(Math.round(v)) : v.toFixed(step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3);
 };
@@ -101,6 +102,9 @@ $('groups').addEventListener('input', (e) => {
   const k = el.dataset.k as keyof StarTake | undefined;
   if (!k) return;
   take[k] = Number(el.value);
+  // (the lowest and highest notes kept at least an octave apart)
+  if (k === 'low' && take.high < take.low + 11) take.high = Math.min(STAR_TAKE_RANGES.high[1], take.low + 11);
+  if (k === 'high' && take.low > take.high - 11) take.low = Math.max(STAR_TAKE_RANGES.low[0], take.high - 11);
   sync();
 });
 for (const b of document.querySelectorAll<HTMLButtonElement>('[data-preset]')) {
@@ -187,7 +191,7 @@ $('star').addEventListener('click', () => {
   $('star').textContent = starOn ? 'Lead on' : 'Lead off';
 });
 $('again').addEventListener('click', () => {
-  // Out for two bars, then in again: its exit, then its riser and landing.
+  // Out for two bars, then in again: its exit, then its landing.
   if (!music) return start();
   music.setStarfield(false);
   setTimeout(() => {

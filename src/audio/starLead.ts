@@ -12,8 +12,8 @@
  * dotted-eighth echo and some reverb. The melody is our own, written here for the soundtrack's chords
  * (src/audio/hyper.ts chordFor): a few long notes to each chord, chord tones on the downbeats, rests between phrases.
  *
- * Its entry: a bar's riser (a noise sweep, a growing snare roll and the lead's first note swelling up through a closed
- * filter), then a crash and a sub boom on the next downbeat, where the melody starts. Its exit: one bar with the filter
+ * Its entry: the first downbeat after the number crosses, with a crash and a sub boom (the bar's riser before it was cut:
+ * Ed, 2026-12-12, "cut the transition intro sound"). Its exit: one bar with the filter
  * closing and the level falling away.
  *
  * Three takes to choose from (MusicSettings.starLead, ?starlead=): 'bright', 'harsh' and 'raw', from least to most
@@ -59,8 +59,11 @@ export interface StarTake {
   /** the sends to the dotted-eighth echo and the reverb */
   echo: number;
   verb: number;
-  /** octaves the melody is moved from where it is written (C5 to E6) */
-  register: number;
+  /** the lowest and highest notes the melody may use (MIDI): it moves by octaves to fit as much of itself between them as
+   * it can, and a note still outside folds in by an octave (fitNotes; Ed, 2026-12-12: "Can I set max and min notes
+   * instead of octaves?") */
+  low: number;
+  high: number;
   /** which melody (STAR_MELODY_NAMES; 0 the current one) */
   melody: number;
 }
@@ -85,7 +88,8 @@ export const STAR_TAKE_RANGES: Record<keyof StarTake, [number, number, number, s
   post: [0.05, 1.5, 0.01, 'Level after drive'],
   echo: [0, 1.2, 0.01, 'Echo send'],
   verb: [0, 1.5, 0.01, 'Reverb send'],
-  register: [-2, 1, 1, 'Melody octave'],
+  low: [33, 84, 1, 'Lowest note'],
+  high: [45, 96, 1, 'Highest note'],
   melody: [0, 4, 1, 'Melody'],
 };
 
@@ -93,18 +97,19 @@ export const STAR_TAKE_RANGES: Record<keyof StarTake, [number, number, number, s
 export const STAR_TAKES: Record<Exclude<StarLeadSound, 'off'>, StarTake> = {
   bright: {
     voices: 7, spread: 22, octave: 0.35, square: 0, sync: 0, ceiling: 9000, q: 2.5, snap: 0.3, drive: 1.6, lean: 0, presence: 4,
-    cut: 220, tame: 11000, scoop: 0, level: 0.095, post: 1, echo: 0.5, verb: 0.45, register: 0, melody: 0,
+    cut: 220, tame: 11000, scoop: 0, level: 0.095, post: 1, echo: 0.5, verb: 0.45, low: 69, high: 88, melody: 0,
   },
   // Ed's own, from the lead lab (2026-12-12), started from the first harsh take; then "The lead melody goes too high, and
-  // the volume is a bit high": the melody an octave down and the level after the drive 0.4 → 0.32 (about 2 dB).
+  // the volume is a bit high": the melody an octave down and the level after the drive 0.4 → 0.32 (about 2 dB). Then "C:
+  // rising" (melody 2), between A3 and E5.
   harsh: {
     voices: 4, spread: 40, octave: 0.1, square: 0, sync: 0, ceiling: 16000, q: 1.5, snap: 0.84, drive: 13, lean: 0.1,
-    presence: 6, cut: 400, tame: 13500, scoop: 0, level: 0.14, post: 0.32, echo: 1.2, verb: 0.2, register: -1, melody: 0,
+    presence: 6, cut: 400, tame: 13500, scoop: 0, level: 0.14, post: 0.32, echo: 1.2, verb: 0.2, low: 57, high: 76, melody: 2,
   },
   // (Ed, 2026-12-12: "Raw is not raw enough"; then, of this: "raw is bad in the wrong direction")
   raw: {
     voices: 13, spread: 55, octave: 0.35, square: 0.65, sync: 0.8, ceiling: 18000, q: 10, snap: 0.3, drive: 18, lean: 0.4,
-    presence: 10, cut: 320, tame: 15000, scoop: 70, level: 0.05, post: 0.62, echo: 0.5, verb: 0.45, register: 0, melody: 0,
+    presence: 10, cut: 320, tame: 15000, scoop: 70, level: 0.05, post: 0.62, echo: 0.5, verb: 0.45, low: 69, high: 88, melody: 0,
   },
 };
 type Take = StarTake;
@@ -128,7 +133,7 @@ export interface StarKit {
    * the lead changes in volume": on the pumped bus Liquid's broken kicks pulled it down by up to 8 dB at uneven moments)
    */
   out: AudioNode;
-  /** the same bus, for the riser and the impact */
+  /** the same bus, for the impact */
   fx: AudioNode;
   delay: AudioNode;
   reverb: AudioNode;
@@ -254,6 +259,43 @@ export function starNotes(place: StarPlace, chord: Chord, mode: Mode, melody = 0
   return out;
 }
 
+/** A note's name, for the lab: A3, C#5. */
+export function noteName(midi: number): string {
+  const n = Math.round(midi);
+  return `${['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][((n % 12) + 12) % 12]}${Math.floor(n / 12) - 1}`;
+}
+
+/**
+ * The melody between the take's lowest and highest allowed notes: where it sits by default (A3 to E5) if that fits,
+ * otherwise moved by the fewest whole octaves that fit the most of its notes (the written range decides, the same for
+ * every bar, so the tune keeps its shape), then any note still outside folded in by an octave. Kept at least an octave
+ * apart, so every note has a place.
+ */
+export function fitNotes(notes: [number, number, number][], take: Pick<StarTake, 'low' | 'high'>, mode: Mode): [number, number, number][] {
+  const low = Math.round(take.low);
+  const high = Math.max(low + 11, Math.round(take.high));
+  const written = modeScale(mode, 69, 88);
+  let shift = 0;
+  let best = -1;
+  for (let k = -4; k <= 3; k++) {
+    const inside = written.filter((n) => n + 12 * k >= low && n + 12 * k <= high).length;
+    // (a tie goes to the shift nearest where the melody sits by default, an octave below where it is written, A3 to E5:
+    // the limits only move it when notes fall outside them; Ed, 2026-12-12: "I thought I was changing the highest and
+    // lowest allowed notes", after limits of E2 and E5 had moved it to the middle, A2 to E4)
+    const near = -Math.abs(k + 1) / 100;
+    if (inside + near > best) {
+      best = inside + near;
+      shift = 12 * k;
+    }
+  }
+  return notes.map(([s, l, m]) => {
+    let n = m + shift;
+    while (n > high) n -= 12;
+    while (n < low) n += 12;
+    return [s, l, n];
+  });
+}
+
 export class StarLead {
   constructor(private k: StarKit) {}
 
@@ -266,7 +308,7 @@ export class StarLead {
     const lead = this.k.mix().lead;
     if (lead <= 0) return;
     const take = TAKES[sound];
-    const notes = starNotes(place, chord, mode, Math.round(take.melody));
+    const notes = fitNotes(starNotes(place, chord, mode, Math.round(take.melody)), take, mode);
     if (!notes.length) return;
     const open = Math.min(1, Math.max(0, sinceIn) / 4);
     const ceiling = take.ceiling * (0.45 + 0.55 * open);
@@ -275,40 +317,8 @@ export class StarLead {
       const t = stepTime(p, s);
       // (a note may ring past the bar, but not past what a bar drawn ahead keeps: about a bar and a half)
       const end = Math.min(stepTime(p, s + len), p.end + (p.end - p.beats[0]) * 0.6);
-      this.note(p, take, midi + 12 * Math.round(take.register), t, end, ceiling, lead, out, false);
+      this.note(p, take, midi, t, end, ceiling, lead, out);
     }
-  }
-
-  /** The bar before it comes in: a noise sweep, a growing snare roll, and its first note swelling up out of nothing. */
-  riser(p: BarPlan, chord: Chord, mode: Mode, sound: StarLeadSound): void {
-    const ctx = this.k.ctx;
-    const m = this.k.mix();
-    const t0 = p.beats[0];
-    const t1 = p.end;
-    if (m.fx > 0) {
-      const src = this.noiseSrc(t0, t1 - t0 + 0.05);
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.Q.value = 1.4;
-      bp.frequency.setValueAtTime(250, t0);
-      bp.frequency.exponentialRampToValueAtTime(9500, t1);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, t0);
-      g.gain.exponentialRampToValueAtTime(0.3 * m.fx, t1 - 0.02);
-      g.gain.linearRampToValueAtTime(0.0001, t1);
-      src.connect(bp);
-      bp.connect(g);
-      g.connect(this.k.fx);
-      g.connect(this.k.reverb);
-      const steps = [0, 4, 8, 10, 12, 13, 14, 14.5, 15, 15.5];
-      steps.forEach((s, i) => this.snare(stepTime(p, s), (0.06 + 0.22 * (i / steps.length)) * m.fx));
-    }
-    if (m.lead <= 0 || sound === 'off') return;
-    // The swell: a note of the coming chord from D5 up, the filter rising from closed, ungated.
-    const take = TAKES[sound];
-    const tones = chord.tones.map((s) => chord.root + s);
-    const first = modeScale(mode, 69, 81).find((n) => tones.some((c) => (c - n) % 12 === 0) && n >= 74) ?? 76;
-    this.note(p, take, first + 12 * Math.round(take.register), t0, t1, take.ceiling * 0.45, m.lead, this.shaped(take, t0, null, t0), true);
   }
 
   /** The downbeat it lands on: a crash and a falling sub boom. */
@@ -395,9 +405,8 @@ export class StarLead {
 
   /**
    * One note: the stack through a resonant low-pass, gated in sixteenths (GATE), the filter snapping open on each pulse.
-   * `swell`: ungated, rising from nothing over the whole note (the riser's).
    */
-  private note(p: BarPlan, take: Take, midi: number, t: number, end: number, ceiling: number, lead: number, out: AudioNode, swell: boolean): void {
+  private note(p: BarPlan, take: Take, midi: number, t: number, end: number, ceiling: number, lead: number, out: AudioNode): void {
     const ctx = this.k.ctx;
     const f = hz(midi);
     const dur = Math.max(0.08, end - t);
@@ -410,30 +419,20 @@ export class StarLead {
     const amp = ctx.createGain();
     const fc = filter.frequency;
     const g = amp.gain;
-    if (swell) {
-      fc.setValueAtTime(300, t);
-      fc.exponentialRampToValueAtTime(ceiling, end);
-      // (heard from the start of the bar, growing to full by its end, then cut for the downbeat)
-      g.setValueAtTime(0.0001, t);
-      g.linearRampToValueAtTime(level * 0.25, t + dur * 0.4);
-      g.linearRampToValueAtTime(level, end - 0.02);
-      g.linearRampToValueAtTime(0.0001, end + 0.03);
-    } else {
-      // The gate: on each open sixteenth the level jumps up and the filter snaps open from a third of its ceiling.
-      fc.setValueAtTime(ceiling * take.snap, t);
-      g.setValueAtTime(0.0001, t);
-      for (let s = this.stepOf(p, t); ; s++) {
-        const a = stepTime(p, s);
-        if (a >= end - 0.01) break;
-        if (!GATE[((s % 16) + 16) % 16]) continue;
-        const span = Math.min(end, stepTime(p, s + 1)) - a;
-        g.setValueAtTime(0.0001, a);
-        g.linearRampToValueAtTime(level, a + 0.004);
-        g.setValueAtTime(level, a + span * 0.72);
-        g.linearRampToValueAtTime(0.0001, a + span * 0.92);
-        fc.setValueAtTime(ceiling, a);
-        if (take.snap < 1) fc.exponentialRampToValueAtTime(Math.max(200, ceiling * take.snap), a + span * 0.9);
-      }
+    // The gate: on each open sixteenth the level jumps up and the filter snaps open from a third of its ceiling.
+    fc.setValueAtTime(ceiling * take.snap, t);
+    g.setValueAtTime(0.0001, t);
+    for (let s = this.stepOf(p, t); ; s++) {
+      const a = stepTime(p, s);
+      if (a >= end - 0.01) break;
+      if (!GATE[((s % 16) + 16) % 16]) continue;
+      const span = Math.min(end, stepTime(p, s + 1)) - a;
+      g.setValueAtTime(0.0001, a);
+      g.linearRampToValueAtTime(level, a + 0.004);
+      g.setValueAtTime(level, a + span * 0.72);
+      g.linearRampToValueAtTime(0.0001, a + span * 0.92);
+      fc.setValueAtTime(ceiling, a);
+      if (take.snap < 1) fc.exponentialRampToValueAtTime(Math.max(200, ceiling * take.snap), a + span * 0.9);
     }
 
     const left = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
@@ -449,7 +448,7 @@ export class StarLead {
     vib.frequency.value = 5.5;
     const vibDepth = ctx.createGain();
     vibDepth.gain.setValueAtTime(0, t);
-    if (dur > 0.5 && !swell) {
+    if (dur > 0.5) {
       vibDepth.gain.setValueAtTime(0, t + 0.3);
       vibDepth.gain.linearRampToValueAtTime(8, t + Math.min(1, dur));
     }
@@ -458,7 +457,7 @@ export class StarLead {
     let made = 1;
     const voice = (osc: OscillatorNode, gain: number, to: AudioNode) => {
       vibDepth.connect(osc.detune);
-      if (take.scoop > 0 && !swell) {
+      if (take.scoop > 0) {
         // (the scoop: from flat up to the note, on top of the voice's own detune)
         const d = osc.detune.value;
         osc.detune.setValueAtTime(d - take.scoop, t);
@@ -535,21 +534,6 @@ export class StarLead {
   private stepOf(p: BarPlan, t: number): number {
     for (let s = 0; s < 16; s++) if (stepTime(p, s) >= t - 1e-4) return s;
     return 16;
-  }
-
-  private snare(t: number, level: number): void {
-    const ctx = this.k.ctx;
-    const src = this.noiseSrc(t, 0.14);
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 1900;
-    bp.Q.value = 0.8;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(level, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
-    src.connect(bp);
-    bp.connect(g);
-    g.connect(this.k.fx);
   }
 
   private noiseSrc(t: number, dur: number): AudioBufferSourceNode {

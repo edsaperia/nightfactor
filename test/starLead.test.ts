@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MODE_SECTIONS, type Mode } from '../src/audio/harmony';
-import { STAR_MELODY_NAMES, starNotes, starPhrase, starPlace } from '../src/audio/starLead';
+import { fitNotes, STAR_MELODY_NAMES, starNotes, starPhrase, starPlace } from '../src/audio/starLead';
 
 describe('the starfield lead (src/audio/starLead.ts)', () => {
   it('follows hyperspace\'s chords: four bars a chord, each 32-bar section twice through its four', () => {
@@ -75,6 +75,32 @@ describe('the starfield lead (src/audio/starLead.ts)', () => {
         }
       }
     }
+  });
+
+  it('fits the melody between the lowest and highest notes (Ed: "max and min notes instead of octaves")', () => {
+    const sections = MODE_SECTIONS.minor;
+    for (const [low, high] of [[57, 76], [60, 72], [45, 60], [69, 88], [50, 55]]) {
+      for (let m = 0; m < STAR_MELODY_NAMES.length; m++) {
+        for (let bar = 0; bar < 64; bar++) {
+          const chord = sections[Math.floor(bar / 32) % 2].chords[(Math.floor(bar / 4) * 2) % 8];
+          const written = starNotes(starPlace(bar, false), chord, 'minor', m);
+          const fitted = fitNotes(written, { low, high }, 'minor');
+          const top = Math.max(high, low + 11);
+          for (let i = 0; i < fitted.length; i++) {
+            expect(fitted[i][2]).toBeGreaterThanOrEqual(low);
+            expect(fitted[i][2]).toBeLessThanOrEqual(top);
+            expect((((fitted[i][2] - written[i][2]) % 12) + 12) % 12).toBe(0);
+          }
+        }
+      }
+    }
+    // (a range that holds it all moves it whole: A3 to E5 is the written melody an octave down)
+    expect(fitNotes([[0, 4, 69], [4, 4, 88]], { low: 57, high: 76 }, 'minor').map((n) => n[2])).toEqual([57, 76]);
+    // (wider limits leave it where it is, A3 to E5; Ed: "I thought I was changing the highest and lowest allowed notes")
+    expect(fitNotes([[0, 4, 69], [4, 4, 88]], { low: 40, high: 76 }, 'minor').map((n) => n[2])).toEqual([57, 76]);
+    expect(fitNotes([[0, 4, 69], [4, 4, 88]], { low: 33, high: 96 }, 'minor').map((n) => n[2])).toEqual([57, 76]);
+    // (limits above it lift it the least way)
+    expect(fitNotes([[0, 4, 69], [4, 4, 88]], { low: 69, high: 90 }, 'minor').map((n) => n[2])).toEqual([69, 88]);
   });
 });
 
