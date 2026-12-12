@@ -47,10 +47,12 @@ export function shutAt(x0: number, x1: number, speed: number, laneChangeTime: nu
   const rights = bufRights;
   let lo = Infinity;
   let hi = -Infinity;
+  let uniform = true;
   for (let i = 0; i < n; i++) {
     const r = lanesAt(x0 + i * cell);
     lefts[i] = r.left;
     rights[i] = r.right;
+    if (r.left !== lefts[0] || r.right !== rights[0]) uniform = false;
     if (r.left < lo) lo = r.left;
     if (r.right > hi) hi = r.right;
   }
@@ -58,8 +60,12 @@ export function shutAt(x0: number, x1: number, speed: number, laneChangeTime: nu
   // free[i * W + p]: cell i along, quarter-lane p across, is on the road and meets nothing
   if (bufFree.length < n * W) bufFree = new Uint8Array(n * W * 2);
   const free = bufFree;
-  free.fill(0, 0, n * W);
-  for (let i = 0; i < n; i++) free.fill(1, i * W + (lefts[i] - lo) * K, i * W + (rights[i] - lo) * K + 1);
+  // Most checks cover a single stretch of road with no lane changes at the edges.
+  if (uniform) free.fill(1, 0, n * W);
+  else {
+    free.fill(0, 0, n * W);
+    for (let i = 0; i < n; i++) free.fill(1, i * W + (lefts[i] - lo) * K, i * W + (rights[i] - lo) * K + 1);
+  }
   for (const f of prints) {
     if (f.hi < x0 || f.lo > x1) continue;
     const i0 = Math.max(0, Math.ceil((f.lo - x0) / cell));
@@ -83,9 +89,9 @@ export function shutAt(x0: number, x1: number, speed: number, laneChangeTime: nu
     bufNow = new Uint8Array(W * 2);
     bufNext = new Uint8Array(W * 2);
   }
-  let now = bufNow.subarray(0, W);
-  let next = bufNext.subarray(0, W);
-  now.fill(0);
+  let now = bufNow;
+  let next = bufNext;
+  now.fill(0, 0, W);
   let alive = false;
   for (let p = 0; p < W; p += K) {
     if (free[p]) {
@@ -95,7 +101,7 @@ export function shutAt(x0: number, x1: number, speed: number, laneChangeTime: nu
   }
   if (!alive) return x0;
   for (let i = 1; i < n; i++) {
-    next.fill(0);
+    next.fill(0, 0, W);
     alive = false;
     const base = i * W;
     const a = (lefts[i] - lo) * K;

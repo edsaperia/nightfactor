@@ -292,9 +292,21 @@ export class Music {
     else {
       const len = Math.floor(ctx.sampleRate * 2.4);
       const impulse = ctx.createBuffer(2, len, ctx.sampleRate);
-      for (let ch = 0; ch < 2; ch++) {
-        const data = impulse.getChannelData(ch);
-        for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6);
+      // This runs synchronously on the first tap. Interpolate the shared decay every 32 samples
+      // (peak error < 5e-8 at 44.1 kHz) instead of raising every sample in both channels to a power.
+      const left = impulse.getChannelData(0);
+      const right = impulse.getChannelData(1);
+      let gain = 1;
+      for (let i = 0; i < len;) {
+        const end = Math.min(i + 32, len);
+        const target = Math.pow(1 - end / len, 2.6);
+        const step = (target - gain) / (end - i);
+        for (; i < end; i++) {
+          left[i] = (Math.random() * 2 - 1) * gain;
+          right[i] = (Math.random() * 2 - 1) * gain;
+          gain += step;
+        }
+        gain = target;
       }
       const reverb = ctx.createConvolver();
       reverb.buffer = impulse;
