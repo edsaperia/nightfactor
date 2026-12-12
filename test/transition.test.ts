@@ -99,4 +99,21 @@ describe('the transition', () => {
     near.covered.sort((a, b) => a - b);
     expect(near.covered[Math.floor(near.covered.length / 2)]).toBe(1);
   });
+
+  it('keeps every tree where it was planted through a split: those beside the half not taken stay, going up that branch', () => {
+    const t = { ...tuning, hyperspaceArches: true, hyperspacePuzzle: true, startScore: 10000000019, noHits: true };
+    const s = createState(3, t);
+    const where = new Map<number, number>();
+    let away = 0;
+    for (let i = 0; i < Math.round(120 / STEP); i++) {
+      step(s, [], t);
+      for (const p of s.plantings ?? []) {
+        // (never moved once planted)
+        if (where.has(p.id)) expect(p.x).toBe(where.get(p.id));
+        else where.set(p.id, p.x);
+        if (p.away !== undefined) away++;
+      }
+    }
+    expect(away).toBeGreaterThan(0);
+  });
 });

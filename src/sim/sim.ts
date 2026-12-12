@@ -755,6 +755,8 @@ export interface Planting {
   lanes?: number;
   /** past a split not yet taken: the half it stands beside */
   half?: 'left' | 'right';
+  /** beside the half not taken: that split's distance; it stays where it was planted, carried up that branch as it bends away */
+  away?: number;
 }
 
 /** A stretch of the critical strip. */
@@ -1573,8 +1575,10 @@ function takeFork(s: SimState, t: Tuning, events: SimEvent[]): void {
   const stranded = (o: Obstacle) => o.d >= f.d - 3 && (o.lane < b.road.left - 0.5 || o.lane > b.road.right + 0.5);
   s.offRoad.push(...s.obstacles.filter(stranded));
   s.obstacles = s.obstacles.filter((o) => !stranded(o));
-  // (the trees beside the half not taken go with it; those beside the half taken are the road's now)
-  if (s.plantings) s.plantings = s.plantings.filter((pl) => pl.half === undefined || pl.half === heading).map((pl) => (pl.half ? { ...pl, half: undefined } : pl));
+  // (the trees beside the half not taken stay where they were planted, going up that branch as it bends away, as its
+  // poles do; those beside the half taken are the road's now: Ed, 2026-12-12, "The trees can stay at their position
+  // once they're placed")
+  if (s.plantings) s.plantings = s.plantings.map((pl) => (pl.half === undefined ? pl : pl.half === heading ? { ...pl, half: undefined } : { ...pl, half: undefined, away: f.d }));
   events.push({ type: 'fork', side: b.other.side > 0 ? -1 : 1 });
   s.roadLeft = b.road.left;
   s.roadRight = b.road.right;

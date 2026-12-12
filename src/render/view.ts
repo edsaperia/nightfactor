@@ -3684,18 +3684,24 @@ export class View {
       hazard: live.hazard.color,
       // (a tree in a lane a bike is in: lit in the hazard colour, as a pole is; Ed, 2026-12-12)
       threats: new Set(state.obstacles.filter((o) => o.tree !== undefined && state.factors.some((_, i) => Math.abs(o.lane - (state.lead + state.facing * i)) < 0.5)).map((o) => o.id)),
-      toX: (x, d) => {
-        // (a side road only where it is: a split's other half for a way past its start, a joining road for a way before
-        // it joins; awayShift alone says "where it stays" everywhere else)
+      // (placed as the poles are, by lane: the strip's swing at a split comes with the twist, for everything alike; once
+      // placed a tree stays put, those beside a branch not taken going up it as it bends away, as its poles do)
+      toX: (pl) => {
+        if (pl.away !== undefined) {
+          const a = roads.aux.find((r) => r.kind === 'split' && r.d === pl.away);
+          const shift = a ? this.world.awayShift(a, pl.d) : null;
+          return shift === null ? null : this.laneToX(pl.x) + shift;
+        }
+        // (never on a side road: a split's other half for a way past its start, a joining road for a way before it joins)
         for (const a of roads.aux) {
-          const near = a.kind === 'split' ? d >= a.d && d < a.d + 700 : d <= a.d && d > a.d - 700;
+          const near = a.kind === 'split' ? pl.d >= a.d && pl.d < a.d + 700 : pl.d <= a.d && pl.d > a.d - 700;
           if (!near) continue;
-          const shift = this.world.awayShift(a, d);
+          const shift = this.world.awayShift(a, pl.d);
           if (shift === null) continue;
-          const xa = this.laneToX(x);
+          const xa = this.laneToX(pl.x);
           if (xa >= this.laneToX(a.left - 0.5) + shift && xa <= this.laneToX(a.right + 0.5) + shift) return null;
         }
-        return this.laneToX(x) + this.splitBend(d);
+        return this.laneToX(pl.x);
       },
     }, dt);
     // (the transition: below tuning.starfieldAt the mountains alone, from it the Dirichlet dots, eased over a couple of

@@ -71,8 +71,8 @@ export interface GroveScene {
   /** 0 to 1: how far into hyperspace the bikes are (0: every tree let go) */
   here: number;
   plantings: readonly Planting[];
-  /** where a planting stands across, in metres, at its distance along (null: not drawn there, on a side road) */
-  toX(x: number, d: number): number | null;
+  /** where a planting stands across, in metres (null: not drawn, on a side road or gone up a branch out of sight) */
+  toX(pl: Planting): number | null;
   /** metres across a lane */
   lane: number;
   /** the poles (by id) planted as trees that a bike would ride into if you don't steer: lit in the hazard colour */
@@ -151,7 +151,7 @@ export class Grove {
           this.shown.set(pl.id, s);
           this.group.add(s.tree.mesh);
         }
-        const x = p.toX(pl.x, pl.d);
+        const x = p.toX(pl);
         s.tree.mesh.visible = x !== null;
         if (x === null) continue;
         s.tree.mesh.position.set(x, 0, -ahead);
