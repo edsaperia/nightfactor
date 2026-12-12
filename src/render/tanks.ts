@@ -216,7 +216,16 @@ function turretBody(k: Kit, s: TankSpec, tl: number, tw: number, th: number, ope
       // A tall slab gun house, two fat barrels side by side, exhaust stacks rising behind it.
       k.side('paint', paint, [[-tl * 0.55, th * 0.1], [-tl * 0.45, th * 0.85], [-tl * 0.25, th], [tl * 0.5, th], [tl * 0.55, th * 0.2], [tl * 0.45, 0], [-tl * 0.45, 0]], tw);
       k.box('paint', dark, [0, th * 0.45, -tl * 0.55], [tw * 0.75, th * 0.55, 0.3]);
-      for (const sx of [-1, 1]) gun(k, [sx * tw * 0.22, th * 0.45, -tl * 0.65], s.len * 0.45 * (s.gunScale ?? 1), 0.1 + s.width * 0.016, s.elevation, true);
+      // The two barrels lift together, parallel, on one trunnion (Ed, 2026-12-12, in the workshop: "the two barrels
+      // should stay parallel rather than moving independently").
+      const twin = (): void => {
+        const live = alive;
+        alive = false;
+        for (const sx of [-1, 1]) gun(k, [sx * tw * 0.22, th * 0.45, -tl * 0.65], s.len * 0.45 * (s.gunScale ?? 1), 0.1 + s.width * 0.016, s.elevation, true);
+        alive = live;
+      };
+      if (alive) k.moving('lift', [0, th * 0.45, -tl * 0.65], [1, 0, 0], twin);
+      else twin();
       for (const sx of [-1, 1]) k.put('metal', C.gunmetal, cylGeo(10), [sx * tw * 0.3, th + th * 0.35, tl * 0.38], [0.22 * SQ, th * 0.7, 0.22]);
       for (const sx of [-1, 1]) k.put('metal', C.dark, cylGeo(10), [sx * tw * 0.3, th + th * 0.72, tl * 0.38], [0.3 * SQ, 0.1, 0.3]);
       eyes(k, [0, th * 0.82, -tl * 0.52], tw * 0.5, 4, s.state === 'sound');
