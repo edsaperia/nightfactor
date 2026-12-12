@@ -64,15 +64,15 @@ export const TREE_DEFAULTS: Required<Omit<TreeOptions, 'seed' | 'levels' | 'heig
   // Ed's settings on the test page, 2026-12-12
   spread: 0.61,
   shrink: 0.67,
-  thin: 0.65,
-  lift: 0.65,
+  thin: 0.64,
+  lift: 0.57,
   girth: 0.075,
   sides: 6,
   crystals: 1,
   crystalSize: 0.4,
   bushy: 0.31,
-  width: 2.3,
-  reach: 1.7,
+  width: 1.9,
+  reach: 1.65,
   stem: 1,
   down: false,
 };
@@ -314,7 +314,7 @@ export interface PlantKnobs {
 }
 
 export const PLANT_DEFAULTS: PlantKnobs = {
-  // Ed's settings on the test page, 2026-12-12 (with the page's size knob, 3, folded into the heights)
+  // Ed's settings on the test page, 2026-12-12 (the heights before each tree's own size, TREE_RANGES.size)
   plantAt: 900,
   grownAt: 145,
   fullTime: 9,
@@ -322,8 +322,8 @@ export const PLANT_DEFAULTS: PlantKnobs = {
   fadeTime: 4.2,
   maxLevels: 6,
   minLevels: 4,
-  maxHeight: 381,
-  minHeight: 99,
+  maxHeight: 127,
+  minHeight: 33,
 };
 
 export interface Plant {
@@ -350,4 +350,73 @@ export function plantFor(speed: number, k: PlantKnobs = PLANT_DEFAULTS): Plant {
     growSeconds: (k.plantAt - k.grownAt) / Math.max(1, speed),
     haste,
   };
+}
+
+// --- Each tree its own: the ranges it picks from ----------------------------------------------------------------------
+
+/** The knobs a tree picks its own value of, each between a least and a most (Ed, 2026-12-12: "max and min controls on
+ * each slider instead of one value"). */
+export interface TreeRanges {
+  /** multiplies the planted height */
+  size: [number, number];
+  spread: [number, number];
+  reach: [number, number];
+  shrink: [number, number];
+  thin: [number, number];
+  girth: [number, number];
+  width: [number, number];
+  lift: [number, number];
+  bushy: [number, number];
+  crystals: [number, number];
+  crystalSize: [number, number];
+  rootLevels: [number, number];
+  /** the roots' depth as a share of the tree's height */
+  rootDepth: [number, number];
+  rootWidth: [number, number];
+  rootSpread: [number, number];
+  /** the glass's film, in colour cycles: each tree its own colours */
+  film: [number, number];
+}
+
+/** Ed's ranges on the test page, 2026-12-12 ("Okay done!"). */
+export const TREE_RANGES: TreeRanges = {
+  size: [2.75, 3],
+  spread: [0.61, 0.86],
+  reach: [1.65, 1.9],
+  shrink: [0.67, 0.81],
+  thin: [0.64, 0.71],
+  girth: [0.075, 0.105],
+  width: [1.9, 2.75],
+  lift: [0.57, 0.84],
+  bushy: [0.31, 0.51],
+  crystals: [1, 1],
+  crystalSize: [0.4, 0.4],
+  rootLevels: [3, 3],
+  rootDepth: [0.55, 0.55],
+  rootWidth: [1.1, 1.1],
+  rootSpread: [1.26, 1.26],
+  film: [3.2, 3.2],
+};
+
+export interface PickedTree {
+  tree: TreeOptions;
+  /** null: no roots */
+  roots: { levels: number; depth: number; width: number; spread: number } | null;
+  film: number;
+}
+
+/** A tree's own values from the ranges, from its seed: the same seed, the same tree. */
+export function pickTree(seed: number, levels: number, height: number, ranges: TreeRanges = TREE_RANGES, roots = true): PickedTree {
+  const r = makeRng(seed ^ 0x6a09e667);
+  const p = (k: keyof TreeRanges): number => {
+    const [lo, hi] = ranges[k];
+    return lo + (Math.max(lo, hi) - lo) * rand(r);
+  };
+  const h = height * p('size');
+  const tree: TreeOptions = {
+    seed, levels, height: h, spread: p('spread'), shrink: p('shrink'), thin: p('thin'), lift: p('lift'), bushy: p('bushy'),
+    crystals: Math.round(p('crystals')), crystalSize: p('crystalSize'), girth: p('girth'), width: p('width'), reach: p('reach'),
+  };
+  const rootPick = { levels: Math.round(p('rootLevels')), depth: h * p('rootDepth'), width: p('rootWidth'), spread: p('rootSpread') };
+  return { tree, roots: roots ? rootPick : null, film: p('film') };
 }

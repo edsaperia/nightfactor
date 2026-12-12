@@ -19,7 +19,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { currentPalette, setPalette } from '../render/colors';
 import { PALETTES } from '../render/palettes';
-import { PLANT_DEFAULTS, plantFor, TREE_DEFAULTS, type PlantKnobs } from '../render/crystalTree';
+import { pickTree, PLANT_DEFAULTS, plantFor, TREE_DEFAULTS, TREE_RANGES, type PlantKnobs, type TreeRanges } from '../render/crystalTree';
 import { COLOUR_RINGS, CrystalTree, GLASS_DEFAULTS, makeCrystalMaterial, ringColours, setColours, setGlass, type ColourRing, type GlassKnobs } from '../render/crystals';
 import { makeRng, rand, range } from '../sim/rng';
 
@@ -120,11 +120,13 @@ const DEFAULTS: Knobs = {
  */
 const RANGED = ['size', 'spread', 'reach', 'shrink', 'thin', 'girth', 'width', 'lift', 'bushy', 'crystals', 'crystalSize', 'rootLevels', 'rootDepth', 'rootWidth', 'rootSpread', 'film'] as const;
 type Ranged = (typeof RANGED)[number];
-const MOST: Partial<Record<Ranged, number>> = {
-  spread: 0.75, reach: 2.1, shrink: 0.72, girth: 0.09, width: 2.6, lift: 0.75, bushy: 0.45, crystalSize: 0.55, rootDepth: 0.7, rootWidth: 1.5, rootSpread: 1.4, film: 4,
-};
+// The defaults are Ed's ranges (TREE_RANGES); the knob holds the least.
+const MOST = Object.fromEntries(RANGED.map((k) => [k, TREE_RANGES[k][1]])) as Record<Ranged, number>;
 const ranges = DEFAULTS as unknown as Record<string, number>;
-for (const k of RANGED) ranges[`${k}Max`] = MOST[k] ?? ranges[k];
+for (const k of RANGED) {
+  ranges[k] = TREE_RANGES[k][0];
+  ranges[`${k}Max`] = MOST[k];
+}
 const knobs: Knobs = { ...DEFAULTS };
 const anyKnobs = knobs as unknown as Record<string, number>;
 try {
@@ -134,12 +136,6 @@ try {
   for (const k of RANGED) if (k in stored && !(`${k}Max` in stored)) anyKnobs[`${k}Max`] = stored[k];
 } catch {
   /* private window: the defaults */
-}
-/** A value between a ranged knob's least and most, for one tree. */
-function pick(k: Ranged, r: ReturnType<typeof makeRng>): number {
-  const lo = anyKnobs[k];
-  const hi = Math.max(lo, anyKnobs[`${k}Max`]);
-  return lo + (hi - lo) * rand(r);
 }
 const num = (k: string): number | null => (params.has(k) ? Number(params.get(k)) : null);
 knobs.speed = num('speed') ?? knobs.speed;
@@ -234,19 +230,11 @@ let lastBuildMs = 0;
 
 function makeTree(seed: number, levels: number, height: number): { tree: CrystalTree; ms: number } {
   const t0 = performance.now();
-  // Each tree's own values from the ranges, from its seed.
-  const r = makeRng(seed ^ 0x6a09e667);
-  const p = (k: Ranged) => pick(k, r);
-  height *= p('size');
-  const options = {
-    seed, levels, height, spread: p('spread'), shrink: p('shrink'), thin: p('thin'), lift: p('lift'), bushy: p('bushy'),
-    crystals: Math.round(p('crystals')), crystalSize: p('crystalSize'), girth: p('girth'), width: p('width'), reach: p('reach'),
-  };
-  const roots = knobs.roots
-    ? { levels: Math.round(p('rootLevels')), depth: height * p('rootDepth'), width: p('rootWidth'), spread: p('rootSpread'), mute: knobs.rootMute, lead: knobs.rootLead }
-    : undefined;
-  const tree = new CrystalTree(material, options, roots);
-  tree.filmShift = p('film') - knobs.film;
+  // Each tree's own values from the knobs' ranges, from its seed.
+  const ranges = Object.fromEntries(RANGED.map((k) => [k, [anyKnobs[k], anyKnobs[`${k}Max`]]])) as unknown as TreeRanges;
+  const pick = pickTree(seed, levels, height, ranges, knobs.roots);
+  const tree = new CrystalTree(material, pick.tree, pick.roots ? { ...pick.roots, mute: knobs.rootMute, lead: knobs.rootLead } : undefined);
+  tree.filmShift = pick.film - knobs.film;
   return { tree, ms: performance.now() - t0 };
 }
 
@@ -557,4 +545,3 @@ resize();
 setMode(mode);
 void buildKnobs();
 if (STILL) step(0);
-(window as unknown as { crystalDebug: unknown }).crystalDebug = { scene, composer, bloom, renderer, ground };
