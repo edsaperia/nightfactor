@@ -22,7 +22,7 @@ import * as THREE from 'three';
 import { inHyperspace, OBSTACLE_SCALE, type SimState } from '../sim/sim';
 import { itemHash, itemSigned } from './uneven';
 import { RIVER, type Crossing } from './rivers';
-import { MECH_CLEAR } from './mechs';
+import { FACTION_COUNT, MECH_CLEAR } from './mechs';
 import { ROADSIDE_MECH, variantModel } from './obstacleCatalogue';
 import { canDuel, type Fighter } from './duels';
 import type { Model } from './obstacleModels';
@@ -105,9 +105,9 @@ const DUELS_DEFAULT = 0.35;
 export function foeFor(id: number, x: number): { side: -1 | 1; builds: number[]; variation: number } {
   const h = (salt: number) => itemHash(id, salt);
   const side: -1 | 1 = x < 0 ? -1 : 1;
-  const faction = Math.floor(h(602) * 6);
+  const faction = Math.floor(h(602) * FACTION_COUNT);
   const first = FOES.gunners[Math.floor(h(603) * 2)];
-  const builds = [first, ...FOES.gunners.filter((d) => d !== first)].map((d) => d + 6 * faction + 36 * Math.floor(h(604) * 7));
+  const builds = [first, ...FOES.gunners.filter((d) => d !== first)].map((d) => d + 6 * faction + 6 * FACTION_COUNT * Math.floor(h(604) * 7));
   return { side, builds, variation: Math.floor(h(605) * 1000) };
 }
 
@@ -115,7 +115,7 @@ export type SceneKind = 'sentinel' | 'lineup' | 'drill' | 'battery' | 'pair';
 /** Which way a mech faces: the road, up the road (away from the riders), or down it (toward them). */
 export type Facing = 'road' | 'up' | 'down';
 export interface Member {
-  /** ROADSIDE_MECH's build: design + 6 × faction + 36 × parts seed (7: the design's own parts) */
+  /** ROADSIDE_MECH's build: design + 6 × faction + 6 × FACTION_COUNT × parts seed (7: the design's own parts) */
   build: number;
   /** a different variation is the same mech moving to its own phase; the same is in step */
   variation: number;
@@ -156,10 +156,10 @@ export function roadsideScene(item: number, share: number): Scene | null {
     r -= w;
   }
   if (ROAD_FORCE && KINDS.some(([k]) => k === ROAD_FORCE)) kind = ROAD_FORCE as SceneKind;
-  const faction = Math.floor(h(404) * 6);
+  const faction = Math.floor(h(404) * FACTION_COUNT);
   const design = Math.floor(h(405) * 6);
   const seed = Math.floor(h(406) * 7);
-  const build = (d: number, s = seed) => d + 6 * faction + 36 * s;
+  const build = (d: number, s = seed) => d + 6 * faction + 6 * FACTION_COUNT * s;
   const v = Math.floor(h(407) * 1000);
   let members: Member[];
   if (kind === 'sentinel') members = [{ build: build(design), variation: v, facing: h(408) < 0.6 ? 'road' : 'down' }];
@@ -179,11 +179,11 @@ export function roadsideScene(item: number, share: number): Scene | null {
   } else {
     // A pair of two factions fighting (the coordinator, 2026-12-10, after Ed's fights): face to face along the roadside,
     // the nearer a gunner (Longbow or Hailstorm) so they fight with guns, its opponent any design of another faction.
-    const other = (faction + 1 + Math.floor(h(411) * 5)) % 6;
+    const other = (faction + 1 + Math.floor(h(411) * (FACTION_COUNT - 1))) % FACTION_COUNT;
     const gunner = GUNNERS[Math.floor(h(412) * 2)];
     members = [
-      { build: gunner + 6 * faction + 36 * seed, variation: v, facing: 'up' },
-      { build: ((design + 3) % 6) + 6 * other + 36 * ((seed + 1) % 7), variation: v + 1, facing: 'down' },
+      { build: gunner + 6 * faction + 6 * FACTION_COUNT * seed, variation: v, facing: 'up' },
+      { build: ((design + 3) % 6) + 6 * other + 6 * FACTION_COUNT * ((seed + 1) % 7), variation: v + 1, facing: 'down' },
     ];
     return { item, d: item * ROADSIDE.spacing + h(410) * ROADSIDE.spacing * 0.5, side, kind, members, foes: [[0, 1]] };
   }
@@ -244,12 +244,12 @@ export function riverScene(start: number, end: number): RiverScene {
   }
   if (RIVER_FORCE && RIVER_KINDS.some(([k]) => k === RIVER_FORCE)) kind = RIVER_FORCE as RiverKind;
   const C = ROADSIDE.river;
-  const faction = Math.floor(h(502) * 6);
+  const faction = Math.floor(h(502) * FACTION_COUNT);
   const design = Math.floor(h(503) * 6);
   const seed = Math.floor(h(504) * 7);
   const side: -1 | 1 = h(505) < 0.5 ? -1 : 1;
   const v = Math.floor(h(506) * 1000);
-  const build = (d: number, f = faction, sd = seed) => d + 6 * f + 36 * sd;
+  const build = (d: number, f = faction, sd = seed) => d + 6 * f + 6 * FACTION_COUNT * sd;
   const members: RiverMember[] = [];
   // A column wading across on `s`: in file 22 m apart, walking up the river (away from the riders) or down it.
   const column = (s: -1 | 1, n: number, up: boolean, salt: number) => {
@@ -288,7 +288,7 @@ export function riverScene(start: number, end: number): RiverScene {
   } else if (kind === 'standoff') {
     // Two factions' lines either side of the water, exchanging fire across it (the coordinator, 2026-12-10): each mech on
     // the near quay with the one facing it on the far quay, the far line gunners so every pair fights with guns.
-    const other = (faction + 1 + Math.floor(h(509) * 5)) % 6;
+    const other = (faction + 1 + Math.floor(h(509) * (FACTION_COUNT - 1))) % FACTION_COUNT;
     line(side, start - 22, 3, 'up', (i) => build((design + i) % 6, faction, (seed + i) % 7), false);
     line(side, end + 22, 3, 'down', (i) => build(GUNNERS[(i + Math.floor(h(511) * 2)) % 2], other, (seed + i + 3) % 7), false);
     return { kind, members, foes: [[0, 3], [1, 4], [2, 5]] };

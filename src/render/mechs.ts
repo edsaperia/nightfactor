@@ -23,7 +23,7 @@ import type { MachineBuilt } from './bigMachines';
 import { chevrons, FADED, fire, lamp, LX, OLIVE } from './obstacleKit';
 import { MACHINE } from './bigMachines';
 import type { MotionKind } from './motion';
-import { CAMO_COLOUR_SETS, CAMO_PATTERNS, camoSet, HAZARD_SET, packCamo, type CamoPattern } from './camo';
+import { CAMO_COLOUR_SETS, CAMO_PATTERNS, CAMO_SETS, camoSet, HAZARD_SET, packCamo, type CamoPattern } from './camo';
 
 const PREVIEW_PARAMS = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
 
@@ -58,7 +58,13 @@ const PAINTS: Record<MechDesign, number[]> = {
  * The painted hazard stripes are paint, a fixed yellow and black that the palette never tints and that never glows;
  * the live hazard colour (a threat's glowing edges and pools) stays a light, so the two do not read alike.
  */
-export type Faction = 'spire' | 'scrap' | 'garrison' | 'legion' | 'neon' | 'works';
+export type Faction = 'spire' | 'scrap' | 'garrison' | 'neon' | 'works' | CamoFaction;
+/**
+ * The camouflage factions (Ed, 2026-12-12: "I think every colour of camouflage should be its own faction"; question 613:
+ * all seventeen alike): one for each of the twelve colour sets of camo.ts (CAMO_SETS 0 to 11), in place of the camo
+ * legion that wore them all. Each wears its own set in one of the four patterns, by its dice.
+ */
+export type CamoFaction = 'jungle' | 'sunset' | 'ice' | 'candy' | 'violet' | 'blood' | 'canary' | 'arctic' | 'flamingo' | 'electric' | 'toxic' | 'tiger';
 type Scheme = 'solid' | 'scrap' | CamoPattern;
 export interface FactionLook {
   name: string;
@@ -74,10 +80,17 @@ export interface FactionLook {
   light: THREE.Color;
   /** its chest badge: hazard stripes, a gold-rimmed crest, a neon visor bar, or a stencilled number */
   badge: 'hazard' | 'crest' | 'neon' | 'stencil' | 'scrap';
+  /** a stencilled badge's colour (its number and a bar under it): the camouflage factions' own */
+  mark?: number;
 }
 const GOLD = 0xd8a838;
 const HAZARD_YELLOW = 0xf0c018;
 const HAZARD_BLACK = 0x161616;
+/** A camouflage faction: its name, its colour set (camo.ts, by name), its lights' colour and its mark colour. */
+function camo(name: string, set: string, light: [number, number, number], mark: number): FactionLook {
+  const i = camoSet(set);
+  return { name, paints: [CAMO_SETS[i].colours[0]], scheme: ['digital', 'fleck', 'splinter', 'woodland'], sets: [i], trim: 0.3, tint: 0.2, light: new THREE.Color(...light), badge: 'stencil', mark };
+}
 export const FACTIONS: Record<Faction, FactionLook> = {
   /** Spire security: corporate, a white digital pattern over the whole body (question 576), fat hazard stripes on the chest, electric blue neon. */
   spire: { name: 'Spire security', paints: [0xf0f2f4, 0xe6eaee], scheme: 'digital', sets: [camoSet('spire white')], trim: 1, tint: 0, light: new THREE.Color(0.4, 1.0, 3.6), badge: 'hazard' },
@@ -85,14 +98,30 @@ export const FACTIONS: Record<Faction, FactionLook> = {
   scrap: { name: 'scrap rebuild', paints: [0xc0392b, 0x2e86c1, 0xf1c40f, 0x27ae60, 0xe67e22, 0x8e44ad, 0xbdc3c7], scheme: 'scrap', trim: 0.15, tint: 0.3, light: new THREE.Color(2.6, 1.0, 0.25), badge: 'scrap' },
   /** Garrison guard: a parade army, a parade-blue splinter with flecks of gold over the whole body (question 576), gold trim and a crest. */
   garrison: { name: 'garrison guard', paints: [0x1f3a8a, 0x23408f], scheme: 'splinter', sets: [camoSet('parade blue')], trim: 0.4, tint: 0.15, light: new THREE.Color(2.8, 2.0, 0.6), badge: 'crest' },
-  /** Camo legion: bright multicolour camouflage over the whole body, digital, fleck, splinter or woodland, and stencils. */
-  legion: { name: 'camo legion', paints: [0x2f8a3a], scheme: ['digital', 'fleck', 'splinter', 'woodland'], sets: CAMO_COLOUR_SETS, trim: 0.3, tint: 0.2, light: new THREE.Color(0.6, 2.6, 0.6), badge: 'stencil' },
   /** Neon crews: a street gang's, a dark digital in black, violet and magenta over the whole body (question 576; its paint only a placeholder the pattern replaces), tagged, strips and visors of bright neon. */
   neon: { name: 'neon crew', paints: [0x6a5a7a], scheme: 'digital', sets: [camoSet('neon night')], trim: 0.2, tint: 0.2, light: new THREE.Color(3.6, 0.4, 3.0), badge: 'neon' },
   /** City works: the municipal fleet, yellow and black hazard stripes over the whole body, a fleet number, amber beacons. */
   works: { name: 'city works', paints: [0xe8c020], scheme: 'hazard', trim: 0.9, tint: 0, light: new THREE.Color(2.8, 1.4, 0.2), badge: 'stencil' },
+  // The camouflage factions, one to a colour set (original names; no real unit's): its set in a pattern from its dice,
+  // a stencilled number and bar in its mark colour, its lights in its own colour.
+  jungle: camo('Canopy Rangers', 'jungle', [0.7, 2.6, 0.5], 0xd0a84a),
+  sunset: camo('Dusk Lancers', 'sunset', [2.8, 1.2, 0.3], 0xf0dc9a),
+  ice: camo('Glacier Corps', 'ice', [0.6, 1.8, 3.2], 0xe8f0f8),
+  candy: camo('Sugar Riot', 'candy', [3.0, 0.6, 1.6], 0x40c0b0),
+  violet: camo('Violet Order', 'violet', [1.8, 0.6, 3.2], 0xe050b0),
+  blood: camo('Crimson Pact', 'blood', [3.2, 0.3, 0.2], 0xf0d0c0),
+  canary: camo('Canary Squadron', 'canary', [2.8, 2.4, 0.4], 0x303010),
+  arctic: camo('Arctic Watch', 'arctic', [1.6, 2.2, 3.0], 0x1e242a),
+  flamingo: camo('Flamingo Brigade', 'flamingo', [3.2, 1.0, 2.0], 0xffd6ea),
+  electric: camo('Voltage Guard', 'electric', [0.4, 2.0, 3.4], 0xf0f4ff),
+  toxic: camo('Acid Cohort', 'toxic', [1.4, 3.2, 0.4], 0xd8f888),
+  tiger: camo('Tiger Battalion', 'tiger', [3.2, 1.6, 0.2], 0xfff0d0),
 };
 export const FACTION_IDS = Object.keys(FACTIONS) as Faction[];
+/** How many factions there are (17: the five and the twelve camouflage ones), each as likely as the others. */
+export const FACTION_COUNT = FACTION_IDS.length;
+/** The camouflage faction that wears a colour set (CAMO_SETS 0 to 11). */
+export const CAMO_FACTION: CamoFaction[] = ['jungle', 'sunset', 'ice', 'candy', 'violet', 'blood', 'canary', 'arctic', 'flamingo', 'electric', 'toxic', 'tiger'];
 
 /** A small integer hash of a place, for the scrap plates' paints that sit still on the armour. */
 const cell = (x: number, y: number, z: number): number => {
@@ -163,7 +192,8 @@ function factionMarks(f: Frame, faction: Faction, rng: Rng): void {
   } else if (look.badge === 'stencil') {
     // A stencilled number plate on the chest and a whip antenna.
     plate(0x1a1a1a, [0, y, z], [1.4 * s, 0.8 * s, 0.9 * s]);
-    for (let i = 0; i < 3; i++) plate(0xf0f0e8, [(-0.4 + i * 0.4) * s, y, z - 0.46 * s], [0.24 * s, 0.5 * s, 0.02]);
+    for (let i = 0; i < 3; i++) plate(look.mark ?? 0xf0f0e8, [(-0.4 + i * 0.4) * s, y, z - 0.46 * s], [0.24 * s, 0.5 * s, 0.02]);
+    if (look.mark !== undefined) plate(look.mark, [0, y - 0.5 * s, z - 0.46 * s], [1.3 * s, 0.1 * s, 0.02]);
     k.cyl('metal', C.gunmetal, [-0.7 * s, 4.6 * s, 1.2 * s], 0.04 * s, 2.6 * s, 'y', 5);
   } else {
     // Welded plates over the chest, each from another wreck, and a crooked exhaust.
@@ -1682,7 +1712,9 @@ export function fortressMech(k: Kit, H: number, n: 3 | 4 | 5, gait: number, b: n
   return { top: top * 1.02, debris: paint, light: b === 2 ? LX.ember.clone() : L.window.clone(), lightPower: 60 };
 }
 
+
 /**
+ * (Drawn only for replays of runs before rules 22: since then a felled mech is a fallen walker, walkers.ts.)
  * A felled mech of a design, lying face down along the road across `lanes` (2 or 3), long dead: its head up the road,
  * its legs splayed toward you, its back torn open on a reactor that still burns, lying on the road itself (no platform
  * of rubble: Ed, 2026-12-12). All of it inside its lanes. `box` is the titans'.
