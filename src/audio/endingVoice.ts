@@ -26,23 +26,36 @@ export const ENDING_VOICE: VoiceSettings = { ...DEFAULT_VOICE, pitch: 0, level: 
 export class EndingVoice {
   /** where the file is fetched from (checks point it at a missing file to try the fallback) */
   url = ENDING_VOICE_URL;
-  private readonly line: Whisper;
+  private line: Whisper | null = null;
   private buffer: AudioBuffer | null = null;
   private state: 'idle' | 'loading' | 'ready' | 'playing' | 'heard' | 'failed' = 'idle';
   private muted = false;
 
   constructor(
     private ctx: BaseAudioContext,
-    destination: AudioNode,
-  ) {
-    this.line = new Whisper(ctx, destination);
-    this.line.setVoice(ENDING_VOICE);
+    private destination: AudioNode,
+  ) {}
+
+  // Build the filters, delay lines and noise buffers when the ending starts, well before the cue.
+  private prepareLine(): Whisper {
+    if (!this.line) {
+      const line = new Whisper(this.ctx, this.destination);
+      line.setVoice(ENDING_VOICE);
+      this.line = line;
+    }
+    return this.line;
   }
 
   /** Fetch and decode the file (once; again after a failure). Quiet: nothing is heard. */
   load(): void {
     if (this.state === 'loading' || this.buffer) {
       if (this.buffer && this.state !== 'playing') this.state = 'ready';
+      return;
+    }
+    try {
+      this.prepareLine();
+    } catch {
+      this.state = 'failed';
       return;
     }
     this.state = 'loading';
@@ -65,7 +78,7 @@ export class EndingVoice {
   speak(): boolean {
     if (!this.buffer || this.muted) return false;
     this.state = 'playing';
-    this.line.playNow('ending', this.buffer, () => {
+    this.prepareLine().playNow('ending', this.buffer, () => {
       if (this.state === 'playing') this.state = 'heard';
     });
     return true;
@@ -75,14 +88,14 @@ export class EndingVoice {
   setMuted(muted: boolean): void {
     this.muted = muted;
     if (muted) {
-      this.line.hush();
+      this.line?.hush();
       if (this.state === 'playing') this.state = this.buffer ? 'ready' : 'idle';
     }
   }
 
   /** Stop and forget the line's progress (a new ending starts it again). */
   reset(): void {
-    this.line.hush();
+    this.line?.hush();
     if (this.state === 'playing' || this.state === 'heard') this.state = 'ready';
   }
 
@@ -100,7 +113,7 @@ export class EndingVoice {
 
   /** The voice's output, for meters. */
   get out(): AudioNode {
-    return this.line.voiceOut;
+    return this.prepareLine().voiceOut;
   }
 
   private meter: AnalyserNode | null = null;

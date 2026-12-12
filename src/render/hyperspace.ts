@@ -1427,7 +1427,6 @@ class Ribbon {
   private readonly cPos: THREE.BufferAttribute;
   private readonly cAlpha: THREE.BufferAttribute;
   private readonly pos: THREE.BufferAttribute;
-  private readonly sigma: THREE.BufferAttribute;
   private readonly lanes: THREE.BufferAttribute;
   private readonly alpha: THREE.BufferAttribute;
   private readonly width: THREE.BufferAttribute;
@@ -1445,7 +1444,7 @@ class Ribbon {
     const k = Ribbon.ACROSS;
     const geo = new THREE.BufferGeometry();
     this.pos = new THREE.BufferAttribute(new Float32Array(n * k * 3), 3);
-    this.sigma = new THREE.BufferAttribute(new Float32Array(n * k), 1);
+    const sigma = new Float32Array(n * k);
     this.lanes = new THREE.BufferAttribute(new Float32Array(n * k), 1);
     this.alpha = new THREE.BufferAttribute(new Float32Array(n * k), 1);
     this.width = new THREE.BufferAttribute(new Float32Array(n * k), 1);
@@ -1454,7 +1453,11 @@ class Ribbon {
     const ah = new Float32Array(n * k);
     const idx: number[] = [];
     for (let i = 0; i < n; i++) {
-      for (let j = 0; j < k; j++) ah[i * k + j] = aheads[i];
+      for (let j = 0; j < k; j++) {
+        ah[i * k + j] = aheads[i];
+        // Margins scale with the road width, so this fraction never changes.
+        sigma[i * k + j] = -MARGIN + (1 + 2 * MARGIN) * (j / (k - 1));
+      }
       if (i > 0) {
         for (let j = 0; j < k - 1; j++) {
           const a = (i - 1) * k + j;
@@ -1463,10 +1466,10 @@ class Ribbon {
         }
       }
     }
-    for (const a of [this.pos, this.sigma, this.lanes, this.alpha, this.width, this.edge, this.shift]) a.setUsage(THREE.DynamicDrawUsage);
+    for (const a of [this.pos, this.lanes, this.alpha, this.width, this.edge, this.shift]) a.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('position', this.pos);
     geo.setAttribute('aAhead', new THREE.BufferAttribute(ah, 1));
-    geo.setAttribute('aSigma', this.sigma);
+    geo.setAttribute('aSigma', new THREE.BufferAttribute(sigma, 1));
     geo.setAttribute('aLanes', this.lanes);
     geo.setAttribute('aAlpha', this.alpha);
     geo.setAttribute('aWidth', this.width);
@@ -1531,7 +1534,6 @@ class Ribbon {
       const f = j / (k - 1);
       const v = i * k + j;
       this.pos.setXYZ(v, xL - margin + (w + 2 * margin) * f, y, z);
-      this.sigma.setX(v, (-margin + (w + 2 * margin) * f) / w);
       this.lanes.setX(v, lanes);
       this.edge.setX(v, edge);
       this.shift.setX(v, slide);
@@ -1556,7 +1558,7 @@ class Ribbon {
     this.curtain.visible = any && curtains;
     if (!any) return;
     if (this.curtain.visible) this.cPos.needsUpdate = this.cAlpha.needsUpdate = true;
-    this.pos.needsUpdate = this.sigma.needsUpdate = this.lanes.needsUpdate = this.alpha.needsUpdate = this.width.needsUpdate = this.edge.needsUpdate = this.shift.needsUpdate = true;
+    this.pos.needsUpdate = this.lanes.needsUpdate = this.alpha.needsUpdate = this.width.needsUpdate = this.edge.needsUpdate = this.shift.needsUpdate = true;
   }
 }
 
@@ -1634,6 +1636,7 @@ export class Hyperspace {
   fade = 0;
 
   private readonly tex: THREE.DataTexture;
+  private fullUploadPending = true;
   private readonly texData = new Uint8Array(COLS * ROWS * 4);
   private readonly outerMat: THREE.ShaderMaterial;
   /** the light curtains below the ribbon's edges (CURTAIN_FRAG) */
@@ -1742,6 +1745,7 @@ export class Hyperspace {
     this.tex.minFilter = THREE.LinearFilter;
     this.tex.wrapT = THREE.RepeatWrapping;
     this.tex.generateMipmaps = false;
+    this.tex.onUpdate = () => { this.fullUploadPending = false; };
     for (let i = 0; i < ALONG; i++) this.aheads[i] = AHEAD_MIN + (AHEAD_MAX - AHEAD_MIN) * Math.pow(i / (ALONG - 1), 1.7);
     const c = () => ({ value: new THREE.Color() });
     this.mat = new THREE.ShaderMaterial({
@@ -1867,7 +1871,12 @@ export class Hyperspace {
     vgeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, -0.5, 0, 1, -0.5, 0, 1, 0.5, 0, 0, 0.5, 0]), 3));
     vgeo.setIndex([0, 1, 2, 0, 2, 3]);
     vgeo.setAttribute('aP', new THREE.InstancedBufferAttribute(Float32Array.from(primes), 1));
-    vgeo.setAttribute('aDir', new THREE.InstancedBufferAttribute(Float32Array.from(primes.flatMap((p) => [Math.cos(p), Math.sin(p)])), 2));
+    const directions = new Float32Array(primes.length * 2);
+    for (let i = 0; i < primes.length; i++) {
+      directions[2 * i] = Math.cos(primes[i]);
+      directions[2 * i + 1] = Math.sin(primes[i]);
+    }
+    vgeo.setAttribute('aDir', new THREE.InstancedBufferAttribute(directions, 2));
     vgeo.instanceCount = primes.length;
     this.vortexMat = new THREE.ShaderMaterial({
       vertexShader: PTS_VERT,
@@ -2117,12 +2126,17 @@ export class Hyperspace {
     const splits = p.aux.filter((a) => a.kind === 'split' && a.d < dist + AHEAD_MAX && a.d > dist - 400).slice(0, this.branches.length);
     this.branches.forEach((b, j) => {
       const a = splits[j];
+      // A returning branch rewrites every row, including the hidden span before its split.
+      if (!a) {
+        b.done(false);
+        return;
+      }
       let any = false;
       for (let i = 0; i < ALONG; i++) {
         const ah = this.aheads[i];
         const d = dist + ah;
-        const at = a && d >= a.d ? p.auxAt(a, d) : null;
-        if (!a || !at) {
+        const at = d >= a.d ? p.auxAt(a, d) : null;
+        if (!at) {
           b.set(i, 0, 0, -50, -ah, 1, 0);
           continue;
         }
@@ -2395,7 +2409,14 @@ export class Hyperspace {
       this.writeRow(this.rowTo++);
       changed = true;
     }
-    if (changed) this.tex.needsUpdate = true;
+    if (!changed) return;
+    // Three accepts one RGBA row per range. While the strip is hidden the renderer
+    // won't consume them, so prefer one full upload to hundreds of deferred calls.
+    if (this.tex.updateRanges.length > ROW_BUDGET * 2) {
+      this.tex.clearUpdateRanges();
+      this.fullUploadPending = true;
+    }
+    this.tex.needsUpdate = true;
   }
 
   /**
@@ -2424,6 +2445,7 @@ export class Hyperspace {
   private writeRow(k: number): void {
     zetaRowComplex(T0 + k * DT, SIGMA_LO, SIGMA_HI, this.reRow, this.imRow);
     const base = (((k - this.rowBase) % ROWS) + ROWS) % ROWS * COLS * 4;
+    if (!this.fullUploadPending) this.tex.addUpdateRange(base, COLS * 4);
     for (let j = 0; j < COLS; j++) {
       const re = this.reRow[j], im = this.imRow[j];
       const s = 1 / (1 + Math.hypot(re, im));

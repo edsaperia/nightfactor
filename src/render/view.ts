@@ -52,7 +52,7 @@ import { bascule } from '../sim/crossings';
 import { bridgeLift, drawbridgeAt, humpY } from './drawbridge';
 import { SkyDome } from './sky';
 import { HEADLIGHT_WHITE, Headlights } from './headlights';
-import { eraAhead, eraOf, ERAS, isEnergy, nextEra, type Era } from './bikeLadder';
+import { eraAhead, eraOf, isEnergy, nextEra, type Era } from './bikeLadder';
 import { figureGlitter, figureTilt } from './lightFigure';
 import { joinDrift } from './world';
 import { PathTrail, type TrailPoint } from './convoy';
@@ -806,14 +806,16 @@ export function pipelineKey(o: THREE.Object3D, programOf: (m: THREE.Material) =>
   return `${kind}/${mats}/${shape}/${o.receiveShadow ? 1 : 0}`;
 }
 
-/** Bikes made and thrown away at the start, so the shaders of their kinds are compiled before play (View.warmUp). */
-const WARM_BIKES: [number, Era][] = [
-  ...[2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53].map((p): [number, Era] => [p, 'today']),
-  // the new eras (exo, hover, phase, light, starship): their energy and glass are shaders of their own; in
-  // each era a scooter, a cruiser, a superbike and a titan (the families add a box, a backrest, a canopy, pods)
-  ...ERAS.slice(1).flatMap(({ era }) => [3, 17, 29, 1009].map((p): [number, Era] => [p, era])),
-  // hyperspace's figures of light (lightFigure.ts): the bikes' own kinds of material, warmed all the same
-  [3, 'figure'],
+/**
+ * Throwaway bikes for shader warm-up. These 17 samples cover the pipelineKeys of the original
+ * 37 bodies plus heads 1–100 after shareUnder and compile. Pin the heads as well as the bodies:
+ * the generator otherwise chooses helmets and face gear at random. Recheck for new materials.
+ */
+const WARM_BIKES: [number, Era, number][] = [
+  [2, 'today', 1], [3, 'today', 2], [5, 'today', 3], [11, 'today', 4], [13, 'today', 5],
+  [17, 'today', 6], [19, 'today', 7], [29, 'exo', 8], [1009, 'exo', 9], [29, 'hover', 10],
+  [3, 'phase', 11], [29, 'phase', 12], [3, 'light', 13], [3, 'figure', 14], [7, 'today', 15],
+  [3, 'today', 52], [3, 'today', 97],
 ];
 
 /** Where a bike is kept in the pools: its prime (its size) and its era. */
@@ -1387,9 +1389,9 @@ export class View {
       },
       // Bikes come in many kinds (helmets, face gear, frames), each kind its own set of shaders. Each with a
       // blank jacket: a jacket of a number would go in the jackets' cache, which play would then find.
-      ...WARM_BIKES.map(([prime, era]) => () => {
+      ...WARM_BIKES.map(([prime, era, head]) => () => {
         const base = livePrime(prime).baseColor;
-        const bike = generateBike(prime, { tier: primeTier(prime), era, neonColor: base.getHex(), paint: base.getHex() });
+        const bike = generateBike(prime, { tier: primeTier(prime), era, headSeed: head, neonColor: base.getHex(), paint: base.getHex() });
         bike.setJacket(' ', base);
         stage.add(bike.group);
       }),
@@ -1419,15 +1421,16 @@ export class View {
       if (draw) this.drawOnce(stage, false);
       return Promise.resolve();
     }
-    // Behind the loading screen: a few steps a frame, so its curve keeps drawing, then the compiling, which
-    // a browser with parallel shader compiling does without holding the page.
+    // Yield between CPU batches so the loader can paint. A busy GPU can hold animation frames
+    // for seconds, but building the next bike needs no completed draw. The GPU batches below
+    // still wait for frames to bound the number of new pipelines per frame on mobile.
     // (each part timed for the load profile, src/loadProfile.ts)
     loadBegin('samples');
     const finished = new Promise<void>((resolve) => {
       const run = () => {
         const t0 = performance.now();
         while (steps.length && performance.now() - t0 < 12) aside(steps.shift()!);
-        if (steps.length) requestAnimationFrame(run);
+        if (steps.length) setTimeout(run, 0);
         else {
           loadEnd('samples');
           loadBegin('compile');
@@ -1459,7 +1462,7 @@ export class View {
           );
         }
       };
-      requestAnimationFrame(run);
+      setTimeout(run, 0);
     });
     return finished.then(() => {
       this.warmState = 'done';
@@ -1510,32 +1513,40 @@ export class View {
     loadCount('draws', copies.length);
     const scene = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(16, 16) });
     const mirror = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType });
-    // One batch of copies drawn, with the scene as it is (its lights decide which shaders), tiny, so it costs little.
-    // (the scene's lights seen by them too: which lights there are is part of which shader each material needs)
-    const lights: THREE.Light[] = [];
-    this.scene.traverse((o) => void ((o as THREE.Light).isLight && lights.push(o as THREE.Light)));
+    // A layer mask filters draws, but Three still walks and updates the whole city twice per batch
+    // (often just one copy). Give the samples their own small scene with the same fog and light types
+    // so they exercise the same programs without touching the live lights.
+    const samples = aside(() => {
+      const world = new THREE.Scene();
+      world.fog = this.scene.fog;
+      world.environment = this.scene.environment;
+      this.scene.traverseVisible((o) => {
+        if (!(o as THREE.Light).isLight) return;
+        const light = o.clone(false);
+        light.layers.mask = (1 << WARM_SEEN) | (1 << WARM_REFLECTED);
+        world.add(light);
+      });
+      return world;
+    });
     const drawBatch = (batch: THREE.Object3D[]) => {
       const t0 = perfStart();
       aside(() => {
-        const group = new THREE.Group();
-        group.add(...batch);
+        samples.add(...batch);
         const was = this.renderer.getRenderTarget();
         const autoClear = this.renderer.autoClear;
-        const masks = [this.camera.layers.mask, this.mirrorCam.layers.mask, ...lights.map((l) => l.layers.mask)];
-        this.scene.add(group);
+        const cameraMask = this.camera.layers.mask;
+        const mirrorMask = this.mirrorCam.layers.mask;
         try {
-          for (const l of lights) l.layers.mask |= (1 << WARM_SEEN) | (1 << WARM_REFLECTED);
           this.camera.layers.set(WARM_SEEN);
           this.mirrorCam.layers.set(WARM_REFLECTED);
           this.renderer.setRenderTarget(scene);
-          this.renderer.render(this.scene, this.camera);
+          this.renderer.render(samples, this.camera);
           this.renderer.setRenderTarget(mirror);
-          this.renderer.render(this.scene, this.mirrorCam);
+          this.renderer.render(samples, this.mirrorCam);
         } finally {
-          this.scene.remove(group);
-          this.camera.layers.mask = masks[0];
-          this.mirrorCam.layers.mask = masks[1];
-          lights.forEach((l, i) => (l.layers.mask = masks[i + 2]));
+          samples.remove(...batch);
+          this.camera.layers.mask = cameraMask;
+          this.mirrorCam.layers.mask = mirrorMask;
           this.renderer.setRenderTarget(was);
           this.renderer.autoClear = autoClear;
         }
