@@ -54,7 +54,7 @@ import { SkyDome } from './sky';
 import { HEADLIGHT_WHITE, Headlights } from './headlights';
 import { eraAhead, eraOf, isEnergy, nextEra, type Era } from './bikeLadder';
 import { figureGlitter, figureTilt } from './lightFigure';
-import { joinDrift } from './world';
+import { joinDrift, yPart } from './world';
 import { PathTrail, type TrailPoint } from './convoy';
 import { MAX_TIMES, TIMES_HEIGHT, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
 import { CameraDirector, cinematic } from './director';
@@ -854,6 +854,17 @@ const BURN_SPARK = new THREE.Color();
 const WHITE_HOT = new THREE.Color(1.6, 1.6, 1.6);
 const BURN_DRIP = new THREE.Color(1.8, 0.55, 0.08);
 
+/** how fast laneShift eases out, per second (a moved corridor is all but settled in three seconds) */
+const LANE_SHIFT_RATE = 1.5;
+/** the furthest past a split the floor takes to come round under the half the bikes took (metres) */
+const SPLIT_ROUND_MOST = 2000;
+
+/** The lane edges the strip's floor and its colour lie across with arches: the corridor's (which the rules move round the road) and as many lanes either side as archMaxLanes needs. */
+function stripField(state: SimState, t: Tuning): [number, number] {
+  const extra = Math.max(0, Math.ceil((t.archMaxLanes - (state.corridorRight - state.corridorLeft + 1)) / 2));
+  return [state.corridorLeft - extra - 0.5, state.corridorRight + extra + 0.5];
+}
+
 export class View {
   readonly renderer: THREE.WebGLRenderer;
   /** the graphics memory held, estimated (src/render/gpuMemory.ts; the crash report) */
@@ -1008,6 +1019,12 @@ export class View {
   /** the live colours the bikes were last painted in (see liveColorVersion) */
   private painted = -1;
   private roadCentre = 0;
+  /**
+   * Lanes everything drawn by lane still stands off its place in the corridor, after the rules moved the corridor to lie
+   * round the road (sim.ts rebaseCorridor, a split taken in hyperspace with arches): nothing jumps when the corridor
+   * moves, and this eases to nothing (LANE_SHIFT_RATE), sliding the floor and the unseen city across under the road.
+   */
+  private laneShift = 0;
   /** the front bike of each lane lights the road ahead of itself (headlights.ts) */
   private headlights = new Headlights();
   private lampColor = new THREE.Color();
@@ -1187,6 +1204,8 @@ export class View {
     this.runups = new RunUps(this.t.laneWidth);
     this.rings = new RingRows(this.t.laneWidth);
     this.rowLanes.useSkirts(this.hyperspace.skirtUniforms());
+    // (?lanesolid=1: the lane dots as thick solid lines, for checking)
+    if (typeof location !== "undefined" && /[?&]lanesolid=1/.test(location.search)) this.rowLanes.solid = true;
     this.rings.useSkirts(this.hyperspace.skirtUniforms());
     this.rings.gateColor = this.hyperspace.gateColor();
     this.bursts = new Bursts(this.glowTex);
@@ -1289,6 +1308,7 @@ export class View {
     this.wrecks.clear();
     this.world.laneOrigin = state.corridorLeft;
     this.roadCentre = (state.corridorLeft + state.corridorRight) / 2;
+    this.laneShift = 0;
     this.crashTime = -1;
     this.leapPending = false;
     this.entryLeap = false;
@@ -1769,7 +1789,73 @@ export class View {
    * eased with how far into the void the camera is. Every lanes-to-metres conversion in the drawing goes through it.
    */
   private lane = 0;
-  private laneToX = (lane: number): number => (lane - this.roadCentre) * this.lane;
+  private laneToX = (lane: number): number => (lane - this.roadCentre + this.laneShift) * this.lane;
+  /** the state being drawn this frame's obstacles, for exitRowAt */
+  private rowsNow: readonly Obstacle[] = [];
+  /** Where the city's first row after a strip's end at `to` stands (the exit row, where the strip's lane dots stop), or null while none is placed. */
+  private exitRowAt = (to: number): number | null => {
+    // (remembered once seen: the row is smashed or left behind, and the next one on is not the exit row)
+    const known = this.exitRows.get(to);
+    if (known !== undefined) return known;
+    let d = Infinity;
+    for (const o of this.rowsNow) if (o.kind !== 'pole' && o.d >= to && o.d < d) d = o.d;
+    if (d === Infinity) return null;
+    if (this.exitRows.size > 8) this.exitRows.clear();
+    this.exitRows.set(to, d);
+    return d;
+  };
+  private readonly exitRows = new Map<number, number>();
+  /**
+   * With arches, how far the strip's backdrop has gone over from the mountains phase (the slow end: the zeta range as
+   * the horizon) to the starfield phase (the fast end: the vortex, the Dirichlet spirals; Ed's names, 2026-12-12, in
+   * GLOSSARY): none at hyperspace's entry speed, all of it at its last (Ed, 2026-12-12: "start with the horizon
+   * and no dirichlet backdrop and fade from one to the other as the speed increases").
+   */
+  private backdropMix(speed: number): number {
+    const u = Math.max(0, Math.min(1, (speed - this.t.hyperspaceSpeedEntry) / Math.max(1, this.t.hyperspaceSpeedFinal - this.t.hyperspaceSpeedEntry)));
+    return u * u * (3 - 2 * u);
+  }
+  /** the bikes' distance along as drawn this frame (splitBend) */
+  private bendDist = 0;
+  /**
+   * With arches, how far sideways the whole strip is swung d metres along, floor and all, for a split's two halves to
+   * curve apart equally (Ed, 2026-12-11: "each half curves apart equally"; by the strip's own side-to-side turn, "an
+   * effect that made the ribbon look like it curved left and right"): half the parting, the other way from the half not
+   * taken, which is drawn its whole parting off the floor and so is left with half; measured from where the bikes are,
+   * so the strip bends ahead of them and is straight under them.
+   */
+  private splitBend = (d: number): number =>
+    // (a true Y: your half keeps its new heading, and the view turns with it, so measured from the bikes and from the
+    // way the road heads under them: once they are through the turn the strip is straight ahead again)
+    this.t.hyperspaceArches
+      ? -0.5 * (this.world.splitApart(d) - this.world.splitApart(this.bendDist) - this.world.splitSlope(this.bendDist) * (d - this.bendDist))
+      : 0;
+  /**
+   * How far the floor has gone over to the bikes' half of a split (0 while the split is still ahead: the floor runs
+   * straight on between the two halves, which part over it the same whichever the bikes are lined up for; 1 once it
+   * is taken and the floor has swung round under their half, eased: SPLIT_COMMIT_RATE).
+   */
+  private splitCommit = 1;
+  /** the split still ahead (its d, and which way its other half goes, -1 or 1), and the last one taken (and where the floor has come round by) */
+  private splitAhead: { d: number; sign: number } | null = null;
+  private splitTaken: { d: number; sign: number; until: number } | null = null;
+  /**
+   * The floor alone, d metres along: how far it stands off the strip's swing (splitBend), which follows the bikes' half.
+   * Ahead of a split the floor runs straight on between the two halves; once one is taken it comes round under that half
+   * gradually, as the bikes ride on, and is there as they cross the next arch (Ed, 2026-12-12: "make it happen gradually,
+   * finishing when the next arch is crossed"; it took about a second).
+   */
+  private floorBend = (d: number): number => {
+    if (!this.t.hyperspaceArches) return 0;
+    let x = this.splitAhead && this.world.splitD === this.splitAhead.d ? 0.5 * this.world.splitApart(d) : 0;
+    const k = this.splitTaken;
+    // (about the bikes: the floor is always under them, and it is its heading that comes round, so until it has, the
+    // bikes ride across it at a slant)
+    if (k && this.splitCommit < 1) x += (1 - this.splitCommit) * 0.5 * k.sign * (yPart(Math.max(0, d - k.d)) - yPart(Math.max(0, this.bendDist - k.d)));
+    return x;
+  };
+  /** where a lane of the corridor itself lies (the strip's floor, the city's frame): laneToX less the shift still easing out */
+  private corridorToX = (lane: number): number => (lane - this.roadCentre) * this.lane;
 
   private cuts: BurnCut[] = [];
 
@@ -3472,6 +3558,42 @@ export class View {
     this.bloom.threshold = look.bloomThreshold;
     this.renderer.toneMappingExposure = look.exposure;
 
+    // the rules moved the corridor (a split taken in hyperspace with arches): taken up at once, the lanes held where they
+    // were drawn and eased across after
+    const corridorMid = (state.corridorLeft + state.corridorRight) / 2;
+    if (corridorMid !== this.roadCentre) {
+      this.laneShift += corridorMid - this.roadCentre;
+      this.roadCentre = corridorMid;
+      this.world.laneOrigin = state.corridorLeft;
+    }
+    if (this.laneShift !== 0) {
+      this.laneShift *= Math.exp(-Math.max(0, dt) * LANE_SHIFT_RATE);
+      if (Math.abs(this.laneShift) < 1e-3) this.laneShift = 0;
+    }
+    this.world.quickSplits = this.t.hyperspaceArches ? state.hyperspace : null;
+    this.bendDist = dist;
+    // the split ahead, and the one last taken: how far the floor has come round under its half
+    if (this.t.hyperspaceArches) {
+      const f = state.fork;
+      if (f) {
+        // (which way its other half goes, once it is the split in view: World.splitD)
+        const sign = this.world.splitD === f.d ? Math.sign(this.world.splitApart(f.d + 400)) : 0;
+        this.splitAhead = { d: f.d, sign: sign || (this.splitAhead?.d === f.d ? this.splitAhead.sign : 0) };
+      } else if (this.splitAhead) {
+        // (taken as the bikes reached it; one called off, the strip ending first, leaves nothing)
+        if (dist >= this.splitAhead.d - 2 && this.splitAhead.sign) this.splitTaken = { ...this.splitAhead, until: 0 };
+        this.splitAhead = null;
+      }
+      const k = this.splitTaken;
+      if (k) {
+        // (round by the next arch: the split ahead's, or where the rules will stand the next; never more than SPLIT_ROUND_MOST on)
+        k.until = Math.min(k.d + SPLIT_ROUND_MOST, Math.max(k.d + 200, (f ? f.d : state.nextForkD) - this.t.archBefore));
+        const u = Math.max(0, Math.min(1, (dist - k.d) / (k.until - k.d)));
+        this.splitCommit = u * u * (3 - 2 * u);
+        if (u >= 1) this.splitTaken = null;
+      } else this.splitCommit = 1;
+    }
+    this.rowsNow = state.obstacles;
     const roads = roadView(state);
     this.sideRoads = roads.aux;
     let drops = (this.drops = this.dropPlanner.update(state, this.t, look.drops, dt));
@@ -3542,7 +3664,9 @@ export class View {
     // (the horizon: the void at the bikes with the lead-in, which starts the moment a strip's start or end is placed)
     const strip = this.hyperspace.horizon;
     pt = perfSlow(pt, 'hyperspace update');
-    this.zeta.update(dist, look.zetaRange * (1 - strip));
+    // (with arches the range stays as the strip's horizon, the mountains phase, and gives way to the vortex, the
+    // starfield phase, as the bikes' speed climbs from hyperspace's entry speed to its last: backdropMix; Ed, 2026-12-12)
+    this.zeta.update(dist, look.zetaRange * (1 - strip * (this.t.hyperspaceArches ? this.backdropMix(state.speed) : 1)));
     pt = perfSlow(pt, 'zeta update');
     this.sky.update(dt, look.sky * (1 - strip), this.camera, this.renderer.domElement.height);
     this.lightFlash(this.sky.flash);
@@ -3581,7 +3705,10 @@ export class View {
       (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.renderer.domElement.height),
       this.laneToX, this.lift, (x, ahead) => this.hyperspace.skirtAt(x, ahead),
     );
-    this.rowLanes.update(this.t.hyperspacePuzzle, state.road, state.hyperspace, state.ramps, state.factors.map((_, i) => state.leadX + state.facing * i), dist, state.speed, dt, this.lane, this.laneToX, this.lift);
+    // (with arches, your road as you are lined up for it, past a fork not yet taken, as the strip draws it)
+    this.rowLanes.update(this.t.hyperspacePuzzle, this.t.hyperspaceArches ? roads.road : state.road, state.hyperspace, state.ramps, state.factors.map((_, i) => state.leadX + state.facing * i), dist, state.speed, dt, this.lane, this.laneToX, this.lift, this.t.hyperspaceArches, undefined, this.t.hyperspaceArches ? this.exitRowAt : undefined);
+    // the lane dots on the side ribbons as the strip drew them this frame (the branch not taken, the roads merging in)
+    if (this.t.hyperspaceArches) this.rowLanes.addSides(this.t.hyperspacePuzzle, this.hyperspace.sides, dist);
     this.wrecks.update(dist, dt, this.bursts, !state.alive || this.wipeShot, this.lift);
     // Sparks, debris and flashes rest on the surface as drawn: the road's levels and ramps, a broken deck, the
     // drawbridge's leaves (none over its channel), a jump ramp's face and the barriers (Ed, 2026-12-07: sparks clipped into the floor).
@@ -3836,7 +3963,7 @@ export class View {
       let fallPitch = 0;
       let above = 0;
       if (drops.size) {
-        const lane = slot.x / this.lane + this.roadCentre;
+        const lane = slot.x / this.lane + this.roadCentre - this.laneShift;
         const jag = (f: number) => laneJag(lane, f);
         const h = rideElevation(roads.road, dist, roads.aux, drops, jag);
         above = Math.max(0, h - roadElevation(roads.road, dist, roads.aux, drops));
@@ -4161,7 +4288,7 @@ export class View {
       open: this.crossings.length ? cityOpen(dist, this.crossings) : 0,
       drawbridge: this.crossings.length && drawbridgeAt(dist, this.crossings, 160) ? 1 : 0,
       drawbridgeLift: this.crossings.length ? bridgeLift(dist, this.crossings) : 0,
-      goreX: fork ? (fork.boundary + 0.5 - this.roadCentre) * this.lane : null,
+      goreX: fork ? this.laneToX(fork.boundary + 0.5) : null,
     }, dt);
     const amount = THREE.MathUtils.clamp(cinematic.amount, 0, 1);
     this.sideW = 0;
@@ -4283,6 +4410,14 @@ export class View {
       poleLanes: state.obstacles.filter((o) => o.kind === 'pole'),
       road: roads.road,
       aux: roads.aux,
+      // (with arches, one field of the strip across the whole corridor, as wide as the most lanes a merge makes: Ed, 2026-12-11)
+      field: this.t.hyperspaceArches ? stripField(state, this.t) : null,
+      floor: this.t.hyperspaceArches,
+      floorToX: this.corridorToX,
+      holdWipe: Math.abs(this.laneShift) > 0.05,
+      vortexShare: this.t.hyperspaceArches ? this.backdropMix(state.speed) : 1,
+      bendAt: this.t.hyperspaceArches ? this.splitBend : undefined,
+      floorBendAt: this.t.hyperspaceArches ? this.floorBend : undefined,
       laneToX: this.laneToX,
       lift: this.lift,
       auxAt: (a, d) => {
@@ -4356,7 +4491,9 @@ export class View {
     if (!twistOn.value) {
       this.camRoll = 0;
       strip.far.rotation.z = 0;
-      strip.pinVortex(this.camera, 0, this.renderer.domElement.width, this.renderer.domElement.height, this.roadAim(false));
+      const aim0 = this.roadAim(false);
+      strip.pinVortex(this.camera, 0, this.renderer.domElement.width, this.renderer.domElement.height, aim0);
+      this.zeta.pin(this.camera, this.t.hyperspaceArches ? aim0 : null, strip.here);
       return false;
     }
     const cam = this.camera;
@@ -4384,7 +4521,9 @@ export class View {
     }
     // The void wheels round instead: the vortex and the stars turned against the roll.
     strip.far.rotation.z = -this.camRoll;
-    strip.pinVortex(this.camera, this.camRoll, this.renderer.domElement.width, this.renderer.domElement.height, this.roadAim(true));
+    const aim1 = this.roadAim(true);
+    strip.pinVortex(this.camera, this.camRoll, this.renderer.domElement.width, this.renderer.domElement.height, aim1);
+    this.zeta.pin(this.camera, this.t.hyperspaceArches ? aim1 : null, strip.here);
     return true;
   }
 
@@ -4402,7 +4541,8 @@ export class View {
       const f = Math.max(0, Math.min(TWIST_SAMPLES - 1.001, (D - TWIST_FROM) / TWIST_STEP));
       const i = Math.floor(f);
       const a = twistTable.value[i], b = twistTable.value[i + 1];
-      v.set(a.z + (b.z - a.z) * (f - i), a.w + (b.w - a.w) * (f - i), -D);
+      // (on where the floor goes, which runs straight on while a split is ahead: not swung to whichever half the bikes are lined up for)
+      v.set(a.z + (b.z - a.z) * (f - i) + this.floorBend(this.bendDist + D), a.w + (b.w - a.w) * (f - i), -D);
     } else v.set(this.hyperspace.axisAt(D), 0, -D);
     v.applyMatrix4(cam.matrixWorldInverse);
     const k = Math.max(0, -v.z - BEND_START);

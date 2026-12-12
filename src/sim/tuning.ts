@@ -555,6 +555,98 @@ export const tuning = {
   hyperspaceEnter: 1e10,
   hyperspaceLeave: 5e9,
   /**
+   * Hyperspace's own speed (Ed, 2026-12-11: "rebase the speed, so the start of hyperspace is actually quite slow ... and
+   * then it gets faster as you get towards the end"): from hyperspaceEnter to MAX_SCORE the speed runs from
+   * `hyperspaceSpeedEntry` to `hyperspaceSpeedFinal` by progress on the log scale, the same share per doubling
+   * (`hyperspaceSpeedShape` 0) or straight in log n (1); a strip the number has fallen back below its start rides at the
+   * entry speed. A change of more than HYPERSPACE_EASE_OVER m/s (entering, dropping out) eases over
+   * `hyperspaceSpeedEase` seconds. Off: as before (the game switches it on while it is tried).
+   */
+  hyperspaceSpeed: false,
+  hyperspaceSpeedEntry: 120,
+  hyperspaceSpeedFinal: 270,
+  hyperspaceSpeedShape: 0,
+  hyperspaceSpeedEase: 3,
+  /** the puzzle field's poles (the rows' own, the zeros', the one at a narrow formation); off while the speed is tuned (Ed, 2026-12-11) */
+  puzzlePolesOn: true,
+  /**
+   * Hyperspace as forks and arches (Ed, 2026-12-11: "We have the normal ribbon as before. It splits and joins like the city
+   * road"; "there are arches across several lanes. If you have bikers at the end of each arch, it lights up, and you get
+   * the bonus when you go through it"; "Arches line up with splits to stop you from being too wide, so you have to be
+   * exact"): the road forks and merges in the strip as in the city (no level changes), up to archMaxLanes lanes; at each
+   * fork an arch (a shape row, Ramp.arch) stands over the wider branch's mouth, paying +1 to every bike that fills it
+   * exactly; no other ring rows, and the strip's poles scattered as before the puzzle field, never in an arch's lanes
+   * for archClearSeconds of riding after it. Off: hyperspace as it was.
+   * The strip is one flat floor, every road on it only its lane dots (hyperspace.ts). Its entry is calm (the quiet start:
+   * no split or pole, the road growing a lane at a time at its edges to archMaxLanes) and so is its exit (the last
+   * archExitCalmSeconds: no split, merge, arch or pole, the lanes the road has outside the city's corridor closing a
+   * lane at a time from its edges, closeForExit). Between them it is splits and merges taking turns: a merge comes
+   * archMergeMin to archMergeMax metres after each split, from either side, and the corridor (the city's width, as ever)
+   * is moved to lie round the road each time a split is taken (sim.ts rebaseCorridor), so the city is built round
+   * wherever the road leaves the strip.
+   */
+  hyperspaceArches: false,
+  /** the most lanes a merge makes in the strip with arches (Ed: "increase the max lane number slightly because the numbers are bigger") */
+  // (9, the city's most, again: Ed, 2026-12-12, "It's almost impossible for players to fill arches that are 7, 8, or 9
+  // wide"; it was 11 from 2026-12-11, when the widest arch was 9 lanes; it is 7 now)
+  archMaxLanes: 9,
+  /** metres before a fork's divide its arch stands, so it is passed before the branch is taken */
+  archBefore: 4,
+  /** seconds of riding after an arch kept clear of poles in its lanes (Ed: "if you fill an archway you shouldn't crash before you have time to change") */
+  archClearSeconds: 1.5,
+  /** and before it, so the way into it is clear to line up */
+  archClearBeforeSeconds: 0.5,
+  /** the scattered poles' density in the strip with arches, as a share of hyperspace's even density */
+  archPoleShare: 0.2,
+  /** seconds of riding before the strip's end kept calm with arches: no poles, and no fork reaching into it (Ed, 2026-12-11: "Make the entry and exit calm") */
+  archExitCalmSeconds: 4,
+  /**
+   * Metres before a strip's start from which, with arches, nothing of the city's stands in the bikes' way (Ed,
+   * 2026-12-12: "City obstacles should [not] appear after going into hyperspace; if they've already been drawn, fade
+   * them out and make them not collide with you"): the ribbon is drawn from this far before the start (hyperspace.ts
+   * THIN_IN), so that is where hyperspace begins to the eye. What is there is a ghost (Obstacle.ghost).
+   */
+  archEntryClear: 320,
+  /**
+   * With arches, how wide the strip's road is after each merge, least and most (Ed, 2026-12-12: "always 7-9 lanes after
+   * a merge, and we don't let 2 or 3 width arches appear"): an arch stands over the wider half of a split, so on a road
+   * of 7 to 9 lanes it is 4 to 7 lanes.
+   */
+  archMergeTo: [7, 9] as [number, number],
+  /**
+   * The strip's poles with arches, a snake (sim.ts snakePoles; Ed, 2026-12-12): poles to each turn of the wave from
+   * side to side and back, least and most ("about 6 or 7 poles approx equally placed on each cycle"; times
+   * archPoleShare over 0.2); turns of the wave a second, least and most (a turn every 8 to 20 s; half as fast
+   * as first set, so half the poles a second: Ed, 2026-12-12, "Halve the pole frequency"); and the metres of
+   * road over which each drifts from one to the other and back (times 2π: about 14 and 23 km).
+   */
+  archSnakePoles: [6, 7] as [number, number],
+  archSnakeHz: [0.05, 0.125] as [number, number],
+  archSnakeDrift: [2300, 3700] as [number, number],
+  /**
+   * Metres from one split in the strip to the next, with arches, each gap drawn afresh between these (Ed, 2026-12-12:
+   * "I want the frequency to vary. The current distance feels quite long but is okay for the very top of the range. You
+   * should only ever see one arch on screen at a time"): the least is further than an arch is first drawn from (640 m,
+   * rings.ts RING_SHOW), so the next arch comes into sight only once the last is behind; the most is what every gap
+   * was about before (1,800 m).
+   */
+  archGapMin: 660,
+  archGapMax: 1800,
+  /**
+   * Metres from a split in the strip to the merge after it, with arches (the city's is connectorMin to connectorMax):
+   * long enough for the branch not taken to be out of sight (250 m, a true Y) and the merging road to sweep in after
+   * (Ed, 2026-12-11); never so long that the road has less than 200 m whole before the next split.
+   */
+  archMergeMin: 450,
+  archMergeMax: 650,
+  /**
+   * The puzzle field's widths in a known order (Ed, 2026-12-11: "we could make them predictable; e.g. 2 then 3 then 4
+   * then 5 then 6? Then you can 'plan'", and "it should only move on when you score, so that you have to change"):
+   * every row is placed at the width now due, and the next width is due only once a row of it is scored. null: the
+   * widths at random, never one of the last two scored, as before.
+   */
+  puzzleCycle: null as readonly number[] | null,
+  /**
    * No city jump ramp before the strip (Ed, 2026-12-10, question 568): from the moment the strip's start is placed,
    * every jump ramp not yet passed that stands before it is taken away, and none is stood there, so the next jump
    * after the number reaches hyperspaceEnter is a ring row in the strip. With this and hyperspaceEnter no higher than

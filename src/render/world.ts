@@ -455,6 +455,21 @@ interface LampPart {
   colors: { head: THREE.Color; halo: THREE.Color; pool: THREE.Color };
 }
 
+/** A split's Y in the strip with arches: each half turns this far off the line they came along (metres sideways a metre on) ... */
+const Y_SLOPE = 0.15;
+/** ... over this many metres from the split, easing in and out, and holds that heading from there on */
+const Y_TURN = 120;
+/** how fast the two halves part x metres past the split (twice one half's turn) */
+function ySlope(x: number): number {
+  const u = Math.max(0, Math.min(1, x / Y_TURN));
+  return 2 * Y_SLOPE * u * u * (3 - 2 * u);
+}
+/** how far apart the two halves are x metres past the split (ySlope added up) */
+export function yPart(x: number): number {
+  const u = Math.max(0, Math.min(1, x / Y_TURN));
+  return 2 * Y_SLOPE * (Y_TURN * (u * u * u - (u * u * u * u) / 2) + Math.max(0, x - Y_TURN));
+}
+
 export class World {
   readonly group = new THREE.Group();
   private roadTex: THREE.Texture;
@@ -1376,6 +1391,13 @@ export class World {
 
   /** Lane number of the leftmost lane of the corridor (set by the view for each run). */
   laneOrigin = 0;
+  /**
+   * The stretches where a split's two halves start curving apart at the split itself (the strip with arches: Ed,
+   * 2026-12-11, "at splits each half starts curving apart immediately"), or null: set by the View.
+   */
+  quickSplits: readonly { from: number; to: number }[] | null = null;
+  /** metres the branch in view runs on beside yours before it bends away: AWAY_START, or 0 in quickSplits */
+  private awayStart = AWAY_START;
 
   /**
    * The branch you did not take bends away and ends behind the towers (curveAway.ts). Before the fork, lining up
@@ -1399,12 +1421,19 @@ export class World {
   } | null = null;
 
   /** Work out, for this frame, how the branches of the fork in view bend away. */
-  private planAway(view: { road: readonly RoadSegment[]; aux: readonly AuxRoad[] }, now: number): void {
+  private planAway(view: { road: readonly RoadSegment[]; aux: readonly AuxRoad[] }, now: number, dist = -Infinity): void {
     const dt = this.lastAwayUpdate < 0 ? 0 : Math.min(0.1, Math.max(0, now - this.lastAwayUpdate));
     this.lastAwayUpdate = now;
     this.roadNow = view.road;
     let split: AuxRoad | undefined;
     for (const a of view.aux) if (a.kind === 'split' && (!split || a.d > split.d)) split = a;
+    // (in quickSplits a split just taken stays the one in view until its other half is out of sight, though the next is
+    // already planned: the splits come close together there, and the half not taken would vanish at once)
+    if (this.quickSplits) {
+      for (const a of view.aux) {
+        if (a.kind === 'split' && a.d <= dist && dist < a.d + AWAY_END - AWAY_START && this.quickSplits.some((x) => a.d >= x.from && a.d < x.to)) split = a;
+      }
+    }
     if (!split) {
       this.awayGlide = null;
       this.leaving = null;
@@ -1417,7 +1446,11 @@ export class World {
     let g = this.awayGlide;
     if (!g || g.d !== split.d) g = this.awayGlide = { d: split.d, w: target };
     g.w = target > g.w ? Math.min(target, g.w + dt / FURNITURE_GLIDE) : Math.max(target, g.w - dt / FURNITURE_GLIDE);
-    const w = THREE.MathUtils.smoothstep(g.w, 0, 1);
+    // (a split in the strip with arches is a fixed Y: neither half's place depends on which the bikes are lined up for,
+    // so nothing glides across when they change; Ed, 2026-12-12, "the upcoming track switches when I go across the
+    // splitting lane")
+    const quick = !!this.quickSplits?.some((x) => split!.d >= x.from && split!.d < x.to);
+    const w = quick ? target : THREE.MathUtils.smoothstep(g.w, 0, 1);
     // How far each branch must go, from its widest (once its own joining road is in): the same whichever draws it.
     const centre = (this.laneCount - 1) / 2 + this.laneOrigin;
     const reachOf = (lanes: { left: number; right: number }, side: -1 | 1) =>
@@ -1428,6 +1461,7 @@ export class World {
     reach[mine] = reachOf(yours, mine === 'left' ? -1 : 1);
     reach[theirs] = reachOf(split.joined ?? split, split.side);
     this.leaving = { d: split.d, mine, share: { left: w, right: 1 - w }, reach, road: view.road };
+    this.awayStart = quick ? 0 : AWAY_START;
   }
 
   /**
@@ -1574,11 +1608,42 @@ export class World {
   /** How far one branch of the fork in view is drawn sideways D metres along, or null where it has gone out of sight. */
   private branchShift(branch: 'left' | 'right', D: number): number | null {
     const L = this.leaving!;
+    const sign = branch === 'left' ? -1 : 1;
+    const share = L.share[branch];
+    // (a split in the strip with arches is a true Y: the two halves turn apart from the split itself and keep going)
+    if (this.awayStart === 0) {
+      const x = D - L.d;
+      if (x <= 0) return 0;
+      if (share > 0.5 && x >= AWAY_END - AWAY_START) return null;
+      return share * yPart(x) * sign;
+    }
     const x = D - L.d;
     if (x <= AWAY_START) return 0;
-    const share = L.share[branch];
     if (share > 0.5 && awayGone(x)) return null;
-    return share * L.reach[branch] * awayShare(x) * (branch === 'left' ? -1 : 1);
+    return share * L.reach[branch] * awayShare(x) * sign;
+  }
+
+  /**
+   * In quickSplits (the strip with arches), how far apart sideways the two halves of the split in view are D metres
+   * along (signed: the way the half not taken goes), going on growing as they head apart; 0 elsewhere. `splitSlope` is
+   * how fast it grows there (metres a metre). The drawing shares it equally: each half turns away from the line they
+   * came along and keeps its new heading, a true Y (view.ts splitBend; Ed, 2026-12-11).
+   */
+  /** where the split in view is (its d), or null */
+  get splitD(): number | null {
+    return this.leaving ? this.leaving.d : null;
+  }
+  splitApart(D: number): number {
+    const L = this.leaving;
+    if (!L || this.awayStart !== 0 || D <= L.d) return 0;
+    const theirs = L.mine === 'left' ? 'right' : 'left';
+    return L.share[theirs] * yPart(D - L.d) * (theirs === 'left' ? -1 : 1);
+  }
+  splitSlope(D: number): number {
+    const L = this.leaving;
+    if (!L || this.awayStart !== 0 || D <= L.d) return 0;
+    const theirs = L.mine === 'left' ? 'right' : 'left';
+    return L.share[theirs] * ySlope(D - L.d) * (theirs === 'left' ? -1 : 1);
   }
 
   /**
@@ -1586,7 +1651,7 @@ export class World {
    * out of sight behind the towers. Things on the branch you did not take follow it (view.ts).
    */
   awayShift(a: AuxRoad, D: number): number | null {
-    const b = awayBranch(a, D, this.roadNow, this.leaving);
+    const b = awayBranch(a, D, this.roadNow, this.leaving, this.awayStart);
     return b === 'stay' ? 0 : b === 'gone' ? null : this.branchShift(b, D);
   }
 
@@ -1650,7 +1715,7 @@ export class World {
     // An open drawbridge: the road is cut away over its bascule, and no lamp stands there (the leaves carry their own lights).
     const cut = river ? drawbridgeCut(river) : null;
     const onCut = (D: number, margin: number) => !!cut && D > cut.from - margin && D < cut.to + margin;
-    this.planAway(view, now);
+    this.planAway(view, now, dist);
     const leaving = this.leaving;
     // The road you are on, changing width where it forks and merges, and climbing or dropping on ramps.
     // Just after a fork there is no barrier between your branch and the other. A road coming in to merge

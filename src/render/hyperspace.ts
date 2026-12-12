@@ -115,6 +115,25 @@ const ROW_BUDGET = 18;
 export const STRIP_BEHIND = ROAD_BEHIND + 30;
 const AHEAD_MIN = -STRIP_BEHIND;
 const AHEAD_MAX = 1000;
+/** a road merging into yours (Ed, 2026-12-11): drawn from this many metres before it meets yours, fading in over the
+ * first JOIN_FADE of them, sliding in from its side over the last JOIN_SLIDE, from its own width and JOIN_GAP aside */
+const JOIN_SHOW = 520;
+/** metres a branch or a merging road is drawn under your road (Ed, 2026-12-11: their surfaces fought where they part) */
+const SIDE_DROP = 0.12;
+/** how many times as often the strip's side-to-side turns come on one floor (HyperspaceScene.floor) */
+const SWEEP_TIGHT = 2.5;
+/** the furthest past a fork its branch not taken is looked for before it counts as out of sight (metres) */
+const BRANCH_GONE_MOST = 600;
+/**
+ * lanes of floor past the corridor's outer lanes either side, on one floor (HyperspaceScene.floor): wide, since after a
+ * split the floor comes round under the bikes' half only gradually, and the road ahead runs off across it meanwhile
+ */
+const FLOOR_MARGIN = 26;
+const JOIN_FADE = 160;
+const JOIN_SLIDE = 180;
+/** metres further out than its own width a merging road starts from */
+const JOIN_FAR = 30;
+const JOIN_GAP = 4;
 // (rows packed towards the bikes, 1.7 power: about 1.5 m apart round the bikes, as before the strip reached further back)
 const ALONG = 180;
 const MAX_MARKS = 24;
@@ -284,15 +303,15 @@ export const POLE_SEAR = 0.6;
  * over a longer period. Vary the easing and appearance distance so they don't look mechanical. Don't have more than one
  * appear simultaneously"; then "They should be flat and then stretch up rather than rigid and rise up"; drawing only,
  * where poles stand and the rules unchanged): each pole starts flat on the surface, its skirt flat too, and stretches up
- * from its base (its height scaled from nothing to whole) as its skirt swells, fast at first and settling gently
- * (1 − (1 − u)^k). Each pole's own (from its id): how long it takes (RISE_DUR, times look.poleRise), the ease's k
+ * from its base (its height scaled from nothing to whole) as its skirt swells, eased at both ends (riseAt; it was fast
+ * at first and settling gently until 2026-12-12). Each pole's own (from its id): how long it takes (RISE_DUR, times look.poleRise), the ease's k
  * (RISE_K) and how far nearer than where it was placed it starts (up to RISE_DELAY metres). No two start together: each
  * takes the soonest start at least RISE_STAGGER seconds from every other pole's; the poles not yet started are planned
  * again together whenever new ones come, the one with the least time to spare first (planRises). Fully grown by RISE_DONE_BY metres
  * ahead (the nearest the rules ever place a pole): a pole placed too near for its whole growth grows quicker, never in
  * under RISE_MIN seconds.
  */
-export const RISE_DUR: readonly [number, number] = [1.0, 1.9];
+export const RISE_DUR: readonly [number, number] = [1.8, 3.0];
 export const RISE_K: readonly [number, number] = [2, 4.5];
 export const RISE_DELAY = 160;
 export const RISE_STAGGER = 0.12;
@@ -358,11 +377,16 @@ export function planRises(
   }
   return out;
 }
-/** how far grown a pole is at time t (0 flat to 1 whole): fast at first, settling gently, never going back */
+/**
+ * How far grown a pole is at time t (0 flat to 1 whole), never going back: eased at both ends (Ed, 2026-12-12: "Poles
+ * should grow more slowly, eased at both ends"; it was fast at first and settling), each pole's own ease (its k) leaning
+ * it a little earlier or later.
+ */
 export function riseAt(r: PoleRise, t: number): number {
   if (r.dur <= 0) return t >= r.start ? 1 : 0;
   const u = Math.max(0, Math.min(1, (t - r.start) / r.dur));
-  return 1 - Math.pow(1 - u, r.k);
+  const e = u * u * (3 - 2 * u);
+  return Math.pow(e, 0.8 + (0.5 * (r.k - RISE_K[0])) / (RISE_K[1] - RISE_K[0]));
 }
 /**
  * Riding over the swells at speed (Ed, 2026-12-08: "to smooth out going over bumps in the ribbon at high speed, the bikes
@@ -484,6 +508,8 @@ attribute float aLanes;
 attribute float aAlpha;
 attribute float aWidth;
 attribute float aEdge;
+attribute float aField;
+varying float vField;
 varying float vEdge;
 varying float vWidth;
 varying float vAhead;
@@ -498,6 +524,7 @@ void main() {
   // 2026-12-08, question 500); the lanes are counted from the road's own σ (vLaneS) and stay put
   vSigma = aSigma - aShift;
   vLaneS = aSigma;
+  vField = aField;
   vLanes = aLanes;
   vAlpha = aAlpha;
   vWidth = aWidth;
@@ -536,6 +563,7 @@ uniform vec4 uSing[${MAX_SING}];
 uniform vec3 uSingCol[${MAX_SING}];
 varying float vAhead;
 varying float vSigma;
+varying float vField;
 varying float vAlpha;
 varying float vWidth;
 varying float vX;
@@ -547,7 +575,7 @@ void main() {
   float out1 = max(-vSigma, vSigma - 1.0);
   if (out1 <= 0.0 || out1 >= ${(MARGIN - 0.02).toFixed(2)}) discard;
   float row = uRowNow + vAhead * uRowsPerM;
-  vec2 uv = vec2(((vSigma - (${SIGMA_LO.toFixed(1)})) / ${(SIGMA_HI - SIGMA_LO).toFixed(1)} * ${COLS - 1}.0 + 0.5) / ${COLS}.0, (row + 0.5) / ${ROWS}.0);
+  vec2 uv = vec2(((vField - (${SIGMA_LO.toFixed(1)})) / ${(SIGMA_HI - SIGMA_LO).toFixed(1)} * ${COLS - 1}.0 + 0.5) / ${COLS}.0, (row + 0.5) / ${ROWS}.0);
   vec2 w = texture2D(uZeta, uv).rg * 2.0 - 1.0;
   float lw = min(length(w), 0.995);
   float logm = log(max(lw / (1.0 - lw), 1e-4));
@@ -759,6 +787,8 @@ varying float vEdge;
 varying float vLaneS;
 varying float vAhead;
 varying float vSigma;
+uniform float uFieldMirror;
+varying float vField;
 varying float vLanes;
 varying float vAlpha;
 varying float vWidth;
@@ -803,7 +833,10 @@ void main() {
     // the base"; the skirt carries the pole's colour down into the ribbon's instead, skirtTint)
   }
   float row = uRowNow + vAhead * uRowsPerM;
-  vec2 uv = vec2(((clamp(vSigma, 0.0, 1.0) - (${SIGMA_LO.toFixed(1)})) / ${(SIGMA_HI - SIGMA_LO).toFixed(1)} * ${COLS - 1}.0 + 0.5) / ${COLS}.0, (row + 0.5) / ${ROWS}.0);
+  // (on one floor the colour carries on past the corridor's edges, turned back on itself each time, so the floor's wide
+  // margins are coloured too and nowhere is there a seam: uFieldMirror)
+  float fieldIn = uFieldMirror > 0.5 ? 1.0 - abs(1.0 - mod(vField, 2.0)) : clamp(vField, 0.0, 1.0);
+  vec2 uv = vec2(((fieldIn - (${SIGMA_LO.toFixed(1)})) / ${(SIGMA_HI - SIGMA_LO).toFixed(1)} * ${COLS - 1}.0 + 0.5) / ${COLS}.0, (row + 0.5) / ${ROWS}.0);
   vec2 w = texture2D(uZeta, uv).rg * 2.0 - 1.0;
   float lw = min(length(w), 0.995);
   float m = lw / (1.0 - lw);
@@ -1434,6 +1467,18 @@ class Ribbon {
   private readonly edge: THREE.BufferAttribute;
   /** how far σ is slid (a fraction of the road's width): half a lane on an even road */
   private readonly shift: THREE.BufferAttribute;
+  /** σ as ζ's heat is read: the ribbon's own (σ less the even road's slide), or its lanes' place in the corridor's field */
+  private readonly field: THREE.BufferAttribute;
+  /** σ across the ribbon: fixed on evenly spaced points, moving where the floor's points are gathered over the road */
+  private readonly sigma: THREE.BufferAttribute;
+  private sigmaDirty = true;
+  private fieldDirty = true;
+  /**
+   * The corridor's lane edges (lo, hi) when one field of the strip lies across it all (Ed, 2026-12-11, forks and arches:
+   * "Switch to 1"): every lane always has the same σ wherever it is, and each road shows the part of the strip under its
+   * lanes, so a split cuts the pattern in two and a merge brings the next part in. Null: each ribbon its own whole strip.
+   */
+  field_: [number, number] | null = null;
   /** vertices across each row (so the strip can bow into a U or a ^, not only twist as a flat sheet) */
   // (73: enough across, with the surface a road and a half past each rail, that a pole's skirt swells up round; it was 61
   // over a road's width each side)
@@ -1445,11 +1490,13 @@ class Ribbon {
     const geo = new THREE.BufferGeometry();
     this.pos = new THREE.BufferAttribute(new Float32Array(n * k * 3), 3);
     const sigma = new Float32Array(n * k);
+    this.sigma = new THREE.BufferAttribute(sigma, 1);
     this.lanes = new THREE.BufferAttribute(new Float32Array(n * k), 1);
     this.alpha = new THREE.BufferAttribute(new Float32Array(n * k), 1);
     this.width = new THREE.BufferAttribute(new Float32Array(n * k), 1);
     this.edge = new THREE.BufferAttribute(new Float32Array(n * k), 1);
     this.shift = new THREE.BufferAttribute(new Float32Array(n * k), 1);
+    this.field = new THREE.BufferAttribute(new Float32Array(n * k), 1);
     const ah = new Float32Array(n * k);
     const idx: number[] = [];
     for (let i = 0; i < n; i++) {
@@ -1466,15 +1513,16 @@ class Ribbon {
         }
       }
     }
-    for (const a of [this.pos, this.lanes, this.alpha, this.width, this.edge, this.shift]) a.setUsage(THREE.DynamicDrawUsage);
+    for (const a of [this.pos, this.sigma, this.lanes, this.alpha, this.width, this.edge, this.shift, this.field]) a.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('position', this.pos);
     geo.setAttribute('aAhead', new THREE.BufferAttribute(ah, 1));
-    geo.setAttribute('aSigma', new THREE.BufferAttribute(sigma, 1));
+    geo.setAttribute('aSigma', this.sigma);
     geo.setAttribute('aLanes', this.lanes);
     geo.setAttribute('aAlpha', this.alpha);
     geo.setAttribute('aWidth', this.width);
     geo.setAttribute('aEdge', this.edge);
     geo.setAttribute('aShift', this.shift);
+    geo.setAttribute('aField', this.field);
     geo.setIndex(idx);
     this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.frustumCulled = false;
@@ -1523,17 +1571,47 @@ class Ribbon {
   }
 
   /** row i: from xL to xR (metres) at height y, `lanes` lanes, seen `alpha` (0 for none) */
-  set(i: number, xL: number, xR: number, y: number, z: number, lanes: number, alpha: number, edge = 0): void {
+  /**
+   * `dense`: metres across (from, to) where most of the row's points are gathered (three quarters of them), the rest
+   * spread over what is left either side. The one floor is very wide, and spread evenly its points were 2.6 m and more
+   * apart: too few to follow a pole's skirt, so the floor stood in flat facets over the lane dots round each pole and
+   * hid them in patches (Ed, 2026-12-12: "something that covers the lane dots so they can't be seen for patches").
+   */
+  set(i: number, xL: number, xR: number, y: number, z: number, lanes: number, alpha: number, edge = 0, dense: readonly [number, number] | null = null): void {
     const k = Ribbon.ACROSS;
     const w = Math.max(0.5, xR - xL);
     // MARGIN road widths beyond each rail, where the surface carries on and fades out (it was a road's width, and 3 m first)
     const margin = w * MARGIN;
     // on an even number of lanes σ slides half a lane (eased with the lane count as an edge lane tapers in or out)
     const slide = (0.25 * (1 + Math.cos(Math.PI * lanes))) / Math.max(1, lanes);
+    const x0 = xL - margin, x1 = xL + w + margin;
+    const dLo = dense ? Math.max(x0 + 0.01, Math.min(dense[0], x1 - 0.02)) : 0;
+    const dHi = dense ? Math.max(dLo + 0.01, Math.min(dense[1], x1 - 0.01)) : 0;
+    const nMid = Math.floor(k * 0.75), nSide = (k - nMid) >> 1;
+    const sg = this.sigma.array as Float32Array, fl = this.field.array as Float32Array;
     for (let j = 0; j < k; j++) {
-      const f = j / (k - 1);
+      let f = j / (k - 1);
+      if (dense) {
+        const x = j < nSide ? x0 + ((dLo - x0) * j) / nSide
+          : j < nSide + nMid ? dLo + ((dHi - dLo) * (j - nSide)) / (nMid - 1)
+          : dHi + ((x1 - dHi) * (j - nSide - nMid + 1)) / (k - nSide - nMid);
+        f = (x - x0) / (x1 - x0);
+      }
       const v = i * k + j;
       this.pos.setXYZ(v, xL - margin + (w + 2 * margin) * f, y, z);
+      // (σ and the field are uploaded only when they change, Ribbon.done: on a ribbon of evenly spaced points with its
+      // own field, the game without arches, σ never does and the field only as the lane count does, so the ribbon keeps
+      // the saving of #393; the floor's gathered points and the corridor's one field change them as the road moves)
+      const fr = Math.fround(-MARGIN + (1 + 2 * MARGIN) * f);
+      const fd = Math.fround(this.field_ ? (edge + fr * lanes - this.field_[0]) / (this.field_[1] - this.field_[0]) : fr - slide);
+      if (sg[v] !== fr) {
+        sg[v] = fr;
+        this.sigmaDirty = true;
+      }
+      if (fl[v] !== fd) {
+        fl[v] = fd;
+        this.fieldDirty = true;
+      }
       this.lanes.setX(v, lanes);
       this.edge.setX(v, edge);
       this.shift.setX(v, slide);
@@ -1558,6 +1636,9 @@ class Ribbon {
     this.curtain.visible = any && curtains;
     if (!any) return;
     if (this.curtain.visible) this.cPos.needsUpdate = this.cAlpha.needsUpdate = true;
+    if (this.sigmaDirty) this.sigma.needsUpdate = true;
+    if (this.fieldDirty) this.field.needsUpdate = true;
+    this.sigmaDirty = this.fieldDirty = false;
     this.pos.needsUpdate = this.lanes.needsUpdate = this.alpha.needsUpdate = this.width.needsUpdate = this.edge.needsUpdate = this.shift.needsUpdate = true;
   }
 }
@@ -1573,6 +1654,20 @@ export interface HyperspaceScene {
   hyperspace: readonly Stretch[];
   road: readonly RoadSegment[];
   aux: readonly AuxRoad[];
+  /** one field of the strip across the corridor (its lane edges), or each ribbon its own (Ribbon.field_) */
+  field?: [number, number] | null;
+  /** the strip is one flat floor across `field`, and every road on it (yours, a branch, one merging in) only its lane dots */
+  floor?: boolean;
+  /** a wipeout's fade back to the city waits (the floor is still sliding under the road: view.ts laneShift) */
+  holdWipe?: boolean;
+  /** how much of the vortex is drawn (1 all; with arches it comes in with the bikes' speed, the starfield phase: view.ts backdropMix) */
+  vortexShare?: number;
+  /** the floor alone: how far it stands off the strip's swing at d (view.ts floorBend: straight on while a split is ahead) */
+  floorBendAt?: (d: number) => number;
+  /** how far sideways the whole strip is swung at d, a split's halves curving apart equally (view.ts splitBend): added to its turn across */
+  bendAt?: (d: number) => number;
+  /** where a lane of the floor lies across (the corridor's own place, apart from laneToX while a moved corridor settles) */
+  floorToX?: (lane: number) => number;
   laneToX: (lane: number) => number;
   lift: (d: number) => number;
   /** where a branch's road is drawn at d: its sideways shift and height, or null where it is not drawn */
@@ -1675,6 +1770,55 @@ export class Hyperspace {
   private readonly aheads = new Float32Array(ALONG);
   private readonly main: Ribbon;
   private readonly branches: Ribbon[];
+  /** the roads merging into yours (Ed, 2026-12-11) */
+  private readonly joins: Ribbon[];
+  /** by a fork's d: the side its branch not taken left by, and where that branch is out of sight */
+  private readonly branchGone = new Map<number, { side: number; d: number }>();
+  /**
+   * The side ribbons as drawn this frame (the branches and the roads merging in), sample by sample: their edges, height,
+   * lanes, alpha and edge lane at each of `aheads` metres ahead of `dist`, or null where there is none. For the lane dots.
+   */
+  sides: { dist: number; aheads: Float32Array; vals: ([number, number, number, number, number, number] | null)[] }[] = [];
+  /**
+   * Set a side ribbon along its samples: `at(d)` its left and right edges, height, lanes, alpha and edge lane at d, or
+   * null where it is not. A sample where it is not stands at the nearest one where it is, unlit, so the ribbon never
+   * stretches from there to somewhere far off (it was parked under the road, and smeared a long slanted streak up to
+   * where the branch began: Ed, 2026-12-11, "Diverging lanes have some graphical issue").
+   */
+  private setRibbon(b: Ribbon, dist: number, edges: boolean, at: (d: number) => [number, number, number, number, number, number] | null, hide = false): void {
+    const vals: ([number, number, number, number, number, number] | null)[] = [];
+    for (let i = 0; i < ALONG; i++) vals.push(at(dist + this.aheads[i]));
+    // (kept for the lane dots, rowLanes.ts addSides: where this ribbon is, sample by sample)
+    this.sides.push({ dist, aheads: this.aheads, vals });
+    // (on one floor its road is its lane dots only, and the ribbon is not drawn)
+    if (hide) {
+      b.done(false, edges);
+      return;
+    }
+    // (a ribbon that is nowhere is only hidden: when it comes back every row is written again. And the nearest sample
+    // where it is comes from one pass each way, not a search from every empty sample: with no side road in view, the
+    // usual case, that search was ALONG squared for each ribbon each frame, and the strip took seven times as long)
+    if (!vals.some((v) => v)) {
+      b.done(false, edges);
+      return;
+    }
+    const before: number[] = [], after: number[] = [];
+    for (let i = 0, last = -1; i < ALONG; i++) before.push((last = vals[i] ? i : last));
+    for (let i = ALONG - 1, next = -1; i >= 0; i--) after[i] = next = vals[i] ? i : next;
+    let any = false;
+    for (let i = 0; i < ALONG; i++) {
+      let v = vals[i];
+      const lit = !!v;
+      if (!v) {
+        const lo = before[i], hi = after[i];
+        v = vals[lo < 0 ? hi : hi < 0 || i - lo <= hi - i ? lo : hi]!;
+      }
+      const alpha = lit ? v[4] : 0;
+      any ||= alpha > 0;
+      b.set(i, v[0], v[1], v[2], -this.aheads[i], v[3], alpha, v[5]);
+    }
+    b.done(any, edges);
+  }
   private readonly poles: THREE.InstancedMesh;
   private readonly poleMat: THREE.ShaderMaterial;
   private readonly vortex: THREE.Mesh;
@@ -1764,7 +1908,7 @@ export class Hyperspace {
         uGram: { value: new Array(MAX_MARKS).fill(0) },
         uCritLine: { value: 1 }, uTime: { value: 0 }, uCell: { value: 4 }, uDist: { value: 0 },
         uDots: { value: 0 },
-        uEdgeK: { value: 1 }, uEdgeAlong: { value: 0 }, uStudLen: { value: EDGE_STUD_LEN }, uFlat: { value: 0 },
+        uEdgeK: { value: 1 }, uEdgeAlong: { value: 0 }, uStudLen: { value: EDGE_STUD_LEN }, uFlat: { value: 0 }, uFieldMirror: { value: 0 },
       },
     });
     this.outerMat = new THREE.ShaderMaterial({
@@ -1792,8 +1936,10 @@ export class Hyperspace {
     });
     this.main = new Ribbon(this.mat, this.aheads, this.outerMat, this.curtainMat);
     this.branches = [new Ribbon(this.mat, this.aheads, this.outerMat, this.curtainMat), new Ribbon(this.mat, this.aheads, this.outerMat, this.curtainMat)];
-    this.group.add(this.main.mesh, ...this.branches.map((b) => b.mesh), this.main.outer, ...this.branches.map((b) => b.outer));
-    this.group.add(this.main.curtain, ...this.branches.map((b) => b.curtain));
+    this.joins = [new Ribbon(this.mat, this.aheads, this.outerMat, this.curtainMat), new Ribbon(this.mat, this.aheads, this.outerMat, this.curtainMat)];
+    const sides = [...this.branches, ...this.joins];
+    this.group.add(this.main.mesh, ...sides.map((b) => b.mesh), this.main.outer, ...sides.map((b) => b.outer));
+    this.group.add(this.main.curtain, ...sides.map((b) => b.curtain));
 
     this.poleMat = new THREE.ShaderMaterial({
       vertexShader: POLE_VERT,
@@ -2030,7 +2176,7 @@ export class Hyperspace {
    * it is drawn while the strip is not yet, and eases away if a wipeout forgets the strip coming.
    */
   private drawVortex(p: HyperspaceScene): void {
-    const sky = this.horizon;
+    const sky = this.horizon * (p.vortexShare ?? 1);
     this.vortex.visible = sky > 0.01;
     this.speed = p.speed;
     if (this.vortex.visible) this.placeVortex(p.dist, p.score, p.dt);
@@ -2068,6 +2214,9 @@ export class Hyperspace {
         this.wipeKey = key;
         this.wipeAt = this.time;
       }
+      // (held while a moved corridor is still settling under the road: the city comes back once the floor has stopped
+      // sliding; Ed, 2026-12-11)
+      if (p.holdWipe) this.wipeAt = this.time;
     }
     if (cur !== this.current) {
       if (!cur || !this.current || cur.from !== this.current.from) {
@@ -2113,42 +2262,78 @@ export class Hyperspace {
     u.uEdgeAlong.value = ((dist % EDGE_WRAP) + EDGE_WRAP) % EDGE_WRAP;
     u.uStudLen.value = Math.min(EDGE_STUD_SPACING * 0.5, EDGE_STUD_LEN + (Math.max(0, p.speed) / 60) * 0.8);
     // the ribbons: the road you are on, and the branches of a fork
+    for (const r of [this.main, ...this.branches, ...this.joins]) r.field_ = p.field ?? null;
+    u.uFieldMirror.value = p.floor && p.field ? 1 : 0;
+    this.sides = [];
+    const floor = p.floor ? p.field ?? null : null;
     let anyMain = false;
     for (let i = 0; i < ALONG; i++) {
       const a = this.aheads[i];
       const d = dist + a;
       const alpha = voidAt(only, d, wipe);
       anyMain ||= alpha > 0;
-      const e = edgesAt(p.road, d);
-      this.main.set(i, p.laneToX(e.left - 0.5), p.laneToX(e.right + 0.5), p.lift(d) - 0.02, -a, e.right - e.left + 1, alpha, e.left - 0.5);
+      // (one floor across the corridor, whatever your road's lanes: Ed, 2026-12-11, "one flat floor and roads are just lane dots")
+      const e = floor ? { left: floor[0] + 0.5 - FLOOR_MARGIN, right: floor[1] - 0.5 + FLOOR_MARGIN } : edgesAt(p.road, d);
+      const fx = floor && p.floorToX ? p.floorToX : p.laneToX;
+      const fb = floor ? p.floorBendAt?.(d) ?? 0 : 0;
+      // (its points gathered over your road and three lanes either side, where the poles' skirts are)
+      let dense: [number, number] | null = null;
+      if (floor) {
+        const r = edgesAt(p.road, d);
+        dense = [p.laneToX(r.left - 3.5), p.laneToX(r.right + 3.5)];
+      }
+      this.main.set(i, fx(e.left - 0.5) + fb, fx(e.right + 0.5) + fb, p.lift(d) - 0.02, -a, e.right - e.left + 1, alpha, e.left - 0.5, dense);
     }
     this.main.done(anyMain, edgeK > 0 && !p.flat);
     const splits = p.aux.filter((a) => a.kind === 'split' && a.d < dist + AHEAD_MAX && a.d > dist - 400).slice(0, this.branches.length);
     this.branches.forEach((b, j) => {
       const a = splits[j];
-      // A returning branch rewrites every row, including the hidden span before its split.
-      if (!a) {
-        b.done(false);
-        return;
-      }
-      let any = false;
-      for (let i = 0; i < ALONG; i++) {
-        const ah = this.aheads[i];
-        const d = dist + ah;
-        const at = d >= a.d ? p.auxAt(a, d) : null;
-        if (!at) {
-          b.set(i, 0, 0, -50, -ah, 1, 0);
-          continue;
-        }
+      this.setRibbon(b, dist, edgeK > 0 && !p.flat, (d) => {
+        const at = a && d >= a.d ? p.auxAt(a, d) : null;
+        if (!a || !at) return null;
         const lanes = a.joined && d >= a.joined.d ? a.joined : a;
         // The branch not taken fades as it curves away (from one road's width aside to three), so it never crosses the view.
         const across = p.laneToX(lanes.right + 0.5) - p.laneToX(lanes.left - 0.5);
         const away = Math.abs(at.shift) / Math.max(1, across);
         const alpha = voidAt(only, d, wipe) * (1 - Math.min(1, Math.max(0, (away - 1) / 2)) ** 2);
-        any ||= alpha > 0;
-        b.set(i, p.laneToX(lanes.left - 0.5) + at.shift, p.laneToX(lanes.right + 0.5) + at.shift, at.y - 0.02, -ah, lanes.right - lanes.left + 1, alpha, lanes.left - 0.5);
+        // (a little under your road, SIDE_DROP, so where it peels away from beside it the two surfaces never fight)
+        return [p.laneToX(lanes.left - 0.5) + at.shift, p.laneToX(lanes.right + 0.5) + at.shift, at.y - (floor ? 0 : SIDE_DROP), lanes.right - lanes.left + 1, alpha, lanes.left - 0.5];
+      }, !!floor);
+    });
+    // The roads that merge in (Ed, 2026-12-11: "We don't see merging lanes"): each slides in from its side over the last
+    // JOIN_SLIDE metres before it meets your road, coming out of the void (faded in over JOIN_FADE) from JOIN_SHOW before.
+    // (only those merging into your road: the branch you did not take has its own, in its lanes, which once lay right over
+    // yours; Ed, 2026-12-11, "There is a bug in the way lanes are being drawn")
+    const joins = p.aux.filter((a) => a.kind === 'join' && a.d > dist - 20 && a.d - JOIN_SHOW < dist + AHEAD_MAX && besideRoad(p.road, a)).slice(0, this.joins.length);
+    // (one coming in on the side the branch not taken left by shows only from where that branch is out of sight, so the
+    // two are never there together: Ed, 2026-12-11. Worked out while the branch is still known, and kept by its fork.)
+    for (const sp of p.aux) {
+      // (looked at afresh while the fork is still ahead: which branch is the one not taken changes as the bikes change lanes)
+      if (sp.kind !== 'split' || (this.branchGone.has(sp.d) && p.fork?.d !== sp.d)) continue;
+      let gone = sp.d + BRANCH_GONE_MOST;
+      for (let d = sp.d; d < sp.d + BRANCH_GONE_MOST; d += 20) {
+        const at = p.auxAt(sp, d);
+        const lanes = sp.joined && d >= sp.joined.d ? sp.joined : sp;
+        const across = p.laneToX(lanes.right + 0.5) - p.laneToX(lanes.left - 0.5);
+        if (!at || Math.abs(at.shift) / Math.max(1, across) >= 3) { gone = d; break; }
       }
-      b.done(any, edgeK > 0 && !p.flat);
+      this.branchGone.set(sp.d, { side: sp.side, d: gone });
+    }
+    for (const k of this.branchGone.keys()) if (k < dist - 3000) this.branchGone.delete(k);
+    this.joins.forEach((b, j) => {
+      const a = joins[j];
+      const left = a?.fork ? this.branchGone.get(a.fork.d) : undefined;
+      const from = a ? Math.max(a.d - JOIN_SHOW, left && left.side === a.side ? left.d + 20 : -Infinity) : 0;
+      this.setRibbon(b, dist, edgeK > 0 && !p.flat, (d) => {
+        if (!a || d > a.d || d < from) return null;
+        const across = p.laneToX(a.right + 0.5) - p.laneToX(a.left - 0.5);
+        // (in from well out to the side over all the way it is shown, never waiting alongside: Ed, 2026-12-11, "They come
+        // in from the side off camera and join to add lanes")
+        const u = Math.min(1, (a.d - d) / Math.max(JOIN_SLIDE, a.d - from));
+        const shift = a.side * (across + JOIN_GAP + JOIN_FAR) * u * u * (3 - 2 * u);
+        const alpha = voidAt(only, d, wipe) * Math.min(1, (d - from) / JOIN_FADE);
+        return [p.laneToX(a.left - 0.5) + shift, p.laneToX(a.right + 0.5) + shift, p.lift(d) - (floor ? 0 : SIDE_DROP), a.right - a.left + 1, alpha, a.left - 0.5];
+      }, !!floor);
     });
 
     // colours, live from the palette (its drift carries through)
@@ -2425,9 +2610,15 @@ export class Hyperspace {
    */
   private heatAt(p: HyperspaceScene, x: number, d: number, out: THREE.Color): THREE.Color {
     const u = this.mat.uniforms;
+    // (across your road; or on one floor across the corridor's field, as the floor itself is coloured)
+    const fl = p.floor && p.field && p.floorToX ? p.field : null;
     const e = edgesAt(p.road, d);
-    const l = p.laneToX(e.left - 0.5);
-    const sigma = Math.min(1, Math.max(0, (x - l) / Math.max(1e-3, p.laneToX(e.right + 0.5) - l)));
+    const fb = fl ? p.floorBendAt?.(d) ?? 0 : 0;
+    const l = fl ? p.floorToX!(fl[0]) + fb : p.laneToX(e.left - 0.5);
+    const r = fl ? p.floorToX!(fl[1]) + fb : p.laneToX(e.right + 0.5);
+    // (past the floor's field the colour turns back on itself, as the floor's does: uFieldMirror)
+    const raw = (x - l) / Math.max(1e-3, r - l);
+    const sigma = fl ? 1 - Math.abs(1 - (((raw % 2) + 2) % 2)) : Math.min(1, Math.max(0, raw));
     const k = Math.floor((this.tAt(d) - T0) / DT);
     const base = (((k - this.rowBase) % ROWS) + ROWS) % ROWS * COLS * 4 + Math.round(colAt(sigma)) * 4;
     const wr = this.texData[base] / 127.5 - 1, wi = this.texData[base + 1] / 127.5 - 1;
@@ -2623,13 +2814,19 @@ export class Hyperspace {
       const angle = angleAt(d);
       // Long turns through space, side to side and up and down, and a gentle ripple on them; and the dives.
       const [fx, fy] = diveAt(d);
-      const rx = env * g.sweep * (24 * Math.sin(s0 / 520 + 1) + 7 * Math.sin(s0 / 170) + 0.7 * Math.sin(s0 / 95 + 1.3)) + fx;
+      // (and, with arches, the swing that parts a split's two halves equally: bendAt)
+      // (on one floor, with arches, the side-to-side turns come twice as often: at their old length, a swing over three
+      // kilometres, the camera following, they could not be seen at all; Ed, 2026-12-12, "Sweeps don't seem to do anything")
+      const sw = s0 * (p.floor ? SWEEP_TIGHT : 1);
+      const rx = env * g.sweep * (24 * Math.sin(sw / 520 + 1) + 7 * Math.sin(sw / 170) + 0.7 * Math.sin(sw / 95 + 1.3)) + fx + wipe * (p.bendAt?.(d) ?? 0);
       const ry = env * updown * g.sweep * (14 * Math.sin(s0 / 430) + 4 * Math.sin(s0 / 120 + 0.5) + 1.2 * Math.sin(s0 / 48)) + fy;
       any ||= Math.abs(this.bowTable[i]) > 1e-6 || Math.abs(angle) > 1e-4 || Math.abs(rx) > 1e-3 || Math.abs(ry) > 1e-3;
       this.shapeTable[i].set(angle, p.lift(d), rx, ry);
     }
     // The centre line across: the road's middle at each entry, smoothed (a fork or a merge moves it over a few entries).
     const raw = Array.from({ length: TWIST_SAMPLES }, (_, i) => {
+      // (on one floor, the floor's middle: a split or a merge of your road does not move its shape)
+      if (p.floor && p.field && p.floorToX) return p.floorToX((p.field[0] + p.field[1]) / 2);
       const e = edgesAt(p.road, dist + TWIST_FROM + TWIST_STEP * i);
       return p.laneToX((e.left + e.right) / 2);
     });
@@ -2783,6 +2980,16 @@ export const EDGE_TAPER = 180;
  * loses an edge lane the edge moves out or in smoothly over EDGE_TAPER metres after the change (a new lane grows in from
  * nothing; a leaving one, past its pole, narrows away), never a step.
  */
+/**
+ * Whether a joining road merges into your road: its lanes lie right against your road's as it is just before the merge.
+ * (The branch not taken has a joining road of its own, which may lie anywhere now a split's merges are free of the corridor.)
+ */
+function besideRoad(road: readonly RoadSegment[], a: AuxRoad): boolean {
+  let before: RoadSegment | undefined;
+  for (const r of road) if (r.d < a.d) before = r;
+  return !!before && (a.left === before.right + 1 || a.right === before.left - 1);
+}
+
 export function edgesAt(road: readonly RoadSegment[], d: number): { left: number; right: number } {
   let i = 0;
   for (let k = 0; k < road.length; k++) if (road[k].d <= d) i = k;

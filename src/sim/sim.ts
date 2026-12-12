@@ -255,6 +255,11 @@ export interface Fork {
   byLead?: boolean;
   /** the branch taken is the side leaving the larger number, not the majority's (tuning.forkLarger; question 604) */
   byLarger?: boolean;
+  /**
+   * A split in the strip with arches: its merges come in from either side whatever room the corridor has, and when it
+   * is taken the corridor is moved to lie round the road it makes (rebaseCorridor; Ed, 2026-12-11).
+   */
+  free?: boolean;
 }
 export interface RoadJoin {
   side: -1 | 1;
@@ -382,6 +387,11 @@ export interface Obstacle {
   variety?: true;
   /** the puzzle field: one of this jump's awkward poles (its ramp's id; puzzlePoles) */
   guide?: number;
+  /**
+   * with arches: a thing of the city's standing (or riding) where the strip's ribbon already is, from archEntryClear
+   * before the strip's start on: it meets nothing and is faded away (Ed, 2026-12-12)
+   */
+  ghost?: true;
   /**
    * one thing of a column (tuning.coneEvery): the column's id, what it is a column of, its lane's place in the column (0
    * or 1), and its place along that lane (0 the nearest)
@@ -557,6 +567,8 @@ export interface Ramp {
   pace?: number;
   /** the puzzle field: its phrase has had its chance of a pole in a narrow formation's lanes (puzzleNarrowPole) */
   pressed?: boolean;
+  /** an arch over a fork's wider branch in the strip (tuning.hyperspaceArches): a shape row drawn as a half gate of light */
+  arch?: boolean;
 }
 
 /**
@@ -644,6 +656,8 @@ export interface SimState {
   rampCount: number;
   /** the puzzle field: the sizes (lanes) of the last two rows scored, oldest first (tuning.hyperspacePuzzle; absent off) */
   puzzleRecent?: number[];
+  /** the puzzle field's widths in order (tuning.puzzleCycle): which of them is due */
+  puzzleCycleAt?: number;
   /** the puzzle field: how far along the road the zeros of ζ have been looked for (a pole at each; absent off) */
   puzzleZerosTo?: number;
   /** the puzzle field: lanes a second the formation is sliding at, held until it reaches its lane (absent otherwise) */
@@ -688,6 +702,10 @@ export interface SimState {
    * `to` metres (to is Infinity until its end is placed). `wipe`: ended by a wipeout, where the bikes crashed.
    */
   hyperspace: Stretch[];
+  /** with arches: the width of the last arch scored; no arch of that width is made until another width is scored */
+  archScored?: number;
+  /** with arches: the strip's poles' snake (snakePoles): where the next stands, its place round the wave, and where its drifts began */
+  snake?: { d: number; phase: number; rate0: number; wave0: number };
   /**
    * River crossings ahead (and a little behind), planned from the road as each stretch between a merge and the
    * next fork becomes known (planCrossings; src/sim/crossings.ts). The drawing draws them; the rules place
@@ -721,10 +739,47 @@ export interface Stretch {
   quietTo?: number;
   /** the puzzle field: the road has been grown over its quiet start (widenForPuzzle) */
   widened?: boolean;
+  /** with arches: from here to the end the strip is calm, no poles and no fork (tuning.archExitCalmSeconds) */
+  calmFrom?: number;
 }
 
 /** A pole's level: above any number, so nothing smashes it. */
 export const POLE_LEVEL = Infinity;
+
+/**
+ * Move the corridor (the lanes the city's road keeps within) to lie round a road, as near its middle as whole lanes
+ * allow, its width unchanged. The corridor is only numbers to the rules; the drawing slides the city's frame across
+ * to it while the city is out of sight (view.ts laneShift).
+ */
+function rebaseCorridor(s: SimState, r: { left: number; right: number }): void {
+  // (a road wider than the corridor, as the strip's may be with arches, overhangs it evenly)
+  const room = s.corridorRight - s.corridorLeft + 1;
+  const left = r.left - Math.floor((room - (r.right - r.left + 1)) / 2);
+  s.corridorLeft = left;
+  s.corridorRight = left + room - 1;
+}
+
+/**
+ * With arches, the strip's calm exit takes the road back to the city's width (Ed, 2026-12-11: "pull the outer hyperspace
+ * lanes in and shunt the bikers towards the middle during the leaving hyperspace transition"): each lane the road has
+ * outside the corridor closes in turn, from the edges, evenly over the first four fifths of the calm stretch, as the
+ * calm entry opened them. The formation is pushed in as at any narrowing (fitToRoad). Called once the end is placed and
+ * no split is still to be taken.
+ */
+function closeForExit(s: SimState, x: Stretch): void {
+  const from = x.calmFrom!;
+  const at = roadAt(s, from);
+  let nl = Math.max(0, s.corridorLeft - at.left);
+  let nr = Math.max(0, at.right - s.corridorRight);
+  const n = nl + nr;
+  if (!n || s.road.some((r) => r.d > from)) return;
+  const span = (x.to - from) * 0.8;
+  let { left, right } = at;
+  for (let i = 0; i < n; i++) {
+    if (nl > 0 && (nl >= nr)) { left++; nl--; } else { right--; nr--; }
+    s.road.push({ ...at, d: from + ((i + 0.5) / n) * span, left, right });
+  }
+}
 
 /**
  * From d on, the road goes back within the city's corridor (hyperspace may have widened it past it, to
@@ -732,6 +787,8 @@ export const POLE_LEVEL = Infinity;
  * held within it too. Where hyperspace ends, and at a wipeout. Nothing changes if the road is within it already.
  */
 function narrowToCity(s: SimState, d: number): void {
+  // (a free split still ahead settles the corridor itself when it is taken: takeFork)
+  if (s.fork?.free) return;
   const within = (r: RoadSegment) => r.left >= s.corridorLeft && r.right <= s.corridorRight;
   const at = roadAt(s, d);
   const later = s.road.filter((r) => r.d > d);
@@ -847,6 +904,8 @@ export function createState(seed: number, t: Tuning = defaultTuning): SimState {
   const mid = Math.floor((t.laneCount - 1) / 2);
   const score = Math.min(MAX_SCORE, Math.max(2, Math.floor(t.startScore)));
   // The widest the road can ever get, centred on where it starts.
+  // (with arches, as wide as the strip's widest: the road leaves hyperspace as wide as it is, a wider street for a while;
+  // Ed, 2026-12-11, "If hyperspace has more than city lanes when you leave, just allow a wider street at that time")
   const widest = Math.max(t.maxLanes, t.laneCount);
   const corridorLeft = -Math.floor((widest - t.laneCount) / 2);
   const s: SimState = {
@@ -969,8 +1028,19 @@ export function handOverState(seed: number, t: Tuning, h: HandOver): SimState {
  * wipeout) it is the starting speed.
  */
 export function targetSpeed(n: number, t: Tuning = defaultTuning): number {
+  if (t.hyperspaceSpeed && n >= t.hyperspaceEnter) return hyperspaceSpeedAt(n, t);
   const k = (t.fullSpeed - t.startSpeed) / Math.log(Math.max(2.0001, t.fullSpeedAt) / 2);
   return t.startSpeed + k * Math.log(Math.max(2, n) / 2);
+}
+
+/** a change in the target speed larger than this (m/s) eases over tuning.hyperspaceSpeedEase: entering, dropping out */
+export const HYPERSPACE_EASE_OVER = 25;
+/** Hyperspace's own speed at the number n (tuning.hyperspaceSpeed): entry speed at hyperspaceEnter, final at MAX_SCORE. */
+export function hyperspaceSpeedAt(n: number, t: Tuning = defaultTuning): number {
+  const p = Math.max(0, Math.min(1, Math.log(Math.max(n, t.hyperspaceEnter) / t.hyperspaceEnter) / Math.log(MAX_SCORE / t.hyperspaceEnter)));
+  const a = t.hyperspaceSpeedEntry;
+  const b = t.hyperspaceSpeedFinal;
+  return t.hyperspaceSpeedShape >= 0.5 ? a + (b - a) * p : a * Math.pow(b / a, p);
 }
 
 /**
@@ -1030,8 +1100,10 @@ export function step(
       shiftScore(s, queued, t, events);
     }
     // Ease towards the number's speed: a swipe up or a jump ramp opens the throttle, a hit brakes.
-    const target = targetSpeed(s.score, t);
-    const tau = target > s.speed ? t.speedRiseTime : t.speedFallTime;
+    // (hyperspace's own speed: in a strip the number has fallen back below its start, the entry speed)
+    const target = t.hyperspaceSpeed && s.score < t.hyperspaceEnter && s.score >= t.hyperspaceLeave && inHyperspace(s, s.dist)
+      ? t.hyperspaceSpeedEntry : targetSpeed(s.score, t);
+    const tau = t.hyperspaceSpeed && Math.abs(target - s.speed) > HYPERSPACE_EASE_OVER ? t.hyperspaceSpeedEase : target > s.speed ? t.speedRiseTime : t.speedFallTime;
     s.speed += (target - s.speed) * (tau > 0 ? 1 - Math.exp(-STEP / tau) : 1);
   } else {
     // Scrub speed as the sliding wreck does, so the camera stays with it.
@@ -1067,14 +1139,22 @@ export function step(
 
   planCrossings(s, t);
   placeRamps(s, t);
-  if (t.hyperspacePuzzle) {
+  if (t.hyperspacePuzzle && !t.hyperspaceArches) {
     puzzleNarrowPole(s, t);
     puzzleZeroPoles(s, t);
   }
   spawnRows(s, t);
+  snakePoles(s, t);
   moveRiders(s, t);
   moveWalkers(s, t);
   moveFeet(s, t, events);
+  // With arches, nothing of the city's on the strip's ribbon: what is already there, or rides in, is a ghost from then on
+  // (it hits nothing, and the drawing fades it away).
+  if (t.hyperspaceArches && s.hyperspace.length) {
+    for (const o of s.obstacles) {
+      if (!o.ghost && o.kind !== 'pole' && s.hyperspace.some((x) => o.d >= x.from - t.archEntryClear && o.d < x.to)) o.ghost = true;
+    }
+  }
   if (live()) collide(s, t, events);
   passWalls(s);
   if (t.hyperspace) planHyperspace(s, t);
@@ -1108,6 +1188,17 @@ function wipeOut(s: SimState, t: Tuning, events: SimEvent[], obstacle: Obstacle 
   if (s.hyperspace.length) {
     s.hyperspace = s.hyperspace.filter((x) => x.from <= s.dist);
     for (const x of s.hyperspace) if (x.to > s.dist) { x.to = s.dist; x.wipe = true; }
+    // (a free split still ahead is a city fork now: each merge from the side with more room in the corridor, and no wider)
+    if (s.fork?.free) {
+      const f = s.fork;
+      delete f.free;
+      narrowToCity(s, s.dist + 30);
+      for (const [j, l, r] of [[f.joins.left, f.left, f.boundary], [f.joins.right, f.boundary + 1, f.right]] as const) {
+        const roomLeft = l - s.corridorLeft, roomRight = s.corridorRight - r;
+        j.side = roomLeft > roomRight ? -1 : 1;
+        j.lanes = Math.max(1, Math.min(j.lanes, Math.max(roomLeft, roomRight), t.maxLanes - (r - l + 1)));
+      }
+    }
     if (t.hyperspace) narrowToCity(s, s.dist + 30);
     ringsFollowStrip(s, t);
   }
@@ -1217,38 +1308,80 @@ function prove(s: SimState, events: SimEvent[], how: 'reached' | 'pushed'): void
  * two lanes wide, and goes on to merge with another road so that the result
  * has between minLanes and maxLanes lanes.
  */
+/** with arches, the least the strip's road runs on whole between a merge and the next split (metres; a fork is never planned nearer a change of the road) */
+const ARCH_SETTLE = 200;
 function planRoad(s: SimState, t: Tuning): void {
-  if (t.hyperspace && t.hyperspaceLanes) planLanes(s, t);
+  if (t.hyperspace && t.hyperspaceLanes && !t.hyperspaceArches) planLanes(s, t);
   if (t.forks && !s.fork && s.nextForkD < s.dist + t.spawnAhead + 300) {
     const road = s.road[s.road.length - 1];
     const d = Math.max(s.nextForkD, road.d + 200);
     // No forks in or near hyperspace (Ed, 2026-12-08, question 485: "no more joining and splitting"): the fork waits
     // until the strip's end is known and well behind it (planning looks again each step).
-    if (t.hyperspace && t.hyperspaceLanes && nearHyperspace(s, d - 300, d + t.connectorMax + 300)) {
+    // (with arches, forks are the strip's road, but never in its calm entry or exit: Ed, 2026-12-11)
+    const calm = t.hyperspace && t.hyperspaceArches ? calmZoneEnd(s, d - 300, d + t.archMergeMax + 300) : null;
+    if (t.hyperspace && t.hyperspaceLanes && !t.hyperspaceArches && nearHyperspace(s, d - 300, d + t.connectorMax + 300)) {
+      s.nextForkD = Math.max(s.nextForkD, s.dist + t.spawnAhead + 301);
+    } else if (calm !== null) {
+      s.nextForkD = Math.max(s.nextForkD, calm + 301); // (its first d - 300 must clear the calm stretch)
+    } else if (t.hyperspace && t.hyperspaceArches && !inHyperspace(s, d) && nearHyperspace(s, d - 300, d + t.connectorMax + 300)) {
+      // (with arches too, no city fork near the strip: one planned there is flat, as the strip's are, and in the city its
+      // branch not taken and its merges lay on your road's own level, crossing it; Ed, 2026-12-12, "I see roads crossing
+      // over/z-fighting with the main road". It waits until the strip is well behind, as without arches.)
       s.nextForkD = Math.max(s.nextForkD, s.dist + t.spawnAhead + 301);
     } else if (road.right - road.left + 1 >= 4) {
-      const boundary = road.left + 1 + Math.floor(rand(s.rng) * (road.right - road.left - 2));
+      // With arches, never an arch as wide as the last one scored until another width is scored (Ed, 2026-12-12): the
+      // split falls where its wider half is some other width, wherever it can (the one random number either way).
+      const archHere = t.hyperspaceArches && t.hyperspace && inHyperspace(s, d - t.archBefore) && inHyperspace(s, d + 50);
+      const places: number[] = [];
+      for (let b = road.left + 1; b <= road.right - 2; b++) places.push(b);
+      const fresh = archHere && s.archScored !== undefined ? places.filter((b) => Math.max(b - road.left + 1, road.right - b) !== s.archScored) : places;
+      const boundary = (fresh.length ? fresh : places)[Math.floor(rand(s.rng) * (fresh.length ? fresh : places).length)];
       // A merge in hyperspace may widen the road to hyperspaceMaxLanes, past the city's corridor by as much either side
       // (the same random numbers are drawn either way, so the rest of a seeded run is as it would have been).
-      const wide = t.hyperspace && inHyperspace(s, d + t.connectorMax) && inHyperspace(s, d + t.connectorMin);
-      const extra = wide ? Math.max(0, Math.ceil((t.hyperspaceMaxLanes - (s.corridorRight - s.corridorLeft + 1)) / 2)) : 0;
+      const reach = t.hyperspaceArches ? [t.archMergeMin, t.archMergeMax] : [t.connectorMin, t.connectorMax];
+      const wide = t.hyperspace && inHyperspace(s, d + reach[1]) && inHyperspace(s, d + reach[0]);
+      const wideMost = t.hyperspaceArches ? t.archMaxLanes : t.hyperspaceMaxLanes;
+      // With arches a split in the strip is free of the corridor: the road may go anywhere across the floor, and the
+      // corridor follows it (rebaseCorridor), so the city is built round wherever the road leaves the strip (Ed,
+      // 2026-12-11: "Can't we rebase onto the lanes we have?"). Its merge comes in from either side.
+      const arched = wide && t.hyperspaceArches;
+      const extra = wide && !arched ? Math.max(0, Math.ceil((wideMost - (s.corridorRight - s.corridorLeft + 1)) / 2)) : 0;
       const joinFor = (left: number, right: number): RoadJoin => {
         const width = right - left + 1;
-        const roomLeft = left - (s.corridorLeft - extra);
-        const roomRight = s.corridorRight + extra - right;
+        const roomLeft = arched ? Infinity : left - (s.corridorLeft - extra);
+        const roomRight = arched ? Infinity : s.corridorRight + extra - right;
         const side: -1 | 1 = roomLeft === roomRight ? (chance(s.rng, 0.5) ? -1 : 1) : roomLeft > roomRight ? -1 : 1;
         const room = side < 0 ? roomLeft : roomRight;
         const fewest = Math.max(2, t.minLanes - width);
-        const most = Math.max(fewest, (wide ? t.hyperspaceMaxLanes : t.maxLanes) - width);
-        const lanes = Math.max(1, Math.min(room, fewest + Math.floor(rand(s.rng) * (most - fewest + 1))));
+        const most = Math.max(fewest, (wide ? wideMost : t.maxLanes) - width);
+        let lanes = Math.max(1, Math.min(room, fewest + Math.floor(rand(s.rng) * (most - fewest + 1))));
+        // With arches the merge always brings the road back to archMergeTo lanes, 7 to 9 (Ed, 2026-12-12: "we should set a
+        // minimum size for the merge so that the road width stays wide, I suggest that it's always 7-9 lanes after a
+        // merge, and we don't let 2 or 3 width arches appear"): a road that wide never splits with a wider half under 4.
+        if (arched) {
+          const least = Math.max(t.archMergeTo[0], width + 1);
+          const to = least + Math.floor(rand(s.rng) * (Math.max(least, t.archMergeTo[1]) - least + 1));
+          lanes = to - width;
+        }
         return { side, lanes };
       };
       s.forkGap = range(s.rng, t.forkMinGap, t.forkMaxGap);
+      // With arches the strip's splits come at varied gaps (Ed, 2026-12-12: "I want the frequency to vary ... You should
+      // only ever see one arch on screen at a time"): from this split to the next, anything from archGapMin (further
+      // than an arch is drawn from) to archGapMax; its merge comes first, after the branch not taken is out of sight,
+      // and the road runs on whole for at least ARCH_SETTLE before it splits again.
+      let archMerge = 0;
+      if (arched) {
+        const gap = range(s.rng, t.archGapMin, t.archGapMax);
+        archMerge = Math.min(range(s.rng, t.archMergeMin, t.archMergeMax), gap - ARCH_SETTLE);
+        s.forkGap = gap - archMerge;
+      }
       // One branch ramps up or down a level; which, and which way, is the fork's own business.
       const up = road.level >= TOP_LEVEL ? false : road.level <= 0 ? true : chance(s.rng, 0.5);
       s.fork = {
         d,
-        joinD: d + range(s.rng, t.connectorMin, t.connectorMax),
+        // (with arches, long enough after the split for the branch not taken to be out of sight before the merge shows)
+        joinD: d + (arched ? archMerge : range(s.rng, t.connectorMin, t.connectorMax)),
         left: road.left,
         right: road.right,
         boundary,
@@ -1259,10 +1392,25 @@ function planRoad(s: SimState, t: Tuning): void {
       };
       if (!t.forkMajority) s.fork.byLead = true;
       else if (t.forkLarger) s.fork.byLarger = true;
+      if (arched) s.fork.free = true;
       // In hyperspace a fork changes no level (Ed, 2026-12-08: "a broken ribbon 'overpass' falling to a lower level ...
       // shouldn't be in there"): the strip floats in the void, so its branches part sideways only. The numbers are drawn
       // all the same, so the rest of a seeded run is as it would have been.
       if (t.hyperspace && nearHyperspace(s, d - 300, s.fork.joinD + 300)) s.fork.rampTo = road.level;
+      // With arches, a fork in the strip has an arch over its wider branch's mouth (on a tie, either)
+      // (no arch at all where every split there would make one of the width last scored: a road too narrow for another)
+      if (archHere && Math.max(boundary - road.left + 1, road.right - boundary) !== s.archScored) {
+        const wl = boundary - road.left + 1, wr = road.right - boundary;
+        const left = wl > wr || (wl === wr && chance(s.rng, 0.5));
+        const arch: Ramp = {
+          id: s.nextId++, lane: left ? road.left : boundary + 1, d: d - t.archBefore, runup: 0, passed: false,
+          ring: true, span: left ? wl : wr, sides: 0, arch: true, pace: Math.max(s.speed, targetSpeed(s.score, t)),
+        };
+        s.ramps.push(arch);
+        s.ramps.sort((x, y) => x.d - y.d);
+        // nothing already placed in its lanes over its clear stretch
+        s.obstacles = s.obstacles.filter((o) => !inArchClear(s, t, o.lane, o.d));
+      }
     } else {
       s.nextForkD = d + t.forkMaxGap;
     }
@@ -1276,6 +1424,21 @@ function planRoad(s: SimState, t: Tuning): void {
       s.offRoad = s.offRoad.filter((o) => o.d >= s.dist - t.despawnBehind);
     }
   }
+}
+
+/**
+ * With arches (Ed, 2026-12-11, "Make the entry and exit calm; no obstacles or forks"): where a calm stretch that d0 to d1
+ * overlaps ends, or null if none does. Each strip's entry, from a little before it to its quiet start's end, and, once
+ * its end is placed, its exit, from archExitCalmSeconds of riding before the end to a little after it.
+ */
+function calmZoneEnd(s: SimState, d0: number, d1: number): number | null {
+  let end: number | null = null;
+  for (const x of s.hyperspace) {
+    const zones: [number, number][] = [[x.from - 300, (x.quietTo ?? x.from) + 100]];
+    if (x.to !== Infinity) zones.push([x.calmFrom ?? x.to, x.to + 300]);
+    for (const [a, b] of zones) if (d1 > a && d0 < b) end = Math.max(end ?? -Infinity, b);
+  }
+  return end;
 }
 
 /** The two branches of a fork, and the road each becomes after its merge. */
@@ -1370,6 +1533,10 @@ function takeFork(s: SimState, t: Tuning, events: SimEvent[]): void {
   s.fork = null;
   s.road.push(b.road, b.joined);
   s.aux.push(...forkSideRoads(f, heading));
+  if (f.free) {
+    rebaseCorridor(s, b.joined);
+    for (const x of s.hyperspace) if (x.to !== Infinity && x.to > s.dist && x.calmFrom !== undefined) closeForExit(s, x);
+  }
   // A merge widened in hyperspace still goes back within the city's corridor where hyperspace ends (once that is placed).
   if (t.hyperspace) for (const x of s.hyperspace) if (x.to !== Infinity && x.to > s.dist) narrowToCity(s, x.to);
   s.nextForkD = f.joinD + s.forkGap;
@@ -1588,7 +1755,7 @@ function collide(s: SimState, t: Tuning, events: SimEvent[]): void {
   const gone = new Set<number>();
 
   for (const o of s.obstacles) {
-    if (o.passed) continue;
+    if (o.passed || o.ghost) continue;
     // A raised foot not yet stomped, or one lifted, is no obstacle (tuning.mechStomp, mechLift).
     if (footOpen(o)) {
       if (o.d - s.dist <= -(t.bikeHalfLength + OBSTACLE_SHAPE[o.kind].halfLength * OBSTACLE_SCALE)) o.passed = true;
@@ -1767,7 +1934,9 @@ function spawnRows(s: SimState, t: Tuning): void {
       const big = isMachine(kind) ? reachOf(kind) : 0;
       // (A running car likewise, its whole length too.)
       if (nearRamp(s, t, lane, d, isRider ? 10 : car ? 10 + reachOf(kind) : big)) continue;
-      // (the puzzle field: no scattered poles, only each jump's awkward ones: puzzlePoles)
+      // (the puzzle field: no scattered poles, only each jump's awkward ones: puzzlePoles; with arches, scattered again,
+      // but never in an arch's lanes over its clear stretch)
+      // (with arches the strip's poles are the snake's alone: snakePoles)
       if (t.hyperspacePuzzle && strip) continue;
       if (big && d - big <= s.clearRoadTo) continue;
       // Nothing on an open drawbridge's bascule, whatever its length (an enemy rider may still ride on to it).
@@ -3221,7 +3390,7 @@ function scatterPoles(s: SimState, t: Tuning, road: RoadSegment, laneCount: numb
   // (the puzzle field: puzzlePoleShare as many, the fraction left over a pole with that chance, so it averages out
   // rather than rounding up to one a stretch)
   const n = even && t.hyperspacePuzzle
-    ? Math.floor(evenN * t.puzzlePoleShare + rand(s.rng))
+    ? Math.floor(evenN * (t.hyperspaceArches ? t.archPoleShare : t.puzzlePoleShare) + rand(s.rng))
     : even
       ? Math.max(1, Math.round(evenN))
       : Math.max(1, Math.round(Math.min(blocked, others.length) * t.hyperspacePoleDensity));
@@ -3264,6 +3433,10 @@ function scatterPoles(s: SimState, t: Tuning, road: RoadSegment, laneCount: numb
  * hyperspaceLeave places the end hyperspaceEndSeconds of riding on at the new number's speed, never under hyperspaceEndMin
  * (and at least hyperspaceMinLength after the start). Decided once, never moved.
  */
+/** with arches, once the strip's end is placed: a split further ahead than this never comes (metres) */
+const ARCH_SPLIT_KEEP = 150;
+/** ... and a merge still ahead comes no later than this far on (metres) */
+const ARCH_MERGE_SOON = 300;
 function planHyperspace(s: SimState, t: Tuning): void {
   if (s.hyperspace.length && s.hyperspace[0].to < s.dist - 1500) s.hyperspace.shift();
   if (!s.alive) return;
@@ -3273,14 +3446,49 @@ function planHyperspace(s: SimState, t: Tuning): void {
       // In time, not metres (Ed, 2026-12-07, question 480): about hyperspaceEndSeconds of riding on at the speed the
       // new number gives (the bikes ease down to it in a fraction of a second), never under hyperspaceEndMin; so a big fall
       // no longer leaves twenty seconds of hyperspace at a crawl. (At least hyperspaceMinLength after the start, as ever.)
-      const end = s.dist + Math.max(t.hyperspaceEndMin, targetSpeed(s.score, t) * t.hyperspaceEndSeconds);
+      let end = s.dist + Math.max(t.hyperspaceEndMin, targetSpeed(s.score, t) * t.hyperspaceEndSeconds);
+      // With arches the strip ends whole: no split or merge beyond its last calm stretch. A split not yet close never
+      // comes (its arch with it); a merge still ahead, a pending split's or one already taken, is brought nearer; and the
+      // end is beyond it and a calm last stretch with nothing on it.
+      const calmLen = t.archExitCalmSeconds * targetSpeed(s.score, t);
+      if (t.hyperspaceArches) {
+        const soon = s.dist + ARCH_MERGE_SOON;
+        let merge = -Infinity;
+        if (s.fork?.free && s.fork.d > s.dist + ARCH_SPLIT_KEEP) {
+          const at = s.fork.d - t.archBefore;
+          s.ramps = s.ramps.filter((r) => !(r.arch && !r.passed && Math.abs(r.d - at) < 1e-6));
+          s.fork = null;
+        }
+        if (s.fork) {
+          merge = s.fork.joinD = Math.min(s.fork.joinD, Math.max(s.fork.d + ARCH_MERGE_SOON, soon));
+        } else {
+          const ahead = s.aux.filter((a) => a.kind === 'join' && a.d > s.dist).map((a) => a.d);
+          if (ahead.length) {
+            const was = Math.max(...ahead);
+            merge = Math.min(was, soon);
+            for (const r of s.road) if (r.d === was) r.d = merge;
+            for (const a of s.aux) {
+              if (a.kind === 'join' && a.d === was) a.d = merge;
+              if (a.joined?.d === was) a.joined.d = merge;
+            }
+          }
+        }
+        end = Math.max(end, merge + 50 + calmLen);
+      }
       last.to = Math.max(last.from + t.hyperspaceMinLength, end);
+      if (t.hyperspaceArches) {
+        last.calmFrom = last.to - calmLen;
+        if (!s.fork) {
+          s.nextForkD = Math.max(s.nextForkD, last.to + 301);
+          closeForExit(s, last);
+        }
+      }
       narrowToCity(s, last.to);
       // Poles already placed beyond the end would stand in the city, where nothing draws them: they are taken away (the
       // drawing fades them out), the corridor is forgotten, and the city's rows are placed afresh from the end on.
       // Jump ramps beyond it stay, as in the city: a ring row beyond it is a ramp again (its clear stretches the same).
       ringsFollowStrip(s, t);
-      const beyond = (o: Obstacle) => o.kind === 'pole' && o.d >= last.to;
+      const beyond = (o: Obstacle) => o.kind === 'pole' && o.d >= (last.calmFrom ?? last.to);
       if (s.obstacles.some(beyond)) s.obstacles = s.obstacles.filter((o) => !beyond(o));
       if (s.offRoad.some(beyond)) s.offRoad = s.offRoad.filter((o) => !beyond(o));
       if (s.nextRowD > last.to) s.nextRowD = last.to + t.rowJitter + 1;
@@ -3312,6 +3520,9 @@ function planHyperspace(s: SimState, t: Tuning): void {
       s.hyperspace[s.hyperspace.length - 1].quietTo = quietTo;
       s.ramps = s.ramps.filter((r) => r.passed || r.d < from || r.d - CHEVRON_LEAD * r.runup >= quietTo);
     }
+    // (with arches: the road grows to archMaxLanes over the quiet start, a lane at a time at its edges, Ed, 2026-12-11:
+    // "Widen to the max width during the quiet period (just gradually add lanes at the edges - don't merge them in)")
+    if (t.hyperspaceArches) widenForPuzzle(s, t, s.hyperspace[s.hyperspace.length - 1], t.archMaxLanes);
     // A ramp already standing in the strip (far beyond sight: the start is hyperspaceAhead on) is a ring row there.
     ringsFollowStrip(s, t);
   }
@@ -3323,16 +3534,19 @@ function planHyperspace(s: SimState, t: Tuning): void {
  * clear stretches are the same either way, so nothing else on the road changes.
  */
 export function ringsFollowStrip(s: SimState, t: Tuning): void {
+  // (an arch is the strip's alone: one left outside it, by a wipeout, is gone, not a jump ramp at a fork's mouth)
+  if (s.ramps.some((r) => r.arch && !r.passed && !inHyperspace(s, r.d))) s.ramps = s.ramps.filter((r) => !r.arch || r.passed || inHyperspace(s, r.d));
   for (const r of s.ramps) {
-    if (r.passed) continue;
+    // (with arches the strip has no shape rows: an arch stays as it is, and nothing else is made one)
+    if (r.passed || r.arch) continue;
     const ring = t.hyperspace && t.hyperspaceRings && inHyperspace(s, r.d);
     if (ring) r.ring = true;
     else delete r.ring;
-    if (ring && t.hyperspacePuzzle) {
+    if (ring && t.hyperspacePuzzle && !t.hyperspaceArches) {
       if (!r.span) {
         shapeRow(s, t, r);
         clearRampLanes(s, t, r);
-        puzzlePoles(s, r);
+        puzzlePoles(s, r, t);
       }
     } else if (r.span) {
       s.obstacles = s.obstacles.filter((o) => o.guide !== r.id);
@@ -3355,19 +3569,25 @@ export function stripLanes(t: Tuning): { least: number; most: number } {
  * there on it is at least puzzleMinLanes wide. The drawing tapers the ribbon's edge out over each lane, as for any lane
  * grown at an edge.
  */
-function widenForPuzzle(s: SimState, t: Tuning, x: Stretch): void {
+function widenForPuzzle(s: SimState, t: Tuning, x: Stretch, most = t.puzzleMinLanes): void {
   x.widened = true;
   const from = x.from;
   const to = Math.max(from + 1, x.quietTo ?? from + t.puzzleQuietSeconds * targetSpeed(s.score, t));
   const at = roadAt(s, from);
-  const add = Math.max(0, t.puzzleMinLanes - (at.right - at.left + 1));
+  const add = Math.max(0, most - (at.right - at.left + 1));
   // where each lane grows, and how many have grown by d
   const steps = Array.from({ length: add }, (_, i) => from + ((i + 0.5) / add) * (to - from));
   const grown = (d: number) => (d >= to ? Infinity : steps.filter((e) => e <= d).length);
   const widen = (r: RoadSegment): RoadSegment => {
-    const need = Math.min(t.puzzleMinLanes, r.right - r.left + 1 + grown(r.d));
+    const need = Math.min(most, r.right - r.left + 1 + grown(r.d));
     const more = Math.max(0, need - (r.right - r.left + 1));
-    const left = r.left - Math.floor(more / 2);
+    // (kept within the corridor with arches, whose corridor is as wide as the most lanes)
+    let left = r.left - Math.floor(more / 2);
+    if (t.hyperspaceArches) {
+      // (within the corridor and as much either side of it as the most lanes need)
+      const over = Math.max(0, Math.ceil((most - (s.corridorRight - s.corridorLeft + 1)) / 2));
+      left = Math.max(s.corridorLeft - over, Math.min(s.corridorRight + over - Math.max(need, r.right - r.left + 1) + 1, left));
+    }
     return { ...r, left, right: left + Math.max(need, r.right - r.left + 1) - 1 };
   };
   const later = s.road.filter((r) => r.d > from);
@@ -3381,7 +3601,8 @@ function widenForPuzzle(s: SimState, t: Tuning, x: Stretch): void {
  */
 function shapeRow(s: SimState, t: Tuning, r: Ramp): void {
   // (never one of the last two sizes scored: puzzleSpan)
-  const sides = sidesOfSpan(puzzleSpan(r.id, s.puzzleRecent ?? []));
+  const cycle = t.puzzleCycle?.length ? t.puzzleCycle : null;
+  const sides = sidesOfSpan(cycle ? cycle[(s.puzzleCycleAt ?? 0) % cycle.length] : puzzleSpan(r.id, s.puzzleRecent ?? []));
   const road = roadAt(s, r.d);
   let lo = road.left;
   let hi = road.right;
@@ -3403,6 +3624,27 @@ function shapeRow(s: SimState, t: Tuning, r: Ramp): void {
  */
 function puzzleScored(s: SimState, span: number): void {
   s.puzzleRecent = [...(s.puzzleRecent ?? []), span].slice(-2);
+}
+
+/**
+ * The puzzle field's widths in order (tuning.puzzleCycle): a row of the width due was scored, so the next is due. Rows not
+ * yet in sight (their chevrons further than RING_SHOW_RULES ahead) are sized afresh to it; whatever is drawn stays as it
+ * is (Ed, 2026-12-09: "if something is drawn it should work the way you expect"), and still pays, but only the width due
+ * moves the order on.
+ */
+const RING_SHOW_RULES = 660;
+function puzzleCycleOn(s: SimState, t: Tuning, span: number): void {
+  const cycle = t.puzzleCycle?.length ? t.puzzleCycle : null;
+  if (!cycle) return;
+  const at = (s.puzzleCycleAt ?? 0) % cycle.length;
+  if (cycle[at] !== span) return;
+  s.puzzleCycleAt = (at + 1) % cycle.length;
+  for (const r of s.ramps) {
+    if (r.arch || r.passed || !r.span || r.d - CHEVRON_LEAD * r.runup - s.dist <= RING_SHOW_RULES) continue;
+    shapeRow(s, t, r);
+    clearRampLanes(s, t, r);
+    puzzlePoles(s, r, t);
+  }
 }
 
 /**
@@ -3432,9 +3674,9 @@ export const PHRASE = { read: 6.5, outer: 5.0, outer2: 4.2, early: 3.2, awkward:
  * would leave no run of open lanes as wide as the formation where it stands is left out (the corridor rule; with ten
  * lanes or more and one pole across the road, never).
  */
-function puzzlePoles(s: SimState, r: Ramp): void {
+function puzzlePoles(s: SimState, r: Ramp, t: Tuning): void {
   s.obstacles = s.obstacles.filter((o) => o.guide !== r.id);
-  if (!r.span || !r.pace) return;
+  if (!r.span || !r.pace || !t.puzzlePolesOn) return;
   const span = r.span;
   const pace = r.pace;
   const road = roadAt(s, r.d);
@@ -3481,6 +3723,7 @@ function puzzlePoles(s: SimState, r: Ramp): void {
  */
 export const NARROW_BELOW = 4;
 function puzzleNarrowPole(s: SimState, t: Tuning): void {
+  if (!t.puzzlePolesOn) return;
   for (const r of s.ramps) {
     if (r.passed || r.pressed || !r.span || !r.pace) continue;
     if ((r.d - s.dist) / r.pace > PHRASE.press) continue;
@@ -3545,7 +3788,7 @@ function puzzleZeroPoles(s: SimState, t: Tuning): void {
     const d1 = Math.min(reach, x.to);
     if (d1 <= d0) continue;
     const tOf = (d: number) => STRIP_T0 + (d - x.from) / STRIP_METRES_PER_T;
-    for (const z of zerosBetween(tOf(d0), tOf(d1), 0.04)) {
+    for (const z of t.puzzlePolesOn ? zerosBetween(tOf(d0), tOf(d1), 0.04) : []) {
       const d = x.from + (z - STRIP_T0) * STRIP_METRES_PER_T;
       const here = roadAt(s, d);
       const lane = here.left + Math.floor((here.right - here.left + 1) / 2);
@@ -3555,6 +3798,72 @@ function puzzleZeroPoles(s: SimState, t: Tuning): void {
       });
     }
   }
+}
+
+/**
+ * With arches, the strip's poles stand along a wave that snakes from one side of the road to the other and back (Ed,
+ * 2026-12-12: "Poles should spawn in a sine wave shape across the hyperspace lanes, snaking back and forth. The wave
+ * frequency and pole spawn rate can have max & min and drift between these limits"). One pole at a time, each in the
+ * lane the wave is over where it stands; so many to each turn of the wave, evenly along it (archSnakePoles, times
+ * archPoleShare over its 0.2), and how many turns of the wave a second (archSnakeHz), each drifting slowly between its
+ * least and most, along the road (archSnakeDrift). None in the strip's calm entry or exit, in an arch's clear stretch, where the formation could not
+ * pass beside it, or beyond a merge whose split is not yet taken. Placed up to POLE_AHEAD ahead, never nearer than 60 m.
+ */
+function snakePoles(s: SimState, t: Tuning): void {
+  if (!t.hyperspace || !t.hyperspaceArches || !s.hyperspace.length || !s.alive) return;
+  const TAU = Math.PI * 2;
+  const k = (s.snake ??= { d: -Infinity, phase: rand(s.rng) * TAU, rate0: rand(s.rng) * TAU, wave0: rand(s.rng) * TAU });
+  const between = (lo: number, hi: number, a: number) => lo + (hi - lo) * (0.5 + 0.5 * Math.sin(a));
+  const share = t.archPoleShare / 0.2;
+  if (!(share > 0)) return;
+  for (let guard = 0; guard < 64; guard++) {
+    if (k.d < s.dist + 60) k.d = s.dist + 60;
+    const d = k.d;
+    if (d >= s.dist + POLE_AHEAD) break;
+    // (beyond a merge whose split is not yet taken, or a split not yet planned, the road is not known: wait)
+    if (s.fork ? d >= s.fork.joinD - 30 : t.forks && d >= s.nextForkD - 30) break;
+    const v = Math.max(s.speed, targetSpeed(s.score, t), 20);
+    // (so many poles to each turn of the wave, evenly along it: Ed, 2026-12-12, "about 6 or 7 poles approx equally
+    // placed on each cycle"; how fast the wave turns drifts, and the poles' rate with it)
+    const hz = between(t.archSnakeHz[0], t.archSnakeHz[1], d / t.archSnakeDrift[1] + k.wave0);
+    const rate = hz * between(t.archSnakePoles[0], t.archSnakePoles[1], d / t.archSnakeDrift[0] + k.rate0) * share;
+    const x = s.hyperspace.find((y) => d >= y.from && d < y.to);
+    if (x && d >= (x.quietTo ?? x.from) && !(x.calmFrom !== undefined && d >= x.calmFrom)) {
+      // (past a split not yet taken each half has the whole wave across its own lanes, so whichever is taken the wave
+      // goes on unbroken: across both together, half of it stood on the half not taken)
+      const roads = s.fork && d >= s.fork.d ? [forkBranches(s.fork).left.road, forkBranches(s.fork).right.road] : [roadAt(s, d)];
+      for (const road of roads) {
+        const lane = Math.round((road.left + road.right) / 2 + ((road.right - road.left) / 2) * Math.sin(k.phase));
+        // (room for the whole formation on one side of it)
+        const room = Math.max(lane - road.left, road.right - lane) >= s.factors.length;
+        if (room && !inArchClear(s, t, lane, d)) {
+          s.obstacles.push({
+            id: s.nextId++, kind: 'pole', row: s.rows, lane, d, level: POLE_LEVEL, size: sizeForLevel(61), passed: false,
+            v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0,
+          });
+        }
+      }
+    }
+    const gap = v / rate;
+    k.phase = (k.phase + TAU * hz * (gap / v)) % TAU;
+    k.d += gap;
+  }
+}
+
+/**
+ * Is (lane, d) in an arch's clear stretch (tuning.hyperspaceArches): its lanes from archClearBeforeSeconds of riding
+ * before it to archClearSeconds after (Ed, 2026-12-11: "The important fairness measure is poles immediately after arches;
+ * if you fill an archway you shouldn't crash before you have time to change"). The riding is at its pace (the speed
+ * when it was placed) or the number's, whichever is faster; a pole's own length either side.
+ */
+function inArchClear(s: SimState, t: Tuning, lane: number, d: number): boolean {
+  for (const r of s.ramps) {
+    if (!r.arch || !inRampLanes(r, lane, 0.6)) continue;
+    const v = Math.max(r.pace ?? 0, s.speed, targetSpeed(s.score, t));
+    const pad = OBSTACLE_SHAPE.pole.halfLength + 1;
+    if (d > r.d - t.archClearBeforeSeconds * v - pad && d < r.d + t.archClearSeconds * v + pad) return true;
+  }
+  return false;
 }
 
 /** Clear a ramp's lanes of anything standing on its run-up, at it or over its flight (as placeRamp does). */
@@ -3640,12 +3949,12 @@ export function placeRamp(s: SimState, lane: number, d: number, t: Tuning = defa
   const ramp: Ramp = { id: ++s.rampCount, lane, d, runup, passed: false };
   if (t.hyperspace && t.hyperspaceRings && inHyperspace(s, d)) ramp.ring = true;
   // (the puzzle field: a ring row there spans its shape's lanes)
-  if (ramp.ring && t.hyperspacePuzzle) shapeRow(s, t, ramp);
+  if (ramp.ring && t.hyperspacePuzzle && !t.hyperspaceArches) shapeRow(s, t, ramp);
   s.ramps.push(ramp);
   s.ramps.sort((a, b) => a.d - b.d);
   // An enemy rider gets room to brake as well: one just outside the clear stretch would creep into it.
   clearRampLanes(s, t, ramp);
-  if (ramp.span) puzzlePoles(s, ramp);
+  if (ramp.span) puzzlePoles(s, ramp, t);
   return ramp;
 }
 
@@ -3703,6 +4012,11 @@ function placeRamps(s: SimState, t: Tuning): void {
     if (from === Infinity) return; // wait until the fork ahead is planned and taken
     if (from > s.nextRampD) {
       s.nextRampD = from;
+      continue;
+    }
+    // (with arches, the strip's only rows are its arches: Ed, 2026-12-11)
+    if (t.hyperspaceArches && t.hyperspace && (inHyperspace(s, s.nextRampD) || nearHyperspace(s, s.nextRampD - 200, s.nextRampD + 200))) {
+      s.nextRampD += 100;
       continue;
     }
     const road = roadAt(s, s.nextRampD);
@@ -3770,7 +4084,9 @@ function jumpRamps(s: SimState, t: Tuning, events: SimEvent[]): void {
       if (!ramp.ring) b.air = t.rampAirTime;
     });
     // The puzzle field: a scored row's size joins the last two, and rows not yet in sight are sized afresh, never one of them.
+    if (jumped.length && ramp.arch) s.archScored = ramp.span;
     if (jumped.length && ramp.span) puzzleScored(s, ramp.span);
+    if (jumped.length && ramp.span) puzzleCycleOn(s, t, ramp.span);
     if (jumped.length) {
       s.score = formationScore(s.factors);
       s.peak = Math.max(s.peak, s.score);

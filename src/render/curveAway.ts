@@ -221,9 +221,10 @@ export function awayBranch(
   D: number,
   road: readonly RoadSegment[],
   leaving: { d: number; mine: 'left' | 'right' } | null,
+  start = AWAY_START,
 ): 'stay' | 'gone' | 'left' | 'right' {
   const forkD = a.kind === 'split' ? a.d : a.fork?.d;
-  if (forkD === undefined || D - forkD <= AWAY_START) return 'stay';
+  if (forkD === undefined || D - forkD <= start) return 'stay';
   const yours = a.kind === 'join' && joinsRoad(a, road);
   // That fork's branch not taken is long gone, out of sight; only the road into yours is still drawn.
   if (!leaving || leaving.d !== forkD) return yours ? 'stay' : 'gone';

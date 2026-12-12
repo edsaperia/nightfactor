@@ -119,13 +119,15 @@ describe('a pole\'s skirt', () => {
   it('is highest at the pole, wide and gentle, dying away smoothly to nothing at its reach', () => {
     // (Ed, 2026-12-09: "Make the pole skirts smaller": 4.5 m at the pole, about 2.9 m 3 m across, 1.4 m at 6 m, gone by
     // 14 m; it was 7 m, 5.3 m, 3 m and gone by 20 m, after "bigger skirt / lower curvature")
-    expect(SKIRT_HEIGHT).toBe(4.5);
+    // (Ed, 2026-12-12: "the size they were originally (very flat)": 1.5 m at the pole, about 0.65 m 3 m across, 0.25 m at
+    // 6 m, gone by 9 m, the first skirts' footprint)
+    expect(SKIRT_HEIGHT).toBe(1.5);
     expect(skirtHeight(0, 0)).toBeCloseTo(SKIRT_HEIGHT, 6);
-    expect(skirtHeight(3, 0)).toBeGreaterThan(2.6);
-    expect(skirtHeight(3, 0)).toBeLessThan(3.2);
-    expect(skirtHeight(6, 0)).toBeCloseTo(1.4, 0);
-    expect(skirtHeight(12, 0)).toBeLessThan(0.3);
-    expect(SKIRT_REACH).toBe(14);
+    expect(skirtHeight(3, 0)).toBeGreaterThan(0.5);
+    expect(skirtHeight(3, 0)).toBeLessThan(0.8);
+    expect(skirtHeight(6, 0)).toBeCloseTo(0.24, 1);
+    expect(skirtHeight(8.5, 0)).toBeLessThan(0.05);
+    expect(SKIRT_REACH).toBe(9);
     expect(skirtHeight(SKIRT_REACH, 0)).toBe(0);
     // gentler at its crown than the 5.5 m skirt was (its curvature across there, 2 H / W², was 0.85 a metre)
     const curv = (2 * skirtHeight(0, 0) - skirtHeight(0.1, 0) - skirtHeight(-0.1, 0)) / 0.01;
@@ -150,7 +152,8 @@ describe('a pole\'s skirt', () => {
     }
     // (0.12 m a frame over the 3.2 m there the skirt was; it stands 5.3 m there now, Ed, 2026-12-09)
     expect(worstRide).toBeLessThan(0.18);
-    expect(worstRide).toBeLessThanOrEqual(worstSurface * 1.15);
+    // (within 30% of the swell's own climb, 3 cm a frame: over the flat skirt, 0.65 m there, the glide is a larger share of it)
+    expect(worstRide).toBeLessThanOrEqual(worstSurface * 1.3);
   });
 });
 
@@ -181,9 +184,10 @@ describe('a rider over the skirts', () => {
   it('(as it was) the root\'s height, worked out at its middle, left a rider a lane over or far back in its pack under the swell', () => {
     // the root two lanes from a pole, a rider of its pack a lane nearer it
     const one = (x: number, z: number) => skirtHeight(x, z - 30);
-    expect(rideOver((a) => one(9, 30 + a), 60, 30) - one(4.5, 30)).toBeLessThan(-1);
+    // (by 0.3 m and more over the flat skirt, 1.5 m at the pole; it was over a metre)
+    expect(rideOver((a) => one(9, 30 + a), 60, 30) - one(4.5, 30)).toBeLessThan(-0.3);
     // or at the back of a long pack 40 m behind its root, which has long since glided down past the swell
-    expect(rideOver((a) => one(3, 70 + a), 60, 70) - one(3, 30)).toBeLessThan(-1);
+    expect(rideOver((a) => one(3, 70 + a), 60, 70) - one(3, 30)).toBeLessThan(-0.3);
   });
 });
 
@@ -192,7 +196,7 @@ describe('near poles\' skirts merge into one surface', () => {
     const at = (x: number) => skirtUnion([skirtHeight(x - 0, 0), skirtHeight(x - 6, 0)]);
     // between them the surface stays well up
     expect(at(3)).toBeGreaterThan(skirtHeight(3, 0));
-    expect(at(3)).toBeGreaterThan(2);
+    expect(at(3)).toBeGreaterThan(0.9);
     for (let x = -10; x <= 16; x += 0.25) expect(at(x)).toBeLessThanOrEqual(SKIRT_HEIGHT + 1e-9);
     // smooth: the slope changes gradually across the middle (a max would kink there)
     const slope = (x: number) => (at(x + 0.05) - at(x - 0.05)) / 0.1;
@@ -291,7 +295,8 @@ describe('riding over the swells', () => {
     for (const speed of [150, 240]) {
       for (let a = -200; a <= 200; a += 5) expect(rideOver((x) => hump(a + x), speed, a)).toBeGreaterThanOrEqual(hump(a) - 1e-9);
       // well before the swell, where the surface has hardly begun to rise, the rider is already up off it
-      expect(rideOver((x) => hump(-60 + x), speed, -60)).toBeGreaterThan(hump(-60) + 0.5);
+      // (only a little, over the flat skirt: there is not much swell left to glide over; it was half a metre and more)
+      expect(rideOver((x) => hump(-60 + x), speed, -60)).toBeGreaterThan(hump(-60) + 0.01);
     }
   });
   it('no harder than RIDE_FALL: the height\'s second derivative in time stays bounded where it glides', () => {
