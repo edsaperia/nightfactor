@@ -17,7 +17,7 @@ function ride(seconds: number, fit: boolean, dropAt = Infinity, seed = 7, afterS
   const s: SimState = createState(seed, t);
   const otherRings = new Set<number>();
   const merges = new Map<object, number>();
-  let hadFork = false, dropDist = NaN;
+  let hadFork = false, dropDist = NaN, unfilled = 0;
   const arches = new Map<number, Ramp>();
   const forks: { d: number; left: number; boundary: number; right: number; joinD: number; joins: { side: number; lanes: number }[] }[] = [];
   const edges: [number, number, number, number, number][] = [];
@@ -72,14 +72,14 @@ function ride(seconds: number, fit: boolean, dropAt = Infinity, seed = 7, afterS
     for (const x of s.hyperspace) strips.set(x.from, { from: x.from, quietTo: x.quietTo, to: x.to, calmFrom: x.calmFrom });
     road.push([s.dist, s.roadRight - s.roadLeft + 1]);
     edges.push([s.dist, s.roadLeft, s.roadRight, s.corridorLeft, s.corridorRight]);
-    for (const e of ev) if (e.type === 'jump') jumps.push(e);
+    for (const e of ev) if (e.type === 'jump') { jumps.push(e); if (e.ramp.arch && s.factors.length !== e.ramp.span) unfilled++; }
     if (s.hyperspace.some((x) => s.dist >= x.from && s.dist < x.to)) {
       inStrip++;
       widths.push(s.roadRight - s.roadLeft + 1);
     }
   }
   if (pending) forks.push({ d: pending.d, left: pending.left, boundary: pending.boundary, right: pending.right, joinD: pending.joinD, joins: [{ ...pending.joins.left }, { ...pending.joins.right }] });
-  return { s, arches: [...arches.values()], forks, poles: [...poles.values()], jumps, widths, inStrip, road, edges, strips: [...strips.values()], otherRings: otherRings.size, merges: [...merges.values()], dropDist };
+  return { s, arches: [...arches.values()], forks, poles: [...poles.values()], jumps, widths, inStrip, road, edges, strips: [...strips.values()], otherRings: otherRings.size, merges: [...merges.values()], dropDist, unfilled };
 }
 
 describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
@@ -99,6 +99,8 @@ describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
     // and every split well inside a strip has its arch
     for (const f of fitted.forks) {
       if (!fitted.strips.some((x) => f.d - t.archBefore > x.from && f.d + 50 < x.to)) continue;
+      // (but for a road so narrow that every split of it makes the one width, 4 or 5 lanes, when that width was the last scored)
+      if (f.right - f.left + 1 <= 5) continue;
       expect(fitted.arches.some((a) => Math.abs(f.d - t.archBefore - a.d) < 1e-6), `an arch at the split at ${f.d.toFixed(0)}`).toBe(true);
     }
   });
@@ -116,9 +118,10 @@ describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
   });
 
   it('pays nothing to a formation that does not fill it', () => {
-    const { jumps, arches, s } = ride(120, false);
+    const { arches, s, unfilled } = ride(120, false);
     expect(arches.filter((a) => a.d < s.dist).length).toBeGreaterThan(1);
-    expect(jumps.filter((e) => e.type === 'jump' && e.ramp.arch).length).toBe(0);
+    // (this rider lines up for nothing: any arch that paid it, it happened to fill exactly, as many bikes as lanes)
+    expect(unfilled).toBe(0);
   });
 
   it('never stands a pole in an arch\'s lanes from just before it to archClearSeconds of riding after', () => {

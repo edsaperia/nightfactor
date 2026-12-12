@@ -35,6 +35,7 @@ export function attachPuzzleSliders(shape: Record<string, number>, rules?: Recor
       { label: 'poles a swing, least', ...pair('archSnakePoles', 0), step: 0.5, least: 1, most: 20, digits: 1 },
       { label: 'poles a swing, most', ...pair('archSnakePoles', 1), step: 0.5, least: 1, most: 20, digits: 1 },
       { label: 'poles: drift (km)', ...drift(0), step: 1, least: 1, most: 80, digits: 0 },
+      { label: 'narrow merges (share)', get: () => rules.archNarrowShare as number, set: (v) => (rules.archNarrowShare = v), step: 0.05, least: 0, most: 1, digits: 2 },
       { label: 'arch clear before (s)', get: () => rules.archClearBeforeSeconds as number, set: (v) => (rules.archClearBeforeSeconds = v), step: 0.1, least: 0, most: 3, digits: 1 },
       { label: 'arch clear after (s)', get: () => rules.archClearSeconds as number, set: (v) => (rules.archClearSeconds = v), step: 0.1, least: 0, most: 4, digits: 1 },
     );

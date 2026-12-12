@@ -589,6 +589,12 @@ export const tuning = {
    */
   archEntryClear: 320,
   /**
+   * With arches, the share of the strip's merges that bring the fewest lanes there can be (two, or what takes the road
+   * to minLanes), the rest bringing anything up to archMaxLanes in all: so the road is sometimes narrow, and an arch,
+   * which stands over the wider half of a split, is sometimes 3 or 4 lanes (Ed, 2026-12-12).
+   */
+  archNarrowShare: 0.3,
+  /**
    * The strip's poles with arches, a snake (sim.ts snakePoles; Ed, 2026-12-12): poles to each turn of the wave from
    * side to side and back, least and most ("about 6 or 7 poles approx equally placed on each cycle"; times
    * archPoleShare over 0.2); turns of the wave a second, least and most (a turn every 8 to 20 s; half as fast

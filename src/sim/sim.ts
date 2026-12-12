@@ -1342,7 +1342,10 @@ function planRoad(s: SimState, t: Tuning): void {
         const room = side < 0 ? roomLeft : roomRight;
         const fewest = Math.max(2, t.minLanes - width);
         const most = Math.max(fewest, (wide ? wideMost : t.maxLanes) - width);
-        const lanes = Math.max(1, Math.min(room, fewest + Math.floor(rand(s.rng) * (most - fewest + 1))));
+        let lanes = Math.max(1, Math.min(room, fewest + Math.floor(rand(s.rng) * (most - fewest + 1))));
+        // (with arches the merge is now and then the smallest there can be, so the strip's road is sometimes narrow, and
+        // its arches with it: Ed, 2026-12-12, "We should allow the road to become narrower sometimes")
+        if (arched && chance(s.rng, t.archNarrowShare)) lanes = fewest;
         return { side, lanes };
       };
       s.forkGap = range(s.rng, t.forkMinGap, t.forkMaxGap);
