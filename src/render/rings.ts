@@ -59,7 +59,6 @@ const MAX_RINGS = 160;
  * metres ahead of the bikes, carried with them.
  */
 const SUNK_BURST_GROW = 1.9;
-const PLUS_WHITE = new THREE.Color(1, 1, 1);
 /** an arch's +1 unlit: the grey of the number over an obstacle the bikes can ride through */
 const PLUS_GREY = new THREE.Color(0.42, 0.44, 0.5);
 /** an arch's burst: how far it grows, and how bright it flashes (times a ring's) */
@@ -351,20 +350,18 @@ export class RingRows {
   private archLabel(x: number, y: number, z: number, fade: number, fill: number): void {
     if (this.labelUsed) return;
     this.labelUsed = true;
-    // Its states (Ed, 2026-12-12): unlit, grey like the number over an obstacle smaller than you; half lit, one side of
-    // the arch filled, part way to white; lit, both sides, bright white like the arch (its glow less than the arch's,
-    // the sprite at white and no more) and larger. Unlit too while the formation overlaps an edge of the arch.
+    // Its two states (Ed, 2026-12-12): unlit, grey like the number over an obstacle smaller than you; lit, only when both
+    // sides of the arch are filled, bright white like the arch (its glow less than the arch's, the sprite at white and
+    // no more) and larger. With one side filled, or the formation overlapping an edge, it is unlit.
     const both = fill === 6;
-    const half = fill === 4 || fill === 5;
     this.plus.position.set(x, y, z);
     // (larger: Ed, 2026-12-12; it was 1.15 to 1.6 lanes across)
-    const w = this.laneWidth * (both ? 3.4 : half ? 2.9 : 2.5);
+    const w = this.laneWidth * (both ? 3.4 : 2.5);
     this.plus.scale.set(w, w * 0.5, 1);
     const m = this.plus.material;
     if (both) m.color.setRGB(1, 1, 1);
-    else if (half) m.color.copy(PLUS_GREY).lerp(PLUS_WHITE, 0.5);
     else m.color.copy(PLUS_GREY);
-    m.opacity = fade * (both ? 1 : half ? 0.8 : 0.6);
+    m.opacity = fade * (both ? 1 : 0.6);
   }
 
   /** The bikes went through a ring row's last ring (the +1), in the lane at x: a ring of its light bursts round them. */
