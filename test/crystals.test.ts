@@ -49,7 +49,7 @@ describe('crystal trees', () => {
   });
 
   it('are planted big and deep when slow, small and few towards the starfield, and not at all in it', () => {
-    const slow = plantFor(120);
+    const slow = plantFor(PLANT_DEFAULTS.plantAt / PLANT_DEFAULTS.fullTime - 1);
     const mid = plantFor(200);
     const fast = plantFor(PLANT_DEFAULTS.plantAt / PLANT_DEFAULTS.leastTime + 1);
     expect(slow.levels).toBe(PLANT_DEFAULTS.maxLevels);
@@ -67,5 +67,12 @@ describe('crystal trees', () => {
     const narrow = buildTree({ seed: 4, levels: 5, height: 40, width: 0.5 });
     const wide = buildTree({ seed: 4, levels: 5, height: 40, width: 2 });
     expect(wide.reach).toBeGreaterThan(narrow.reach * 1.5);
+  });
+
+  it('make branches longer with the branch length knob, the trunk left as it is', () => {
+    const short = buildTree({ seed: 8, levels: 5, height: 40 });
+    const long = buildTree({ seed: 8, levels: 5, height: 40, reach: 2 });
+    expect(long.reach).toBeGreaterThan(short.reach * 1.5);
+    expect(long.top).toBeGreaterThan(short.top * 1.3);
   });
 });

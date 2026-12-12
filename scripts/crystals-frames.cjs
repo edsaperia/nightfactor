@@ -54,7 +54,7 @@ async function server() {
         await page.evaluate(() => document.getElementById('knobs').classList.add('hidden'));
       };
       if (VIEWS.includes('one')) for (const g of GROWS) {
-        await go(`one&grow=${g}&seed=3`);
+        await go(`one&grow=${g}&seed=3${arg('one', '') ? '&' + arg('one', '') : ''}`);
         await page.evaluate(() => window.crystalStep(0.02));
         const f = path.join(OUT, `${size}-one-grow${String(Math.round(g * 100)).padStart(3, '0')}.png`);
         await page.screenshot({ path: f });

@@ -47,6 +47,8 @@ interface Knobs extends GlassKnobs, PlantKnobs {
   girth: number;
   /** how wide the branches grow (1: as the angles give them) */
   width: number;
+  /** every branch above the trunk this many times as long */
+  reach: number;
   roots: boolean;
   rootLevels: number;
   /** the roots' depth as a share of the tree's height */
@@ -77,7 +79,8 @@ interface Knobs extends GlassKnobs, PlantKnobs {
 const DEFAULTS: Knobs = {
   ...GLASS_DEFAULTS,
   ...PLANT_DEFAULTS,
-  speed: 170,
+  // Ed's settings, 2026-12-12 (his size, 3, is folded into the planted heights)
+  speed: 214,
   seed: 1,
   levels: 0,
   size: 1,
@@ -90,22 +93,23 @@ const DEFAULTS: Knobs = {
   crystalSize: TREE_DEFAULTS.crystalSize,
   girth: TREE_DEFAULTS.girth,
   width: TREE_DEFAULTS.width,
+  reach: TREE_DEFAULTS.reach,
   roots: true,
-  rootLevels: 4,
-  rootDepth: 0.35,
-  rootWidth: 2.2,
-  rootSpread: 1.1,
-  rootMute: 0.6,
+  rootLevels: 3,
+  rootDepth: 0.55,
+  rootWidth: 1.1,
+  rootSpread: 1.26,
+  rootMute: 0.47,
   rootLead: 0.15,
-  seeThrough: 0.55,
-  most: 4,
-  gap: 160,
-  near: 24,
-  far: 110,
+  seeThrough: 0.21,
+  most: 3,
+  gap: 310,
+  near: 40,
+  far: 200,
   ring: 'palette',
   palette: 'ink',
-  bloom: 0.42,
-  bloomThreshold: 1,
+  bloom: 0.45,
+  bloomThreshold: 1.62,
   growTime: 5,
   hold: 2,
   scrub: -1,
@@ -210,7 +214,7 @@ let lastBuildMs = 0;
 function treeOptions(seed: number, levels: number, height: number) {
   return {
     seed, levels, height, spread: knobs.spread, shrink: knobs.shrink, thin: knobs.thin, lift: knobs.lift, bushy: knobs.bushy,
-    crystals: Math.round(knobs.crystals), crystalSize: knobs.crystalSize, girth: knobs.girth, width: knobs.width,
+    crystals: Math.round(knobs.crystals), crystalSize: knobs.crystalSize, girth: knobs.girth, width: knobs.width, reach: knobs.reach,
   };
 }
 
@@ -448,15 +452,16 @@ async function buildKnobs(): Promise<void> {
   plant.add(knobs, 'fadeTime', 1, 12, 0.1).name('fewer planted below (s)').onFinishChange(changed(true));
   plant.add(knobs, 'maxLevels', 1, 7, 1).name('most levels').onFinishChange(changed(true));
   plant.add(knobs, 'minLevels', 1, 7, 1).name('fewest levels').onFinishChange(changed(true));
-  plant.add(knobs, 'maxHeight', 5, 150, 1).name('tallest (m)').onFinishChange(changed(true));
-  plant.add(knobs, 'minHeight', 2, 80, 1).name('smallest (m)').onFinishChange(changed(true));
+  plant.add(knobs, 'maxHeight', 5, 500, 1).name('tallest (m)').onFinishChange(changed(true));
+  plant.add(knobs, 'minHeight', 2, 300, 1).name('smallest (m)').onFinishChange(changed(true));
   plant.add(knobs, 'growTime', 1, 20, 0.5).name('one tree: grows in (s)');
   plant.add(knobs, 'hold', 0, 10, 0.5).name('one tree: held (s)');
   plant.add(knobs, 'scrub', -0.01, 1, 0.01).name('one tree: hold at (−: off)');
   const shape = gui.addFolder('Shape').close();
   shape.add(knobs, 'size', 0.3, 3, 0.05).onFinishChange(changed(true));
   shape.add(knobs, 'spread', 0.1, 1.4, 0.01).name('spread (rad)').onFinishChange(changed(true));
-  shape.add(knobs, 'shrink', 0.4, 0.95, 0.01).name('length each level').onFinishChange(changed(true));
+  shape.add(knobs, 'reach', 0.5, 3, 0.05).name('branch length').onFinishChange(changed(true));
+  shape.add(knobs, 'shrink', 0.4, 1.05, 0.01).name('length each level').onFinishChange(changed(true));
   shape.add(knobs, 'thin', 0.3, 0.95, 0.01).name('thickness each level').onFinishChange(changed(true));
   shape.add(knobs, 'girth', 0.01, 0.15, 0.005).name('trunk thickness').onFinishChange(changed(true));
   shape.add(knobs, 'width', 0.2, 3, 0.05).name('width (how wide branches grow)').onFinishChange(changed(true));

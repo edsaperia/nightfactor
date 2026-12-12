@@ -52,6 +52,8 @@ export interface TreeOptions {
   bushy?: number;
   /** how wide the branches grow: above 1 they reach out further sideways, below 1 they keep closer to their parent's line */
   width?: number;
+  /** every branch above the trunk this many times as long (the trunk and the tree's height left as they are) */
+  reach?: number;
   /** the trunk's length as a share of what the height gives it (roots: a short taproot) */
   stem?: number;
   /** grown downwards, as roots: the same branching, mirrored under the ground */
@@ -59,16 +61,18 @@ export interface TreeOptions {
 }
 
 export const TREE_DEFAULTS: Required<Omit<TreeOptions, 'seed' | 'levels' | 'height'>> = {
-  spread: 0.78,
-  shrink: 0.7,
-  thin: 0.62,
-  lift: 0.12,
-  girth: 0.05,
+  // Ed's settings on the test page, 2026-12-12
+  spread: 0.61,
+  shrink: 0.95,
+  thin: 0.65,
+  lift: 0.13,
+  girth: 0.07,
   sides: 6,
-  crystals: 3,
-  crystalSize: 0.9,
-  bushy: 0.35,
-  width: 1,
+  crystals: 1,
+  crystalSize: 0.4,
+  bushy: 0.31,
+  width: 2.3,
+  reach: 1,
   stem: 1,
   down: false,
 };
@@ -171,11 +175,12 @@ function plan(o: TreeOptions): Piece[] {
       // Never down into the ground (roots: never up out of it).
       const floor = k.down ? 0.06 : -0.1;
       if (cd[1] < floor) cd = norm([cd[0], floor, cd[2]]);
-      const cl = nominal * k.shrink * range(rng, leader ? 0.9 : 0.75, leader ? 1.08 : 1);
+      const cn = nominal * k.shrink * range(rng, leader ? 0.9 : 0.75, leader ? 1.08 : 1);
+      const cl = cn * k.reach;
       const cr = r * k.thin * (leader ? 1.05 : 0.9) * (at < 1 ? 0.95 : 1);
       const childFoot = add(foot, d, length * at);
       // A child starts once its parent's tip has passed its fork.
-      grow(childFoot, cd, cl, Math.min(cr, piece.r0 * 0.95), level + 1, t0 + dur * at + 0.02 * length, azimuth);
+      grow(childFoot, cd, cl, Math.min(cr, piece.r0 * 0.95), level + 1, t0 + dur * at + 0.02 * length, azimuth, cn);
     }
   };
   const trunkDir = lean([0, 1, 0], range(rng, 0, 0.12), rand(rng) * Math.PI * 2);
@@ -309,15 +314,16 @@ export interface PlantKnobs {
 }
 
 export const PLANT_DEFAULTS: PlantKnobs = {
+  // Ed's settings on the test page, 2026-12-12 (with the page's size knob, 3, folded into the heights)
   plantAt: 900,
-  grownAt: 70,
-  fullTime: 5.5,
+  grownAt: 145,
+  fullTime: 9,
   leastTime: 3.6,
   fadeTime: 4.2,
   maxLevels: 6,
-  minLevels: 2,
-  maxHeight: 55,
-  minHeight: 16,
+  minLevels: 4,
+  maxHeight: 381,
+  minHeight: 99,
 };
 
 export interface Plant {
