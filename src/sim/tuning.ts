@@ -643,7 +643,7 @@ export const tuning = {
    * wave pattern across the whole strip (including outside the lanes). At the start, hardly any of them fall within the
    * lanes. As you go faster, the pattern tightens and more fall in the lanes"). A tree in a lane is a pole to the rules.
    */
-  archTreeSwing: [5, 1] as [number, number],
+  archTreeSwing: [10, 1] as [number, number],
   /**
    * Below the transition the snake plants on the beat (Ed, 2026-12-12: "I think we should have trees spawn on the beat,
    * or every other beat. This still gives us control over where they land because we control the curve"): one every
@@ -655,11 +655,13 @@ export const tuning = {
    * Below the transition, a tree on the ribbon (Ed, 2026-12-12: "start with trees with thick trunks ... When they
    * intersect with the ribbon, they can be on the outer 1 or 2 lanes. As you go faster, the trunks get thinner and
    * thinner, until the transition to starfield, when the trunks are only one lane wide, and can land anywhere on the
-   * ribbon"): its trunk's width in lanes at hyperspace's entry and at the transition (rounded), each lane of it a pole to
-   * the rules; and how many lanes in from either edge a trunk may stand at the entry, widening to the whole road by the
-   * transition (one landing further in is moved out to the edge's band, keeping the beat).
+   * ribbon"; "it can start wider, but we choose to place it only covering the outer two lanes"): its trunk's width in
+   * lanes at hyperspace's entry and at the transition; and how many lanes in from either edge it may cover at the entry,
+   * widening to the whole road by the transition. A trunk wider than that stands overhanging the edge, the rest of it off
+   * the ribbon; one the wave would set further in is moved out until it covers no more than that, keeping the beat. Each
+   * lane it covers is a pole to the rules.
    */
-  archTreeTrunk: [2, 1] as [number, number],
+  archTreeTrunk: [4, 1] as [number, number],
   archTreeEdge: 2,
   archTreeBeats: 2,
   archTreeBpm: 167.5,

@@ -1609,11 +1609,11 @@ async function openGrovePanel(): Promise<void> {
   trans.add(sf, 'exponent', 10, 15.95, 0.05).name('at 10^ (now 10^13)').onChange((v: number) => {
     tuning.starfieldAt = 10 ** v;
   }).onFinishChange(rulesMoved('the transition moved'));
-  trans.add(tuning.archTreeSwing, '0', 1, 12, 0.1).name('wave width at entry (× road)').onFinishChange(rulesMoved('the trees\' wave changed'));
+  trans.add(tuning.archTreeSwing, '0', 1, 40, 0.1).name('wave width at entry (× road)').onFinishChange(rulesMoved('the trees\' wave changed'));
   trans.add(tuning.archTreeSwing, '1', 0.3, 6, 0.05).name('wave width at transition (× road)').onFinishChange(rulesMoved('the trees\' wave changed'));
-  trans.add(tuning.archTreeTrunk, '0', 1, 5, 1).name('trunk on the ribbon: lanes at entry').onFinishChange(rulesMoved('the trees\' trunks changed'));
-  trans.add(tuning.archTreeTrunk, '1', 1, 5, 1).name('trunk on the ribbon: lanes at transition').onFinishChange(rulesMoved('the trees\' trunks changed'));
-  trans.add(tuning, 'archTreeEdge', 1, 6, 1).name('trunks within n lanes of an edge, at entry').onFinishChange(rulesMoved('the trees\' trunks changed'));
+  trans.add(tuning.archTreeTrunk, '0', 1, 12, 0.1).name('trunk width: lanes at entry').onFinishChange(rulesMoved('the trees\' trunks changed'));
+  trans.add(tuning.archTreeTrunk, '1', 0.5, 6, 0.1).name('trunk width: lanes at transition').onFinishChange(rulesMoved('the trees\' trunks changed'));
+  trans.add(tuning, 'archTreeEdge', 1, 6, 1).name('trunks cover at most n outer lanes, at entry').onFinishChange(rulesMoved('the trees\' trunks changed'));
   trans.add(tuning, 'archTreeBeats', [1, 2, 4, 8]).name('a tree every n beats').onChange(rulesMoved('the trees\' beat changed'));
   trans.add(tuning, 'archTreeBpm', 60, 240, 0.5).name('beats a minute').onFinishChange(rulesMoved('the trees\' beat changed'));
   // (to see the trees change without riding all the way up: the number set to the next prime above 10^x, one bike)

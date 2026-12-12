@@ -3897,16 +3897,28 @@ function snakePoles(s: SimState, t: Tuning): void {
           }
           return;
         }
-        // A tree on the ribbon: its trunk `trunk` lanes wide, thinning as the number climbs, within `band` lanes of an
-        // edge, the band widening to the whole road by the transition (archTreeTrunk, archTreeEdge).
+        // A tree on the ribbon: its trunk `trunk` lanes wide, thinning as the number climbs, covering no more than `band`
+        // lanes in from an edge, the band widening to the whole road by the transition (archTreeTrunk, archTreeEdge); a
+        // trunk wider than the band overhangs the edge, the rest of it off the ribbon.
         const width = road.right - road.left + 1;
-        const trunk = Math.max(1, Math.min(width, Math.round(t.archTreeTrunk[0] + (t.archTreeTrunk[1] - t.archTreeTrunk[0]) * p)));
-        const band = Math.max(trunk, Math.round(t.archTreeEdge + (width / 2 - t.archTreeEdge) * p));
-        let a = Math.max(road.left, Math.min(road.right - trunk + 1, Math.round(x - (trunk - 1) / 2)));
-        if (a - road.left >= band && road.right - (a + trunk - 1) >= band) a = x < mid ? road.left + band - trunk : road.right - band + 1;
-        const lanes = Array.from({ length: trunk }, (_, j) => a + j);
+        const trunk = Math.max(1, t.archTreeTrunk[0] + (t.archTreeTrunk[1] - t.archTreeTrunk[0]) * p);
+        const band = Math.max(1, Math.min(width, Math.round(t.archTreeEdge + (width / 2 - t.archTreeEdge) * p)));
+        const L = road.left - 0.5;
+        const R = road.right + 0.5;
+        const hw = trunk / 2;
+        let cx = x;
+        if (cx < mid ? cx + hw - L > band : R - (cx - hw) > band) cx = cx < mid ? L + band - hw : R - band + hw;
+        // (the lanes it covers: each more than a fifth under it)
+        const lanes: number[] = [];
+        for (let lane = road.left; lane <= road.right; lane++) if (lane + 0.5 > cx - hw + 0.2 && lane - 0.5 < cx + hw - 0.2) lanes.push(lane);
+        if (!lanes.length) {
+          if (!roads.some((r) => cx + hw > r.left - 0.5 && cx - hw < r.right + 0.5)) (s.plantings ??= []).push({ id: s.nextId++, d, x: cx, p, half });
+          return;
+        }
         // (room for the whole formation on one side of it, and none of it in an arch's clear stretch)
-        const room = Math.max(a - road.left, road.right - (a + trunk - 1)) >= s.factors.length;
+        const lo = lanes[0];
+        const hi = lanes[lanes.length - 1];
+        const room = Math.max(lo - road.left, road.right - hi) >= s.factors.length;
         if (!room || lanes.some((lane) => inArchClear(s, t, lane, d))) return;
         const poles = lanes.map((lane) => {
           const id = s.nextId++;
@@ -3916,7 +3928,7 @@ function snakePoles(s: SimState, t: Tuning): void {
           });
           return id;
         });
-        (s.plantings ??= []).push({ id: poles[0], d, x: a + (trunk - 1) / 2, p, poles, lanes: trunk, half });
+        (s.plantings ??= []).push({ id: poles[0], d, x: cx, p, poles, lanes: trunk, half });
       });
     }
     const gap = onBeat ? beatGap * v : v / rate;

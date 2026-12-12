@@ -66,11 +66,12 @@ describe('the transition', () => {
     expect(off[Math.floor(off.length * 0.9)]).toBeLessThan(STEP * 2.5);
   });
 
-  it('stands thick trunks only near the ribbon\'s edges at the start, one lane wide anywhere by the transition', () => {
+  it('covers no more than the outer lanes with a wide trunk at the start, one lane anywhere by the transition', () => {
     const check = (score: number) => {
       const t = { ...tuning, hyperspaceArches: true, hyperspacePuzzle: true, startScore: score, noHits: true };
       const s = createState(3, t);
-      const trunks: number[] = [];
+      const covered: number[] = [];
+      const widths: number[] = [];
       let deepest = 0;
       const seen = new Set<number>();
       for (let i = 0; i < Math.round(90 / STEP); i++) {
@@ -78,21 +79,24 @@ describe('the transition', () => {
         for (const p of s.plantings ?? []) {
           if (!p.poles || seen.has(p.id)) continue;
           seen.add(p.id);
-          trunks.push(p.lanes!);
+          widths.push(p.lanes!);
+          covered.push(p.poles.length);
           const lanes = s.obstacles.filter((o) => p.poles!.includes(o.id)).map((o) => o.lane);
           const road = roadAt(s, p.d);
           // (past a split each half has its own edges: measured on the road the bikes are on only)
           if (lanes.length && p.half === undefined) deepest = Math.max(deepest, Math.min(Math.min(...lanes) - road.left, road.right - Math.max(...lanes)));
         }
       }
-      return { trunks, deepest };
+      return { covered, widths, deepest };
     };
     const start = check(10000000019);
-    expect(start.trunks.length).toBeGreaterThan(3);
-    expect(start.trunks.every((n) => n === 2)).toBe(true);
-    // (within the outer two lanes of either edge: none deeper in than that)
+    expect(start.covered.length).toBeGreaterThan(3);
+    // (its trunk wider than that, overhanging the edge, but covering no more than the outer lanes)
+    expect(Math.min(...start.widths)).toBeGreaterThan(tuning.archTreeEdge);
+    expect(Math.max(...start.covered)).toBeLessThanOrEqual(tuning.archTreeEdge);
     expect(start.deepest).toBeLessThanOrEqual(tuning.archTreeEdge - 1);
     const near = check(9000000000059);
-    expect(near.trunks.every((n) => n === 1)).toBe(true);
+    near.covered.sort((a, b) => a - b);
+    expect(near.covered[Math.floor(near.covered.length / 2)]).toBe(1);
   });
 });
