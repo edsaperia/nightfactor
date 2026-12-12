@@ -259,17 +259,14 @@ export function head(f: Frame, pivot: V3, build: () => void): void {
  * I have seen look like their feet are blocks", the redesign pass): a sole pad tapering to the toes, three toes splayed
  * forward and a heel spur behind (claws with `claws`), a lit strip along its outer edge. Within `w`/2 of `x` across.
  */
-export function shapedFoot(f: Frame, x: number, z: number, w: number, len: number, side: number, claws = false, chunk = 1): void {
+export function shapedFoot(f: Frame, x: number, z: number, w: number, len: number, side: number, claws = false): void {
   const { k, s } = f;
-  // `chunk` > 1 (the line mechs; Ed, 2026-12-12, in the workshop: "Make feet chunkier"): a taller sole and toes, an
-  // armoured cuff over the instep.
-  const h = Math.min(0.32 * s, 0.4) * chunk;
+  const h = Math.min(0.32 * s, 0.4);
   k.side('paint', C.dark, [[z - len * 0.3, 0], [z - len * 0.26, h * 0.8], [z + len * 0.18, h], [z + len * 0.32, h * 0.6], [z + len * 0.36, 0]], w * 0.72, x);
-  if (chunk > 1) block(k, C.gunmetal, [x, h * 1.15, z - len * 0.02], [w * 0.62, h * 0.7, len * 0.38], 0.3);
   for (const t of [-1, 0, 1]) {
     const tx = x + t * w * 0.32;
     if (claws) k.beam('paint', C.dark, [tx * 0.7 + x * 0.3, h * 0.7, z - len * 0.25], [tx, 0.04, z - len * 0.58], w * 0.18, w * 0.16);
-    else block(k, C.gunmetal, [tx, h * 0.45, z - len * 0.42], [w * (chunk > 1 ? 0.3 : 0.27), h * 0.9, len * 0.3], 0.3, [0, t * 0.12, 0]);
+    else block(k, C.gunmetal, [tx, h * 0.45, z - len * 0.42], [w * 0.27, h * 0.9, len * 0.3], 0.3, [0, t * 0.12, 0]);
   }
   if (claws) k.beam('paint', C.dark, [x, h * 0.7, z + len * 0.25], [x, 0.04, z + len * 0.55], w * 0.18, w * 0.16);
   else block(k, C.gunmetal, [x, h * 0.4, z + len * 0.42], [w * 0.45, h * 0.8, len * 0.2], 0.3);
@@ -346,7 +343,7 @@ function lowerBody(f: Frame, hipY: number, legThick: number, skirt: (y: number) 
     // lane) one foot in each lane, a little staggered; sideways, the hips spread along the road (its own x) and the feet
     // side by side, each foot no longer than the lane is wide (its own z, across the lane).
     const lx = sideways ? 1.25 * s : wide ? wide : Math.min(0.44 * s, 0.44);
-    const footW = sideways ? Math.min(1.5 * s, 1.7) : Math.min(1.25 * s, 1.15);
+    const footW = sideways ? Math.min(1.5 * s, 1.7) : Math.min(1.1 * s, 0.95);
     const footL = sideways ? 1.75 : Math.min(2.6 * s, 2.8);
     const thick = sideways ? 1.45 : 1.15;
     for (const side of [-1, 1]) {
@@ -375,7 +372,7 @@ function lowerBody(f: Frame, hipY: number, legThick: number, skirt: (y: number) 
         k.beam('metal', C.gunmetal, shinBot, ankle, sideways ? Math.min(1.0 * s, 1.2) : Math.min(0.8 * s, 0.95), Math.min(0.9 * s, sideways ? 1.1 : 1.0));
         k.cyl('metal', C.gunmetal, ankle, Math.min(0.42 * s, 0.45), sideways ? Math.min(1.1 * s, 1.3) : Math.min(0.9 * s, 0.85), 'x', 12);
         for (const dx of sideways ? [-0.35, 0.35] : [0]) k.beam('metal', C.chrome, [x + dx * s, shinBot[1] + 0.3 * s, shinBot[2] + 0.45 * s], [x + dx * s, Math.max(0.35 * s, 0.3), z + Math.min(0.75 * s, 0.6)], 0.16 * s);
-        shapedFoot(f, x, z - (sideways ? 0 : 0.3 * s), footW, footL, side, false, 1.5);
+        shapedFoot(f, x, z - (sideways ? 0 : 0.3 * s), footW, footL, side);
         // Hydraulic rams down the back of the thigh.
         k.beam('metal', C.chrome, [hip[0] + side * 0.4 * s, hip[1] - 0.5 * s, hip[2] + 0.4 * s], [knee[0] + side * 0.4 * s, knee[1] + 0.5 * s, knee[2] + 0.5 * s], 0.18 * s);
       }, side > 0 ? 0.5 : 0));
