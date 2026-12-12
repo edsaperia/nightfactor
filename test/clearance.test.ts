@@ -53,6 +53,12 @@ describe('gantries and footbridges stand aside for tall things', () => {
       expect(drawnTop(catalogueModel(level, tall, 1, kind))).toBeLessThanOrEqual(modelTop(at(tall)) + 1e-3);
       expect(modelTop(at(tall))).toBeGreaterThan(11);
       expect(modelTop(at(low))).toBeLessThan(3);
+      // And the square one across two lanes, worn by the lower lane's pick (question 610).
+      const wide = (id: number) => pickVariant(level, id, 2, kind)?.variant.id;
+      const lead = [...Array(400).keys()].find((id) => wide(id) === 'billboard-wide')!;
+      expect(lead, `${kind} two lanes`).toBeDefined();
+      const pair = { ...thing(kind, level), id: lead, lane: 0, pair: lead + 1, pairLane: 1 } as Obstacle;
+      for (let b = 0; b < 12; b++) expect(drawnTop(variantModel(CATALOGUE.find((v) => v.id === 'billboard-wide')!, b, kind, 1))).toBeLessThanOrEqual(modelTop(pair) + 1e-3);
     }
   });
 

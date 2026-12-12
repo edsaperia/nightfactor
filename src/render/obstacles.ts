@@ -21,15 +21,15 @@ import { columnModel, dressFor, dressReady } from './obstacleCatalogue';
 import { ConeColumns } from './coneColumns';
 import { MarketScenery } from './market';
 import { perfNote } from '../perf';
-import { makeRng, range } from '../sim/rng';
 import { bikeDetail, bikeEnvironment, generateBike, wornTexture, type Bike, type Era } from './bike';
 import { basePalette, hazardHolo, live, liveColorVersion, livePrime, primeTier, colourKey } from './colors';
 import { fadeNearCamera, markNearFade, nearFade, withBend } from './bend';
 import { addRemap } from './remap';
 import { easeLit, LIT_FLOOR, litOf, makeLabel, setHologram, setHologramLit } from './labels';
 import { drawnTop, NUMBER_ABOVE, NUMBER_LIFT, NUMBER_SCALE, NUMBER_SIZE, TALL_TOP } from './numberPlace';
-import { BUILDERS, modelFor, SLOTS, type Model, type Slot } from './obstacleModels';
+import { BUILDERS, modelFor, SIGN_ATLAS_H, SIGN_ATLAS_W, SLOTS, type Model, type Slot } from './obstacleModels';
 import { graffitiAtlas, graffitiShader, updateGraffitiInks } from './graffiti';
+import { paintSignAtlas } from './billboards';
 import { cjkWorks } from './signs';
 import { addMotion } from './motion';
 import { CAMO_GLSL, camoPaletteTexture, camoPatternTexture } from './camo';
@@ -269,49 +269,18 @@ function makeArrowTexture(): THREE.Texture {
 const SIGN_FONT = `'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Noto Sans CJK SC', 'Microsoft YaHei', 'Heiti SC', sans-serif`;
 
 /**
- * The billboard tower's sign: "Riemann's revenge" in Chinese, top to bottom, in
- * the palette's neon. Where the device has no Chinese font, made-up glyphs.
+ * The signs' atlas (obstacleModels.ts `signCell`): the billboard tower's "Riemann's revenge" in Chinese (made-up glyphs
+ * where the device has no Chinese font) and the billboards' other faces (billboards.ts: adverts, warnings,
+ * mathematics), in the page's first palette, carried onto the live one by a remap (its first neon's). One texture.
  */
 function makeSignTexture(): THREE.Texture {
   const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 576;
+  c.width = SIGN_ATLAS_W;
+  c.height = SIGN_ATLAS_H;
   const g = c.getContext('2d')!;
-  // In the page's first palette, carried onto the live one by a remap (its first neon's).
-  const neon = basePalette().neon;
   g.fillStyle = '#07050d';
-  g.fillRect(0, 0, 128, 576);
-  g.strokeStyle = neon[0];
-  g.shadowColor = neon[0];
-  g.shadowBlur = 14;
-  g.lineWidth = 6;
-  g.strokeRect(9, 9, 110, 558);
-  g.shadowColor = neon[neon.length - 1];
-  g.fillStyle = '#fff6ee';
-  g.strokeStyle = '#fff6ee';
-  const chars = ['黎', '曼', '复', '仇'];
-  if (cjkWorks()) {
-    g.font = `700 96px ${SIGN_FONT}`;
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    chars.forEach((ch, i) => g.fillText(ch, 64, 82 + i * 136));
-  } else {
-    const r = makeRng(31337);
-    g.lineWidth = 10;
-    g.lineCap = 'square';
-    for (let i = 0; i < 4; i++) {
-      const top = 40 + i * 136;
-      for (let k = 0; k < 5; k++) {
-        const x1 = Math.floor(range(r, 0, 3));
-        const y1 = Math.floor(range(r, 0, 3));
-        const across = range(r, 0, 1) < 0.5;
-        g.beginPath();
-        g.moveTo(26 + x1 * 38, top + y1 * 36);
-        g.lineTo(26 + (across ? Math.floor(range(r, 0, 3)) : x1) * 38, top + (across ? y1 : Math.floor(range(r, 0, 3))) * 36);
-        g.stroke();
-      }
-    }
-  }
+  g.fillRect(0, 0, c.width, c.height);
+  paintSignAtlas(g, basePalette().neon, cjkWorks(), SIGN_FONT);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
