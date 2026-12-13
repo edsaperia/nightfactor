@@ -127,6 +127,8 @@ uniform float uFade;
 uniform float uFogNear;
 uniform float uFogFar;
 uniform float uMute;
+uniform float uHazard;
+uniform vec3 uHazardCol;
 varying vec3 vWorld;
 varying vec3 vBary;
 varying float vGlow;
@@ -167,6 +169,9 @@ void main() {
   // The points glow in their colour, white only at the very end.
   col += vGlow * uTipGlow * mix(refl, vec3(1.0), 0.6 * vGlow * vGlow);
   float fog = 1.0 - smoothstep(uFogNear, uFogFar, vDepth);
+  // A tree you will ride into lights up in the hazard colour, as a pole does (Ed, 2026-12-12: "make trees you're going
+  // to collide with light up in the hazard colour, like poles do"): its glass, edges brightest, and a glow of it.
+  col = mix(col, uHazardCol * (0.8 + 1.6 * edge + 0.8 * fres), uHazard * 0.85) + uHazardCol * (uHazard * 0.25);
   // Muted (the roots): greyer and dimmer, the points hardly glowing.
   float lum = dot(col, vec3(0.299, 0.587, 0.114));
   col = mix(col, vec3(lum), uMute * 0.65) * (1.0 - uMute * 0.6);
@@ -184,7 +189,7 @@ export function makeCrystalMaterial(): THREE.ShaderMaterial {
     vertexShader: VERT,
     fragmentShader: FRAG,
     uniforms: {
-      uGrow: u(1), uFade: u(1), uMute: u(0), uFilmShift: u(0), uTime: u(0), uGrowGlow: u(GLASS_DEFAULTS.growGlow),
+      uGrow: u(1), uFade: u(1), uMute: u(0), uFilmShift: u(0), uHazard: u(0), uHazardCol: u(new THREE.Color(0x00ffe0)), uTime: u(0), uGrowGlow: u(GLASS_DEFAULTS.growGlow),
       uC0: u(new THREE.Color()), uC1: u(new THREE.Color()), uC2: u(new THREE.Color()), uC3: u(new THREE.Color()),
       uSkyTop: u(new THREE.Color(0x1a1430)), uSkyLow: u(new THREE.Color(0x4e1c2c)),
       uFilm: u(0), uIor: u(0), uFacetShift: u(0), uReflect: u(0), uThrough: u(0), uEdge: u(0), uEdgeWidth: u(0), uBody: u(0),
@@ -264,6 +269,8 @@ export class CrystalTree {
   grow = 0;
   fade = 1;
   mute = 0;
+  /** 0 to 1: how far it is lit in the hazard colour (a tree in a lane you are in) */
+  hazard = 0;
   /** this tree's film, as a shift from the material's (each tree its own colours) */
   filmShift = 0;
   rootMute = 0.6;
@@ -272,7 +279,7 @@ export class CrystalTree {
     this.shape = buildTree(options);
     this.mesh = new THREE.Mesh(treeGeometry(this.shape), material);
     this.mesh.renderOrder = 2;
-    this.mesh.onBeforeRender = (_r, _s, _c, _g, mat) => this.uniforms(mat as THREE.ShaderMaterial, this.grow, this.mute);
+    this.mesh.onBeforeRender = (_r, _s, _c, _g, mat) => this.uniforms(mat as THREE.ShaderMaterial, this.grow, this.mute, this.hazard);
     if (roots && roots.levels > 0) {
       this.rootMute = roots.mute;
       this.rootLead = roots.lead;
@@ -286,12 +293,13 @@ export class CrystalTree {
       this.roots.renderOrder = 0;
       this.roots.onBeforeRender = (_r, _s, _c, _g, mat) => {
         const g = Math.min(1, (this.grow + this.rootLead) / (1 + this.rootLead));
-        this.uniforms(mat as THREE.ShaderMaterial, g, this.rootMute);
+        this.uniforms(mat as THREE.ShaderMaterial, g, this.rootMute, 0);
       };
       this.mesh.add(this.roots);
     }
   }
-  private uniforms(m: THREE.ShaderMaterial, grow: number, mute: number): void {
+  private uniforms(m: THREE.ShaderMaterial, grow: number, mute: number, hazard: number): void {
+    m.uniforms.uHazard.value = hazard;
     m.uniforms.uGrow.value = grow;
     m.uniforms.uFade.value = this.fade;
     m.uniforms.uMute.value = mute;

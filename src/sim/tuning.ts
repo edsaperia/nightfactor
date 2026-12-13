@@ -587,13 +587,6 @@ export const tuning = {
    */
   hyperspaceArches: false,
   /**
-   * With arches, the number at which hyperspace's mountains phase gives way to its starfield phase (Ed, 2026-12-12). The
-   * music marks it: a lead comes in over hyperspace's music (src/audio/starLead.ts) while the number is at or past it.
-   * PLACEHOLDER (1e13, about halfway from hyperspaceEnter to the ending on the log scale): the starfield transition's own
-   * PR defines it and its value; whichever lands second keeps that PR's.
-   */
-  starfieldAt: 1e13,
-  /**
    * The crystal trees' trial's autopilot (?autopilot, or its panel; Ed, 2026-12-12: "an autopilot so I can adjust them
    * without having to steer at the same time"): every bike smashes whatever it meets, so the ride goes on untouched. A
    * look-only aid, off in play; a run with it on keeps no replay code.
@@ -636,6 +629,55 @@ export const tuning = {
   archSnakePoles: [6, 7] as [number, number],
   archSnakeHz: [0.05, 0.125] as [number, number],
   archSnakeDrift: [2300, 3700] as [number, number],
+  /**
+   * With arches, the transition from the mountains to the starfield (Ed, 2026-12-12: "a more defined transition between
+   * mountains and starfield, like we have in the city between synthwave and liquid ... The transition happens at a set
+   * number partway through hyperspace"): below it the snake's crystal trees change towards their slim, one-lane look,
+   * which they keep past it (Ed, 2026-12-12: "Actually we should just use trees past the transition instead of poles");
+   * the mountains give way to the Dirichlet dots at it. A knob on the ?crystals panel for now (Ed's choice);
+   * the music marks it too: a lead comes in over hyperspace's music while the number is at or past it (src/audio/starLead.ts).
+   */
+  starfieldAt: 1e13,
+  /** with arches, the snake plants crystal trees (Ed, 2026-12-12); off, the poles it stood before them (the arches' own tests) */
+  archTrees: true,
+  /**
+   * Below the transition, how far the snake swings beyond the road: its half-width as a multiple of the road's, at
+   * hyperspace's entry and at the transition, eased between them on the number's scale (Ed: "They're scattered in a sine
+   * wave pattern across the whole strip (including outside the lanes). At the start, hardly any of them fall within the
+   * lanes. As you go faster, the pattern tightens and more fall in the lanes"). A tree in a lane is a pole to the rules.
+   */
+  archTreeSwing: [40, 10] as [number, number],
+  /** the wave's half-width at the ceiling, eased to from the transition's (Ed, 2026-12-13: "Keep changing: add end knobs") */
+  archTreeSwingEnd: 3,
+  /**
+   * The trees' wave's frequency: turns across and back a second, at hyperspace's entry and at the transition, eased
+   * between on the number's scale (Ed, 2026-12-12: "The key parameter is the sine frequency - how often it crosses the
+   * ribbon"); past the transition, on towards archTreeHzEnd at the ceiling.
+   */
+  archTreeHz: [0.0875, 0.5] as [number, number],
+  /** the wave's frequency at the ceiling, eased to from the transition's (Ed, 2026-12-13) */
+  archTreeHzEnd: 0.9,
+  /**
+   * Below the transition the snake plants on the beat (Ed, 2026-12-12: "I think we should have trees spawn on the beat,
+   * or every other beat. This still gives us control over where they land because we control the curve"): one every
+   * `archTreeBeats` beats at `archTreeBpm`, the hyperspace music's tempo (the top of the tempo curve, src/audio/tempo.ts),
+   * counted on the rules' clock (SimState.time) and timed to be reached on its beat at the speed then. The music lines
+   * its beat up with that clock to land on them.
+   */
+  /**
+   * Below the transition, a tree on the ribbon (Ed, 2026-12-12: "start with trees with thick trunks ... When they
+   * intersect with the ribbon, they can be on the outer 1 or 2 lanes. As you go faster, the trunks get thinner and
+   * thinner, until the transition to starfield, when the trunks are only one lane wide, and can land anywhere on the
+   * ribbon"; "it can start wider, but we choose to place it only covering the outer two lanes"): its trunk's width in
+   * lanes at hyperspace's entry and at the transition; and how many lanes in from either edge it may cover at the entry,
+   * widening to the whole road by the transition. A trunk wider than that stands overhanging the edge, the rest of it off
+   * the ribbon; one the wave would set further in is moved out until it covers no more than that, keeping the beat. Each
+   * lane it covers is a pole to the rules.
+   */
+  archTreeTrunk: [4, 1] as [number, number],
+  archTreeEdge: 2,
+  archTreeBeats: 1,
+  archTreeBpm: 167.5,
   /**
    * Metres from one split in the strip to the next, with arches, each gap drawn afresh between these (Ed, 2026-12-12:
    * "I want the frequency to vary. The current distance feels quite long but is okay for the very top of the range. You

@@ -25,7 +25,7 @@ import { BURN_FROM, burnsThrough } from './render/burnHoles';
 import { headlightLook, withoutHeadlights } from './render/headlights';
 import { belowHyperspace, createState, forceCrossing, handOverOf, handOverState, MIXED_ROW_PRIMES, mixedRowPrimes, placeFootMech, placeGiant, placeMechArch, placeConeColumn, placeMarket0, placeMixedRow, placeRamp, placeStaged, placeTraffic, placeWall, targetSpeed, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
-import { prevPrime, primeAbove, primeIndex } from './sim/primes';
+import { factorise, nextPrime, prevPrime, primeAbove, primeIndex } from './sim/primes';
 import { holdRoad, Tutorial } from './tutorial';
 import { titleFontLoaded } from './render/titleFont';
 import { numberFontLoaded } from './render/font';
@@ -1685,19 +1685,34 @@ async function openGrovePanel(): Promise<void> {
   if (!grove) return;
   const { groveKnobs, groveGlass } = await import('./render/grove');
   const { COLOUR_RINGS } = await import('./render/crystals');
+  const { ribbonCool } = await import('./render/hyperspace');
+  const ribbonDefaults = { ...ribbonCool };
   const { PALETTES } = await import('./render/palettes');
   const { default: GUI } = await import('lil-gui');
-  const STORE = 'nightfactor.grove.v2'; // (v1 held scale 0.6, since folded into each tree's size)
+  const STORE = 'nightfactor.grove.v3'; // (v1 held scale 0.6, since folded into each tree's size; v2 the old placement)
   const defaults = { ...groveKnobs };
+  const rulesDefaults = { starfieldAt: tuning.starfieldAt, swing: [...tuning.archTreeSwing] as [number, number], swingEnd: tuning.archTreeSwingEnd, hzEnd: tuning.archTreeHzEnd };
   const glassDefaults = { ...groveGlass };
   try {
     Object.assign(groveKnobs, JSON.parse(localStorage.getItem(STORE) || '{}'));
     Object.assign(groveGlass, JSON.parse(localStorage.getItem(`${STORE}.glass`) || '{}'));
+    Object.assign(ribbonCool, JSON.parse(localStorage.getItem(`${STORE}.ribbon`) || '{}'));
+    const r = JSON.parse(localStorage.getItem(`${STORE}.rules`) || '{}') as { starfieldAt?: number; archTreeSwing?: [number, number]; archTreeBeats?: number; archTreeBpm?: number; archTreeTrunk?: [number, number]; archTreeEdge?: number; archTreeHz?: [number, number]; archTreeSwingEnd?: number; archTreeHzEnd?: number };
+    if (r.starfieldAt || r.archTreeSwing) recorder.spoil('the transition moved');
+    if (r.starfieldAt) tuning.starfieldAt = r.starfieldAt;
+    if (r.archTreeSwing) [tuning.archTreeSwing[0], tuning.archTreeSwing[1]] = r.archTreeSwing;
+    if (r.archTreeBeats) tuning.archTreeBeats = r.archTreeBeats;
+    if (r.archTreeBpm) tuning.archTreeBpm = r.archTreeBpm;
+    if (r.archTreeTrunk) [tuning.archTreeTrunk[0], tuning.archTreeTrunk[1]] = r.archTreeTrunk;
+    if (r.archTreeEdge) tuning.archTreeEdge = r.archTreeEdge;
+    if (r.archTreeHz) [tuning.archTreeHz[0], tuning.archTreeHz[1]] = r.archTreeHz;
+    if (r.archTreeSwingEnd) tuning.archTreeSwingEnd = r.archTreeSwingEnd;
+    if (r.archTreeHzEnd) tuning.archTreeHzEnd = r.archTreeHzEnd;
   } catch {
     /* the defaults */
   }
   grove.applyGlass();
-  // (any knob from the address too, for frames: &grove.scale=0.5)
+  // (any knob from the address too, for frames: &grove.heightTo=100)
   for (const key of Object.keys(groveKnobs)) {
     const v = params.get(`grove.${key}`);
     if (v === null) continue;
@@ -1712,6 +1727,8 @@ async function openGrovePanel(): Promise<void> {
     try {
       localStorage.setItem(STORE, JSON.stringify(groveKnobs));
       localStorage.setItem(`${STORE}.glass`, JSON.stringify(groveGlass));
+      localStorage.setItem(`${STORE}.ribbon`, JSON.stringify(ribbonCool));
+      localStorage.setItem(`${STORE}.rules`, JSON.stringify({ starfieldAt: tuning.starfieldAt, archTreeSwing: tuning.archTreeSwing, archTreeBeats: tuning.archTreeBeats, archTreeBpm: tuning.archTreeBpm, archTreeTrunk: tuning.archTreeTrunk, archTreeEdge: tuning.archTreeEdge, archTreeHz: tuning.archTreeHz, archTreeSwingEnd: tuning.archTreeSwingEnd, archTreeHzEnd: tuning.archTreeHzEnd }));
     } catch {
       /* fine */
     }
@@ -1720,27 +1737,103 @@ async function openGrovePanel(): Promise<void> {
     save();
     grove.clear();
   };
+  // (back to the start: the page loaded again, the knobs kept as they are saved on the device)
+  gui.add({ restart: () => { save(); location.reload(); } }, 'restart').name('Restart the trial');
   gui.add(tuning, 'noHits').name('autopilot (nothing hits you)').onChange(() => recorder.spoil('autopilot'));
-  const place = gui.addFolder('Where and how big');
-  place.add(groveKnobs, 'scale', 0.05, 3, 0.01).name('scale (× height)').onFinishChange(replant);
-  place.add(groveKnobs, 'near', 0, 300, 1).name('nearest past the edge (m)').onFinishChange(replant);
-  place.add(groveKnobs, 'far', 0, 600, 1).name('furthest past the edge (m)').onFinishChange(replant);
-  place.add(groveKnobs, 'side', ['both', 'left', 'right']).onFinishChange(replant);
-  place.add(groveKnobs, 'gap', 20, 1000, 10).name('gap (m)').onFinishChange(replant);
-  place.add(groveKnobs, 'most', 1, 10, 1).name('most at once').onFinishChange(replant);
-  place.add(groveKnobs, 'clear', 0, 800, 10).name('clear of splits and merges (m)').onFinishChange(replant);
-  place.add(groveKnobs, 'roots').onFinishChange(replant);
-  const grow = gui.addFolder('Planting and growth');
-  grow.add(groveKnobs, 'plantAt', 200, 1500, 10).name('planted at (m ahead)').onFinishChange(replant);
-  grow.add(groveKnobs, 'grownAt', 0, 600, 5).name('grown at (m ahead)').onFinishChange(replant);
-  grow.add(groveKnobs, 'levels', 0, 7, 1).name('levels (0: by speed)').onFinishChange(replant);
-  grow.add(groveKnobs, 'fullTime', 2, 15, 0.1).name('all levels at (s to reach)').onFinishChange(replant);
-  grow.add(groveKnobs, 'fadeTime', 1, 12, 0.1).name('fewer planted below (s)').onFinishChange(replant);
-  grow.add(groveKnobs, 'leastTime', 1, 10, 0.1).name('none planted at (s)').onFinishChange(replant);
-  grow.add(groveKnobs, 'maxHeight', 5, 500, 1).name('tallest (m, before size)').onFinishChange(replant);
-  grow.add(groveKnobs, 'minHeight', 2, 300, 1).name('smallest (m, before size)').onFinishChange(replant);
-  grow.add(groveKnobs, 'fogNear', 100, 2000, 10).name('fade from (m)').onFinishChange(save);
-  grow.add(groveKnobs, 'fogFar', 100, 3000, 10).name('gone at (m)').onFinishChange(save);
+  // The transition and the wave are the rules' (tuning): moving them spoils the replay code.
+  const rulesMoved = (what: string) => () => {
+    recorder.spoil(what);
+    save();
+  };
+  const trans = gui.addFolder('The transition');
+  const sf = { exponent: Math.log10(tuning.starfieldAt) };
+  trans.add(sf, 'exponent', 10, 15.95, 0.05).name('at 10^ (now 10^13)').onChange((v: number) => {
+    tuning.starfieldAt = 10 ** v;
+  }).onFinishChange(rulesMoved('the transition moved'));
+  trans.add(tuning.archTreeSwing, '0', 1, 60, 0.1).name('wave width at entry (× road)').onFinishChange(rulesMoved('the trees\' wave changed'));
+  trans.add(tuning.archTreeSwing, '1', 0.3, 40, 0.05).name('wave width at transition (× road)').onFinishChange(rulesMoved('the trees\' wave changed'));
+  trans.add(tuning.archTreeHz, '0', 0.005, 1, 0.005).name('wave turns a second, at entry').onFinishChange(rulesMoved('the trees\' wave changed'));
+  trans.add(tuning.archTreeHz, '1', 0.005, 1, 0.005).name('wave turns a second, at transition').onFinishChange(rulesMoved('the trees\' wave changed'));
+  trans.add(tuning, 'archTreeSwingEnd', 0.3, 40, 0.05).name('wave width at the end (× road)').onFinishChange(rulesMoved('the trees\' wave changed'));
+  trans.add(tuning, 'archTreeHzEnd', 0.005, 2, 0.005).name('wave turns a second, at the end').onFinishChange(rulesMoved('the trees\' wave changed'));
+  trans.add(tuning.archTreeTrunk, '0', 1, 12, 0.1).name('trunk width: lanes at entry').onFinishChange(rulesMoved('the trees\' trunks changed'));
+  trans.add(tuning.archTreeTrunk, '1', 0.5, 6, 0.1).name('trunk width: lanes at transition').onFinishChange(rulesMoved('the trees\' trunks changed'));
+  trans.add(tuning, 'archTreeEdge', 1, 6, 1).name('trunks cover at most n outer lanes, at entry').onFinishChange(rulesMoved('the trees\' trunks changed'));
+  trans.add(tuning, 'archTreeBeats', [1, 2, 4, 8]).name('a tree every n beats').onChange(rulesMoved('the trees\' beat changed'));
+  trans.add(tuning, 'archTreeBpm', 60, 240, 0.5).name('beats a minute').onFinishChange(rulesMoved('the trees\' beat changed'));
+  // The transition viewer (Ed, 2026-12-12: "see how trees look from mountain to the starfield transition ... a speed
+  // slider of this range. At the bottom trees look as they did. At the top we have poles"; riding at the slider's speed,
+  // with a sweep): the number set to the prime at that point on the way, 0 hyperspace's entry, 1 the transition, so the
+  // ride runs at its speed and the trees are planted as at it; one bike, so no fork parts it.
+  const viewerFolder = gui.addFolder('Transition viewer');
+  const viewer = { way: 0, sweep: false, seconds: 120, now: '' };
+  const numberAt = (u: number): number => {
+    const a = Math.log10(tuning.hyperspaceEnter);
+    const b = Math.log10(tuning.starfieldAt);
+    // (past 1, on from the transition to just short of the ceiling, 2^53)
+    const e = u <= 1 ? a + (b - a) * u : b + (Math.log10(2 ** 53 * 0.999) - b) * Math.min(1, u - 1);
+    return Math.min(2 ** 53 * 0.999, nextPrime(Math.round(10 ** e)));
+  };
+  let spoiled = false;
+  const rideAt = (u: number) => {
+    const n = numberAt(u);
+    if (n === state.score) return;
+    state.score = n;
+    state.factors = factorise(n);
+    state.peak = Math.max(state.peak, n);
+    if (!spoiled) recorder.spoil('the number set by the transition viewer');
+    spoiled = true;
+  };
+  const way = viewerFolder.add(viewer, 'way', 0, 2, 0.005).name('speed: entry 0 → transition 1 → end 2').onChange((u: number) => {
+    viewer.sweep = false;
+    sweepBox.updateDisplay();
+    rideAt(u);
+  });
+  const sweepBox = viewerFolder.add(viewer, 'sweep').name('Sweep (bottom to top and back)');
+  viewerFolder.add(viewer, 'seconds', 20, 900, 5).name('sweep takes (s, there and back)');
+  viewerFolder.add(viewer, 'now').name('number · speed').listen().disable();
+  let phase = 0;
+  setInterval(() => {
+    const towards = Math.log10(Math.max(1, state.score));
+    viewer.now = `10^${towards.toFixed(2)} · ${Math.round(state.speed)} m/s`;
+    if (!viewer.sweep) {
+      phase = viewer.way / 4;
+      return;
+    }
+    phase = (phase + 0.25 / viewer.seconds) % 1;
+    viewer.way = 2 * (1 - Math.abs(1 - 2 * phase));
+    way.updateDisplay();
+    rideAt(viewer.way);
+  }, 250);
+  const info2 = { now: '' };
+  trans.add(info2, 'now').name('number / transition').listen().disable();
+  setInterval(() => (info2.now = `10^${Math.log10(Math.max(1, state.score)).toFixed(2)} / 10^${Math.log10(tuning.starfieldAt).toFixed(2)}`), 500);
+  const shape = gui.addFolder('Trees as you go faster');
+  const pair = (from: keyof typeof groveKnobs, to: keyof typeof groveKnobs, lo: number, hi: number, step: number, name: string, end = true) => {
+    shape.add(groveKnobs, from, lo, hi, step).name(`${name}: at entry`).onFinishChange(replant);
+    shape.add(groveKnobs, to, lo, hi, step).name(`${name}: at transition`).onFinishChange(replant);
+    // (and at the end, the ceiling: Ed, 2026-12-13, "Keep changing: add end knobs")
+    if (end) shape.add(groveKnobs, to.replace(/To$/, 'End') as keyof typeof groveKnobs, lo, hi, step).name(`${name}: at the end`).onFinishChange(replant);
+  };
+  pair('heightFrom', 'heightTo', 5, 400, 1, 'height (m, × size)');
+  pair('levelsFrom', 'levelsTo', 1, 7, 1, 'levels');
+  pair('girthFrom', 'girthTo', 0.005, 0.3, 0.005, 'trunk beside the road (× height; a lane wide from the transition)', false);
+  pair('bushyFrom', 'bushyTo', 0, 1, 0.01, 'three-way forks');
+  pair('thinFrom', 'thinTo', 0.3, 0.95, 0.01, 'branch thickness each level');
+  pair('liftFrom', 'liftTo', 0, 1, 0.01, 'branches turn up');
+  pair('spreadFrom', 'spreadTo', 0.05, 1.5, 0.01, 'fork angle (rad)');
+  pair('widthFrom', 'widthTo', 0.1, 4, 0.05, 'how wide branches grow');
+  shape.add(groveKnobs, 'trunkFill', 0.1, 1, 0.01).name('trunk on the ribbon (× its lanes)').onFinishChange(replant);
+  shape.add(groveKnobs, 'roots').onFinishChange(replant);
+  shape.add(groveKnobs, 'grownAt', 0, 600, 5).name('grown at (m ahead)').onFinishChange(save);
+  shape.add(groveKnobs, 'fogNear', 100, 2000, 10).name('fade from (m)').onFinishChange(save);
+  shape.add(groveKnobs, 'fogFar', 100, 3000, 10).name('gone at (m)').onFinishChange(save);
+  // (the ribbon cooled, black to purple: Ed, 2026-12-13)
+  const ribbon = gui.addFolder('The ribbon');
+  ribbon.add(ribbonCool, 'amount', 0, 1, 0.01).name('cooled (0 the palette, 1 black, blue, purple)').onChange(save);
+  ribbon.addColor(ribbonCool, 'blue').name('its blue (after black)').onChange(save);
+  ribbon.addColor(ribbonCool, 'purple').name('its purple (the hottest)').onChange(save);
+  ribbon.add(ribbonCool, 'peak', 0.5, 3, 0.05).name('brightest, at the zeros (× purple)').onChange(save);
   const glass = gui.addFolder('Glass and colours');
   const looks = () => {
     grove.applyGlass();
@@ -1782,12 +1875,22 @@ async function openGrovePanel(): Promise<void> {
       const changed: Record<string, unknown> = {};
       for (const [key, v] of Object.entries(groveKnobs)) if (v !== (defaults as Record<string, unknown>)[key]) changed[key] = v;
       for (const [key, v] of Object.entries(groveGlass)) if (v !== (glassDefaults as Record<string, unknown>)[key]) changed[`glass.${key}`] = typeof v === 'number' ? Math.round(v * 1000) / 1000 : v;
+      changed.starfieldAt = `10^${Math.log10(tuning.starfieldAt).toFixed(2)}`;
+      changed.archTreeSwing = tuning.archTreeSwing.map((v) => Math.round(v * 100) / 100);
+      changed.archTreeBeats = tuning.archTreeBeats;
+      changed.archTreeBpm = tuning.archTreeBpm;
+      changed.archTreeTrunk = [...tuning.archTreeTrunk];
+      changed.archTreeEdge = tuning.archTreeEdge;
+      changed.archTreeHz = [...tuning.archTreeHz];
+      changed.archTreeSwingEnd = tuning.archTreeSwingEnd;
+      changed.archTreeHzEnd = tuning.archTreeHzEnd;
+      for (const [key, v] of Object.entries(ribbonCool)) if (v !== (ribbonDefaults as Record<string, unknown>)[key]) changed[`ribbon.${key}`] = v;
       const text = `Crystal trees in hyperspace: ${JSON.stringify(changed)}`;
       navigator.clipboard?.writeText(text).then(() => alertBox(text, true), () => alertBox(text, false));
       if (!navigator.clipboard) alertBox(text, false);
     },
   }, 'copy').name('Copy settings');
-  gui.add({ reset: () => { Object.assign(groveKnobs, defaults); Object.assign(groveGlass, glassDefaults); grove.applyGlass(); gui.controllersRecursive().forEach((c) => c.updateDisplay()); replant(); } }, 'reset').name('Reset');
+  gui.add({ reset: () => { Object.assign(groveKnobs, defaults); tuning.starfieldAt = rulesDefaults.starfieldAt; [tuning.archTreeSwing[0], tuning.archTreeSwing[1]] = rulesDefaults.swing; tuning.archTreeSwingEnd = rulesDefaults.swingEnd; tuning.archTreeHzEnd = rulesDefaults.hzEnd; sf.exponent = Math.log10(tuning.starfieldAt); Object.assign(groveGlass, glassDefaults); Object.assign(ribbonCool, ribbonDefaults); grove.applyGlass(); gui.controllersRecursive().forEach((c) => c.updateDisplay()); replant(); } }, 'reset').name('Reset');
   if (window.innerWidth < 700) gui.close();
 }
 

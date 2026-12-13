@@ -211,8 +211,9 @@ src/render/crystalTree.ts  The crystal trees' shape, growth plan, planting (from
                (`TREE_RANGES`, `pickTree`): plain numbers, tested in test/crystals.test.ts ([HYPERSPACE](HYPERSPACE.md#crystal-trees)).
 src/render/crystals.ts  The crystal trees drawn: the one dichroic-glass material (growth in its vertex shader), a tree's mesh and its roots.
                Used by the test page, the workshop and hyperspace (grove.ts).
-src/render/grove.ts  The crystal trees in hyperspace: planted beside the road (and any split's or merge's lanes) once the bikes are on
-               the strip past its start, in road space so the bend and the twist carry them; groveKnobs and groveGlass, the
+src/render/grove.ts  The crystal trees in hyperspace: draws the rules' plantings (SimState.plantings, from the snake in sim.ts
+               snakePoles; a tree in a lane is pole obstacles), each tree built from its p (entry 0, the transition 1, the
+               ceiling 2), lit in the hazard colour when a bike would hit it, in road space so the bend and the twist carry them; groveKnobs and groveGlass, the
                ?crystals panel's knobs (main.ts openGrovePanel).
 src/crystals/, crystals.html  The crystal trees' test page (/crystals.html): Ride and One tree, the knobs (a least and a most for each
                per-tree knob), Copy settings. Not used by the game.
