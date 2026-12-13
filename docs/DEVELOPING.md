@@ -182,6 +182,10 @@ The debug panel itself opens with `/#debug` (a hash, not a switch).
 | `&v=7` | that roll of its dice (its variation, 0 to 127) | `workshop.ts` | [The workshop](#the-workshop) |
 | `&palette=steel` | another palette | `workshop.ts` | [The workshop](#the-workshop) |
 
+### The starfield lead lab (`/lead.html`)
+
+The hyperspace music with the starfield lead over it and the whisper reading as in play; every number of the lead's take (`StarTake` in `src/audio/starLead.ts`) on a slider, heard from the next bar; presets for the bright, harsh and raw takes; the melodies as buttons, and *New tune* for a new seed for the generated one; *Copy settings* gives the take as one line of JSON (Ed, 2026-12-12: "Maybe you can give me a tool with a few sliders?"). `npm run build:leadlab` makes it one self-contained file (`dist-leadlab/lead.html`, the first twenty whisper lines built in). The sliders are saved on the device (`nightfactor.leadlab.v9`).
+
 ### The rhythm test page (`/rhythm.html`)
 
 | Switch | What it does | Read in | Described in |
