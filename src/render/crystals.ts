@@ -130,6 +130,8 @@ uniform float uMute;
 uniform float uHazard;
 uniform float uHazardBloom;
 uniform float uFlash;
+uniform float uDim;
+uniform float uTips;
 uniform vec3 uFlashCol;
 uniform vec3 uHazardCol;
 varying vec3 vWorld;
@@ -170,7 +172,7 @@ void main() {
   edge *= smoothstep(0.4, 0.1, max(fw.x, max(fw.y, fw.z)));
   col += edge * uEdge * mix(refl, vec3(1.0), 0.2);
   // The points glow in their colour, white only at the very end.
-  col += vGlow * uTipGlow * mix(refl, vec3(1.0), 0.6 * vGlow * vGlow);
+  col += vGlow * uTipGlow * uTips * mix(refl, vec3(1.0), 0.6 * vGlow * vGlow);
   float fog = 1.0 - smoothstep(uFogNear, uFogFar, vDepth);
   // A tree you will ride into lights up in the hazard colour, as a pole does (Ed, 2026-12-12: "make trees you're going
   // to collide with light up in the hazard colour, like poles do"): its glass, edges brightest, and a glow of it.
@@ -179,7 +181,8 @@ void main() {
   float lum = dot(col, vec3(0.299, 0.587, 0.114));
   col = mix(col, vec3(lum), uMute * 0.65) * (1.0 - uMute * 0.6);
   float seen = fog * uFade;
-  gl_FragColor = vec4(col * uBright * seen, uBody * seen * (0.4 + 0.6 * fres));
+  // (uDim: a tree off the road drawn as backdrop, its light cut down: ?treedim=, Ed's clutter pass, 2026-12-13)
+  gl_FragColor = vec4(col * uBright * seen * uDim, uBody * seen * (0.4 + 0.6 * fres));
   // Lit, it blooms: its hazard colour carried past the bloom's threshold, after the glass's dimming (Ed, 2026-12-13: "make
   // obstacle trees bloom when they light up"); and the transition's flash, a pulse of light into the bloom, brightest
   // at its edges (Ed: "a transition moment when you go from mountains to starfield where the trees flash").
@@ -196,7 +199,7 @@ export function makeCrystalMaterial(): THREE.ShaderMaterial {
     vertexShader: VERT,
     fragmentShader: FRAG,
     uniforms: {
-      uGrow: u(1), uFade: u(1), uMute: u(0), uFilmShift: u(0), uHazard: u(0), uHazardCol: u(new THREE.Color(0x00ffe0)), uHazardBloom: u(0), uFlash: u(0), uFlashCol: u(new THREE.Color(1, 1, 1)), uTime: u(0), uGrowGlow: u(GLASS_DEFAULTS.growGlow),
+      uGrow: u(1), uFade: u(1), uDim: u(1), uTips: u(1), uMute: u(0), uFilmShift: u(0), uHazard: u(0), uHazardCol: u(new THREE.Color(0x00ffe0)), uHazardBloom: u(0), uFlash: u(0), uFlashCol: u(new THREE.Color(1, 1, 1)), uTime: u(0), uGrowGlow: u(GLASS_DEFAULTS.growGlow),
       uC0: u(new THREE.Color()), uC1: u(new THREE.Color()), uC2: u(new THREE.Color()), uC3: u(new THREE.Color()),
       uSkyTop: u(new THREE.Color(0x1a1430)), uSkyLow: u(new THREE.Color(0x4e1c2c)),
       uFilm: u(0), uIor: u(0), uFacetShift: u(0), uReflect: u(0), uThrough: u(0), uEdge: u(0), uEdgeWidth: u(0), uBody: u(0),
@@ -279,6 +282,9 @@ export class CrystalMesh {
   filmShift = 0;
   /** the transition's flash on it now: 0 none, its peak at groveGlass.flash */
   flash = 0;
+  /** its light, times this (1 as it is; a tree off the road as backdrop: grove.ts groveDim), and its points' glow likewise */
+  dim = 1;
+  tips = 1;
   constructor(material: THREE.ShaderMaterial, geometry: THREE.BufferGeometry) {
     this.mesh = new THREE.Mesh(geometry, material);
     this.mesh.renderOrder = 2;
@@ -291,6 +297,8 @@ export class CrystalMesh {
     m.uniforms.uMute.value = mute;
     m.uniforms.uFilmShift.value = this.filmShift;
     m.uniforms.uFlash.value = this.flash;
+    m.uniforms.uDim.value = this.dim;
+    m.uniforms.uTips.value = this.tips;
     m.uniformsNeedUpdate = true;
   }
 }

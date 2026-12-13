@@ -263,8 +263,10 @@ void main() {
   float ang = atan(vQ.y, vQ.x) - vTurn;
   // A shape row (Ed, 2026-12-09): a regular polygon with its corners on the circle, turned by vTurn. r becomes the
   // distance out in units of the polygon's own outline (1 on it), so the line, halo and disc below draw it as a circle's.
-  if (vSides > 2.5) {
-    float seg = 6.2831853 / vSides;
+  // (and an arch's count-in polygon, sides -(10 + n): n sides, standing and halved as the arch is: archPolys)
+  float nSides = vSides > 2.5 ? vSides : vSides < -9.5 ? -vSides - 10.0 : 0.0;
+  if (nSides > 2.5) {
+    float seg = 6.2831853 / nSides;
     float local = mod(ang, seg) - 0.5 * seg;
     r = r * cos(local) / cos(0.5 * seg);
   }
@@ -342,7 +344,29 @@ void main() {
 }
 `;
 
+/**
+ * The count-in before an arch (Ed, 2026-12-13: "the number of polygons is the number of lanes in the arch", then "The
+ * arch should count as one. Our max is 7 I think; only 7s should have triangles, 6s start with squares, etc. They have no
+ * +1. They light up and also show hazard if split like the circle. They're not dimmer but more translucent the further
+ * forward from the arch they are"): an arch of n lanes is the last of n shapes. The sides of the polygons before it,
+ * nearest the arch first: an octagon, a heptagon, and so on down, so a 7-lane arch's first is a triangle, a 6-lane's a
+ * square, a 4-lane's a hexagon. (A wider arch than 7, which the rules do not make, would only have more octagons.)
+ */
+export function archPolySides(span: number): number[] {
+  return Array.from({ length: Math.max(0, Math.round(span) - 1) }, (_, i) => Math.max(3, 8 - i - Math.max(0, Math.round(span) - 7)));
+}
+/** seconds of riding before an arch over which its polygons stand, the first that far ahead of it */
+export const ARCH_POLY_SECONDS = 2.25;
+/** metres over which a polygon fades once the bikes have passed it */
+const ARCH_POLY_GONE = 6;
+/** How see-through the k-th polygon before an arch is (1 the nearest it, of `count`): 0.9 by the arch down to 0.35 at the first. */
+export function archPolyOpacity(k: number, count: number): number {
+  return count <= 1 ? 0.9 : 0.9 - 0.55 * ((k - 1) / (count - 1));
+}
+
 export class RingRows {
+  /** the count-in of polygons before each arch (look.polys, ?polys=1; archPolySides) */
+  archPolys = false;
   // Three.js ids draw on Math.random: everything here is made quietly, so a seeded run is otherwise unchanged.
   readonly group = quietly(() => new THREE.Group());
   private readonly mesh: THREE.InstancedMesh;
@@ -561,7 +585,10 @@ export class RingRows {
       const path = CHEVRON_LEAD * (r.runup > 0 ? r.runup : runupLength(speed)) - 10;
       // (seven polygons, a triangle up to a nonagon, and the circle: Ed, 2026-12-09, "seven polygons instead of 14")
       // (an arch: its one half gate, no polygons before it)
-      const offsets = r.arch ? [0] : r.span && r.span > 1 ? Array.from({ length: PUZZLE_POLYGONS + 1 }, (_, k) => (k * path) / PUZZLE_POLYGONS) : even;
+      // (with the count-in, archPolys: as many shapes as the arch has lanes, the arch its last; its polygons stand before
+      // it over its lanes, spread by time over ARCH_POLY_SECONDS of riding, so the same rhythm at any speed)
+      const countIn = r.arch && this.archPolys ? archPolySides(r.span ?? 1) : [];
+      const offsets = r.arch ? [0, ...countIn.map((_, i) => (speed * ARCH_POLY_SECONDS * (i + 1)) / countIn.length)] : r.span && r.span > 1 ? Array.from({ length: PUZZLE_POLYGONS + 1 }, (_, k) => (k * path) / PUZZLE_POLYGONS) : even;
       for (let k = 0; k < offsets.length; k++) {
         const s = offsets[k];
         if (n >= MAX_RINGS) break;
@@ -569,19 +596,24 @@ export class RingRows {
         // more, up to its circle at the end, every one point up and standing as the circle does; Ed, 2026-12-09, "bring
         // back the circle rows; let's make them polygons ... the first one is a triangle, then a square, then a pentagon,
         // etc, until the circle at the end"; it was the circle alone)
-        const kSides = r.span && r.span > 1 ? (k === 0 ? sides : 3 + (offsets.length - 1 - k)) : sides;
+        const archPoly = !!r.arch && k > 0;
+        const kSides = archPoly ? -(10 + countIn[k - 1]) : r.span && r.span > 1 ? (k === 0 ? sides : 3 + (offsets.length - 1 - k)) : sides;
         const d = r.d - s;
         const ahead = d - dist;
         // (each polygon flashes where it stands as the bikes go through it, blue, red or white as the row is filled, but
         // does not burst: it neither grows nor thickens nor lingers; only the circle at the end bursts; Ed, 2026-12-09,
         // "The polygons all burst as you go past, whether red or blue", then "The polygons shouldn't grow, thicken, and
         // linger, just the final circle")
-        const polygon = !!r.span && r.span > 1 && k > 0;
+        const polygon = !!r.span && r.span > 1 && k > 0 && !r.arch;
         if (ahead > RING_SHOW || ahead < -30) continue;
         const sparse = r.span && r.span > 1 ? 1 : ringSparse(k, ahead);
         if (sparse <= 0) continue;
         const far = Math.max(0, Math.min(1, (RING_SHOW - ahead) / RING_SHOW_FADE));
-        const fade = far * far * (3 - 2 * far) * timeFade * timeFade * (3 - 2 * timeFade) * sparse;
+        // (an arch's polygon: as bright as the arch, but more see-through the further before the arch it stands, Ed,
+        // 2026-12-13, "not dimmer but more translucent the further forward from the arch they are"; and gone within a few
+        // metres once passed, with no burst)
+        const seeThrough = archPoly ? archPolyOpacity(k, countIn.length) * Math.max(0, Math.min(1, 1 + ahead / ARCH_POLY_GONE)) : 1;
+        const fade = far * far * (3 - 2 * far) * timeFade * timeFade * (3 - 2 * timeFade) * sparse * seeThrough;
         // On top of any pole's skirt swelling under it (Ed, 2026-12-09: rings sank into the skirts): the highest swell across its width.
         const R = RING_RADIUS * this.laneWidth * g;
         // (sunk, the puzzle field: not lifted; the shader meets the ribbon point by point, skirts and all)
@@ -591,15 +623,16 @@ export class RingRows {
         this.m4.makeScale(ga, ga, 1).setPosition(x, lift(d) + swell - (r.arch ? RING_RADIUS * this.laneWidth * rise * ga : 0), -ahead);
         this.mesh.setMatrixAt(n, this.m4);
         // (its middle on the arch's top, where the arch's line would run if it did not fade out there: Ed, 2026-12-12)
-        if (r.arch) this.archLabel(x, lift(d) + RING_RADIUS * this.laneWidth * ga, -ahead, fade, fillState);
+        // (the arch alone has it: its polygons have no +1)
+        if (r.arch && k === 0) this.archLabel(x, lift(d) + RING_RADIUS * this.laneWidth * ga, -ahead, fade, fillState);
         info[n * 4] = s;
         // (an arch hardly flares: a branch's width of white-hot light by the camera washed the view out through the bloom)
-        info[n * 4 + 1] = through || polygon ? ringFlare(ahead) * (r.arch ? ARCH_FLARE : 1) : 0;
+        info[n * 4 + 1] = (through || polygon) && !archPoly ? ringFlare(ahead) * (r.arch ? ARCH_FLARE : 1) : 0;
         info[n * 4 + 2] = fade;
         info[n * 4 + 3] = s === 0 ? 1 : 0;
         shape[n * 3] = kSides;
         // (the puzzle field's polygons point straight up, not turned along the row)
-        shape[n * 3 + 1] = r.span && r.span > 1 ? ringTurn(kSides, 0) : ringTurn(sides, k);
+        shape[n * 3 + 1] = archPoly ? ringTurn(countIn[k - 1], 0) : r.span && r.span > 1 ? ringTurn(kSides, 0) : ringTurn(sides, k);
         shape[n * 3 + 2] = r.arch ? ringScale(r.span) : g;
         (this.fill.array as Float32Array)[n] = fillState + flashPart;
         n++;
