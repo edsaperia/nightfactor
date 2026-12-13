@@ -203,6 +203,8 @@ interface Visual {
  * stomp itself (its last move). The view jolts the camera and throws up dust; `View.onFootfall` hands it on (the sound).
  */
 export interface Footfall {
+  /** the mech's obstacle (the lane that draws it) */
+  obstacle: Obstacle;
   size: number;
   x: number;
   d: number;
@@ -1620,9 +1622,10 @@ if (uWhiteCap > 0.0) {
   private stepMechs(dist: number): void {
     this.footfalls.length = 0;
     const speed = this.mechSpeed.value;
-    for (const v of this.live.values()) {
+    for (const [id, v] of this.live) {
       const g = v.model?.gait;
-      if (!g || !v.group.visible) {
+      const o = this.onRoad.get(id);
+      if (!g || !o || !v.group.visible) {
         v.gaitTau = NaN;
         continue;
       }
@@ -1641,7 +1644,7 @@ if (uWhiteCap > 0.0) {
         const z = v.group.position.z;
         const c = this.camera;
         const distance = Math.hypot(x - c.x, z - c.z);
-        this.footfalls.push({ size: hip, x, d: dist - z, distance, stomp: step.last });
+        this.footfalls.push({ obstacle: o, size: hip, x, d: dist - z, distance, stomp: step.last });
       }
     }
   }
