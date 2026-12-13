@@ -21,7 +21,7 @@ const PRESETS: Record<Preset, StarTake> = {
   raw: { ...STAR_TAKES.raw },
 };
 // (v6: the harsh take is Ed's own, generated, with slow-melody groups, so it starts there rather than from what was saved)
-const STORE = 'nightfactor.leadlab.v6';
+const STORE = 'nightfactor.leadlab.v7';
 
 /** The take being tuned: written into the harsh take in place, which the music plays (it lays each bar 0.35 s ahead). */
 const take = STAR_TAKES.harsh;
@@ -55,12 +55,13 @@ const GROUPS: [string, (keyof StarTake)[]][] = [
   ['Notes and filter', ['low', 'high', 'ceiling', 'q', 'snap']],
   ['Drive and tone', ['drive', 'lean', 'presence', 'cut', 'tame']],
   ['Level and space', ['level', 'post', 'echo', 'verb']],
-  ['Slow-melody groups', ['offbeatStart', 'offbeats', 'offbeatStyle', 'offbeatWet']],
+  ['Slow-melody groups', ['offbeatStart', 'offbeats', 'offbeatSpeed', 'offbeatStyle', 'offbeatWet']],
 ];
 const fmt = (k: keyof StarTake, v: number) => {
   if (k === 'low' || k === 'high') return noteName(v);
   if (k === 'offbeatStart') return v >= 0.5 ? 'On' : 'Off';
   if (k === 'offbeatStyle') return ['c.qq.qq', 'Doubles', 'Quavers'][Math.round(v)] ?? 'c.qq.qq';
+  if (k === 'offbeatSpeed') return `×${Math.round(v)}`;
   if (k === 'offbeats') return `${Math.round(v * 100)}%`;
   const step = STAR_TAKE_RANGES[k][2];
   return step >= 1 ? String(Math.round(v)) : v.toFixed(step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3);

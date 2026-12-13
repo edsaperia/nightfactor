@@ -72,6 +72,8 @@ export interface StarTake {
   offbeatStyle: number;
   /** how much of the echo and reverb sends the repeated notes get (quick repeats muddy in a lot of it) */
   offbeatWet: number;
+  /** the slow-melody groups' speed: 1 a note a bar, 2 a note each half bar (the rhythm doubled too) */
+  offbeatSpeed: number;
 }
 
 /** Each slider's [least, most, step] and its name, for the lead lab. */
@@ -101,25 +103,26 @@ export const STAR_TAKE_RANGES: Record<keyof StarTake, [number, number, number, s
   offbeatStart: [0, 1, 1, 'At the start'],
   offbeatStyle: [0, 2, 1, 'Rhythm'],
   offbeatWet: [0, 1, 0.05, 'Their echo and reverb (share)'],
+  offbeatSpeed: [1, 2, 1, 'Speed'],
 };
 
 /** The takes (the lead lab changes them in place, to hear a change from the next bar). */
 export const STAR_TAKES: Record<Exclude<StarLeadSound, 'off'>, StarTake> = {
   bright: {
     voices: 7, spread: 22, octave: 0.35, square: 0, sync: 0, ceiling: 9000, q: 2.5, snap: 0.3, drive: 1.6, lean: 0, presence: 4,
-    cut: 220, tame: 11000, scoop: 0, level: 0.095, post: 1, echo: 0.5, verb: 0.45, low: 69, high: 88, melody: 0, offbeats: 0, offbeatStart: 0, offbeatStyle: 0, offbeatWet: 1,
+    cut: 220, tame: 11000, scoop: 0, level: 0.095, post: 1, echo: 0.5, verb: 0.45, low: 69, high: 88, melody: 0, offbeats: 0, offbeatStart: 0, offbeatStyle: 0, offbeatWet: 1, offbeatSpeed: 2,
   },
   // Ed's own, from the lead lab (2026-12-12), started from the first harsh take; then "The lead melody goes too high, and
   // the volume is a bit high": the melody an octave down and the level after the drive 0.4 → 0.32 (about 2 dB). Then "C:
   // rising" (melody 2), between A3 and E5; then generated (melody 5), sets of four rising phrases.
   harsh: {
     voices: 4, spread: 40, octave: 0.1, square: 0, sync: 0, ceiling: 16000, q: 1.5, snap: 0.84, drive: 13, lean: 0.1,
-    presence: 6, cut: 400, tame: 13500, scoop: 0, level: 0.14, post: 0.32, echo: 1.2, verb: 0.2, low: 57, high: 76, melody: 5, offbeats: 0.6, offbeatStart: 1, offbeatStyle: 0, offbeatWet: 0.25,
+    presence: 6, cut: 400, tame: 13500, scoop: 0, level: 0.14, post: 0.32, echo: 1.2, verb: 0.2, low: 57, high: 76, melody: 5, offbeats: 0.6, offbeatStart: 1, offbeatStyle: 0, offbeatWet: 0.25, offbeatSpeed: 2,
   },
   // (Ed, 2026-12-12: "Raw is not raw enough"; then, of this: "raw is bad in the wrong direction")
   raw: {
     voices: 13, spread: 55, octave: 0.35, square: 0.65, sync: 0.8, ceiling: 18000, q: 10, snap: 0.3, drive: 18, lean: 0.4,
-    presence: 10, cut: 320, tame: 15000, scoop: 70, level: 0.05, post: 0.62, echo: 0.5, verb: 0.45, low: 69, high: 88, melody: 0, offbeats: 0, offbeatStart: 0, offbeatStyle: 0, offbeatWet: 1,
+    presence: 10, cut: 320, tame: 15000, scoop: 70, level: 0.05, post: 0.62, echo: 0.5, verb: 0.45, low: 69, high: 88, melody: 0, offbeats: 0, offbeatStart: 0, offbeatStyle: 0, offbeatWet: 1, offbeatSpeed: 2,
   },
 };
 type Take = StarTake;
@@ -322,6 +325,19 @@ export const OFFBEATS = {
 };
 const OFFBEAT_STYLES = [OFFBEATS.cqq, OFFBEATS.doubles, OFFBEATS.quavers];
 
+/**
+ * A bar's rhythm at twice the speed, twice over: each stab half as long (a sixteenth's stays a sixteenth, so doubles
+ * become a stab each eighth's offbeat sixteenth). c.qq.qq becomes a quaver, a sixteenth's rest, two sixteenths, a
+ * sixteenth's rest, two sixteenths, each half bar.
+ */
+export function doubleSpeed(pattern: number[]): number[] {
+  const half = Array.from({ length: 8 }, (_, i) => {
+    const v = pattern[i * 2];
+    return v ? Math.max(1, v / 2) : pattern[i * 2 + 1] ? 1 : 0;
+  });
+  return [...half, ...half];
+}
+
 /** The slow melody of a repeated-note group, a note a bar (Ed: "it also feels like it should have a slow melody ( a a a a / a a b b / a a a a / a a b c form)"): [phrase][bar]. */
 export const SLOW_FORM = ['aaaa', 'aabb', 'aaaa', 'aabc'];
 
@@ -489,11 +505,18 @@ export class StarLead {
     const offbeat = !!gen.offbeat && Math.round(take.melody) === GENERATED;
     let notes: [number, number, number][];
     if (offbeat) {
+      // (at twice the speed, Ed 2026-12-13: "the slow melody groups should be twice the speed": a note each half bar, the
+      // form over 8 bars and twice a group, each half bar the rhythm at double speed)
       const slow = slowNotes(gen.seed, gen.set, place.section, mode);
-      const letter = SLOW_FORM[place.slot]?.[place.barInChord] ?? 'a';
-      const deg = letter === 'b' ? slow.b : letter === 'c' ? slow.c : slow.a;
       const scale = modeScale(mode, 45, 100);
-      notes = fitNotes([[0, 16, scale[scale.indexOf(69) + deg]]], take, mode);
+      const form = SLOW_FORM.join('');
+      const at = place.slot * 4 + place.barInChord;
+      const halves = Math.round(take.offbeatSpeed) >= 2 ? [[0, 8, (at * 2) % 16], [8, 8, (at * 2 + 1) % 16]] : [[0, 16, at]];
+      notes = halves.flatMap(([s, l, i]) => {
+        const letter = form[i] ?? 'a';
+        const deg = letter === 'b' ? slow.b : letter === 'c' ? slow.c : slow.a;
+        return fitNotes([[s, l, scale[scale.indexOf(69) + deg]]], take, mode);
+      });
     } else notes = fitNotes(starNotes(place, chord, mode, Math.round(take.melody), gen), take, mode);
     if (!notes.length) return;
     const open = Math.min(1, Math.max(0, sinceIn) / 4);
@@ -502,8 +525,9 @@ export class StarLead {
     for (const [s, len, midi] of notes) {
       const t = stepTime(p, s);
       // (a note may ring past the bar, but not past what a bar drawn ahead keeps: about a bar and a half)
-      const end = offbeat ? p.end : Math.min(stepTime(p, s + len), p.end + (p.end - p.beats[0]) * 0.6);
-      this.note(p, take, midi, t, end, ceiling, lead, out, offbeat ? OFFBEAT_STYLES[Math.max(0, Math.min(2, Math.round(take.offbeatStyle)))] : GATE);
+      const end = offbeat ? stepTime(p, s + len) : Math.min(stepTime(p, s + len), p.end + (p.end - p.beats[0]) * 0.6);
+      const style = OFFBEAT_STYLES[Math.max(0, Math.min(2, Math.round(take.offbeatStyle)))];
+      this.note(p, take, midi, t, end, ceiling, lead, out, offbeat ? (Math.round(take.offbeatSpeed) >= 2 ? doubleSpeed(style) : style) : GATE);
     }
   }
 
