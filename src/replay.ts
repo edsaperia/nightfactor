@@ -68,21 +68,27 @@ const VERSION_PUZZLE = 2;
  * branch taken is the side whose bikes leave the larger number, not the majority of riders' (tuning.forkLarger; Ed,
  * 2026-12-11, question 604; LARGER_RULES). 22: every mech spans two to five lanes, none in one; a three-lane mech is an
  * arch, its middle lane open; lone war machines and colossi stand over two lanes as mechs too (tuning.mechLanes,
- * mechArches; Ed, 2026-12-12, questions 607 and 608; MECH_LANES_RULES).
+ * mechArches; Ed, 2026-12-12, questions 607 and 608; MECH_LANES_RULES). 23: hyperspace is the strip of splits and arches,
+ * at its own speed (ARCHES_RULES). 24: bigger mechs lower, and more lifts (LOWER_MECH_RULES). 25: the city's top speed
+ * flattened about 10% above 1,000 (tuning.speedTopFactor; Ed, 2026-12-13, question 626; CITY_SPEED_RULES). 26: every
+ * crystal tree's trunk a whole number of lanes, 1 to 4, narrowing in steps to 1 at the transition (tuning.archTreeWhole;
+ * Ed, 2026-12-13: "Quantise trunk widths to 1-4 lanes"; TRUNK_RULES).
  */
-export const RULES = 25;
+export const RULES = 27;
 /**
  * the first rules on which an open drawbridge is sized to the bikes' speed when it is placed, its leap a true parabola
  * (tuning.bridgeLeap; Ed, 2026-12-13: "Is it possible to make raising bridge jumps wider based on the speed you're going
  * when they're placed?"); before, every one was 56 m at 15°
  */
-export const BRIDGE_LEAP_RULES = 25;
+export const BRIDGE_LEAP_RULES = 27;
 /**
  * the first rules on which titans and war machines become giant mechs across three and four lanes (tuning.mechGiantsLow;
  * Ed, 2026-12-13, question 628: "Bring them lower") and half the walkers' moving feet lift instead of stomping
  * (tuning.mechLiftShare; question 629: "More lifts only")
  */
 export const LOWER_MECH_RULES = 24;
+/** 25: the city's top speed flattened about 10% above 1,000 (tuning.speedTopFactor; Ed, 2026-12-13, question 626). */
+export const CITY_SPEED_RULES = 25;
 /**
  * the first rules on which hyperspace is the strip of splits and arches (tuning.hyperspaceArches; Ed, 2026-12-13: "Works
  * well on my phone, please put arches live"), wherever the puzzle field is on, ridden at hyperspace's own speed
@@ -91,6 +97,8 @@ export const LOWER_MECH_RULES = 24;
 export const ARCHES_RULES = 23;
 /** Whether a run on these rules, with the puzzle field on or off, has hyperspace as splits and arches, at its own speed. */
 export const archesOn = (rules: number, puzzle: boolean): boolean => rules >= ARCHES_RULES && puzzle;
+/** Rules 26: every crystal tree's trunk a whole number of lanes, 1 to 4 (tuning.archTreeWhole; Ed, 2026-12-13). */
+export const TRUNK_RULES = 26;
 /** The rules from which the branch taken at a fork is the side leaving the larger number (older codes: the majority's). */
 export const LARGER_RULES = 21;
 /** Rules 22: every mech spans two to five lanes, the three-lane ones arches (tuning.mechLanes, mechArches; Ed, 2026-12-12, questions 607 and 608). */
@@ -118,6 +126,10 @@ export function olderRules(rules: number): Partial<Tuning> {
   if (rules < ARCHES_RULES) Object.assign(noFeet, { hyperspaceArches: false, hyperspaceSpeed: false });
   // (before rules 24: giant mechs only among the colossi, and a walker lifts a foot only where a stomp would not do)
   if (rules < LOWER_MECH_RULES) Object.assign(noFeet, { mechGiantsLow: 0, mechLiftShare: 0 });
+  // (before rules 25: the city's speed curve unflattened)
+  if (rules < CITY_SPEED_RULES) Object.assign(noFeet, { speedTopFactor: 1 });
+  // (before rules 26: the trees' trunks eased through in-between widths)
+  if (rules < TRUNK_RULES) Object.assign(noFeet, { archTreeWhole: false });
   if (rules < BRIDGE_LEAP_RULES) Object.assign(noFeet, { bridgeLeap: false });
   const was = rules < 2 ? BILLION_RULES : rules < 4 ? TRILLION_RULES : null;
   return was ? { ...was, twoLaneByNumber: was.twoLaneByNumber.map((p) => [...p] as [number, number]), ...noFeet, ...noDiagonals } : { ...noFeet, ...noDiagonals };
@@ -147,6 +159,9 @@ export function olderRulesText(rules: number): string {
   if (rules < MECH_LANES_RULES) return 'made on an older build (mechs in one lane, three-lane mechs solid across)';
   if (rules < ARCHES_RULES) return 'made on an older build (hyperspace before its splits and arches)';
   if (rules < LOWER_MECH_RULES) return 'made on an older build (giant mechs only from 211, walkers mostly stomping)';
+  if (rules < CITY_SPEED_RULES) return 'made on an older build (the city\'s top speed before it was flattened)';
+
+  if (rules < TRUNK_RULES) return 'made on an older build (crystal trees\' trunks of in-between widths)';
   return rules < BRIDGE_LEAP_RULES ? 'made on an older build (every open drawbridge 56 m wide)' : '';
 }
 /** Whether runs recorded now have the puzzle field on (main.ts sets it from the tuning), and the rules they are made on. */

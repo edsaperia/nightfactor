@@ -20,6 +20,7 @@
  * aggressive. One stack of oscillators a melody note: the gate is an envelope on it, not new notes.
  */
 import { type Chord, hz, MODE_PITCHES, MODE_SECTIONS, type Mode, modeScale } from './harmony';
+import type { Hook } from './music';
 import { type BarPlan, type MusicMix, type StarLeadSound, stepTime } from './tempo';
 
 export { STAR_LEADS, type StarLeadSound } from './tempo';
@@ -66,6 +67,20 @@ export interface StarTake {
   high: number;
   /** which melody (STAR_MELODY_NAMES; 0 the current one) */
   melody: number;
+  /**
+   * The reprise of the city's melody (the reprise lab, Ed, 2026-12-13: "I'd like to explore reprising the city melody in
+   * starfield, but minor and sped up, and in the lead synth sound"; 0 in play until he picks): on (1) or off; which hook
+   * (0 the latest the city played, 1 a fresh one from the same generator); its colour (REPRISE_COLOURS); how it fits the
+   * lead's phrases, all repeat and climb, then resolve (how the hook repeats in a phrase, REPRISE_REPEATS; how it climbs
+   * through the set, REPRISE_CLIMBS; how the set's fourth phrase resolves, REPRISE_RESOLVES); where it plays (REPRISE_PLACES).
+   */
+  reprise: number;
+  repriseFrom: number;
+  repriseColour: number;
+  repriseRepeat: number;
+  repriseClimb: number;
+  repriseResolve: number;
+  reprisePlace: number;
 }
 
 /** Each slider's [least, most, step] and its name, for the lead lab. */
@@ -91,6 +106,13 @@ export const STAR_TAKE_RANGES: Record<keyof StarTake, [number, number, number, s
   low: [33, 84, 1, 'Lowest note'],
   high: [45, 96, 1, 'Highest note'],
   melody: [0, 5, 1, 'Melody'],
+  reprise: [0, 1, 1, 'Reprise'],
+  repriseFrom: [0, 1, 1, 'Which hook'],
+  repriseColour: [0, 4, 1, 'Colour'],
+  repriseRepeat: [0, 8, 1, 'How it repeats'],
+  repriseClimb: [0, 2, 1, 'How it climbs'],
+  repriseResolve: [0, 4, 1, 'How it resolves'],
+  reprisePlace: [0, 3, 1, 'Where'],
 };
 
 /** The takes (the lead lab changes them in place, to hear a change from the next bar). */
@@ -98,6 +120,7 @@ export const STAR_TAKES: Record<Exclude<StarLeadSound, 'off'>, StarTake> = {
   bright: {
     voices: 7, spread: 22, octave: 0.35, square: 0, sync: 0, ceiling: 9000, q: 2.5, snap: 0.3, drive: 1.6, lean: 0, presence: 4,
     cut: 220, tame: 11000, scoop: 0, level: 0.095, post: 1, echo: 0.5, verb: 0.45, low: 69, high: 88, melody: 0,
+    reprise: 0, repriseFrom: 0, repriseColour: 1, repriseRepeat: 0, repriseClimb: 0, repriseResolve: 0, reprisePlace: 0,
   },
   // Ed's own, from the lead lab (2026-12-12), started from the first harsh take; then "The lead melody goes too high, and
   // the volume is a bit high": the melody an octave down and the level after the drive 0.4 → 0.32 (about 2 dB). Then "C:
@@ -105,11 +128,13 @@ export const STAR_TAKES: Record<Exclude<StarLeadSound, 'off'>, StarTake> = {
   harsh: {
     voices: 4, spread: 40, octave: 0.1, square: 0, sync: 0, ceiling: 16000, q: 1.5, snap: 0.84, drive: 13, lean: 0.1,
     presence: 6, cut: 400, tame: 13500, scoop: 0, level: 0.14, post: 0.32, echo: 1.2, verb: 0.2, low: 57, high: 76, melody: 5,
+    reprise: 0, repriseFrom: 0, repriseColour: 1, repriseRepeat: 0, repriseClimb: 0, repriseResolve: 0, reprisePlace: 0,
   },
   // (Ed, 2026-12-12: "Raw is not raw enough"; then, of this: "raw is bad in the wrong direction")
   raw: {
     voices: 13, spread: 55, octave: 0.35, square: 0.65, sync: 0.8, ceiling: 18000, q: 10, snap: 0.3, drive: 18, lean: 0.4,
     presence: 10, cut: 320, tame: 15000, scoop: 70, level: 0.05, post: 0.62, echo: 0.5, verb: 0.45, low: 69, high: 88, melody: 0,
+    reprise: 0, repriseFrom: 0, repriseColour: 1, repriseRepeat: 0, repriseClimb: 0, repriseResolve: 0, reprisePlace: 0,
   },
 };
 type Take = StarTake;
@@ -298,6 +323,158 @@ export function generatedPhrase(seed: number, set: number, section: number, slot
   return rhythm.map(([s, l], i) => [s, l, i < 3 ? three[i] : root] as Note);
 }
 
+/** The reprise's choices, by their numbers in StarTake (the reprise lab's names). */
+export const REPRISE_COLOURS = ['Pentatonic, as in the city', 'Natural minor', 'Leaning on the minor third', 'Harmonic minor (G# over E)', 'Phrygian (B flat)'];
+export const REPRISE_REPEATS = [
+  'Straight eighths',
+  'The hook\'s own rhythm, twice a bar',
+  'Crotchet, rest, two quavers, rest, two (the melody\'s doubles)',
+  'Three, three, two (dotted)',
+  'Offbeats',
+  'Gallop (an eighth and two sixteenths)',
+  'Speeding up: crotchets, eighths, sixteenths',
+  'Three, three, two, each group\'s last a step up',
+  'Straight eighths, stepping up and back at the end of each bar',
+];
+export const REPRISE_CLIMBS = ['A step each phrase', 'Two steps each phrase', 'A step each bar as well'];
+export const REPRISE_RESOLVES = [
+  'Down to the root',
+  'Up to the root',
+  'Stepping back down to the root',
+  'A step higher still, then the root held',
+  'The root in the melody\'s doubles',
+];
+export const REPRISE_PLACES = ['The first set after the crash', 'Every other set', 'Only at the crash (4 bars)', 'Every set'];
+
+/** The reprise's scale (by its colour) and the hook's anchor in it, as the city anchors it: the chord's note nearest home. */
+function repriseScale(hook: Hook, chord: Chord, colour: number, mode: Mode): { at: (deg: number) => number; anchor: number } {
+  const pent: number[] = [];
+  for (let m = 40; m <= 100; m++) if ([9, 0, 2, 4, 7].includes(m % 12)) pent.push(m);
+  const scale = colour === 0 ? pent : modeScale(mode, 40, 100);
+  const home = colour === 2 ? 72 : hook.home;
+  const tones = chord.tones.map((t) => (chord.root + t) % 12);
+  // (anchored as the city anchors it: the chord's note nearest its home)
+  let anchor = 0;
+  let best = Infinity;
+  scale.forEach((m, i) => {
+    const off = Math.abs(m - home) + (tones.includes(m % 12) ? 0 : 6);
+    if (off < best) {
+      best = off;
+      anchor = i;
+    }
+  });
+  const at = (deg: number) => scale[Math.max(0, Math.min(scale.length - 1, deg))];
+  return { at, anchor };
+}
+
+/** The city hook's notes over a chord, in the reprise's colour (the reprise lab shows them). */
+export function hookNotes(hook: Hook, chord: Chord, colour = 0, mode: Mode = 'minor'): number[] {
+  const { at, anchor } = repriseScale(hook, chord, colour, mode);
+  return hook.shape.map((d) => at(anchor + d));
+}
+
+/**
+ * The city's hook (music.ts makeHook: two to four stabbed notes in a half bar, as steps of its scale from an anchor on the
+ * chord near its home) as a phrase of the starfield lead, sped up by the tempo (the same sixteenths at 167.5 beats a
+ * minute rather than 108): [sixteenth in the four-bar phrase, length in sixteenths, MIDI note, struck (true) or gated].
+ * `slot` the phrase's place in its set of four (0 to 3), the chord its chord. Colour: the city's own pentatonic scale, or
+ * the natural minor (its steps on all seven notes: darker, closer), or that leaning on the minor third (C as its home,
+ * its last note on a C), harmonic minor (G sharp over the E chord) or Phrygian (B flat). Then repeated notes that
+ * resolve (Ed, 2026-12-13: "I just want repeated notes that resolve, with different patterns of repeats"; one note,
+ * climbing, a little movement allowed): the hook's first note repeated three bars in a pattern (REPRISE_REPEATS), a step
+ * higher each phrase of the set (REPRISE_CLIMBS), the fourth resolving onto its chord's root (REPRISE_RESOLVES).
+ * The last bar a rest.
+ */
+export function reprisePhrase(hook: Hook, chord: Chord, slot: number, colour: number, repeat = 0, climb = 0, resolve = 0, mode: Mode = 'minor'): [number, number, number, boolean][] {
+  const { at, anchor } = repriseScale(hook, chord, colour, mode);
+  const colourOf = (midi: number, last: boolean): number => {
+    if (colour === 3 && chord.root % 12 === 4 && midi % 12 === 7) return midi + 1;
+    if (colour === 4 && midi % 12 === 11) return midi - 1;
+    if (colour === 2 && last) {
+      // (its last note onto the nearest C, the key's minor third)
+      for (let d = 0; d <= 6; d++) {
+        if ((midi - d) % 12 === 0) return midi - d;
+        if ((midi + d) % 12 === 0) return midi + d;
+      }
+    }
+    return midi;
+  };
+  const out: [number, number, number, boolean][] = [];
+  const push = (step: number, len: number, midi: number, struck: boolean, last = false) => out.push([step, len, colourOf(midi, last), struck]);
+  // (the chord's root just below or above a note)
+  const rootFrom = (m: number, dir: -1 | 1): number => {
+    let r = m + dir;
+    while (r > 40 && r < 100 && r % 12 !== chord.root % 12) r += dir;
+    return r;
+  };
+  // One note of the hook (its first) repeated in a pattern, a bar at a time: [sixteenth in the bar, steps up (0 the note,
+  // 1 its upper neighbour)]. The phrase's last bar stops on its eighth sixteenth, its last note held or resolved.
+  const PATTERNS: [number, number][][][] = [
+    [[0, 2, 4, 6, 8, 10, 12, 14].map((t) => [t, 0])],
+    [hook.rhythm.flatMap((r) => [[r, 0], [r + 8, 0]] as [number, number][]).sort((x, y) => x[0] - y[0])],
+    [[[0, 0], [6, 0], [8, 0], [12, 0], [14, 0]]],
+    [[[0, 0], [3, 0], [6, 0], [8, 0], [11, 0], [14, 0]]],
+    [[[2, 0], [6, 0], [10, 0], [14, 0]]],
+    [[0, 2, 3, 4, 6, 7, 8, 10, 11, 12, 14, 15].map((t) => [t, 0])],
+    [[0, 4, 8, 12].map((t) => [t, 0]), [0, 2, 4, 6, 8, 10, 12, 14].map((t) => [t, 0]), [0, 1, 2, 3, 4, 5, 6, 7, 8].map((t) => [t, 0])],
+    [[[0, 0], [3, 0], [6, 1], [8, 0], [11, 0], [14, 1]]],
+    [[[0, 0], [2, 0], [4, 0], [6, 0], [8, 0], [10, 0], [12, 1], [14, 0]]],
+  ];
+  const pattern = PATTERNS[Math.max(0, Math.min(PATTERNS.length - 1, repeat))];
+  // one bar of the pattern, `shift` steps of the scale up; in the phrase's last bar its last note held, or turned to the
+  // chord's root and held
+  const hookBar = (b: number, shift: number, end: 'struck' | 'hold' | 'down' | 'up'): number => {
+    const base = anchor + hook.shape[0] + shift;
+    let ev = pattern[Math.min(b, pattern.length - 1)];
+    if (end !== 'struck') ev = ev.filter(([t]) => t <= 8);
+    ev.forEach(([st, up], k) => {
+      const m = at(base + up);
+      const atStep = b * 16 + st;
+      const len = Math.max(1, Math.min(4, (k + 1 < ev.length ? ev[k + 1][0] : 16) - st));
+      if (k < ev.length - 1 || end === 'struck') push(atStep, len, m, true);
+      else if (end === 'hold') push(atStep, Math.max(4, 12 - st), m, false, true);
+      else push(atStep, 16 - st, rootFrom(m, end === 'down' ? -1 : 1), false, true);
+    });
+    return at(base);
+  };
+  // The climb: a step higher each phrase of the set (two steps; or each bar a step as well)
+  const s = Math.min(slot, 2);
+  const step = climb === 1 ? 2 : 1;
+  const shiftAt = (b: number) => (climb === 2 ? slot + b : s * step);
+  if (slot < 3) {
+    for (let b = 0; b < 3; b++) hookBar(b, shiftAt(b), b < 2 ? 'struck' : 'hold');
+  } else if (resolve <= 1) {
+    // the fourth: as the third, its last note the chord's root below (or above), held
+    for (let b = 0; b < 3; b++) hookBar(b, shiftAt(b), b < 2 ? 'struck' : resolve === 0 ? 'down' : 'up');
+  } else if (resolve === 2) {
+    // the fourth steps back down, bar by bar, onto the root
+    for (let b = 0; b < 3; b++) hookBar(b, shiftAt(0) - b * step, b < 2 ? 'struck' : 'down');
+  } else if (resolve === 3) {
+    // the fourth: the hook once, a step higher still, then the root held two bars
+    const top = hookBar(0, shiftAt(0) + step, 'struck');
+    push(16, 30, rootFrom(top, -1), false, true);
+  } else {
+    // the fourth: the hook twice, then the root as the start of the melody's doubles (crotchet, rest, two quavers, rest, two)
+    hookBar(0, shiftAt(0), 'struck');
+    const top = hookBar(1, shiftAt(1), 'struck');
+    const root = rootFrom(top, -1);
+    push(32, 4, root, false);
+    for (const q of [6, 8, 12, 14]) push(32 + q, 2, root, true, q === 14);
+  }
+  return out;
+}
+
+/** Whether the reprise plays in this bar (StarTake.reprisePlace), from where the lead came in (`land`, hyperspace's bar). */
+export function reprisePlays(place: number, hb: number, land: number): boolean {
+  const set = Math.floor(hb / 16);
+  const landSet = Math.floor(land / 16);
+  const landBar = ((land % 16) + 16) % 16;
+  if (place === 0) return set === landSet || (landBar > 0 && set === landSet + 1);
+  if (place === 1) return (set - landSet) % 2 === 0;
+  if (place === 2) return hb - land < 4;
+  return true;
+}
+
 /** The trance gate, sixteenth by sixteenth: 1 open, 0 shut. */
 const GATE = [1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1, 1];
 
@@ -404,7 +581,7 @@ export class StarLead {
    */
   bar(
     p: BarPlan, place: StarPlace, chord: Chord, mode: Mode, sound: StarLeadSound, sinceIn: number, leaving: boolean,
-    gen: { seed: number; set: number } = { seed: 0, set: 0 },
+    gen: { seed: number; set: number; hook?: Hook | null; land?: number; hb?: number } = { seed: 0, set: 0 },
   ): void {
     if (sound === 'off') return;
     const lead = this.k.mix().lead;
@@ -412,14 +589,22 @@ export class StarLead {
     const take = TAKES[sound];
     const open = Math.min(1, Math.max(0, sinceIn) / 4);
     const ceiling = take.ceiling * (0.45 + 0.55 * open);
-    const notes = fitNotes(starNotes(place, chord, mode, Math.round(take.melody), gen), take, mode);
+    // (the reprise of the city's hook, where it plays: the reprise lab only, StarTake.reprise)
+    const hook = gen.hook && Math.round(take.reprise) >= 1 && reprisePlays(Math.round(take.reprisePlace), gen.hb ?? 0, gen.land ?? 0) ? gen.hook : null;
+    let notes: [number, number, number, boolean][];
+    if (hook) {
+      const phrase = reprisePhrase(hook, chord, place.slot, Math.round(take.repriseColour), Math.round(take.repriseRepeat), Math.round(take.repriseClimb), Math.round(take.repriseResolve), mode)
+        .filter((n) => Math.floor(n[0] / 16) === place.barInChord);
+      const fitted = fitNotes(phrase.map(([s, l, m]) => [s % 16, l, m] as [number, number, number]), take, mode);
+      notes = fitted.map((n, i) => [n[0], n[1], n[2], phrase[i][3]]);
+    } else notes = fitNotes(starNotes(place, chord, mode, Math.round(take.melody), gen), take, mode).map((n) => [n[0], n[1], n[2], false]);
     if (!notes.length) return;
     const out = this.shaped(take, p.beats[0], leaving ? p.end : null, p.beats[0]);
-    for (const [s, len, midi] of notes) {
+    for (const [s, len, midi, struck] of notes) {
       const t = stepTime(p, s);
       // (a note may ring past the bar, but not past what a bar drawn ahead keeps: about a bar and a half)
       const end = Math.min(stepTime(p, s + len), p.end + (p.end - p.beats[0]) * 0.6);
-      this.note(p, take, midi, t, end, ceiling, lead, out);
+      this.note(p, take, midi, t, end, ceiling, lead, out, struck);
     }
   }
 
@@ -509,7 +694,7 @@ export class StarLead {
    * One note: the stack through a resonant low-pass, gated in sixteenths (GATE), the filter snapping open on each pulse.
    */
   private note(
-    p: BarPlan, take: Take, midi: number, t: number, end: number, ceiling: number, lead: number, out: AudioNode,
+    p: BarPlan, take: Take, midi: number, t: number, end: number, ceiling: number, lead: number, out: AudioNode, struck = false,
   ): void {
     const ctx = this.k.ctx;
     const f = hz(midi);
@@ -526,11 +711,12 @@ export class StarLead {
     // The gate: on each open sixteenth the level jumps up and the filter snaps open from a third of its ceiling.
     fc.setValueAtTime(ceiling * take.snap, t);
     g.setValueAtTime(0.0001, t);
+    // (struck, the reprise's stabs: one pulse the length of the note, not gated)
     for (let s = this.stepOf(p, t); ; s++) {
-      const a = stepTime(p, s);
-      if (a >= end - 0.01) break;
-      if (!GATE[((s % 16) + 16) % 16]) continue;
-      const span = Math.min(end, stepTime(p, s + 1)) - a;
+      const a = struck ? t : stepTime(p, s);
+      if (a >= end - 0.01 || (struck && s > this.stepOf(p, t))) break;
+      if (!struck && !GATE[((s % 16) + 16) % 16]) continue;
+      const span = struck ? end - t : Math.min(end, stepTime(p, s + 1)) - a;
       g.setValueAtTime(0.0001, a);
       g.linearRampToValueAtTime(level, a + 0.004);
       g.setValueAtTime(level, a + span * 0.72);

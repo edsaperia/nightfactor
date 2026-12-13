@@ -44,11 +44,34 @@ describe('speed follows the number (Ed, 2026-12-06)', () => {
     expect(targetSpeed(1000)).toBeCloseTo(65, 6);
     expect(targetSpeed(30)).toBeCloseTo(44.1, 1);
     expect(targetSpeed(360)).toBeCloseTo(58.9, 1);
-    expect(targetSpeed(1e6)).toBeCloseTo(106.1, 1);
-    expect(targetSpeed(1e12)).toBeCloseTo(188.4, 1);
+    // (the curve as it was, before rules 25 flattened its top)
+    const was = { ...tuning, speedTopFactor: 1 };
+    expect(targetSpeed(1e6, was)).toBeCloseTo(106.1, 1);
+    expect(targetSpeed(1e12, was)).toBeCloseTo(188.4, 1);
     // Nothing caps it, and nothing below 2 slows it under the start.
-    expect(targetSpeed(1e30)).toBeGreaterThan(400);
+    expect(targetSpeed(1e30)).toBeGreaterThan(350);
     expect(targetSpeed(1)).toBe(28);
+  });
+
+  it('flattens the top by about 10% (Ed, 2026-12-13, question 626; rules 25): the same up to 1,000, smoothly, still rising', () => {
+    const was = { ...tuning, speedTopFactor: 1 };
+    for (const n of [2, 3, 30, 360, 999, 1000]) expect(targetSpeed(n)).toBe(targetSpeed(n, was));
+    expect(targetSpeed(1e4)).toBeCloseTo(76.5, 1);
+    expect(targetSpeed(1e6)).toBeCloseTo(96.1, 1);
+    expect(targetSpeed(1e9)).toBeCloseTo(132.5, 1);
+    expect(targetSpeed(1e12)).toBeCloseTo(169.5, 1);
+    // about 10% slower at the top
+    for (const n of [1e9, 1e12, 2 ** 53]) expect(targetSpeed(n) / targetSpeed(n, was)).toBeCloseTo(0.9, 2);
+    // no kink at 1,000: the slope per e-fold just above is the slope just below
+    const slope = (n: number) => (targetSpeed(n * Math.exp(1e-4)) - targetSpeed(n)) / 1e-4;
+    expect(slope(1000)).toBeCloseTo(slope(1000 * Math.exp(-2e-4)), 3);
+    // always rising, from 2 to the ceiling
+    let last = 0;
+    for (let e = 0.3; e <= 15.96; e += 0.002) {
+      const v = targetSpeed(10 ** e);
+      expect(v).toBeGreaterThan(last);
+      last = v;
+    }
   });
 
   it('no longer grows with time: a minute on 2 is still 28 m/s', () => {

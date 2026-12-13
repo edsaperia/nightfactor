@@ -1,6 +1,6 @@
 /**
  * An open drawbridge sized to the bikes' speed when it is placed, its leap a true parabola under real gravity (Ed,
- * 2026-12-13; rules 25; src/sim/crossings.ts LEAP, src/render/drawbridge.ts flight).
+ * 2026-12-13; rules 27; src/sim/crossings.ts LEAP, src/render/drawbridge.ts flight).
  */
 import { describe, expect, it } from 'vitest';
 import { bascule, DRAWBRIDGE, drawbridgeClear, LEAP, leapAir, leapShape, RIVER, shapeDrawbridge, type Crossing } from '../src/sim/crossings';
@@ -143,7 +143,7 @@ describe('the leap over an open drawbridge, sized to the speed', () => {
     expect(s.dist).toBeGreaterThan(z.to);
   });
 
-  it('a code made before rules 25 keeps the fixed bridge: 56 m at 15° on 300 m', () => {
+  it('a code made before rules 27 keeps the fixed bridge: 56 m at 15° on 300 m', () => {
     expect(RULES).toBeGreaterThanOrEqual(BRIDGE_LEAP_RULES);
     expect(olderRules(BRIDGE_LEAP_RULES - 1).bridgeLeap).toBe(false);
     expect(olderRules(RULES).bridgeLeap).toBeUndefined();

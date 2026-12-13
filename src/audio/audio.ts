@@ -4,7 +4,7 @@
  * `unlock()` is called from one.
  */
 import { APPROACH_TIME } from '../approach';
-import { inHyperspace, speedFeel, type SimEvent, type SimState } from '../sim/sim';
+import { classOf, inHyperspace, speedFeel, type Obstacle, type SimEvent, type SimState } from '../sim/sim';
 import { tuning, type Tuning } from '../sim/tuning';
 import { bomps } from '../render/obstacleCatalogue';
 import { isLoneJump } from '../render/jumpMotion';
@@ -54,6 +54,15 @@ export const MARKET_AIR = 0.55;
 
 /** Seconds over which the sounds cross-fade from the city's to the light riders' and back (followLight). */
 const LIGHT_EASE = 0.5;
+
+/** How big a mech is, for its footfall (0 to 1): a giant by its lanes, else by its class, else a two-lane walker. */
+export function mechSize(o: Obstacle): number {
+  if (o.giant) return 0.75 + (o.giant - 3) * 0.125;
+  const cls = classOf(o);
+  if (cls === 'colossus' || cls === 'huge') return 0.7;
+  if (cls === 'titan') return 0.45;
+  return 0.25;
+}
 
 export class GameAudio {
   private ctx: AudioContext | null = null;
@@ -365,11 +374,12 @@ export class GameAudio {
       else if (e.type === 'blocked' || e.type === 'edgeBump') this.either(sfx, () => sfx.blocked(state.score), () => sfx.blockedLight());
       else if (e.type === 'laneChange') this.either(sfx, () => sfx.lane(state.score), () => sfx.laneLight(e.dir));
       else if (e.type === 'nearMiss') this.either(sfx, () => sfx.nearMiss(), () => sfx.nearMissLight());
-      else if (e.type === 'stomp' || e.type === 'lift') {
-        // A mech's foot ahead (tuning.mechStomp, mechLift): louder the nearer it is.
+      else if (e.type === 'stomp') this.footfall(mechSize(e.obstacle), Math.abs(e.obstacle.d - state.dist));
+      else if (e.type === 'lift') {
+        // A mech's foot lifting ahead (tuning.mechLift): louder the nearer it is.
         const near = 1 - Math.min(1, Math.max(0, (e.obstacle.d - state.dist) / 250));
         // (the city's alone: a mech left behind at the crossing fades with the city)
-        sfx.quietly(1 - this.lightK, () => (e.type === 'stomp' ? sfx.stomp(near) : sfx.footLift(near)));
+        sfx.quietly(1 - this.lightK, () => sfx.footLift(near));
       }
       else if (e.type === 'jump') {
         // (through a ring row's last ring, an arch's too, a chime as well: its payoff)
@@ -535,6 +545,15 @@ export class GameAudio {
   }
 
   /** Thunder after a lightning flash in the sky (src/render/sky.ts), as loud as `level` (0 to 1). */
+  /**
+   * A mech's foot coming down (Ed, 2026-12-13: "A stomp sound, like metal crushing asphalt"): `size` 0 to 1 (mechSize),
+   * `distance` metres from the camera. The city's alone: it fades with the city at the crossing, as the other mech
+   * sounds do. Today the sim's 'stomp' events call it; the walking gait's footfalls are to call it too.
+   */
+  footfall(size: number, distance: number): void {
+    if (this.sfx && !this.muted) this.sfx.quietly(1 - this.lightK, () => this.sfx!.footfall(size, distance));
+  }
+
   thunder(level: number): void {
     if (this.sfx && !this.muted) this.sfx.quietly(1 - this.lightK, () => this.sfx!.thunder(level));
   }

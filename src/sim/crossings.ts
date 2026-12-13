@@ -56,7 +56,7 @@ export interface Crossing {
   /** the merge that starts its stretch: the drawing's share (look.rivers) is decided from it */
   from?: number;
   /**
-   * An open drawbridge sized to the bikes' speed when it was placed (shapeDrawbridge; rules 25): the open channel between
+   * An open drawbridge sized to the bikes' speed when it was placed (shapeDrawbridge; rules 27): the open channel between
    * its tips, metres; how far its leaves are raised, degrees; and that speed, m/s. Absent: the fixed bridge of before
    * (DRAWBRIDGE.gap, DRAWBRIDGE.angle).
    */

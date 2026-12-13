@@ -38,7 +38,7 @@ import { ringScale, RingRows, rowMid, sidesOf } from './rings';
 import { RowLanes } from './rowLanes';
 import { PUZZLE_BLUE } from './puzzleColours';
 import { bend, BEND_START, installBend, keepUntwisted, nearFade, setOnRoad, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP, updateBend, voidCam, voidFade, voidZone } from './bend';
-import { followRoll, Hyperspace, THIN_IN, THIN_OUT } from './hyperspace';
+import { followRoll, Hyperspace, starStage, THIN_IN, THIN_OUT } from './hyperspace';
 import { Grove } from './grove';
 import { SURFACES } from './surfaces';
 import { makeLabel } from './labels';
@@ -92,6 +92,12 @@ export const look = {
   wet: 0.6,
   /** edge streaking at speed, colour fringing, corner darkening, film grain */
   rush: 1,
+  /**
+   * Fewer lens reads where the speed streak is short (Ed, 2026-12-13: "Merge and activate #415, #417 and #419 (not opt
+   * in)"; docs/PHONE-PERFORMANCE.md). Chosen when the lens pass is made, before shader warm-up. `?streak=full` for the
+   * five reads everywhere, as before.
+   */
+  adaptiveStreak: true,
   fringe: 1,
   /**
    * Your riders' chromatic aberration as they reform in hyperspace (Ed, 2026-12-12; `?ca=0` off): how strong (1 the
@@ -129,6 +135,11 @@ export const look = {
    */
   quality: 3,
   autoQuality: true,
+  /**
+   * Wet-road target as a fraction of each scene dimension: a third (Ed, 2026-12-13, activating #415 for everyone).
+   * `?mirror=half` for half, as before.
+   */
+  mirrorScale: 1 / 3,
   /** how strongly the road curves and rolls in the distance; 0 = dead straight */
   bend: 1,
   /**
@@ -136,6 +147,11 @@ export const look = {
    * dead lamp. 0 = perfectly regular, as the road used to be.
    */
   uneven: 1,
+  /**
+   * Asphalt relief from the colour sample's screen-space derivatives instead of three more reads (Ed, 2026-12-13,
+   * activating #419 for everyone). Chosen when the world is built, before warm-up. `?asphalt=texture` for the old reads.
+   */
+  asphaltGradient: true,
   /**
    * How much obstacles stand out: edge hyperspace, chevrons and a rim in the palette's hazard colour,
    * brighter bodies, and drawn taller and a little wider (the rules' sizes do not change).
@@ -1365,7 +1381,7 @@ export class View {
     this.composer.addPass(this.bloom);
     this.flare.source = this.bloom.renderTargetBright.texture;
     this.composer.addPass(this.flare);
-    this.lens = makeLensPass();
+    this.lens = makeLensPass(look.adaptiveStreak);
     this.lens.uniforms.tBloom.value = this.bloom.renderTargetsHorizontal[0].texture;
     this.lens.uniforms.tFlare.value = this.flare.texture;
     this.composer.addPass(this.lens);
@@ -1440,7 +1456,7 @@ export class View {
     // (A new palette rebuilds nothing: everything follows the live colours.)
     if (!this.world || this.world.laneCount !== lanes) {
       this.world?.dispose();
-      this.world = new World(lanes, this.t, this.glowTex);
+      this.world = new World(lanes, this.t, this.glowTex, look.asphaltGradient);
       this.scene.add(this.world.group);
       // Marked from the start, so the void's variant of every shader is compiled with the rest while loading.
       sinkIntoVoid(this.world.group);
@@ -1855,7 +1871,7 @@ export class View {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     const ratio = this.renderer.getPixelRatio();
-    this.mirrorTarget.setSize(Math.max(4, Math.floor(w * ratio * 0.5)), Math.max(4, Math.floor(h * ratio * 0.5)));
+    this.mirrorTarget.setSize(Math.max(4, Math.floor(w * ratio * look.mirrorScale)), Math.max(4, Math.floor(h * ratio * look.mirrorScale)));
   }
 
   /** Render the scene as the road would mirror it, for the wet-road reflection. */
@@ -3844,6 +3860,7 @@ export class View {
       plantings: state.plantings ?? [],
       lane: this.lane,
       hazard: live.hazard.color,
+      starfield: state.score >= this.t.starfieldAt,
       // (a tree in a lane a bike is in: lit in the hazard colour, as a pole is; Ed, 2026-12-12)
       threats: new Set(state.obstacles.filter((o) => o.tree !== undefined && state.factors.some((_, i) => Math.abs(o.lane - (state.lead + state.facing * i)) < 0.5)).map((o) => o.id)),
       // (placed as the poles are, by lane: the strip's swing at a split comes with the twist, for everything alike; once
@@ -4675,7 +4692,10 @@ export class View {
       floor: this.t.hyperspaceArches,
       floorToX: this.corridorToX,
       holdWipe: Math.abs(this.laneShift) > 0.05,
-      vortexShare: this.t.hyperspaceArches ? this.backdropMix(state.speed) : 1,
+      // (with arches the starfield is shown whole from the transition, its stars winking in one by one there, not faded
+      // in as a field; only going back below it does it fade: Ed, 2026-12-13, STARS in hyperspace.ts)
+      vortexShare: this.t.hyperspaceArches ? (state.score >= this.t.starfieldAt ? 1 : this.backdropMix(state.speed)) : 1,
+      starStage: this.t.hyperspaceArches ? starStage(state.score, this.t.starfieldAt) : undefined,
       bendAt: this.t.hyperspaceArches ? this.splitBend : undefined,
       floorBendAt: this.t.hyperspaceArches ? this.floorBend : undefined,
       laneToX: this.laneToX,

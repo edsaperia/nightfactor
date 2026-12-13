@@ -33,7 +33,7 @@ import { graffitiAtlas, graffitiShader, updateGraffitiInks } from './graffiti';
 import { paintSignAtlas } from './billboards';
 import { cjkWorks } from './signs';
 import { addMotion } from './motion';
-import { CAMO_GLSL, camoPaletteTexture, camoPatternTexture } from './camo';
+import { BRIGHT_PAINTS, CAMO_GLSL, camoPaletteTexture, camoPatternTexture, clearOfHazard } from './camo';
 import { Duels, type Fighter } from './duels';
 import { makeGroundGlow } from './world';
 
@@ -175,6 +175,8 @@ interface Visual {
   lit?: number;
   /** riders only */
   bike: Bike | null;
+  /** an enemy rider's bike's paint (an index into BRIGHT_PAINTS; enemyPaintOf) */
+  paint?: number;
   bikeHolder: THREE.Group | null;
   arrow: THREE.Sprite | null;
   lastLane: number;
@@ -596,6 +598,32 @@ function recolourRider(bike: Bike, level: number): void {
   bike.recolour(lp.identity ? null : lp.remap);
 }
 
+/**
+ * Enemy riders' bodies (Ed, 2026-12-13: "They should have colourful bodies like cars do"; until then the palette's hazard
+ * colour, question 563): each rider's machine one of the vehicles' bright paints (BRIGHT_PAINTS, camo.ts) from its own
+ * dice (its obstacle's id), never black (it would vanish at night), and, as the vehicles do, swapped for another while
+ * the live palette's hazard colour is near it (clearOfHazard), so no enemy bike is near the hazard colour of the palette
+ * it is seen in. A wet gloss lit a little from within (ENEMY_PAINT), as before.
+ */
+const ENEMY_BLACK = BRIGHT_PAINTS.indexOf(0x111114);
+export function enemyPaintOf(id: number): number {
+  let h = Math.imul(id ^ 0x5bd1e995, 0x2c1b3c6d) >>> 0;
+  h ^= h >>> 15;
+  const n = BRIGHT_PAINTS.length - 1;
+  const i = (h >>> 0) % n;
+  return i >= ENEMY_BLACK ? i + 1 : i;
+}
+/** The bright paint an enemy painted BRIGHT_PAINTS[i] wears under the live hazard colour: clear of it, and never black. */
+export function enemyPaintUnder(i: number, hazard: number): number {
+  let j = clearOfHazard(i, hazard);
+  // (black is skipped: a step on through the list, cleared again)
+  if (j === ENEMY_BLACK) j = clearOfHazard((ENEMY_BLACK + 1) % BRIGHT_PAINTS.length, hazard);
+  return BRIGHT_PAINTS[j];
+}
+function paintRider(bike: Bike, i: number): void {
+  bike.paint?.(enemyPaintUnder(i, live.hazard.color.getHex()));
+}
+
 /** A scenery mech's meshes (roadside.ts): made once, dressed with whichever model it shows. */
 const NO_PARTNERS: ReadonlyMap<number, number> = new Map();
 
@@ -614,6 +642,46 @@ export interface SceneryHolder {
 
 /** A struck lane's cut has no glowing rim (`BurnCut.lane`). */
 const STRUCK = new THREE.Color(0, 0, 0);
+
+/** Where an obstacle's own light hangs (`OWN_LIGHT_Y` up, `OWN_LIGHT_AHEAD` in front of its middle), metres. */
+const OWN_LIGHT_Y = 2.6;
+const OWN_LIGHT_AHEAD = 1.5;
+/** how far clear of a tall model's near end its own light hangs, metres (`placeOwnLight`) */
+const OWN_LIGHT_CLEAR = 4;
+
+/** a model's middle across and how far it reaches toward you (or away), its own units: measured once each */
+const ownLightReach = new WeakMap<Model, { mid: number; reach: number }>();
+
+/**
+ * Hang a lit obstacle's own light. On a low thing (a car, a bike) the light is over it, 1.5 m on from its middle, as it
+ * always was. On a thing taller than the light (a mech, a walker, a giant, a truck), that place is inside its height,
+ * a hand's width from a leg or a track unit: a light of 45 to 70 there burnt a white patch on the paint (Ed, 2026-12-13:
+ * "I have seen very bright shins on mechs"). There it hangs over the model's middle across, `OWN_LIGHT_CLEAR` (4 m)
+ * clear of its near end instead, lighting the road before it and its front from where the riders come (a light of 70
+ * gives a face 4 m off what a car's 20 gives its roof from 1.2 m).
+ */
+export function placeOwnLight(light: THREE.Object3D, group: THREE.Object3D, model: Model): void {
+  const p = group.position;
+  const sy = Math.abs(group.scale.y) || 1;
+  if (drawnTop(model) * sy <= OWN_LIGHT_Y) {
+    light.position.set(p.x, OWN_LIGHT_Y, p.z + OWN_LIGHT_AHEAD);
+    return;
+  }
+  let m = ownLightReach.get(model);
+  if (!m) {
+    const box = new THREE.Box3();
+    for (const geo of Object.values(model.geos)) {
+      if (!geo) continue;
+      if (!geo.boundingBox) geo.computeBoundingBox();
+      box.union(geo.boundingBox!);
+    }
+    m = box.isEmpty() ? { mid: 0, reach: 0 } : { mid: (box.min.x + box.max.x) / 2, reach: Math.max(-box.min.z, box.max.z) };
+    ownLightReach.set(model, m);
+  }
+  const turned = Math.cos(group.rotation.y) < 0 ? -1 : 1;
+  light.position.set(p.x + m.mid * group.scale.x * turned, OWN_LIGHT_Y, p.z + m.reach * (Math.abs(group.scale.z) || 1) + OWN_LIGHT_CLEAR);
+}
+
 /**
  * How high a struck lane is broken away, model units: a little over `CLEAR` (2.0, the lowest anything outside the lane
  * reaches down to), so the cut takes what stands in the lane at the riders' height and nothing above it.
@@ -1226,7 +1294,10 @@ if (uWhiteCap > 0.0) {
   }
 
   private recolourVisual = (vis: Visual): void => {
-    if (vis.bike) recolourRider(vis.bike, vis.level);
+    if (vis.bike) {
+      recolourRider(vis.bike, vis.level);
+      paintRider(vis.bike, vis.paint ?? 0);
+    }
   };
 
   /** Follow the live palette: the accents in their primes' colours, and the enemy riders' bikes. */
@@ -1396,6 +1467,8 @@ if (uWhiteCap > 0.0) {
       // Enemy riders wear their number as well as showing it overhead.
       v.bike.setJacket(String(level), livePrime(level).baseColor);
       recolourRider(v.bike, level);
+      v.paint = enemyPaintOf(o.id);
+      paintRider(v.bike, v.paint);
       v.bikeHolder.add(v.bike.group);
       this.placeLabel(v, v.bike.height);
     } else if (this.models) {
@@ -1887,8 +1960,8 @@ if (uWhiteCap > 0.0) {
         continue;
       }
       const z = v.group.position.z;
-      light.position.set(v.group.position.x, 2.6, z + 1.5);
       const model = v.model!;
+      placeOwnLight(light, v.group, model);
       light.color.copy(model.light);
       const near = 1 - THREE.MathUtils.smoothstep(Math.abs(z), 45, 90);
       const flicker = model.flickers ? 0.8 + 0.2 * Math.sin(t * 17 + v.phase) * Math.sin(t * 9.1 + v.phase) : 0.9;

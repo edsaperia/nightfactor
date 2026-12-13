@@ -14,7 +14,7 @@ import { roadBlock } from './passOracle';
 const SPREAD: Tuning = { ...tuning, ...mixTuning(DEFAULT_SET.options) };
 const NUMBERS = [2, 22, 300, 3e4, 3e6, 2e9];
 // (and the fork's branch the majority's, as those runs were recorded with it: rules 21 came after)
-const OFF = { passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 };
+const OFF = { speedTopFactor: 1, bridgeLeap: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 };
 
 /** Every moment (a fifth of a second apart) the road just ahead of the bikes could not be got through, in one run. */
 function shutMoments(t: Tuning, seed: number, n: number, held: boolean, seconds = 150): string[] {
