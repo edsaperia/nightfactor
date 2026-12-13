@@ -9,7 +9,9 @@ import { createState, step, STEP, type Obstacle, type Ramp, type SimEvent, type 
 import { tuning as base, type Tuning } from '../src/sim/tuning';
 import { RING_SHOW } from '../src/render/rings';
 
-const t: Tuning = { ...base, hyperspacePuzzle: true, hyperspaceArches: true, hyperspaceSpeed: true, startScore: 2 ** 35 };
+// (the snake's poles, as before the trees, archTrees off, so the arches' own rules are tested as they were: the trees in
+// test/transition.test.ts)
+const t: Tuning = { ...base, hyperspacePuzzle: true, hyperspaceArches: true, hyperspaceSpeed: true, startScore: 2 ** 35, archTrees: false };
 const PRIMES = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31];
 
 /** Ride; with `fit`, just before each arch be exactly as many bikes as it spans, in its lanes. Hits are not counted. */
