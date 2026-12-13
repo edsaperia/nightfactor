@@ -119,6 +119,7 @@ Every decision Ed has made about the game, grouped by topic. Each carries who de
 
 ## City and rivers
 
+- **Open drawbridges sized to the speed, a true parabola** (Ed, 2026-12-13, through the coordinator: "Is it possible to make raising bridge jumps wider based on the speed you're going when they're placed?", "You can work out the distance with a parabola based on the speed and the launch angle", "Change the launch angle instead?", "Air time can increase as you go faster"; and of a speed that changes before the bikes arrive, "To deal with possible issues, if you fly a bit too far that's fine, you don't have to land on the very lip"): real gravity; the air time 1.6 s at 30 m/s rising to 3.0 s at 145 m/s by the log of the speed; the leaf angle and the gap follow from the speed when the bridge is placed (about 15° and 46 m at 30 m/s, 10° and 147 m at 65, 7° and 286 m at 106, 6° and 433 m at 145); the crossing lengthens to hold it. Faster bikes fly their true arc and land further on, up to 40 m past the far hinge; slower ones kick up off the lip and land on the far tip, never short. Rules 25; older codes keep 56 m at 15°. See [LOOK](LOOK.md#open-drawbridges).
 - **River crossings** (Ed, 2026-12-06, PR #56): about one every 6.5 km (never closer than 2 km), 300 m of water, all five bridge kinds equally likely, the camera's grand mood at 0.7 over the water, never on a fork.
 
 ## Hyperspace

@@ -19,7 +19,7 @@ import { diagonalOf } from './diagonal';
 import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, spanPrimes, titanFlanks, type SizeClass } from './sizeClasses';
 import { nearPrimes, stageAt, stagedClass, tierFor, type Stage } from './stages';
 import { RUNUP_CLEAR_MAX, runupClearBefore, runupLength } from './rampRunup';
-import { drawbridgeClear, kindAt, planCrossing, RIVER, type Crossing } from './crossings';
+import { crossingRoom, drawbridgeClear, kindAt, planCrossing, RIVER, shapeDrawbridge, type Crossing } from './crossings';
 import { shutAt, PASS_SPLIT, type Footprint } from './passable';
 import { CHEVRON_AFTER, CHEVRON_LEAD, inRampLanes, puzzleSpan, sidesOfSpan, spanOfSides, STRIP_METRES_PER_T, STRIP_T0 } from './shapeRows';
 // (pure maths only: Hardy's Z and its zeros, no drawing)
@@ -1620,9 +1620,11 @@ function planCrossings(s: SimState, t: Tuning): void {
     if (s.crossingSeen[0] < s.dist - 5000) s.crossingSeen = s.crossingSeen.filter((k) => k >= s.dist - 5000);
     const c = planCrossing(from, to, RIVER.share, knownBefore);
     if (!c) return;
+    c.kind = kindAt(c.start, t.drawbridges, t.bridgeKind);
+    // An open drawbridge is sized to the bikes' speed now, as it is placed (tuning.bridgeLeap; crossings.ts LEAP).
+    if (c.kind === 'drawbridge' && t.bridgeLeap) shapeDrawbridge(c, s.speed, t.bridgeAirSlow, t.bridgeAirFast, crossingRoom(from, to, knownBefore));
     // No river in hyperspace (Ed, 2026-12-07): none whose reach, its thinning city included, comes near a stretch of it.
     if (nearHyperspace(s, ...crossingReach(c))) return;
-    c.kind = kindAt(c.start, t.drawbridges, t.bridgeKind);
     c.from = from;
     s.crossings.push(c);
     s.crossings.sort((a, b) => a.start - b.start);
@@ -1648,6 +1650,7 @@ function planCrossings(s: SimState, t: Tuning): void {
  */
 export function forceCrossing(s: SimState, start: number, t: Tuning = defaultTuning): Crossing {
   const c: Crossing = { start, end: start + RIVER.length, kind: kindAt(start, t.drawbridges, t.bridgeKind) };
+  if (c.kind === 'drawbridge' && t.bridgeLeap) shapeDrawbridge(c, s.speed, t.bridgeAirSlow, t.bridgeAirFast);
   s.crossingSeen.push(s.road[s.road.length - 1].d);
   // One crossing at a time: any planned close to it gives way.
   s.crossings = s.crossings.filter((x) => x.end + RIVER.bank + RIVER.exit < c.start - RIVER.bank - RIVER.approach || x.start - RIVER.bank - RIVER.approach > c.end + RIVER.bank + RIVER.exit);

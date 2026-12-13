@@ -477,6 +477,14 @@ if (params.has('ribbonwidth')) look.ribbonWidth = Number(params.get('ribbonwidth
 if (params.has('rivers')) look.rivers = Number(params.get('rivers')) || 0;
 // ?deck=0 (or any thickness in metres) sets look.deckThickness, the flyovers' decks.
 if (params.has('deck')) look.deckThickness = Number(params.get('deck')) || 0;
+// ?bridgeair=1.6,3.0: the air time over an open drawbridge placed at 30 m/s and at 145 m/s, seconds (tuning.bridgeAirSlow,
+// bridgeAirFast; Ed, 2026-12-13); ?bridgeleap=0 the fixed 56 m bridge of before. Either keeps no replay code (the rules changed).
+if (params.get('bridgeleap') === '0') tuning.bridgeLeap = false;
+{
+  const [a, b] = (params.get('bridgeair') ?? '').split(',').map(Number);
+  if (a > 0) tuning.bridgeAirSlow = Math.min(6, a);
+  if (b > 0) tuning.bridgeAirFast = Math.min(6, b);
+}
 const nearRiver = params.get('river') === 'near';
 // ?bridge=suspension (or cableStayed, arch, causeway, truss, drawbridge) makes every crossing that kind of bridge.
 // The rules are told too (tuning.bridgeKind): nothing is placed on an open drawbridge. (Crossings already planned
@@ -500,10 +508,11 @@ const nearRiver = params.get('river') === 'near';
   }
 }
 if (nearRiver) {
-  const end = state.dist + 250 + RIVER.length + RIVER.bank + RIVER.exit + 200;
+  // (a drawbridge sized to the speed may be longer than RIVER.length: room for the longest, and the fork after it)
   if (state.fork) console.warn('?river=near: a fork is already coming; the crossing may run into it');
-  else state.nextForkD = Math.max(state.nextForkD, end);
-  forceCrossing(state, state.dist + 250, tuning);
+  else state.nextForkD = Math.max(state.nextForkD, state.dist + 250 + 800 + RIVER.bank + RIVER.exit + 200);
+  const forced = forceCrossing(state, state.dist + 250, tuning);
+  if (!state.fork) state.nextForkD = Math.max(state.nextForkD, forced.end + RIVER.bank + RIVER.exit + 200);
 }
 // ?sky=sunset (or night, storm, afterglow, aurora, lantern, crescent) shows that sky whatever the palette;
 // ?sky=0 (or any strength) sets look.sky, how strongly the sky is drawn. &strike=2 strikes lightning 2 s in.
@@ -1962,6 +1971,8 @@ async function openPanel(): Promise<void> {
   rules.add(tuning, 'leapTime', 0.3, 2, 0.05);
   rules.add(tuning, 'respawnClear', 0, 10, 0.5);
   rules.add(tuning, 'laneChangeTime', 0.03, 0.4, 0.01);
+  rules.add(tuning, 'bridgeAirSlow', 0.8, 4, 0.1).name('drawbridge air time at 30 m/s (s)');
+  rules.add(tuning, 'bridgeAirFast', 0.8, 6, 0.1).name('drawbridge air time at 145 m/s (s)');
   rules.add(tuning, 'rowGapSeconds', 0.4, 2.5, 0.05);
   rules.add(tuning, 'rowJitter', 0, 12, 0.5);
   rules.add(tuning, 'riderChance', 0, 1, 0.05);

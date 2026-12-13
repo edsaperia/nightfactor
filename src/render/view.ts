@@ -50,7 +50,7 @@ import { BrokenDecks, type DropPlace } from './brokenDeck';
 import { ZetaRange } from './zetaRange';
 import { cityOpen, NO_CROSSINGS, RiverPlanner, type Crossing } from './rivers';
 import { bascule } from '../sim/crossings';
-import { bridgeLift, drawbridgeAt, humpY } from './drawbridge';
+import { bridgeLift, drawbridgeAt, humpY, landing, setLeapSpeed } from './drawbridge';
 import { SkyDome } from './sky';
 import { HEADLIGHT_WHITE, Headlights } from './headlights';
 import { eraAhead, eraOf, isEnergy, nextEra, type Era } from './bikeLadder';
@@ -3682,12 +3682,15 @@ export class View {
   private bridgeLeap(state: SimState, dist: number, crossings: readonly Crossing[]): void {
     const c = crossings.length ? drawbridgeAt(dist, crossings) : null;
     const b = c ? bascule(c) : null;
-    const inAir = !!b && dist > b.nearTip && dist < b.farTip;
+    // (the flight is drawn for the speed the bikes leave the near tip at: drawbridge.ts flight)
+    if (c && b && dist <= b.nearTip) setLeapSpeed(c, state.speed);
+    const down = c ? landing(c) : 0;
+    const inAir = !!b && dist > b.nearTip && dist < down;
     if (state.alive && !this.wipeShot) {
       if (inAir && !this.bridgeAir) {
         this.fovKick = Math.max(this.fovKick, 3);
         this.onBridgeLeap?.('off');
-      } else if (!inAir && this.bridgeAir && b && dist >= b.farTip) {
+      } else if (!inAir && this.bridgeAir && b && dist >= down) {
         this.shake = Math.max(this.shake, 0.75);
         this.fovKick = Math.max(this.fovKick, 3.5);
         for (const slot of this.slots) {

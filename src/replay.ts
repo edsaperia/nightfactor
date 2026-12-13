@@ -70,7 +70,13 @@ const VERSION_PUZZLE = 2;
  * arch, its middle lane open; lone war machines and colossi stand over two lanes as mechs too (tuning.mechLanes,
  * mechArches; Ed, 2026-12-12, questions 607 and 608; MECH_LANES_RULES).
  */
-export const RULES = 24;
+export const RULES = 25;
+/**
+ * the first rules on which an open drawbridge is sized to the bikes' speed when it is placed, its leap a true parabola
+ * (tuning.bridgeLeap; Ed, 2026-12-13: "Is it possible to make raising bridge jumps wider based on the speed you're going
+ * when they're placed?"); before, every one was 56 m at 15°
+ */
+export const BRIDGE_LEAP_RULES = 25;
 /**
  * the first rules on which titans and war machines become giant mechs across three and four lanes (tuning.mechGiantsLow;
  * Ed, 2026-12-13, question 628: "Bring them lower") and half the walkers' moving feet lift instead of stomping
@@ -112,6 +118,7 @@ export function olderRules(rules: number): Partial<Tuning> {
   if (rules < ARCHES_RULES) Object.assign(noFeet, { hyperspaceArches: false, hyperspaceSpeed: false });
   // (before rules 24: giant mechs only among the colossi, and a walker lifts a foot only where a stomp would not do)
   if (rules < LOWER_MECH_RULES) Object.assign(noFeet, { mechGiantsLow: 0, mechLiftShare: 0 });
+  if (rules < BRIDGE_LEAP_RULES) Object.assign(noFeet, { bridgeLeap: false });
   const was = rules < 2 ? BILLION_RULES : rules < 4 ? TRILLION_RULES : null;
   return was ? { ...was, twoLaneByNumber: was.twoLaneByNumber.map((p) => [...p] as [number, number]), ...noFeet, ...noDiagonals } : { ...noFeet, ...noDiagonals };
 }
@@ -139,7 +146,8 @@ export function olderRulesText(rules: number): string {
   if (rules < LARGER_RULES) return 'made on an older build (the branch at a fork the majority of riders\' side)';
   if (rules < MECH_LANES_RULES) return 'made on an older build (mechs in one lane, three-lane mechs solid across)';
   if (rules < ARCHES_RULES) return 'made on an older build (hyperspace before its splits and arches)';
-  return rules < LOWER_MECH_RULES ? 'made on an older build (giant mechs only from 211, walkers mostly stomping)' : '';
+  if (rules < LOWER_MECH_RULES) return 'made on an older build (giant mechs only from 211, walkers mostly stomping)';
+  return rules < BRIDGE_LEAP_RULES ? 'made on an older build (every open drawbridge 56 m wide)' : '';
 }
 /** Whether runs recorded now have the puzzle field on (main.ts sets it from the tuning), and the rules they are made on. */
 export const replayFlags = { puzzle: false, rules: RULES };
