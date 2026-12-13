@@ -459,7 +459,7 @@ function refine(secs: Section[], steps: number): Section[] {
 }
 
 /** Switches for the costlier parts of a bike's surface, so they can be turned off on a device that struggles. */
-export const bikeDetail = { reflections: true, texture: true };
+export const bikeDetail = { reflections: true, texture: true, batchWheels: false };
 
 let bikeEnv: THREE.Texture | null = null;
 /**
@@ -2007,9 +2007,13 @@ export function buildBike(spec: BikeSpec, headSeed?: number): Bike {
   // --- Fewer draw calls (batch.ts) -------------------------------------------
   // Inside each armour layer, arm, the jacket and the head nothing moves: each is drawn as one mesh per
   // material. The frame's own parts fly about when the bike comes apart, so they are merged only while
-  // it is whole. The wheels are left as they are: their spokes and rings are hair-thin and spin, and
-  // merged, far-off bikes sparkle at different pixels.
+  // it is whole. Keep wheels separate by default: baking thin spokes can move distant highlights.
   const batches: Batch[] = [];
+  // ?wheels=batch: only the conventional wheels with repeated spokes. Each spins and flies
+  // apart as a unit, so its opaque parts can share draws within that wheel throughout assembly.
+  if (bikeDetail.batchWheels && !kit && !cowl && (spec.wheels === 'disc' || spec.wheels === 'spoked')) {
+    for (const wheel of [rearWheel, frontWheel]) batches.push(new Batch(wheel, meshesUnder(wheel)));
+  }
   for (const g of armour) batches.push(new Batch(g, meshesUnder(g)));
   batches.push(new Batch(body_, meshesUnder(body_, [back])));
   arms.forEach((arm, i) => batches.push(new Batch(arm, meshesUnder(arm, [forearms[i]]))));

@@ -139,6 +139,7 @@ if (params.has('runupclear')) tuning.rampRunupClear = Number(params.get('runupcl
 // ?plain turns off the reflections and surface texture on the bikes; ?noenv or ?notex just one of them.
 if (params.has('plain') || params.has('noenv')) bikeDetail.reflections = false;
 if (params.has('plain') || params.has('notex')) bikeDetail.texture = false;
+if (params.get('wheels') === 'batch') bikeDetail.batchWheels = true;
 
 if (params.has('quality')) {
   look.quality = Number(params.get('quality'));

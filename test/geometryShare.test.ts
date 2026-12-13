@@ -10,7 +10,7 @@ const ctx: object = new Proxy(function () {}, {
 });
 (globalThis as { document?: unknown }).document ??= { createElement: () => ({ width: 1, height: 1, style: {}, getContext: () => ctx }) };
 
-const { generateBike } = await import('../src/render/bike');
+const { generateBike, bikeDetail } = await import('../src/render/bike');
 const { primeTier } = await import('../src/render/colors');
 const { shareShapes, shareReport } = await import('../src/render/geometryShare');
 type Bike = ReturnType<typeof generateBike>;
@@ -119,4 +119,42 @@ describe('shapes shared between bikes (geometryShare.ts)', () => {
     a.dispose();
     b.dispose();
   });
+});
+
+it.each([2, 3])('batches the wheels of %i separately, keeping their surfaces, spin and shared lifetime', (prime) => {
+  const before = shareReport().live;
+  const opts = { tier: primeTier(prime), era: 'today' as const, share: true };
+  const pack: Bike[] = [];
+  const drawn = (wheel: THREE.Object3D) => {
+    let draws = 0, triangles = 0;
+    wheel.traverseVisible(o => {
+      if (!(o instanceof THREE.Mesh)) return;
+      draws++;
+      triangles += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3;
+    });
+    return { draws, triangles };
+  };
+  const previous = bikeDetail.batchWheels;
+  try {
+    const original = generateBike(prime, opts);
+    pack.push(original);
+    bikeDetail.batchWheels = true;
+    for (let i = 0; i < 2; i++) {
+      const bike = generateBike(prime, opts);
+      pack.push(bike);
+      bike.setAssembly(0);
+      bike.wheels[0].rotation.z = 0.75;
+      bike.setAssembly(1);
+      expect(bike.wheels[0].rotation.z).toBeCloseTo(0.75);
+      bike.wheels.forEach((wheel, index) => {
+        const full = drawn(original.wheels[index]);
+        expect(drawn(wheel).draws).toBeLessThan(full.draws);
+        expect(drawn(wheel).triangles).toBe(full.triangles);
+      });
+    }
+  } finally {
+    bikeDetail.batchWheels = previous;
+    for (const bike of pack) bike.dispose();
+  }
+  expect(shareReport().live).toBe(before);
 });
