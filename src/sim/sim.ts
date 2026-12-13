@@ -752,7 +752,7 @@ export interface Planting {
   p: number;
   /** on the ribbon: its trunk's poles' ids, one a lane (Ed: a thick trunk is several lanes wide) */
   poles?: number[];
-  /** on the ribbon: its trunk's width in lanes */
+  /** its trunk's width in lanes, on the ribbon or off it (off it, kept clear of the ribbon's lanes: treeClear) */
   lanes?: number;
   /** past a split not yet taken: the half it stands beside */
   half?: 'left' | 'right';
@@ -3896,9 +3896,11 @@ function snakePoles(s: SimState, t: Tuning): void {
         const reach = p < 0 ? (road.right - road.left) / 2 : ((road.right - road.left) / 2 + 0.5) * along(t.archTreeSwing, t.archTreeSwingEnd);
         const x = mid + reach * Math.sin(k.phase);
         const half = split ? (i === 0 ? 'left' : 'right') : undefined;
+        // (a tree off the ribbon: its trunk as wide as one on it would be, archTreeTrunk)
+        const trunk = trunkLanes(t, p, d, i);
         if (p >= 0 && (x < road.left - 0.5 || x > road.right + 0.5)) {
           // Beside the road: scenery, unless it would stand on another road here (the other half of a split).
-          if (!roads.some((r) => x >= r.left - 0.5 && x <= r.right + 0.5) && !onJoiningRoad(s, x - 0.5, x + 0.5, d)) (s.plantings ??= []).push({ id: s.nextId++, d, x, p, half });
+          if (!roads.some((r) => x >= r.left - 0.5 && x <= r.right + 0.5) && !onJoiningRoad(s, x - 0.5, x + 0.5, d)) plantBeside(s, roads, { id: s.nextId++, d, x, p, half, lanes: trunk }, x < mid ? -1 : 1);
           return;
         }
         if (p < 0) {
@@ -3918,7 +3920,6 @@ function snakePoles(s: SimState, t: Tuning): void {
         // lanes in from an edge, the band widening to the whole road by the transition (archTreeTrunk, archTreeEdge); a
         // trunk wider than the band overhangs the edge, the rest of it off the ribbon.
         const width = road.right - road.left + 1;
-        const trunk = Math.max(1, t.archTreeTrunk[0] + (t.archTreeTrunk[1] - t.archTreeTrunk[0]) * Math.min(1, p));
         const band = Math.max(1, Math.min(width, Math.round(t.archTreeEdge + (width / 2 - t.archTreeEdge) * p)));
         const L = road.left - 0.5;
         const R = road.right + 0.5;
@@ -3928,11 +3929,14 @@ function snakePoles(s: SimState, t: Tuning): void {
         // (a trunk about a lane wide stands in the middle of its lane, so it covers one lane, never the line between two:
         // Ed, 2026-12-12, "Post transition trunks don't always seem to be one lane wide")
         if (trunk < 1.5 && cx >= L && cx <= R) cx = Math.max(road.left, Math.min(road.right, Math.round(cx)));
+        // (a trunk of whole lanes stands on whole lanes: an odd width centred on a lane, an even one on the line between
+        // two, so it covers just its width: Ed, 2026-12-13, "Quantise trunk widths to 1-4 lanes")
+        else if (t.archTreeWhole && cx + hw > L && cx - hw < R) cx = trunk % 2 ? Math.round(cx) : Math.floor(cx) + 0.5;
         // (the lanes it covers: each more than a fifth under it)
         const lanes: number[] = [];
         for (let lane = road.left; lane <= road.right; lane++) if (lane + 0.5 > cx - hw + 0.2 && lane - 0.5 < cx + hw - 0.2) lanes.push(lane);
         if (!lanes.length) {
-          if (!roads.some((r) => cx + hw > r.left - 0.5 && cx - hw < r.right + 0.5) && !onJoiningRoad(s, cx - hw, cx + hw, d)) (s.plantings ??= []).push({ id: s.nextId++, d, x: cx, p, half });
+          if (!roads.some((r) => cx + hw > r.left - 0.5 && cx - hw < r.right + 0.5) && !onJoiningRoad(s, cx - hw, cx + hw, d)) plantBeside(s, roads, { id: s.nextId++, d, x: cx, p, half, lanes: trunk }, cx < mid ? -1 : 1);
           return;
         }
         // (room for the whole formation on one side of it, and none of it in an arch's clear stretch)
@@ -3955,6 +3959,66 @@ function snakePoles(s: SimState, t: Tuning): void {
     if (onBeat) k.beat! += 1;
     k.phase = (k.phase + TAU * hz * (gap / v)) % TAU;
     k.d += gap;
+  }
+}
+
+/**
+ * A tree's trunk, in lanes: from archTreeTrunk's entry width to its transition width as the number climbs (`p`, 0 to 1),
+ * and from the transition on its transition width. With tuning.archTreeWhole (rules 26), a whole number of lanes, 1 to 4
+ * (Ed, 2026-12-13: "Quantise trunk widths to 1-4 lanes, getting narrower smoothly up to the starfield transition where
+ * they become 1 lane"): of the two whole widths either side of the eased width, the wider as often as the eased width
+ * is past the narrower (so at 3.4 lanes, 4 four times in ten, 3 otherwise), picked by a hash of where the tree stands
+ * (no draw from the run's random numbers), so the shares slide from one width to the next with no jump.
+ */
+export function trunkLanes(t: Tuning, p: number, d: number, road: number): number {
+  const w = Math.max(1, t.archTreeTrunk[0] + (t.archTreeTrunk[1] - t.archTreeTrunk[0]) * Math.min(1, Math.max(0, p)));
+  if (!t.archTreeWhole) return w;
+  if (p >= 1) return Math.max(1, Math.min(4, Math.round(t.archTreeTrunk[1])));
+  const lo = Math.floor(w);
+  let h = (Math.round(d * 16) * 2654435761 + road * 40503) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
+  h = (h ^ (h >>> 13)) >>> 0;
+  return Math.max(1, Math.min(4, lo + (h / 4294967296 < w - lo ? 1 : 0)));
+}
+
+/** How far a trunk off the ribbon keeps from every lane the ribbon has there, in lanes past its edge (TREE_CLEAR). */
+export const TREE_CLEAR = 0.5;
+/** How far along the road either side of a tree the lanes it keeps clear of are looked for (an edge lane tapering in or out). */
+const TREE_CLEAR_ALONG = 80;
+
+/**
+ * Is a trunk from `lo` to `hi` (lanes, across) at `d` clear of every lane the riders' ribbon will have there, by TREE_CLEAR:
+ * the road (and each half of a split) at `d` and a little either side, and any road joining a merge? (Ed, 2026-12-13: "In
+ * hyperspace I still drive through non-obstacle trunks all the time. We decide where the ribbons go and where trunks are
+ * placed so this doesn't need to happen. Trunks not destined to be obstacles shouldn't need to be in the path of the
+ * ribbon.")
+ */
+export function treeClear(s: SimState, roads: RoadSegment[], lo: number, hi: number, d: number): boolean {
+  const off = (r: { left: number; right: number }) => hi <= r.left - 0.5 - TREE_CLEAR || lo >= r.right + 0.5 + TREE_CLEAR;
+  if (!roads.every(off)) return false;
+  if (!roads.length || roads.length === 1) for (const dd of [d - TREE_CLEAR_ALONG, d + TREE_CLEAR_ALONG]) if (dd > s.dist && !(s.fork && dd >= s.fork.d) && !off(roadAt(s, dd))) return false;
+  if (s.fork) {
+    const b = forkBranches(s.fork);
+    if (d >= s.fork.d - TREE_CLEAR_ALONG && d < s.fork.d && ![b.left.road, b.right.road].every(off)) return false;
+  }
+  return !onJoiningRoad(s, lo - TREE_CLEAR, hi + TREE_CLEAR, d);
+}
+
+/**
+ * Plant a tree off the ribbon where the wave put it, or, if its trunk would reach the ribbon's lanes (its width in lanes
+ * with TREE_CLEAR to spare), pushed out on its own side until it is clear; if it can't be within a few lanes (between the
+ * halves of a split, say), not at all. Its id is taken either way, so every other id, and the run, are as before: a tree
+ * off the ribbon is only scenery.
+ */
+function plantBeside(s: SimState, roads: RoadSegment[], pl: Planting, side: number): void {
+  const hw = (pl.lanes ?? 1) / 2;
+  const most = hw * 2 + 3;
+  for (let push = 0; push <= most; push += 0.25) {
+    const x = pl.x + side * push;
+    if (treeClear(s, roads, x - hw, x + hw, pl.d)) {
+      (s.plantings ??= []).push(push ? { ...pl, x } : pl);
+      return;
+    }
   }
 }
 
