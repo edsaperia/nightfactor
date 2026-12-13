@@ -38,7 +38,7 @@ import { ringScale, RingRows, rowMid, sidesOf } from './rings';
 import { RowLanes } from './rowLanes';
 import { PUZZLE_BLUE } from './puzzleColours';
 import { bend, BEND_START, installBend, keepUntwisted, nearFade, setOnRoad, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP, updateBend, voidCam, voidFade, voidZone } from './bend';
-import { followRoll, Hyperspace, THIN_IN, THIN_OUT } from './hyperspace';
+import { followRoll, Hyperspace, starStage, THIN_IN, THIN_OUT } from './hyperspace';
 import { Grove } from './grove';
 import { SURFACES } from './surfaces';
 import { makeLabel } from './labels';
@@ -4673,7 +4673,10 @@ export class View {
       floor: this.t.hyperspaceArches,
       floorToX: this.corridorToX,
       holdWipe: Math.abs(this.laneShift) > 0.05,
-      vortexShare: this.t.hyperspaceArches ? this.backdropMix(state.speed) : 1,
+      // (with arches the starfield is shown whole from the transition, its stars winking in one by one there, not faded
+      // in as a field; only going back below it does it fade: Ed, 2026-12-13, STARS in hyperspace.ts)
+      vortexShare: this.t.hyperspaceArches ? (state.score >= this.t.starfieldAt ? 1 : this.backdropMix(state.speed)) : 1,
+      starStage: this.t.hyperspaceArches ? starStage(state.score, this.t.starfieldAt) : undefined,
       bendAt: this.t.hyperspaceArches ? this.splitBend : undefined,
       floorBendAt: this.t.hyperspaceArches ? this.floorBend : undefined,
       laneToX: this.laneToX,
