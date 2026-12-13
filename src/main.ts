@@ -151,6 +151,7 @@ if (params.has('plain') || params.has('notex')) bikeDetail.texture = false;
 // Opt-in phone trial. Leave the main scene, HUD and quality ladder alone.
 if (params.get('mirror') === 'third') look.mirrorScale = 1 / 3;
 if (params.get('streak') === 'adaptive') look.adaptiveStreak = true;
+if (params.get('asphalt') === 'gradient') look.asphaltGradient = true;
 
 if (params.has('quality')) {
   look.quality = Number(params.get('quality'));

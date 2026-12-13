@@ -35,6 +35,16 @@ The URL selects the shader source once when the pass is made. Turning depth of f
 
 To compare, use the touch preset from #415 and `scripts/bench.cjs --size phone --frames 9 --warm 2 --passes --query 'score=32&skip=800&palette=ink'`. Repeat with `&streak=adaptive` and separately with `&plain` (the existing bike material control). Compare the lens medians separately from whole frames. Use `--ablate` to redraw one city frame with groups hidden. This includes geometry, overdraw, changes to what is visible behind a group and its shading. The savings cannot be added. The headlight row hides only the cones.
 
+### Phone trial, asphalt relief (2026-12-13)
+
+`?asphalt=gradient` changes how the main and side roads catch the light. The colour and bump maps use the same repeating asphalt texture. Normally Three.js reads it once for colour and three more times for height differences. The trial takes the screen-space derivatives of the first sample's height, before the lane paint and road-edge discards, and feeds them into the same normal calculation. The default URL retains the original forward differences. The choice is fixed when the world is built, before warm-up.
+
+Adjacent pixels can now share an estimate of the slope. Check texture grain and moving highlights under headlights, along lane edges and on raised forks. The shoulder of the main sheet is still drawn where it fills gaps beside the lanes. Side roads already omit cells outside their footprint. Neither the geometry nor the wet reflection target changes.
+
+Compare the touch preset from #415 with `scripts/bench.cjs --dist dist --size phone --query 'score=32&skip=800&palette=ink' --frames 9 --warm 2 --passes`, then append `&asphalt=gradient` to the query. Compare the scene pass separately from the reflection and post-processing. For visual checks use `scripts/scene.cjs --scene fork --query 'fork=splitup&autopilot' --size phone --final --shots 275,345,420` in both modes.
+
+At 585×1266 in Chromium with SwiftShader, the five-bike city scene took 895 → 798 ms and the whole frame including pass waits took 1,324 → 1,234 ms (30 samples). The seven separately timed frames gave 1,391 → 1,326 ms. Both submitted 918 draws and 381,713 triangles at the median. These are software timings. Keep the trial opt-in pending real phone measurements and visual review. With `fork=splitup`, score 30 takes the lower branch. Use score 10 to ride up instead.
+
 ### The quality ladder
 
 **The quality ladder** (Ed, 2026-12-07; `src/render/qualityLadder.ts`). The graphics quality is a ladder of five levels, cheapest first: *1x, no reflection or lens*; *1.5x, no reflection or lens*; *1.5x, no reflection*; *1.5x, everything*; *2x, everything* ("1.5x" is the pixel ratio; "reflection" the wet-road reflection; "lens" the lens pass with its grain, colour fringe, edge streak and flares).
