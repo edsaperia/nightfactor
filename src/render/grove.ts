@@ -5,19 +5,23 @@
  * crystal tree at each of its points, across the whole strip, swinging well beyond the road at hyperspace's entry and
  * tightening as the number climbs, so more and more land in the lanes, where each is a pole to the rules (Ed: "They're
  * scattered in a sine wave pattern across the whole strip (including outside the lanes). At the start, hardly any of
- * them fall within the lanes. As you go faster, the pattern tightens and more fall in the lanes"). From the transition
- * on, it plants poles. This draws every planting the rules list (SimState.plantings): each tree's look is set when it
+ * them fall within the lanes. As you go faster, the pattern tightens and more fall in the lanes"). Beyond the transition
+ * the trees stay. This draws every planting the rules list (SimState.plantings): each tree's look is set when it
  * is planted, from how far the number had come towards the transition (`p`): taller, its branches pointing more and more
  * upwards, nearly a pole by the transition (Ed: "As you go faster, the parameters of the trees change and they get taller
  * and the branches point more and more upwards, until the transition where they become poles").
  *
  * A tree grows as the bikes come towards it, from where it is planted (the poles' look-ahead, 650 m) to `grownAt`. It is
  * placed in road space and drawn by the one glass material, whose vertex shader the game's bend and hyperspace's twist
- * patch like every other (bend.ts), so it stands on the strip however it turns. At most one tree is built a frame.
+ * patch like every other (bend.ts), so it stands on the strip however it turns. A worker builds their shapes ahead of the bikes.
  * Its knobs are `groveKnobs` and `groveGlass`, on the ?crystals panel (main.ts).
  */
 import * as THREE from 'three';
-import { pickTree, TREE_RANGES } from './crystalTree';
+import TreeWorker from './grove.worker?worker&inline';
+import type { BuiltTree, RequestTree } from './grove.worker';
+import { GroveMesh } from './groveMesh';
+import { aside } from './colors';
+import { buildGroveShape, pickTree, TREE_RANGES } from './crystalTree';
 import { CrystalTree, GLASS_DEFAULTS, makeCrystalMaterial, ringColours, setColours, setGlass, type ColourRing } from './crystals';
 import type { Palette } from './palettes';
 import type { Planting } from '../sim/sim';
@@ -59,7 +63,6 @@ export const groveKnobs = {
   widthEnd: 0.6,
   /** a trunk on the ribbon: the share of its lanes it fills across (its branches, above head height, may reach over others) */
   trunkFill: 0.85,
-  roots: true,
   /** the trees fade out from here to `fogFar` metres from the camera */
   fogNear: 800,
   fogFar: 1400,
@@ -73,11 +76,6 @@ export const groveGlass = {
   ior: 1.61, facetShift: 1, reflect: 0.5, through: 0.15, edge: 0, body: 0.59, tipGlow: 1.25, growGlow: 3.65, drift: 0.235, bright: 0.43,
 };
 groveGlass.ring = 'spectral';
-
-interface Shown {
-  tree: CrystalTree;
-  planting: Planting;
-}
 
 export interface GroveScene {
   dist: number;
@@ -101,20 +99,27 @@ const at3 = (a: number, b: number, c: number, u: number) => (u <= 1 ? lerp(a, b,
 export class Grove {
   readonly group = new THREE.Group();
   readonly material = makeCrystalMaterial();
-  private shown = new Map<number, Shown>();
+  private shown = new Map<number, GroveMesh>();
   private time = 0;
-  private lastDist = -Infinity;
+  private worker?: Worker;
+  private fallback = false;
+  private serial = 0;
+  private pending = new Map<number, RequestTree & { film: number }>();
+  private spare: GroveMesh[] = [];
+  lastUploadMs = 0;
+  /** For fixed-step frame capture, where the browser otherwise gets no turns between frames. */
+  get building(): number { return this.pending.size; }
   private palette: Palette;
   /** milliseconds the last tree took to build */
   lastBuildMs = 0;
 
-  constructor(palette: Palette) {
+  constructor(palette: Palette, private gl: WebGLRenderingContext) {
     this.group.name = 'crystal-trees';
     this.palette = palette;
     this.applyGlass();
     // One tree at no growth, so the warm-up compiles the material with the scene (every triangle a point: nothing drawn).
-    const sample = new CrystalTree(this.material, { seed: 1, levels: 1, height: 1, crystals: 1 }, { levels: 1, depth: 1, width: 1, spread: 1, mute: 0.5, lead: 0 });
-    sample.grow = 0;
+    const sample = new CrystalTree(this.material, { seed: 1, levels: 1, height: 1, crystals: 1 });
+    sample.mesh.visible = false; // compile and drawOnce traverse hidden meshes too
     this.group.add(sample.mesh);
   }
 
@@ -135,62 +140,66 @@ export class Grove {
 
   /** Every tree let go (a knob changed: each is built again with it). */
   clear(): void {
+    this.worker?.terminate();
+    this.worker = undefined;
+    this.pending.clear();
     for (const s of this.shown.values()) {
-      this.group.remove(s.tree.mesh);
-      s.tree.dispose();
+      this.group.remove(s.mesh);
+      s.dispose();
     }
     this.shown.clear();
+    for (const tree of this.spare) tree.dispose();
+    this.spare.length = 0;
   }
 
   update(p: GroveScene, dt: number): void {
-    const k = groveKnobs;
     this.time += dt;
+    if (p.here <= 0) {
+      if (this.worker || this.shown.size || this.pending.size || this.spare.length) this.clear();
+      return;
+    }
+    const k = groveKnobs;
     this.material.uniforms.uTime.value = this.time;
     this.material.uniforms.uFogNear.value = k.fogNear;
     this.material.uniforms.uFogFar.value = k.fogFar;
     (this.material.uniforms.uHazardCol.value as THREE.Color).copy(p.hazard);
     const wanted = new Set<number>();
-    let built = 0;
-    // (one tree built a frame; all at once after the ride has jumped on undrawn, as the frame scripts step it)
-    const budget = Math.abs(p.dist - this.lastDist) > 60 ? Infinity : 1;
-    this.lastDist = p.dist;
-    if (p.here > 0) {
-      for (const pl of p.plantings) {
-        const ahead = pl.d - p.dist;
-        if (ahead > k.plantAt + 5 || ahead < -80) continue;
-        wanted.add(pl.id);
-        let s = this.shown.get(pl.id);
-        if (!s) {
-          if (built++ >= budget) continue;
-          s = { tree: this.build(pl, p.lane), planting: pl };
-          this.shown.set(pl.id, s);
-          this.group.add(s.tree.mesh);
-        }
-        const x = p.toX(pl);
-        s.tree.mesh.visible = x !== null;
-        if (x === null) continue;
-        s.tree.mesh.position.set(x, 0, -ahead);
-        s.tree.grow = Math.min(1, Math.max(0, (k.plantAt - ahead) / Math.max(1, k.plantAt - k.grownAt)));
-        s.tree.fade = Math.min(1, Math.max(0, (k.plantAt - ahead) / 90)) * Math.min(1, p.here * 1.5);
-        const lit = pl.poles?.some((id) => p.threats.has(id)) ? 1 : 0;
-        s.tree.hazard += (lit - s.tree.hazard) * Math.min(1, dt * 10);
+    // Start during the quiet entry. No worker for ordinary city runs.
+    if (!this.worker && !this.fallback) this.startWorker();
+    for (const pl of p.plantings) {
+      const ahead = pl.d - p.dist;
+      if (ahead > k.plantAt + 5 || ahead < -80) continue;
+      wanted.add(pl.id);
+      const s = this.shown.get(pl.id);
+      if (!s) {
+        if (!this.pending.has(pl.id)) this.request(pl, p.lane);
+        continue;
       }
+      const x = p.toX(pl);
+      s.mesh.visible = x !== null;
+      if (x === null) continue;
+      s.mesh.position.set(x, 0, -ahead);
+      s.setGrowth(Math.min(1, Math.max(0, (k.plantAt - ahead) / Math.max(1, k.plantAt - k.grownAt))));
+      s.fade = Math.min(1, Math.max(0, (k.plantAt - ahead) / 90)) * Math.min(1, p.here * 1.5);
+      const lit = pl.poles?.some((id) => p.threats.has(id)) ? 1 : 0;
+      s.hazard += (lit - s.hazard) * Math.min(1, dt * 10);
     }
+    for (const id of this.pending.keys()) if (!wanted.has(id)) this.pending.delete(id);
     for (const [id, s] of this.shown) {
       if (wanted.has(id)) continue;
-      this.group.remove(s.tree.mesh);
-      s.tree.dispose();
+      this.group.remove(s.mesh);
+      if (this.spare.length < 4) this.spare.push(s);
+      else s.dispose();
       this.shown.delete(id);
     }
   }
 
   /** A planting's tree: its own shape from Ed's ranges, from its id, changed towards a pole as `p` nears the transition. */
-  private build(pl: Planting, lane: number): CrystalTree {
+  private request(pl: Planting, lane: number): void {
     const k = groveKnobs;
-    const t0 = performance.now();
     const u = pl.p;
     const levels = Math.round(at3(k.levelsFrom, k.levelsTo, k.levelsEnd, u));
-    const pick = pickTree(pl.id * 7919 + 17, levels, at3(k.heightFrom, k.heightTo, k.heightEnd, u), { ...TREE_RANGES, film: [groveGlass.film, Math.max(groveGlass.film, groveGlass.filmMax)] }, k.roots);
+    const pick = pickTree(pl.id * 7919 + 17, levels, at3(k.heightFrom, k.heightTo, k.heightEnd, u), { ...TREE_RANGES, film: [groveGlass.film, Math.max(groveGlass.film, groveGlass.filmMax)] }, false);
     const o = pick.tree;
     // (each tree a little its own: its picked spread and width against the middle of their ranges)
     const mid = (r: [number, number]) => (r[0] + r[1]) / 2;
@@ -205,11 +214,53 @@ export class Grove {
     const oneLane = (k.trunkFill * lane * 0.5) / Math.max(1, o.height);
     const near = Math.min(1, Math.max(0, (u - 0.8) / 0.2));
     o.girth = pl.lanes ? (k.trunkFill * pl.lanes * lane * 0.5) / Math.max(1, o.height) : lerp(lerp(k.girthFrom, k.girthTo, Math.min(1, u)), oneLane, near * near * (3 - 2 * near));
-    const tree = new CrystalTree(this.material, o, pick.roots ? { ...pick.roots, mute: 0.47, lead: 0.15 } : undefined);
-    tree.filmShift = pick.film - (this.material.uniforms.uFilm.value as number);
-    tree.mesh.rotation.y = ((pl.id * 2654435761) % 6283) / 1000;
-    tree.grow = 0;
-    this.lastBuildMs = performance.now() - t0;
-    return tree;
+    const job = { ticket: ++this.serial, options: o };
+    this.pending.set(pl.id, { ...job, film: pick.film });
+    if (this.worker) this.worker.postMessage(job);
+    else this.defer(job);
+  }
+
+  private startWorker(): void {
+    try {
+      this.worker = new TreeWorker();
+      this.worker.onmessage = ({ data }: MessageEvent<BuiltTree>) => this.receive(data);
+      this.worker.onerror = () => this.useFallback();
+    } catch {
+      this.useFallback();
+    }
+  }
+
+  // A browser blocking blob workers must still show hazards. Yield between builds.
+  private useFallback(): void {
+    this.worker?.terminate();
+    this.worker = undefined;
+    this.fallback = true;
+    for (const job of this.pending.values()) this.defer(job);
+  }
+
+  private defer({ ticket, options }: RequestTree): void {
+    setTimeout(() => {
+      const start = performance.now();
+      const shape = buildGroveShape(options);
+      this.receive({ ticket, shape, ms: performance.now() - start });
+    }, 0);
+  }
+
+  private receive({ ticket, shape, ms }: BuiltTree): void {
+    // IDs can repeat after a restart or a panel edit. Only accept the exact outstanding request.
+    for (const [id, job] of this.pending) {
+      if (job.ticket !== ticket) continue;
+      this.pending.delete(id);
+      const start = performance.now();
+      const tree = this.spare.pop() ?? aside(() => new GroveMesh(this.material, this.gl));
+      tree.upload(shape);
+      tree.filmShift = job.film - this.material.uniforms.uFilm.value;
+      tree.mesh.rotation.y = ((id * 2654435761) % 6283) / 1000;
+      this.shown.set(id, tree);
+      this.group.add(tree.mesh);
+      this.lastBuildMs = ms;
+      this.lastUploadMs = performance.now() - start;
+      return;
+    }
   }
 }

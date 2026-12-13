@@ -296,7 +296,16 @@ async function start(o = {}) {
         },
         /** n steps; `inputs` maps a step (counted from now) to input names; `draw` 'last' (default), 'all' or 'none'. */
         step(n, opts = {}) {
-          return page.evaluate(([k, o]) => window.nfScene.step(k, o), [n, opts]);
+          return page.evaluate(async ([k, o]) => {
+            const info = window.nfScene.step(k, o);
+            // A fast-forward can cross a whole grove without letting the worker answer.
+            // Redraw the same instant for a still, leaving timed runs alone.
+            if (!o.times && o.draw !== 'none' && window.battlebike.view.grove?.building) {
+              await window.__bench.waitForGrove();
+              window.nfScene.draw();
+            }
+            return info;
+          }, [n, opts]);
         },
         info() {
           return page.evaluate(() => window.nfScene.info());

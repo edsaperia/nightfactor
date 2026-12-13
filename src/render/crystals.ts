@@ -260,12 +260,9 @@ export interface RootOptions {
   lead: number;
 }
 
-/** One tree, and its roots if it has them: their meshes, and how far grown and how faded they are drawn. */
-export class CrystalTree {
+/** The same glass and growth uniforms for the playground and the streamed grove. */
+export class CrystalMesh {
   readonly mesh: THREE.Mesh;
-  readonly shape: TreeShape;
-  readonly roots: THREE.Mesh | null = null;
-  readonly rootShape: TreeShape | null = null;
   grow = 0;
   fade = 1;
   mute = 0;
@@ -273,13 +270,32 @@ export class CrystalTree {
   hazard = 0;
   /** this tree's film, as a shift from the material's (each tree its own colours) */
   filmShift = 0;
+  constructor(material: THREE.ShaderMaterial, geometry: THREE.BufferGeometry) {
+    this.mesh = new THREE.Mesh(geometry, material);
+    this.mesh.renderOrder = 2;
+    this.mesh.onBeforeRender = (_r, _s, _c, _g, mat) => this.uniforms(mat as THREE.ShaderMaterial, this.grow, this.mute, this.hazard);
+  }
+  protected uniforms(m: THREE.ShaderMaterial, grow: number, mute: number, hazard: number): void {
+    m.uniforms.uHazard.value = hazard;
+    m.uniforms.uGrow.value = grow;
+    m.uniforms.uFade.value = this.fade;
+    m.uniforms.uMute.value = mute;
+    m.uniforms.uFilmShift.value = this.filmShift;
+    m.uniformsNeedUpdate = true;
+  }
+}
+
+/** The standalone crystal playground still lets the player grow roots. */
+export class CrystalTree extends CrystalMesh {
+  readonly shape: TreeShape;
+  readonly roots: THREE.Mesh | null = null;
+  readonly rootShape: TreeShape | null = null;
   rootMute = 0.6;
   rootLead = 0.15;
   constructor(material: THREE.ShaderMaterial, options: TreeOptions, roots?: RootOptions) {
-    this.shape = buildTree(options);
-    this.mesh = new THREE.Mesh(treeGeometry(this.shape), material);
-    this.mesh.renderOrder = 2;
-    this.mesh.onBeforeRender = (_r, _s, _c, _g, mat) => this.uniforms(mat as THREE.ShaderMaterial, this.grow, this.mute, this.hazard);
+    const shape = buildTree(options);
+    super(material, treeGeometry(shape));
+    this.shape = shape;
     if (roots && roots.levels > 0) {
       this.rootMute = roots.mute;
       this.rootLead = roots.lead;
@@ -297,14 +313,6 @@ export class CrystalTree {
       };
       this.mesh.add(this.roots);
     }
-  }
-  private uniforms(m: THREE.ShaderMaterial, grow: number, mute: number, hazard: number): void {
-    m.uniforms.uHazard.value = hazard;
-    m.uniforms.uGrow.value = grow;
-    m.uniforms.uFade.value = this.fade;
-    m.uniforms.uMute.value = mute;
-    m.uniforms.uFilmShift.value = this.filmShift;
-    m.uniformsNeedUpdate = true;
   }
   /** triangles, tree and roots */
   get triangles(): number {

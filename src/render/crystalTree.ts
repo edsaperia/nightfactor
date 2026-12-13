@@ -208,7 +208,31 @@ function plan(o: TreeOptions): Piece[] {
 
 /** Build a tree's shape. */
 export function buildTree(o: TreeOptions): TreeShape {
+  return emit(o, plan(o));
+}
+
+/** Keep the original transparent draw order. A distant shoot uses the very same growth plan,
+ * with triangular prisms only until it is a fifth grown. In each later band trim the suffix
+ * of unborn branches and tips (their triangles would all collapse to points in the shader).
+ * Both ranges live in the same buffers, so getting closer never triggers another upload. */
+export interface GroveShape extends TreeShape {
+  farStart: number;
+  counts: number[];
+}
+
+export function buildGroveShape(o: TreeOptions): GroveShape {
   const pieces = plan(o);
+  const counts = Array<number>(10).fill(0);
+  let farStart = 0;
+  for (const p of pieces) {
+    farStart += p.sides * 9;
+    for (let i = Math.floor(p.t0 * counts.length); i < counts.length; i++) counts[i] = farStart;
+  }
+  const shoots = pieces.filter(p => p.t0 <= 0.2).map(p => ({ ...p, sides: 3 }));
+  return { ...emit(o, pieces.concat(shoots)), farStart, counts };
+}
+
+function emit(o: TreeOptions, pieces: Piece[]): TreeShape {
   // Each piece: sides quads (two triangles each) and sides triangles to its point.
   let verts = 0;
   for (const p of pieces) verts += p.sides * 9;
