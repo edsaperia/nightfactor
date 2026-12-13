@@ -18,7 +18,7 @@
  *   --warm N          frames before measuring starts (default 60)
  *   --shots 12,120,360   save PNG frames at these frame numbers into --out
  *   --out DIR         where shots and the JSON report go (default ./bench-out)
- *   --grove          count submitted trees and triangles, time builds and uploads (use with arches=1)
+ *   --grove           count submitted trees and triangles, time builds and uploads (use with arches=1)
  *   --profile         take a CPU profile and attribute JavaScript time to source files (needs source maps)
  *   --passes          time each render pass on its own (scene, reflection, bloom, flare, lens, output)
  *   --restart         time a restart (View.reset and the next frames)
@@ -135,6 +135,7 @@ function harness() {
   // --- Fixed clock: frames run only when the harness asks, 1/60 s apart ----
   let now = 1000;
   const realNow = performance.now.bind(performance);
+  const realTimeout = window.setTimeout.bind(window);
   performance.now = () => now;
   Date.now = () => 1.7e12 + now;
   let queue = [];
@@ -162,6 +163,14 @@ function harness() {
   const H = (window.__bench = {
     frame: 0,
     realNow,
+    async waitForGrove() {
+      const deadline = realNow() + 30000;
+      while (window.battlebike.view.grove?.building) {
+        if (realNow() > deadline) throw Error('Timed out waiting for trees');
+        await new Promise(resolve => realTimeout(resolve, 5));
+        runTimers(); // includes the fallback for browsers blocking workers
+      }
+    },
     /** per-frame counts, filled by the GL wrappers */
     c: null,
     /** live GL objects */
@@ -274,7 +283,9 @@ function trackGrove() {
       if (tracked.has(tree)) continue;
       tracked.add(tree);
       tree.mesh.traverse(m => {
-        m.onAfterRender = () => {
+        const after = m.onAfterRender;
+        m.onAfterRender = (...args) => {
+          after.apply(m, args);
           if (!H.c.trees) return;
           if (m === tree.mesh) H.c.trees.count++;
           H.c.trees.calls++;
@@ -603,11 +614,7 @@ async function main() {
         // Let all pending replies through between frames, outside frame timing.
         while (frames.length < next) {
           await step(1);
-          const deadline = Date.now() + 30000;
-          while (await page.evaluate(() => window.battlebike.view.grove.building)) {
-            if (Date.now() > deadline) throw Error("Timed out waiting for trees");
-            await new Promise(resolve => setTimeout(resolve, 5));
-          }
+          await page.evaluate(() => window.__bench.waitForGrove());
         }
       } else await step(next - frames.length);
       if (shots.has(frames.length)) {

@@ -241,6 +241,25 @@ And the number caches are smaller: jackets 20 (was 32), numbers 40 (was 64), the
 
 ## What features cost
 
+### Crystal trees with arches (2026-12-13)
+
+The rules still plant every tree. The renderer drops the hidden roots, starts a worker during entry and transfers six typed arrays per planting. The reply task submits the buffers on the main WebGL context, outside the render callback. Driver work can still stall a frame. If a browser blocks the worker, separate timer tasks keep the hazards visible at the cost of main-thread builds. Up to four spare geometries keep their high-water capacity until a reset or exit. A distant shoot and the full tree share the same buffers and warmed glass program. Growth chooses the draw range, so approaching a tree needs no new upload.
+
+To repeat the busy mountain sample, build and run:
+
+```
+node scripts/bench.cjs --size phone --dist dist --grove --hitches --frames 32 --warm 5 --shots 16 --query 'score=10000000019&skip=9459&arches=1&autopilot&palette=ink'
+```
+
+Use `score=10000000000037&skip=15716` to start just above `starfieldAt`. The sky is still fading at frame 16. Add `--eval 'window.battlebike.view.starfield=1'` to see the settled sky. The benchmark waits for worker replies between steps. Its build medians include the initial batch, and uploads include mesh setup and submission, excluding GPU completion. The tree counts are meshes submitted after culling. Triangles per tree divide all tree triangles by all submitted trees across the measured frames. Use the same script against both builds. The final state hash checks the seeded ride.
+
+| Seed 3, phone, 10–11 trees drawn | Calls/tree | Triangles/tree | Median build ms, main → worker | Median upload task ms |
+| --- | ---: | ---: | ---: | ---: |
+| Mountains | 2 → 1 | 2,986 → 1,528 | 3.30 → 3.55 | 0.20 |
+| Entering starfield | 2 → 1 | 766 → 431 | 0.80 → 0.90 | 0.15 |
+
+Chromium with SwiftShader, 27 measured frames per scene, compared with 36a859c. The work moved off the render path. These timings cannot establish phone FPS. The perf log still showed slow hyperspace updates. The second run shared CPU with tests and one upload task reached 44 ms. Check on a phone before enabling arches by default. No change to glass or the quality ladder.
+
 ### The one fairness check
 
 **The one fairness check** (question 598; `src/sim/passable.ts`, `passable` in `sim.ts`) runs in the rules, not the drawing: once for each row placed and each piece of it, once a column piece, and for each rider and car every 0.2 s (skipped where nothing else stands near enough to it to matter). A rider's or car's answer is kept three times as long where it holds for three times the stretch; a stretch with a lane clear all the way is answered at once; its grid is reused from call to call. Measured headlessly with it on and off: twelve 150 s runs held at 2 to two billion on the Spread mix, 1.08 s against 0.95 s (1.13 times); ten five-minute runs on the default tuning, forced alive with scripted swipes (`test/rampWallClearance.test.ts`'s, the busiest for riders), 2.47 s against 1.83 s (1.35 times). The test suite took 192 s with it (its own tests about 40 s of that), 179 s on main before it.
