@@ -8,26 +8,30 @@
  * a little with it, so the dial shows the polariser turning slowly by crossfading between neighbouring tiles.
  *
  * Built once, a tile at a time when first needed (none in the city), at a low resolution and drawn scaled up: small enough
- * to make in a few milliseconds and to keep in memory (LC_FRAMES × LC_TILE² × 4 bytes, about 2.4 MB).
+ * to make in a few milliseconds and to keep in memory (LC_FRAMES × LC_TILE² × 4 bytes, about 4 MB).
  */
 
 /** tiles round one polariser period */
 export const LC_FRAMES = 16;
 /** a tile's side, pixels */
-export const LC_TILE = 192;
+export const LC_TILE = 256;
 /** rows of a tile made a frame (LiquidCrystal.step) */
-export const LC_ROWS = 48;
+export const LC_ROWS = 32;
 /** domains in a tile */
 const SEEDS = 18;
 
-/** The interference colours, in order of retardation (one cycle), 0..1 sRGB: deep blue, teal, emerald, gold, magenta, violet. */
+/** The interference colours, in order of retardation (one cycle), 0..1 sRGB. */
 export const LC_COLOURS: readonly (readonly [number, number, number])[] = [
-  [0.22, 0.34, 1.0],
-  [0.0, 0.8, 0.85],
-  [0.05, 0.85, 0.35],
-  [1.0, 0.82, 0.12],
-  [1.0, 0.22, 0.62],
-  [0.55, 0.25, 1.0],
+  // The whole spectrum, saturated (Ed, 2026-12-13: "more spectral colours"): red, orange, yellow, green, cyan, blue,
+  // violet, magenta, and round to red.
+  [1.0, 0.12, 0.12],
+  [1.0, 0.5, 0.0],
+  [1.0, 0.95, 0.1],
+  [0.15, 1.0, 0.25],
+  [0.0, 0.9, 1.0],
+  [0.2, 0.38, 1.0],
+  [0.6, 0.22, 1.0],
+  [1.0, 0.15, 0.75],
 ];
 
 /** A colour of the cycle at retardation phase `r` (any real; one cycle per unit), blended smoothly between neighbours. */
@@ -116,7 +120,7 @@ export function lcPixels(frame: number, size = LC_TILE, into?: Uint8ClampedArray
         // A fan: bands round the seed and a little outward, the director radial (feathers radiating from a point).
         const phi = Math.atan2(bdy, bdx);
         const dist = Math.sqrt(best);
-        bands = phi * (dm.freq / Math.PI) + dist * dm.freq * 1.6;
+        bands = phi * (dm.freq / Math.PI) * 0.45 + dist * dm.freq * 0.8;
         director = phi;
       } else {
         // A shard: straight bands across its director, gently bowed.
@@ -124,7 +128,7 @@ export function lcPixels(frame: number, size = LC_TILE, into?: Uint8ClampedArray
         const sa = Math.sin(dm.angle);
         const along = bdx * ca + bdy * sa;
         const across = -bdx * sa + bdy * ca;
-        bands = (along + 0.6 * across * across) * dm.freq * 2.4;
+        bands = (along + 0.6 * across * across) * dm.freq * 1.1;
         director = dm.angle + 0.8 * across;
       }
       interference(bands + dm.phase + drift, col);
@@ -134,9 +138,10 @@ export function lcPixels(frame: number, size = LC_TILE, into?: Uint8ClampedArray
       // A glassy sheen on the bands' crests.
       const crest = Math.cos(2 * Math.PI * (bands + dm.phase));
       light *= 0.9 + 0.18 * crest * crest * crest * crest;
-      // The dark seams between domains, a pixel or two wide.
+      // The dark seams between domains: a hard line about a pixel and a half wide, no soft edge (Ed, 2026-12-13: "sharper
+      // edges between cells").
       const seam = (Math.sqrt(next) - Math.sqrt(best)) * size;
-      if (seam < 2.2) light *= 0.12 + 0.88 * Math.max(0, (seam - 0.6) / 1.6);
+      if (seam < 1.5) light *= 0.06;
       const o = (j * size + i) * 4;
       px[o] = Math.min(255, col[0] * light * 255);
       px[o + 1] = Math.min(255, col[1] * light * 255);
@@ -187,7 +192,7 @@ export class LiquidCrystal {
   frames(turn: number): { a: HTMLCanvasElement; b: HTMLCanvasElement; f: number } | null {
     const n = this.tiles.length;
     if (!n) return null;
-    if (n < LC_FRAMES) return { a: this.tiles[0], b: this.tiles[n - 1], f: 0 };
+    if (n < LC_FRAMES) return { a: this.tiles[0], b: this.tiles[0], f: 0 };
     const x = ((turn % LC_FRAMES) + LC_FRAMES) % LC_FRAMES;
     const i = Math.floor(x);
     return { a: this.tiles[i], b: this.tiles[(i + 1) % LC_FRAMES], f: x - i };

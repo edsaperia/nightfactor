@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { interference, lcPixels, LC_COLOURS, LC_FRAMES } from '../src/liquidCrystal';
+import { interference, lcPixels, LC_COLOURS, LC_FRAMES, LC_TILE } from '../src/liquidCrystal';
 
 const SIZE = 64;
 const at = (px: Uint8ClampedArray, i: number, j: number) => [0, 1, 2].map((c) => px[(j * SIZE + i) * 4 + c]);
@@ -36,18 +36,20 @@ describe('the dial in hyperspace, like liquid crystals (Ed, 2026-12-13)', () => 
   });
 
   it('is mostly bright, saturated colour, with dark seams but never a dark tile', () => {
+    // (at the tiles' own size: the seams are a fixed width in pixels)
+    const N = LC_TILE;
     for (const frame of [0, LC_FRAMES / 2]) {
-      const px = lcPixels(frame, SIZE);
+      const px = lcPixels(frame, N);
       let bright = 0;
       let dark = 0;
-      for (let k = 0; k < SIZE * SIZE; k++) {
+      for (let k = 0; k < N * N; k++) {
         const m = Math.max(px[k * 4], px[k * 4 + 1], px[k * 4 + 2]);
         if (m > 110) bright++;
         if (m < 40) dark++;
       }
-      expect(bright / (SIZE * SIZE)).toBeGreaterThan(0.6);
+      expect(bright / (N * N)).toBeGreaterThan(0.6);
       expect(dark).toBeGreaterThan(0);
-      expect(dark / (SIZE * SIZE)).toBeLessThan(0.2);
+      expect(dark / (N * N)).toBeLessThan(0.15);
     }
   });
 

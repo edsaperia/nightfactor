@@ -16,7 +16,7 @@
 
 import { DnbGear } from './dnb';
 import { HyperGear } from './hyper';
-import { StarLead, starPlace } from './starLead';
+import { STAR_TAKES, StarLead, starPlace, type StarTake } from './starLead';
 import { MusicAhead } from './ahead';
 import { Lookahead } from './scheduler';
 import { A, Am, B, type Chord, hz, type Section, SCALE } from './harmony';
@@ -49,7 +49,7 @@ const RHYTHMS = [[0, 3, 6], [0, 3], [0, 2, 3], [0, 3, 6, 8], [0, 4, 6], [0, 6], 
 /** Which bars of an eight-bar section the hook plays in ('v' = with its ending changed). The rest is space. */
 const PLANS = ['m.m.m.v.', 'm.m.mm..', 'mm..mv..', 'm...m.v.', 'm.m.m.m.', '..m.m.v.'];
 
-interface Hook {
+export interface Hook {
   rhythm: number[];
   /** each note as steps of the scale away from the bar's anchor note */
   shape: number[];
@@ -58,7 +58,7 @@ interface Hook {
   plan: string;
 }
 
-function makeHook(rnd: () => number): Hook {
+export function makeHook(rnd: () => number): Hook {
   const pick = <T>(list: T[]) => list[Math.floor(rnd() * list.length)];
   const rhythm = pick(RHYTHMS);
   // Small moves, with plenty of repeated notes: a hook, not a tune.
@@ -864,8 +864,11 @@ export class Music {
       this.star.impact(plan.beats[0]);
     }
     if (this.starPhase === 'on' || this.starPhase === 'fall') {
-      // (the generated melody: a new set of four phrases every 16 bars, from this run's seed)
-      this.star.bar(plan, place, chord, st.hyperMode, st.starLead, this.starBar++, this.starPhase === 'fall', { seed: this.leadSeed, set: Math.floor(hb / 16) });
+      // (the generated melody: a new set of four phrases every 16 bars, from this run's seed; in the reprise lab, the city's
+      // hook in its place where StarTake.reprisePlace has it)
+      const land = hb - this.starBar;
+      const hook = st.starLead === 'off' ? null : this.repriseHook(STAR_TAKES[st.starLead]);
+      this.star.bar(plan, place, chord, st.hyperMode, st.starLead, this.starBar++, this.starPhase === 'fall', { seed: this.leadSeed, set: Math.floor(hb / 16), hook, land, hb });
     }
   }
 
@@ -1153,6 +1156,41 @@ export class Music {
     return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
   };
   private hook: Hook | null = null;
+  /** the city's hooks heard this run, the latest last (melody): the reprise lab's "the hook this run played" */
+  hooksHeard: Hook[] = [];
+
+  /** This run's melody from `seed` (the reprise lab's "same hook again"); the next hook made from it on. */
+  reseed(seed: number): void {
+    this.seed = seed >>> 0;
+  }
+
+  /** The synthwave's song from its second section on, past the intro and the hookless first section (the reprise lab). */
+  skipIntro(): void {
+    this.synthBar = Math.max(this.synthBar, INTRO_BARS + 8);
+  }
+
+  /**
+   * The hook the starfield lead reprises (StarTake.reprise, the reprise lab; off in play): the latest the city played,
+   * or a fresh one from the same generator, one a run (from leadSeed).
+   */
+  private repriseHook(take: StarTake): Hook | null {
+    if (Math.round(take.reprise) < 1) return null;
+    if (Math.round(take.repriseFrom) === 0 && this.hooksHeard.length) return this.hooksHeard[this.hooksHeard.length - 1];
+    if (!this.freshHook || this.freshFor !== this.leadSeed) {
+      let x = this.leadSeed ^ 0x5bd1e995;
+      const rnd = () => {
+        x = (x + 0x6d2b79f5) >>> 0;
+        let t = Math.imul(x ^ (x >>> 15), x | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+      this.freshHook = makeHook(rnd);
+      this.freshFor = this.leadSeed;
+    }
+    return this.freshHook;
+  }
+  private freshHook: Hook | null = null;
+  private freshFor = -1;
 
   /**
    * The melody for one bar. Each eight-bar section has one hook: it plays in
@@ -1170,6 +1208,8 @@ export class Music {
         const roll = this.rnd();
         this.hook = roll < 0.12 ? null : roll < 0.42 ? makeHook(this.rnd) : varyHook(this.hook, this.rnd);
       }
+      // (remembered, for the starfield lead's reprise of it in the reprise lab: the last few, the latest last)
+      if (this.hook && this.hook !== this.hooksHeard[this.hooksHeard.length - 1]) this.hooksHeard = [...this.hooksHeard.slice(-3), this.hook];
     }
     const hook = this.hook;
     if (!hook) return;
