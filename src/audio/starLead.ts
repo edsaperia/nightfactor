@@ -66,14 +66,9 @@ export interface StarTake {
   high: number;
   /** which melody (STAR_MELODY_NAMES; 0 the current one) */
   melody: number;
-  /** the offbeat A's (offbeatSet): the chance a four of sets has an offbeat one, at the start or not (0 or 1), doubles (0) or quavers (1) */
-  offbeats: number;
-  offbeatStart: number;
-  offbeatStyle: number;
-  /** how much of the echo and reverb sends the repeated notes get (quick repeats muddy in a lot of it) */
-  offbeatWet: number;
-  /** the slow-melody groups' speed: 1 a note a bar, 2 a note each half bar (the rhythm doubled too) */
-  offbeatSpeed: number;
+  /** breakdowns (breakdownSet): the chance a four of sets has one, and how much of the echo and reverb its roll gets */
+  breakdowns: number;
+  rollWet: number;
 }
 
 /** Each slider's [least, most, step] and its name, for the lead lab. */
@@ -99,30 +94,27 @@ export const STAR_TAKE_RANGES: Record<keyof StarTake, [number, number, number, s
   low: [33, 84, 1, 'Lowest note'],
   high: [45, 96, 1, 'Highest note'],
   melody: [0, 5, 1, 'Melody'],
-  offbeats: [0, 1, 0.05, 'Chance of one in each four'],
-  offbeatStart: [0, 1, 1, 'At the start'],
-  offbeatStyle: [0, 2, 1, 'Rhythm'],
-  offbeatWet: [0, 1, 0.05, 'Their echo and reverb (share)'],
-  offbeatSpeed: [1, 2, 1, 'Speed'],
+  breakdowns: [0, 1, 0.05, 'Chance of one in each four'],
+  rollWet: [0, 1, 0.05, 'The roll\'s echo and reverb (share)'],
 };
 
 /** The takes (the lead lab changes them in place, to hear a change from the next bar). */
 export const STAR_TAKES: Record<Exclude<StarLeadSound, 'off'>, StarTake> = {
   bright: {
     voices: 7, spread: 22, octave: 0.35, square: 0, sync: 0, ceiling: 9000, q: 2.5, snap: 0.3, drive: 1.6, lean: 0, presence: 4,
-    cut: 220, tame: 11000, scoop: 0, level: 0.095, post: 1, echo: 0.5, verb: 0.45, low: 69, high: 88, melody: 0, offbeats: 0, offbeatStart: 0, offbeatStyle: 0, offbeatWet: 1, offbeatSpeed: 2,
+    cut: 220, tame: 11000, scoop: 0, level: 0.095, post: 1, echo: 0.5, verb: 0.45, low: 69, high: 88, melody: 0, breakdowns: 0, rollWet: 1,
   },
   // Ed's own, from the lead lab (2026-12-12), started from the first harsh take; then "The lead melody goes too high, and
   // the volume is a bit high": the melody an octave down and the level after the drive 0.4 → 0.32 (about 2 dB). Then "C:
   // rising" (melody 2), between A3 and E5; then generated (melody 5), sets of four rising phrases.
   harsh: {
     voices: 4, spread: 40, octave: 0.1, square: 0, sync: 0, ceiling: 16000, q: 1.5, snap: 0.84, drive: 13, lean: 0.1,
-    presence: 6, cut: 400, tame: 13500, scoop: 0, level: 0.14, post: 0.32, echo: 1.2, verb: 0.2, low: 57, high: 76, melody: 5, offbeats: 0.6, offbeatStart: 1, offbeatStyle: 0, offbeatWet: 0.25, offbeatSpeed: 2,
+    presence: 6, cut: 400, tame: 13500, scoop: 0, level: 0.14, post: 0.32, echo: 1.2, verb: 0.2, low: 57, high: 76, melody: 5, breakdowns: 0.6, rollWet: 0.25,
   },
   // (Ed, 2026-12-12: "Raw is not raw enough"; then, of this: "raw is bad in the wrong direction")
   raw: {
     voices: 13, spread: 55, octave: 0.35, square: 0.65, sync: 0.8, ceiling: 18000, q: 10, snap: 0.3, drive: 18, lean: 0.4,
-    presence: 10, cut: 320, tame: 15000, scoop: 70, level: 0.05, post: 0.62, echo: 0.5, verb: 0.45, low: 69, high: 88, melody: 0, offbeats: 0, offbeatStart: 0, offbeatStyle: 0, offbeatWet: 1, offbeatSpeed: 2,
+    presence: 10, cut: 320, tame: 15000, scoop: 70, level: 0.05, post: 0.62, echo: 0.5, verb: 0.45, low: 69, high: 88, melody: 0, breakdowns: 0, rollWet: 1,
   },
 };
 type Take = StarTake;
@@ -312,79 +304,31 @@ export function generatedPhrase(seed: number, set: number, section: number, slot
 }
 
 /**
- * The offbeat A's (Ed, 2026-12-12: "Repeated tonic notes: 1/ they should be doubles (quavers maybe?) 2/ whole groups now
- * and then 3/ at the start"): the lead's envelope, sixteenth by sixteenth: 1 a sixteenth's stab, 2 an eighth's, 0 shut.
- * Doubles: two sixteenths on each offbeat; quavers: an eighth on each. Then (Ed: "instead of offbeats maybe should be like
- * the start of the melody? c.qq.qq c.qq.qq"): a crotchet, a quaver's rest, two quavers, a quaver's rest, two quavers, every
- * bar (4 a crotchet's stab), the default; the others kept to try in the lab. By StarTake.offbeatStyle: 0, 1, 2.
+ * The breakdown (Ed, 2026-12-13, after the offbeat and slow-melody groups didn't work: "Maybe we should have a breakdown;
+ * a rest, which comes back with the classic speeding up cc qqqq sqsqsqsqsqsqsqsq dsqdsqdsq... pattern? Something like
+ * that?"): a group (16 bars) in which the lead rests for fourteen bars, then rolls back in over the last two on the key's
+ * A, two crotchets, four quavers, eight semiquavers and sixteen demisemiquavers, the filter opening as it speeds up; the
+ * melody returns on the next downbeat with the crash. ROLL: each of the two bars' stabs, [sixteenth, length in sixteenths].
  */
-export const OFFBEATS = {
-  cqq: [4, 0, 0, 0, 0, 0, 2, 0, 2, 0, 0, 0, 2, 0, 2, 0],
-  doubles: [0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1],
-  quavers: [0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2, 0],
-};
-const OFFBEAT_STYLES = [OFFBEATS.cqq, OFFBEATS.doubles, OFFBEATS.quavers];
+export const ROLL: [number, number][][] = [
+  [[0, 4], [4, 4], [8, 2], [10, 2], [12, 2], [14, 2]],
+  [...Array.from({ length: 8 }, (_, i) => [i, 1] as [number, number]), ...Array.from({ length: 16 }, (_, i) => [8 + i / 2, 0.5] as [number, number])],
+];
 
 /**
- * A bar's rhythm at twice the speed, twice over: each stab half as long (a sixteenth's stays a sixteenth, so doubles
- * become a stab each eighth's offbeat sixteenth). c.qq.qq becomes a quaver, a sixteenth's rest, two sixteenths, a
- * sixteenth's rest, two sixteenths, each half bar.
+ * Whether set `set` (16 bars) is a breakdown: now and then one set of each four (take.breakdowns: the chance a four has
+ * one), never the first of the four, so never two running, and never the set the lead came in on (`landSet`) or the
+ * next. From the seed, so a bar drawn again agrees.
  */
-export function doubleSpeed(pattern: number[]): number[] {
-  const half = Array.from({ length: 8 }, (_, i) => {
-    const v = pattern[i * 2];
-    return v ? Math.max(1, v / 2) : pattern[i * 2 + 1] ? 1 : 0;
-  });
-  return [...half, ...half];
-}
-
-/** The slow melody of a repeated-note group, a note a bar (Ed: "it also feels like it should have a slow melody ( a a a a / a a b b / a a a a / a a b c form)"): [phrase][bar]. */
-export const SLOW_FORM = ['aaaa', 'aabb', 'aaaa', 'aabc'];
-
-/**
- * A repeated-note group's three notes, scale steps from A4 as written: a the key's A (7, A5 written: A4 between A3 and
- * E5); b a note that sounds over both the group's second chord (F or G) and its last (Em), next to a (G over F; G or B
- * over G); c a note of its last chord next to b, not b. From the seed and the set, so a bar drawn again agrees.
- */
-export function slowNotes(seed: number, set: number, section: number, mode: Mode): { a: number; b: number; c: number } {
-  let x = (Math.imul(seed | 0, 0x2c1b3c6d) ^ Math.imul(set + 3, 0x297a2d39)) >>> 0;
-  x = Math.imul(x ^ (x >>> 15), x | 1);
-  x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
-  const u = ((x ^ (x >>> 14)) >>> 0) / 4294967296;
-  const pcs = MODE_PITCHES[mode];
-  const chords = MODE_SECTIONS[mode][section].chords;
-  const tones = (c: Chord, from: number, avoid: number) => {
-    const out: number[] = [];
-    for (let d = 2; d <= 11; d++) if (d !== avoid && c.tones.some((t) => (c.root + t) % 12 === pcs[d % 7])) out.push(d);
-    return out.sort((p, q) => Math.abs(p - from) - Math.abs(q - from) || p - q);
-  };
-  const a = 7;
-  // (b sounds over both the second chord and the last (in a a b c): a note of the last chord not a semitone from any
-  // note of the second, so G over F and Em, G or B over G and Em)
-  const second = chords[2].tones.map((t) => (chords[2].root + t) % 12);
-  const near = (pc: number, list: number[]) => list.some((q) => { const d = Math.abs(pc - q) % 12; return d === 1 || d === 11; });
-  const bs = tones(chords[6], a, a).filter((d) => !near(pcs[d % 7], second) || second.includes(pcs[d % 7]));
-  const b = bs[u < 0.5 ? 0 : Math.min(1, bs.length - 1)] ?? 9;
-  const cs = tones(chords[6], b, b);
-  const c = cs[(u * 4) % 1 < 0.5 ? 0 : Math.min(1, cs.length - 1)] ?? 4;
-  return { a, b, c };
-}
-
-/**
- * Whether set `set` (16 bars) plays the offbeat A's rather than melody: from the landing (set `landSet`, bar `landBar`
- * of it) to the end of that set, and the next as well if fewer than four bars of it were left (take.offbeatStart); and, now and
- * then, one set of each four (take.offbeats: the chance that a four has one), never the first of the four, so never two
- * running. From the seed, so a bar drawn again agrees.
- */
-export function offbeatSet(seed: number, set: number, landSet: number, landBar: number, take: Pick<StarTake, 'offbeats' | 'offbeatStart'>): boolean {
-  if (take.offbeatStart >= 0.5 && (set === landSet || (set === landSet + 1 && landBar > 12))) return true;
+export function breakdownSet(seed: number, set: number, landSet: number, take: Pick<StarTake, 'breakdowns'>): boolean {
+  if (set <= landSet + 1) return false;
   const block = Math.floor(set / 4);
   let x = (Math.imul(seed | 0, 0x27d4eb2d) ^ Math.imul(block + 7, 0x165667b1)) >>> 0;
   x = Math.imul(x ^ (x >>> 15), x | 1);
   x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
   const u = ((x ^ (x >>> 14)) >>> 0) / 4294967296;
-  if (u >= take.offbeats) return false;
-  const which = 1 + Math.floor(((u / Math.max(1e-6, take.offbeats)) * 3) % 3);
+  if (u >= take.breakdowns) return false;
+  const which = 1 + Math.floor(((u / Math.max(1e-6, take.breakdowns)) * 3) % 3);
   return set % 4 === which;
 }
 
@@ -418,7 +362,7 @@ export function starPlace(bar: number, sixteenBarSections: boolean): StarPlace {
 
 /** The notes that start in one bar: [sixteenth in the bar, length in sixteenths, MIDI note]. */
 export function starNotes(
-  place: StarPlace, chord: Chord, mode: Mode, melody = 0, gen: { seed: number; set: number; offbeat?: boolean } = { seed: 0, set: 0 },
+  place: StarPlace, chord: Chord, mode: Mode, melody = 0, gen: { seed: number; set: number } = { seed: 0, set: 0 },
 ): [number, number, number][] {
   const scale = modeScale(mode, 45, 100);
   const a4 = scale.indexOf(69);
@@ -494,40 +438,34 @@ export class StarLead {
    */
   bar(
     p: BarPlan, place: StarPlace, chord: Chord, mode: Mode, sound: StarLeadSound, sinceIn: number, leaving: boolean,
-    gen: { seed: number; set: number; offbeat?: boolean } = { seed: 0, set: 0 },
+    gen: { seed: number; set: number; breakdown?: boolean; returning?: boolean } = { seed: 0, set: 0 },
   ): void {
     if (sound === 'off') return;
     const lead = this.k.mix().lead;
     if (lead <= 0) return;
     const take = TAKES[sound];
-    // (a repeated-note group: its slow melody's note for this bar, a b or c as SLOW_FORM has it, placed as the melody
-    // would be, held through the bar in the repeated rhythm)
-    const offbeat = !!gen.offbeat && Math.round(take.melody) === GENERATED;
-    let notes: [number, number, number][];
-    if (offbeat) {
-      // (at twice the speed, Ed 2026-12-13: "the slow melody groups should be twice the speed": a note each half bar, the
-      // form over 8 bars and twice a group, each half bar the rhythm at double speed)
-      const slow = slowNotes(gen.seed, gen.set, place.section, mode);
-      const scale = modeScale(mode, 45, 100);
-      const form = SLOW_FORM.join('');
-      const at = place.slot * 4 + place.barInChord;
-      const halves = Math.round(take.offbeatSpeed) >= 2 ? [[0, 8, (at * 2) % 16], [8, 8, (at * 2 + 1) % 16]] : [[0, 16, at]];
-      notes = halves.flatMap(([s, l, i]) => {
-        const letter = form[i] ?? 'a';
-        const deg = letter === 'b' ? slow.b : letter === 'c' ? slow.c : slow.a;
-        return fitNotes([[s, l, scale[scale.indexOf(69) + deg]]], take, mode);
-      });
-    } else notes = fitNotes(starNotes(place, chord, mode, Math.round(take.melody), gen), take, mode);
-    if (!notes.length) return;
+    // (back from a breakdown: the crash on the downbeat the melody returns on)
+    if (gen.returning) this.impact(p.beats[0]);
     const open = Math.min(1, Math.max(0, sinceIn) / 4);
     const ceiling = take.ceiling * (0.45 + 0.55 * open);
-    const out = this.shaped(take, p.beats[0], leaving ? p.end : null, p.beats[0], offbeat ? take.offbeatWet : 1);
+    if (gen.breakdown) {
+      // A breakdown: silent, but for its last two bars, the roll on the key's A as the melody would place it.
+      const bar = place.slot * 4 + place.barInChord;
+      if (bar < 14) return;
+      const scale = modeScale(mode, 45, 100);
+      const [[, , midi]] = fitNotes([[0, 16, scale[scale.indexOf(69) + 7]]], take, mode);
+      const out = this.shaped(take, p.beats[0], leaving ? p.end : null, p.beats[0], take.rollWet);
+      this.note(p, take, midi, p.beats[0], p.end, take.ceiling, lead, out, GATE, ROLL[bar - 14], bar - 14);
+      return;
+    }
+    const notes = fitNotes(starNotes(place, chord, mode, Math.round(take.melody), gen), take, mode);
+    if (!notes.length) return;
+    const out = this.shaped(take, p.beats[0], leaving ? p.end : null, p.beats[0]);
     for (const [s, len, midi] of notes) {
       const t = stepTime(p, s);
       // (a note may ring past the bar, but not past what a bar drawn ahead keeps: about a bar and a half)
-      const end = offbeat ? stepTime(p, s + len) : Math.min(stepTime(p, s + len), p.end + (p.end - p.beats[0]) * 0.6);
-      const style = OFFBEAT_STYLES[Math.max(0, Math.min(2, Math.round(take.offbeatStyle)))];
-      this.note(p, take, midi, t, end, ceiling, lead, out, offbeat ? (Math.round(take.offbeatSpeed) >= 2 ? doubleSpeed(style) : style) : GATE);
+      const end = Math.min(stepTime(p, s + len), p.end + (p.end - p.beats[0]) * 0.6);
+      this.note(p, take, midi, t, end, ceiling, lead, out);
     }
   }
 
@@ -616,7 +554,10 @@ export class StarLead {
   /**
    * One note: the stack through a resonant low-pass, gated in sixteenths (GATE), the filter snapping open on each pulse.
    */
-  private note(p: BarPlan, take: Take, midi: number, t: number, end: number, ceiling: number, lead: number, out: AudioNode, pattern: number[] = GATE): void {
+  private note(
+    p: BarPlan, take: Take, midi: number, t: number, end: number, ceiling: number, lead: number, out: AudioNode,
+    pattern: number[] = GATE, stabs?: [number, number][], rollBar = 0,
+  ): void {
     const ctx = this.k.ctx;
     const f = hz(midi);
     const dur = Math.max(0.08, end - t);
@@ -632,18 +573,26 @@ export class StarLead {
     // The gate: on each open sixteenth the level jumps up and the filter snaps open from a third of its ceiling.
     fc.setValueAtTime(ceiling * take.snap, t);
     g.setValueAtTime(0.0001, t);
-    for (let s = this.stepOf(p, t); ; s++) {
+    // (the stabs: the gate's open sixteenths, or a breakdown's roll, given)
+    const list: [number, number][] = stabs ?? [];
+    if (!stabs) {
+      for (let s = this.stepOf(p, t); stepTime(p, s) < end - 0.01; s++) {
+        const open = pattern[((s % 16) + 16) % 16];
+        if (open) list.push([s, open]);
+      }
+    }
+    for (const [s, len] of list) {
       const a = stepTime(p, s);
       if (a >= end - 0.01) break;
-      const open = pattern[((s % 16) + 16) % 16];
-      if (!open) continue;
-      const span = Math.min(end, stepTime(p, s + open)) - a;
+      const span = Math.min(end, stepTime(p, s + len)) - a;
+      // (a roll opens the filter as it speeds up: an eighth of the ceiling at its first stab, all of it at its last)
+      const top = stabs ? ceiling * (0.12 + 0.88 * Math.min(1, (rollBar * 16 + s) / 31.5)) : ceiling;
       g.setValueAtTime(0.0001, a);
-      g.linearRampToValueAtTime(level, a + 0.004);
+      g.linearRampToValueAtTime(level, a + Math.min(0.004, span * 0.2));
       g.setValueAtTime(level, a + span * 0.72);
       g.linearRampToValueAtTime(0.0001, a + span * 0.92);
-      fc.setValueAtTime(ceiling, a);
-      if (take.snap < 1) fc.exponentialRampToValueAtTime(Math.max(200, ceiling * take.snap), a + span * 0.9);
+      fc.setValueAtTime(top, a);
+      if (take.snap < 1) fc.exponentialRampToValueAtTime(Math.max(200, top * take.snap), a + span * 0.9);
     }
 
     const left = ctx.createStereoPanner ? ctx.createStereoPanner() : null;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MODE_SECTIONS, type Mode } from '../src/audio/harmony';
-import { doubleSpeed, fitNotes, GEN_RHYTHM, generatedPhrase, offbeatSet, OFFBEATS, SLOW_FORM, slowNotes, STAR_MELODY_NAMES, starNotes, starPhrase, starPlace } from '../src/audio/starLead';
+import { breakdownSet, fitNotes, GEN_RHYTHM, generatedPhrase, ROLL, STAR_MELODY_NAMES, starNotes, starPhrase, starPlace } from '../src/audio/starLead';
 
 describe('the starfield lead (src/audio/starLead.ts)', () => {
   it('follows hyperspace\'s chords: four bars a chord, each 32-bar section twice through its four', () => {
@@ -152,54 +152,41 @@ describe('the starfield lead (src/audio/starLead.ts)', () => {
     expect(generatedPhrase(1, 0, 0, 0, 0, 'minor')).not.toEqual(generatedPhrase(2, 0, 0, 0, 0, 'minor'));
   });
 
-  it('plays offbeat A\'s at the start and now and then, never two groups running (Ed, 2026-12-12)', () => {
-    const take = { offbeats: 0.6, offbeatStart: 1 };
+  it('breaks down now and then: never two running, never as the lead comes in (Ed, 2026-12-13)', () => {
+    const take = { breakdowns: 0.6 };
     let sets = 0;
-    let off = 0;
+    let breaks = 0;
     for (let seed = 1; seed <= 400; seed++) {
-      // (from the landing to the end of its set, and the next too when fewer than four bars of it were left)
-      expect(offbeatSet(seed, 5, 5, 3, take)).toBe(true);
-      expect(offbeatSet(seed, 6, 5, 13, take)).toBe(true);
-      expect(offbeatSet(seed, 6, 5, 8, { ...take, offbeats: 0 })).toBe(false);
-      expect(offbeatSet(seed, 6, 5, 3, { ...take, offbeats: 0 })).toBe(false);
+      expect(breakdownSet(seed, 5, 5, take)).toBe(false);
+      expect(breakdownSet(seed, 6, 5, take)).toBe(false);
       let last = false;
       for (let set = 8; set < 40; set++) {
-        const now = offbeatSet(seed, set, 0, 0, take);
+        const now = breakdownSet(seed, set, 0, take);
         expect(now && last).toBe(false);
         if (now) expect(set % 4).not.toBe(0);
         last = now;
         sets++;
-        if (now) off++;
+        if (now) breaks++;
       }
     }
     // (about 0.6 of each four has one: 15% of groups)
-    expect(off / sets).toBeGreaterThan(0.1);
-    expect(off / sets).toBeLessThan(0.2);
-    expect(offbeatSet(3, 12, 0, 0, { offbeats: 0, offbeatStart: 0 })).toBe(false);
+    expect(breaks / sets).toBeGreaterThan(0.1);
+    expect(breaks / sets).toBeLessThan(0.2);
+    expect(breakdownSet(3, 13, 0, { breakdowns: 0 })).toBe(false);
   });
 
-  it('gives a repeated-note group a slow melody, a a a a / a a b b / a a a a / a a b c, on c.qq.qq (Ed, 2026-12-13)', () => {
-    expect(SLOW_FORM).toEqual(['aaaa', 'aabb', 'aaaa', 'aabc']);
-    // (a crotchet, a quaver rest, two quavers, a quaver rest, two quavers: the stabs' lengths fill the bar)
-    expect(OFFBEATS.cqq.reduce((t, v) => t + v, 0)).toBe(12);
-    // (at twice the speed, each half bar: a quaver, a sixteenth's rest, two sixteenths, a sixteenth's rest, two sixteenths)
-    expect(doubleSpeed(OFFBEATS.cqq)).toEqual([2, 0, 0, 1, 1, 0, 1, 1, 2, 0, 0, 1, 1, 0, 1, 1]);
-    const pcs = [9, 11, 0, 2, 4, 5, 7];
-    for (let seed = 1; seed <= 200; seed++) {
-      for (const sec of [0, 1]) {
-        const { a, b, c } = slowNotes(seed, seed % 7, sec, 'minor');
-        const second = MODE_SECTIONS.minor[sec].chords[2];
-        const last = MODE_SECTIONS.minor[sec].chords[6];
-        expect(pcs[a % 7]).toBe(9);
-        expect(b).not.toBe(a);
-        expect(c).not.toBe(b);
-        // (b over both the second chord and the last: a note of the last, never a semitone from a note of the second)
-        expect(last.tones.map((t) => (last.root + t) % 12)).toContain(pcs[b % 7]);
-        const sec2 = second.tones.map((t) => (second.root + t) % 12);
-        if (!sec2.includes(pcs[b % 7])) for (const q of sec2) expect([1, 11]).not.toContain(Math.abs(pcs[b % 7] - q) % 12);
-        expect(last.tones.map((t) => (last.root + t) % 12)).toContain(pcs[c % 7]);
-        expect(Math.abs(b - a)).toBeLessThanOrEqual(3);
+  it('rolls back in speeding up: cc qqqq, then eight semiquavers and sixteen demisemiquavers (Ed, 2026-12-13)', () => {
+    const lengths = ROLL.map((bar) => bar.map(([, l]) => l));
+    expect(lengths[0]).toEqual([4, 4, 2, 2, 2, 2]);
+    expect(lengths[1]).toEqual([...Array(8).fill(1), ...Array(16).fill(0.5)]);
+    // (each bar filled exactly, stab after stab with no gaps)
+    for (const bar of ROLL) {
+      let at = 0;
+      for (const [s, l] of bar) {
+        expect(s).toBeCloseTo(at, 9);
+        at += l;
       }
+      expect(at).toBe(16);
     }
   });
 });
