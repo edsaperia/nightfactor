@@ -193,7 +193,7 @@ export function changedSettings(prefix: string, base: Record<string, unknown>, n
  */
 export function replayBlockers(defaults: Record<string, unknown>, now: Record<string, unknown>): string[] {
   // (the obstacle-mix options are in the code too, from replay rules 6: src/obstacleMix.ts; bigVariety only as on or off)
-  const out = changedSettings('', defaults, now, ['startScore', 'laneCount', 'hyperspacePuzzle', ...MIX_KEYS]);
+  const out = changedSettings('', defaults, now, ['startScore', 'laneCount', 'hyperspacePuzzle', 'hyperspaceArches', ...MIX_KEYS]);
   if (now.bigVariety !== 0 && now.bigVariety !== 1) out.push(`.bigVariety ${String(now.bigVariety)}`);
   return out;
 }
@@ -208,6 +208,9 @@ export const MIX_KEYS = ['overLevelChance', 'spreadChance', 'overLevelReach', 's
  */
 export function buildDefaults(defaults: { tuning: Record<string, unknown>; look: Record<string, unknown> }): void {
   defaults.tuning.hyperspacePuzzle = true;
+  // (and hyperspace its splits and arches, from rules 23: Ed, 2026-12-13; they go with the puzzle field and the rules a
+  // code was made on, so they are in the code, and `?arches=0` spoils the replay itself, main.ts)
+  defaults.tuning.hyperspaceArches = true;
   defaults.look.ribbonWidth = 1;
 }
 

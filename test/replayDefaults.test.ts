@@ -7,7 +7,7 @@ import { look } from '../src/render/view';
 function page(puzzle: boolean) {
   const defaults = { tuning: snapshotSettings(tuning), look: snapshotSettings(look) };
   buildDefaults(defaults);
-  const t = { ...snapshotSettings(tuning), hyperspacePuzzle: puzzle };
+  const t = { ...snapshotSettings(tuning), hyperspacePuzzle: puzzle, hyperspaceArches: puzzle };
   const l = { ...snapshotSettings(look), ribbonWidth: puzzle ? 1 : look.ribbonWidth };
   return { defaults, t, l };
 }
@@ -23,7 +23,7 @@ describe('replays with the puzzle field on for everyone (#287)', () => {
   it('a run with ?puzzle=0 still has its replay (the switch is in the code) and shows the switch as changed', () => {
     const { defaults, t } = page(false);
     expect(replayBlockers(defaults.tuning, t)).toEqual([]);
-    expect(changedSettings('tuning', defaults.tuning, t)).toEqual(['tuning.hyperspacePuzzle false']);
+    expect(changedSettings('tuning', defaults.tuning, t)).toEqual(['tuning.hyperspaceArches false', 'tuning.hyperspacePuzzle false']);
   });
 
   it('any other rule changed still stops the replay', () => {

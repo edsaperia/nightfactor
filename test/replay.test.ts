@@ -3,7 +3,7 @@ import { makeRng, rand } from '../src/sim/rng';
 import { createState, step, trafficSeed, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
 import { TRILLION_RULES, tuning as base } from '../src/sim/tuning';
 import { holdRoad } from '../src/tutorial';
-import { decodeReplay, encodeReplay, olderRules, Recorder, replayFlags, Replayer, RULES, startPlay, stateCheck, type Replay } from '../src/replay';
+import { ARCHES_RULES, archesOn, decodeReplay, encodeReplay, olderRules, Recorder, replayFlags, Replayer, RULES, startPlay, stateCheck, type Replay } from '../src/replay';
 
 const INTENTS: Intent[] = [
   { type: 'lane', dir: -1 }, { type: 'lane', dir: 1 },
@@ -203,7 +203,7 @@ describe('codes made on an older build (hyperspace at a billion, before 2026-12-
   });
 
   it('writes this build\'s rules into every new code, and an older build refuses one rather than playing it wrongly', () => {
-    expect(RULES).toBe(22);
+    expect(RULES).toBe(23);
     const run = playRun(4243, 300, 60 * 20);
     const code = encodeReplay(run.rec.replay(run.s), '');
     // the first character's top three bits are the version's: an escape (7, so W to Z) where 1 to 4 were
@@ -237,27 +237,27 @@ describe('codes made before moving traffic (rules 4 and older, before 2026-12-10
   };
 
   it('play back exactly with no moving traffic (tuning.carTraffic)', () => {
-    expect(olderRules(4)).toEqual({ carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 });
+    expect(olderRules(4)).toEqual({ carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 , hyperspaceArches: false, hyperspaceSpeed: false });
     for (const rules of [1, 2, 3]) expect(olderRules(rules).carTraffic).toBe(0);
-    expect(olderRules(5)).toEqual({ diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 });
+    expect(olderRules(5)).toEqual({ diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 , hyperspaceArches: false, hyperspaceSpeed: false });
     // (rules 8 and older: no fighting pairs placed; 9 and older: no giant mechs, a lifting foot never relied on; 10: this build's)
-    expect(olderRules(8)).toEqual({ duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 });
-    expect(olderRules(9)).toEqual({ mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 });
-    expect(olderRules(10)).toEqual({ mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 });
-    expect(olderRules(11)).toEqual({ mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 });
-    expect(olderRules(12)).toEqual({ mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 });
-    expect(olderRules(13)).toEqual({ mechStandFoot: 0.2, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 });
-    expect(olderRules(14)).toEqual({ mechStandFoot: 0.2, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 });
-    expect(olderRules(15)).toEqual({ mechStandFoot: 0.2, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 });
-    expect(olderRules(16)).toEqual({ mechStandFoot: 0.2, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 });
-    expect(olderRules(17)).toEqual({ mechStandFoot: 0.2, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 });
-    expect(olderRules(18)).toEqual({ mechStandFoot: 0.2, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 });
-    expect(olderRules(19)).toEqual({ passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 });
-    expect(olderRules(20)).toEqual({ forkLarger: false, mechLanes: false, mechArches: 0 });
-    expect(olderRules(21)).toEqual({ mechLanes: false, mechArches: 0 });
-    expect(olderRules(22)).toEqual({});
-    expect(olderRules(6)).toEqual({ diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 });
-    expect(olderRules(7)).toEqual({ duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 });
+    expect(olderRules(8)).toEqual({ duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 , hyperspaceArches: false, hyperspaceSpeed: false });
+    expect(olderRules(9)).toEqual({ mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 , hyperspaceArches: false, hyperspaceSpeed: false });
+    expect(olderRules(10)).toEqual({ mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 , hyperspaceArches: false, hyperspaceSpeed: false });
+    expect(olderRules(11)).toEqual({ mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 , hyperspaceArches: false, hyperspaceSpeed: false });
+    expect(olderRules(12)).toEqual({ mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 , hyperspaceArches: false, hyperspaceSpeed: false });
+    expect(olderRules(13)).toEqual({ mechStandFoot: 0.2, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 , hyperspaceArches: false, hyperspaceSpeed: false });
+    expect(olderRules(14)).toEqual({ mechStandFoot: 0.2, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 , hyperspaceArches: false, hyperspaceSpeed: false });
+    expect(olderRules(15)).toEqual({ mechStandFoot: 0.2, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 , hyperspaceArches: false, hyperspaceSpeed: false });
+    expect(olderRules(16)).toEqual({ mechStandFoot: 0.2, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 , hyperspaceArches: false, hyperspaceSpeed: false });
+    expect(olderRules(17)).toEqual({ mechStandFoot: 0.2, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 , hyperspaceArches: false, hyperspaceSpeed: false });
+    expect(olderRules(18)).toEqual({ mechStandFoot: 0.2, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 , hyperspaceArches: false, hyperspaceSpeed: false });
+    expect(olderRules(19)).toEqual({ passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 , hyperspaceArches: false, hyperspaceSpeed: false });
+    expect(olderRules(20)).toEqual({ forkLarger: false, mechLanes: false, mechArches: 0 , hyperspaceArches: false, hyperspaceSpeed: false });
+    expect(olderRules(21)).toEqual({ mechLanes: false, mechArches: 0 , hyperspaceArches: false, hyperspaceSpeed: false });
+    expect(olderRules(22)).toEqual({ hyperspaceArches: false, hyperspaceSpeed: false });
+    expect(olderRules(6)).toEqual({ diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 , hyperspaceArches: false, hyperspaceSpeed: false });
+    expect(olderRules(7)).toEqual({ duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 , hyperspaceArches: false, hyperspaceSpeed: false });
     for (const [code, rules] of [[RULES_FOUR, 4], [RULES_TWO, 2]] as const) {
       const replay = decodeReplay(code);
       expect(replay.rules).toBe(rules);
@@ -277,9 +277,9 @@ describe('codes made before moving traffic (rules 4 and older, before 2026-12-10
 describe('codes made on the trillion\'s rules (2 and 3, #298, a few hours of 2026-12-10)', () => {
   it('play back with those rules: its thresholds, its ladders, and city ramps left standing before the strip', () => {
     // (question 568 moved hyperspace to ten billion and took those ramps away: rules 4)
-    expect(olderRules(3)).toEqual({ ...TRILLION_RULES, carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 });
+    expect(olderRules(3)).toEqual({ ...TRILLION_RULES, carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 , hyperspaceArches: false, hyperspaceSpeed: false });
     expect(olderRules(3).twoLaneByNumber).not.toBe(TRILLION_RULES.twoLaneByNumber);
-    expect(olderRules(4)).toEqual({ carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 });
+    expect(olderRules(4)).toEqual({ carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 , hyperspaceArches: false, hyperspaceSpeed: false });
     const t = { ...base, ...olderRules(3) };
     const run = playRun(4243, 300, 60 * 20, t);
     const code = encodeReplay({ ...run.rec.replay(run.s), rules: 3 }, '');
@@ -305,7 +305,7 @@ describe('codes made on rules 2 (before mechs stomped and lifted their feet, 202
     }
     const replay = decodeReplay(code);
     expect(replay.rules).toBe(2);
-    expect(olderRules(2)).toEqual({ ...TRILLION_RULES, mechStomp: 0, mechLift: 0, carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 });
+    expect(olderRules(2)).toEqual({ ...TRILLION_RULES, mechStomp: 0, mechLift: 0, carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 , hyperspaceArches: false, hyperspaceSpeed: false });
     const play = (rules: object) => {
       const r = new Replayer(replay, { ...base, ...rules, startScore: replay.startScore, laneCount: replay.laneCount });
       r.advance(replay.steps);
@@ -352,5 +352,40 @@ describe('codes made on rules 6 (the obstacle mix as options, before long vehicl
       if (stateCheck(play({ diagonalPairs: base.diagonalPairs, wideVehicles: base.wideVehicles })) !== replay.check) differs++;
     }
     expect(differs).toBeGreaterThan(0);
+  });
+});
+
+describe('hyperspace as splits and arches, for everyone from rules 23 (Ed, 2026-12-13)', () => {
+  it('a seeded arches run records, and its code replays it identically, step for step', () => {
+    // (from 2^35, above hyperspace's threshold: into the strip, through its splits and arches)
+    const t = { ...base, hyperspacePuzzle: true, hyperspaceArches: true, hyperspaceSpeed: true, startScore: 2 ** 35, noHits: true };
+    // (nothing harms the bot's bikes, so its number stays above the threshold and the run stays in the strip)
+    replayFlags.puzzle = true;
+    try {
+      const run = playRun(77, 0, 60 * 75, t);
+      expect(run.events.filter((e) => e.type === 'fork').length).toBeGreaterThan(1);
+      const code = encodeReplay(run.rec.replay(run.s));
+      const replay = decodeReplay(code);
+      // (this build's rules are not written into a code: it is read as made on them)
+      expect(replay.rules ?? RULES).toBe(RULES);
+      expect(archesOn(replay.rules ?? RULES, !!replay.puzzle)).toBe(true);
+      const r = new Replayer(replay, { ...base, hyperspacePuzzle: !!replay.puzzle, hyperspaceArches: archesOn(replay.rules ?? RULES, !!replay.puzzle), hyperspaceSpeed: archesOn(replay.rules ?? RULES, !!replay.puzzle), noHits: true, startScore: replay.startScore, laneCount: replay.laneCount });
+      for (let i = 49; i < replay.steps; i += 50) {
+        r.advance(i + 1);
+        expect(digest(r.state)).toEqual(run.digests[i]);
+      }
+      expect(JSON.parse(JSON.stringify(r.state))).toEqual(JSON.parse(JSON.stringify(run.s)));
+      expect(stateCheck(r.state)).toBe(replay.check);
+    } finally {
+      replayFlags.puzzle = false;
+    }
+  });
+  it('a code made before rules 23 has no arches and not its own speed; ?puzzle=0 has none either', () => {
+    expect(RULES).toBeGreaterThanOrEqual(ARCHES_RULES);
+    expect(archesOn(22, true)).toBe(false);
+    expect(archesOn(23, false)).toBe(false);
+    expect(olderRules(22)).toMatchObject({ hyperspaceArches: false, hyperspaceSpeed: false });
+    expect(olderRules(RULES).hyperspaceArches).toBeUndefined();
+    expect(olderRules(RULES).hyperspaceSpeed).toBeUndefined();
   });
 });

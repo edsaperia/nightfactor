@@ -1183,6 +1183,11 @@ export function step(
     for (const o of s.obstacles) {
       if (!o.ghost && o.kind !== 'pole' && s.hyperspace.some((x) => o.d >= x.from - t.archEntryClear && o.d < x.to)) o.ghost = true;
     }
+    // (and the city's jump ramps and smash walls there, placed before the strip was: a ramp still ahead is taken away,
+    // one being jumped is left to land its bikes; a wall is done with, its parts ghosts as above)
+    const strip = (d: number) => s.hyperspace.some((x) => d >= x.from - t.archEntryClear && d < x.to);
+    if (s.ramps.some((r) => !r.arch && !r.passed && r.d > s.dist && strip(r.d))) s.ramps = s.ramps.filter((r) => r.arch || r.passed || r.d <= s.dist || !strip(r.d));
+    for (const w of s.walls) if (!w.done && w.d > s.dist && strip(w.d)) w.done = true;
   }
   if (live()) collide(s, t, events);
   passWalls(s);
