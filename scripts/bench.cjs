@@ -421,7 +421,7 @@ function ablate() {
     'bikes (formation roots)': view.slots.map((s) => s.root),
     'ground glows under bikes': view.slots.map((s) => s.under),
     'trails': view.spareTrails.concat(view.slots.flatMap((s) => s.pack.map((r) => r.trail))).map((t) => t.mesh),
-    'light patch ahead of the bikes': [view.beamPool],
+    'headlight cones': [view.headlights.cones],
   };
   const time = () => {
     // The fastest of five redraws: other work on the machine only ever makes a draw slower.
@@ -450,7 +450,6 @@ function ablate() {
     objs.forEach((o, i) => (o.visible = was[i]));
     out[name] = { scene: t.scene, reflection: t.reflection, savesScene: base.scene - t.scene, savesReflection: base.reflection - t.reflection };
   }
-  // Lights off (intensity kept, but every light hidden), to see what lighting costs in the shaders.
   return out;
 }
 

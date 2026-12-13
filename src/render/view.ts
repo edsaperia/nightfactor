@@ -92,6 +92,12 @@ export const look = {
   wet: 0.6,
   /** edge streaking at speed, colour fringing, corner darkening, film grain */
   rush: 1,
+  /**
+   * Fewer lens reads where the speed streak is short (Ed, 2026-12-13: "Merge and activate #415, #417 and #419 (not opt
+   * in)"; docs/PHONE-PERFORMANCE.md). Chosen when the lens pass is made, before shader warm-up. `?streak=full` for the
+   * five reads everywhere, as before.
+   */
+  adaptiveStreak: true,
   fringe: 1,
   /**
    * Your riders' chromatic aberration as they reform in hyperspace (Ed, 2026-12-12; `?ca=0` off): how strong (1 the
@@ -129,8 +135,11 @@ export const look = {
    */
   quality: 3,
   autoQuality: true,
-  /** Wet-road target as a fraction of each scene dimension. */
-  mirrorScale: 0.5,
+  /**
+   * Wet-road target as a fraction of each scene dimension: a third (Ed, 2026-12-13, activating #415 for everyone).
+   * `?mirror=half` for half, as before.
+   */
+  mirrorScale: 1 / 3,
   /** how strongly the road curves and rolls in the distance; 0 = dead straight */
   bend: 1,
   /**
@@ -138,6 +147,11 @@ export const look = {
    * dead lamp. 0 = perfectly regular, as the road used to be.
    */
   uneven: 1,
+  /**
+   * Asphalt relief from the colour sample's screen-space derivatives instead of three more reads (Ed, 2026-12-13,
+   * activating #419 for everyone). Chosen when the world is built, before warm-up. `?asphalt=texture` for the old reads.
+   */
+  asphaltGradient: true,
   /**
    * How much obstacles stand out: edge hyperspace, chevrons and a rim in the palette's hazard colour,
    * brighter bodies, and drawn taller and a little wider (the rules' sizes do not change).
@@ -1367,7 +1381,7 @@ export class View {
     this.composer.addPass(this.bloom);
     this.flare.source = this.bloom.renderTargetBright.texture;
     this.composer.addPass(this.flare);
-    this.lens = makeLensPass();
+    this.lens = makeLensPass(look.adaptiveStreak);
     this.lens.uniforms.tBloom.value = this.bloom.renderTargetsHorizontal[0].texture;
     this.lens.uniforms.tFlare.value = this.flare.texture;
     this.composer.addPass(this.lens);
@@ -1442,7 +1456,7 @@ export class View {
     // (A new palette rebuilds nothing: everything follows the live colours.)
     if (!this.world || this.world.laneCount !== lanes) {
       this.world?.dispose();
-      this.world = new World(lanes, this.t, this.glowTex);
+      this.world = new World(lanes, this.t, this.glowTex, look.asphaltGradient);
       this.scene.add(this.world.group);
       // Marked from the start, so the void's variant of every shader is compiled with the rest while loading.
       sinkIntoVoid(this.world.group);

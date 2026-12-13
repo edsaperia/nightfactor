@@ -1,6 +1,6 @@
 # Performance
 
-See the [phone performance plan](PHONE-PERFORMANCE.md) for device checks, experiment order and the opt-in wet-road trial.
+See the [phone performance plan](PHONE-PERFORMANCE.md) for device checks and experiment order. Its first three trials (the wet road at a third, fewer lens reads on short streaks, asphalt relief from one sample) are on for everyone since 2026-12-13 (Ed: "Merge and activate #415, #417 and #419 (not opt in)"); `?mirror=half`, `?streak=full` and `?asphalt=texture` bring back the old behaviour for comparison.
 
 ## Budgets and current measurements
 
@@ -26,6 +26,41 @@ The budgets the checks hold the game to, and where it stands. Measured on 2026-1
 ### Where a frame's draw calls go
 
 **Performance.** Most of a frame's draw calls are the bikes (yours and the enemy riders), each built from about seventy parts and drawn twice (the scene and its reflection). Inside a bike's armour, jacket, upper arms, forearms and head nothing moves, so each is drawn as one mesh per material (the forearm hinges at the elbow so the hands stay on the grips: `src/render/armIK.ts`; that cost 2 more draw calls a bike, 4 on the phase bikes, light bikes and starships, whose sleeves carry light on both halves, and took the bench's frame from 833 to 853 draw calls, triangles and shader programs unchanged); the laser lines' halo on the machines of light ([LOOK](LOOK.md#the-bikes), `laserHalo`) is one more draw call a phase bike, light bike or starship and 120 to 500 more triangles (the garage's `?eras&measure`: a light bike 35 to 36 draw calls, a starship 31 to 32), in a program the bike already uses, so no shader program is added, and the frame's parts too while the bike is whole (it flies apart part by part when it changes); the wheels stay as they are, because their hair-thin spokes would sparkle differently. Lamp poles, gantries and footbridges are merged the same way (`src/render/batch.ts`). A side road's surface is a sheet much wider than its road, so each frame the cells of the sheet wholly off the road are left out of what is drawn: its shader would light them only to throw them away. The lens pass finishes with the tone mapping and encoding for the screen, so there is no separate output pass while it is on.
+
+### Fewer lens reads on short streaks (on since 2026-12-13; `?streak=full` for the old five reads)
+
+With the lens enabled (quality 2 or 3) and depth of field off, the lens reads three colour channels at five positions along the streak. The first green sample reuses the centre read. The adaptive streak (the default since 2026-12-13; `?streak=full` turns it off) samples each channel once where there is no streak. For a streak up to three render pixels long, it takes the start, middle and end, counting the middle twice. This keeps the same total weight, centre and variance along the streak with nine scene reads instead of fifteen. Longer streaks keep all five positions. A trial with three positions everywhere broke up thin neon at the edges. The bloom, flares, floating-number protection, grain and tone mapping stay in place.
+
+The URL selects the shader source once when the pass is made. Turning depth of field on still uses the original five disc taps in the same program. Lower quality levels skip the lens as before. `?streak=full` keeps the five-position streak.
+
+To compare, use the touch preset from #415 and `scripts/bench.cjs --size phone --frames 9 --warm 2 --passes --query 'score=32&skip=800&palette=ink'`. Repeat with `&streak=full` (the old behaviour) and separately with `&plain` (the existing bike material control). Compare the lens medians separately from whole frames. Use `--ablate` to redraw one city frame with groups hidden. This includes geometry, overdraw, changes to what is visible behind a group and its shading. The savings cannot be added. The headlight row hides only the cones.
+
+### Asphalt relief from one sample (on since 2026-12-13; `?asphalt=texture` for the old reads)
+
+The gradient asphalt (the default since 2026-12-13; `?asphalt=texture` turns it off) changes how the main and side roads catch the light. The colour and bump maps use the same repeating asphalt texture. Normally Three.js reads it once for colour and three more times for height differences. The trial takes the screen-space derivatives of the first sample's height, before the lane paint and road-edge discards, and feeds them into the same normal calculation. `?asphalt=texture` retains the original forward differences. The choice is fixed when the world is built, before warm-up.
+
+Adjacent pixels can now share an estimate of the slope. Check texture grain and moving highlights under headlights, along lane edges and on raised forks. The shoulder of the main sheet is still drawn where it fills gaps beside the lanes. Side roads already omit cells outside their footprint. Neither the geometry nor the wet reflection target changes.
+
+Compare the touch preset from #415 with `scripts/bench.cjs --dist dist --size phone --query 'score=32&skip=800&palette=ink' --frames 9 --warm 2 --passes`, then append `&asphalt=texture` (the old behaviour) to the query. Compare the scene pass separately from the reflection and post-processing. For visual checks use `scripts/scene.cjs --scene fork --query 'fork=splitup&autopilot' --size phone --final --shots 275,345,420` in both modes.
+
+At 585×1266 in Chromium with SwiftShader, the five-bike city scene took 895 → 798 ms and the whole frame including pass waits took 1,324 → 1,234 ms (30 samples). The seven separately timed frames gave 1,391 → 1,326 ms. Both submitted 918 draws and 381,713 triangles at the median. These are software timings. (Measured while it was an opt-in trial; Ed made it the default on 2026-12-13 before real-phone measurements.) With `fork=splitup`, score 30 takes the lower branch. Use score 10 to ride up instead.
+
+### The three trials on for everyone (2026-12-13)
+
+Ed, 2026-12-13: "Merge and activate #415, #417 and #419 (not opt in)". The wet-road target is a third of each scene dimension (`look.mirrorScale`), the lens takes fewer reads on short streaks (`look.adaptiveStreak`) and the asphalt's relief comes from one sample (`look.asphaltGradient`). Each is chosen when its pass or the world is built, before `View.warmUp`, so the warm-up compiles the programs that are drawn and none is compiled in play; the switches back (`?mirror=half`, `?streak=full`, `?asphalt=texture`) are read in the same place.
+
+`node scripts/bench.cjs --size phone --passes` (390×844 at 2×, touch; SwiftShader, so a proxy), the old behaviour against the new:
+
+| | old (`?mirror=half&streak=full&asphalt=texture`, = main before) | new (default) |
+| --- | ---: | ---: |
+| whole frame, median | 615 ms | 477 ms |
+| scene pass | 464 ms | 370 ms |
+| reflection pass | 35.7 ms | 27.9 ms |
+| lens pass | 80.1 ms | 70.7 ms |
+| bloom pass | 44.1 ms | 45.7 ms |
+| programs used / alive | 73 / 120 | 73 / 120 |
+
+`npm run mem`: 118 shader programs at load either way (budget 140); graphics memory 59 MB, against 62 MB with the old behaviour.
 
 ### The quality ladder
 

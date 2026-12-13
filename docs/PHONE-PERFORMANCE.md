@@ -30,14 +30,18 @@ For loading, measure cold navigation to an enabled Play button and the delay fro
 4. **City and formations.** Compare one bike with a large formation. Profile existing batches before merging more static parts by material or simplifying distant riders. Check joints, transformations, splits and crashes.
 5. **Long rides.** Measure the live arches transition and settled starfield. Check for worker backlog, uploads, transparent overdraw and thermal slowdown. Consider a separate GPU implementation only if a measured bottleneck remains across scenes.
 
+## The first three trials: on for everyone
+
+Ed, 2026-12-13: "Merge and activate #415, #417 and #419 (not opt in)". The wet road at a third (#415), fewer lens reads on short streaks (#417) and asphalt relief from one sample (#419) are now the defaults, before measurements on a physical phone; the switches `?mirror=half`, `?streak=full` and `?asphalt=texture` bring each old behaviour back, so the device comparisons below are still possible (control = those switches, trial = the normal URL). Measurements: [PERFORMANCE](PERFORMANCE.md#the-three-trials-on-for-everyone-2026-12-13).
+
 ## First comparison
 
-Use the same build at the normal URL and with `?mirror=third`. The trial changes only the wet-road target from half to one third of each scene dimension. This removes about 56% of its pixels. It still submits the same objects. At quality levels without a wet-road pass there is no rendering benefit.
+Use the same build with `?mirror=half` (the old wet road; the control since the trial went live) and at the normal URL (a third; `?mirror=third` still names it). The trial changes only the wet-road target from half to one third of each scene dimension. This removes about 56% of its pixels. It still submits the same objects. At quality levels without a wet-road pass there is no rendering benefit.
 
 ```sh
 npm run build
-node scripts/bench.cjs --dist dist --size phone --query 'palette=ink' --frames 12 --warm 3 --shots 10 --passes --label control
-node scripts/bench.cjs --dist dist --size phone --query 'palette=ink&mirror=third' --frames 12 --warm 3 --shots 10 --passes --label third
+node scripts/bench.cjs --dist dist --size phone --query 'palette=ink&mirror=half' --frames 12 --warm 3 --shots 10 --passes --label control
+node scripts/bench.cjs --dist dist --size phone --query 'palette=ink' --frames 12 --warm 3 --shots 10 --passes --label third
 ```
 
 Check the reported targets first. The phone preset now emulates touch, so the starting ratio is 1.5 on a 2× screen. Older bench runs used a fine pointer. Use `--size 390x844@2` for that historical comparison. The pass timings include synchronisation waits. SwiftShader is useful for repeatability and spotting mistakes, and cannot predict mobile GPU speed.

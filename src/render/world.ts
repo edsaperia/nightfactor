@@ -542,7 +542,7 @@ export class World {
    * @param laneCount the most lanes the road can ever have: the scenery is
    *   built round a corridor this wide, and the road moves about inside it
    */
-  constructor(readonly laneCount: number, private t: Tuning, readonly glowTex: THREE.Texture) {
+  constructor(readonly laneCount: number, private t: Tuning, readonly glowTex: THREE.Texture, asphaltGradient = false) {
     const fullWidth = laneCount * t.laneWidth + 1.4;
     const tints = this.tints;
     this.roadHalfWidth = fullWidth / 2;
@@ -836,6 +836,17 @@ export class World {
             // reflection on it, or it reads as a blank road beside yours once the sky is bright.
             if (uAux < 0.5) outgoingLight = mix(uShoulder, outgoingLight, onRoad);
             #include <opaque_fragment>`);
+        if (asphaltGradient) {
+          // The colour and bump maps share a texture and UVs. Use neighbouring pixels'
+          // unpainted heights instead of three more reads. Take derivatives before the
+          // road-edge discards, so adjacent pixels still participate at forks and ramps.
+          shader.fragmentShader = shader.fragmentShader
+            .replace('#include <map_fragment>', `#include <map_fragment>
+              float asphaltHeight = bumpScale * sampledDiffuseColor.r;
+              vec2 asphaltSlope = vec2(dFdx(asphaltHeight), dFdy(asphaltHeight));`)
+            .replace('#include <normal_fragment_maps>',
+              'normal = perturbNormalArb(-vViewPosition, normal, asphaltSlope, faceDirection);');
+        }
       };
       // Side roads drift outward, and the branch you did not take bends right out of the corridor
       // (curveAway.ts), so their surface is cut from a sheet wide enough to reach beyond the near towers.
