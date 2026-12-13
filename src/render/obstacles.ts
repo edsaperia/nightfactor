@@ -203,8 +203,9 @@ export interface BurnCut {
   color: THREE.Color;
   /**
    * a smash, not a burn (Ed, 2026-12-13: "Can we have just part of the mech that was hit be destroyed when struck?
-   * Similar to burning holes logic but more like a normal smash effect"; `strikeLanes`): the whole of the model over
-   * its lane, from the road to the top, broken away, its edge scorched dark with no glowing rim; `y` and `ry` unused
+   * Similar to burning holes logic but more like a normal smash effect"; `strikeLanes`): what stands in its lane at
+   * the riders' height broken away (Ed, 2026-12-13: "ideally the parts of the model in the crash area, so e.g. on a
+   * big mech it would just be a foot"; `STRUCK_HIGH`), its edge scorched dark with no glowing rim; `y` and `ry` unused
    */
   lane?: boolean;
 }
@@ -613,6 +614,11 @@ export interface SceneryHolder {
 
 /** A struck lane's cut has no glowing rim (`BurnCut.lane`). */
 const STRUCK = new THREE.Color(0, 0, 0);
+/**
+ * How high a struck lane is broken away, model units: a little over `CLEAR` (2.0, the lowest anything outside the lane
+ * reaches down to), so the cut takes what stands in the lane at the riders' height and nothing above it.
+ */
+const STRUCK_HIGH = 2.4;
 
 /**
  * The lanes of pieces drawn whole that a bike struck (hit, or smashed without burning through) since last frame: gone
@@ -1523,9 +1529,11 @@ if (uWhiteCap > 0.0) {
       const dx = c.x - v.group.position.x;
       if (Math.abs(dx) > reach + c.rx) continue;
       if (c.lane) {
-        // (a column from below the road to over the model's top: everything over the lane goes)
-        const top = v.model ? drawnTop(v.model) : 10;
-        keep.holes.uHole.value[n].set(dx / sx, top * 0.5, c.rx / sx, top * 2);
+        // Only what the riders crash into: the lane from the road up to `STRUCK_HIGH` (an ellipse as wide as the lane
+        // at the road and at that height, bulging a little between and rounding off over it), so a giant loses a foot,
+        // a walker its leg below the knee, and what is overhead stays standing (Ed, 2026-12-13).
+        const h = STRUCK_HIGH;
+        keep.holes.uHole.value[n].set(dx / sx, h * 0.5, (c.rx / sx) * 1.3, h * 0.75);
       } else keep.holes.uHole.value[n].set(dx / sx, c.y / sy, c.rx / sx, c.ry / sy);
       keep.cuts.push({ color: c.color.clone(), born: keep.age, smash: c.lane });
     }
