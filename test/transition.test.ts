@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createState, roadAt, step, STEP, towardsStarfield } from '../src/sim/sim';
+import { createState, pastStarfield, roadAt, step, STEP, towardsStarfield, type Planting } from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
 import { factorise, nextPrime } from '../src/sim/primes';
 
@@ -176,4 +176,32 @@ describe('the transition', () => {
     }
     expect(n).toBeGreaterThan(10);
   });
+
+  it('goes on past the transition towards the end values: a tighter, quicker wave, planted at p past 1', () => {
+    expect(pastStarfield(tuning.starfieldAt, tuning)).toBe(0);
+    expect(pastStarfield(2 ** 53 - 1, tuning)).toBeCloseTo(1, 6);
+    const ride = (n: number) => {
+      const t = { ...tuning, hyperspaceArches: true, hyperspacePuzzle: true, startScore: 20000000000021, noHits: true };
+      const s = createState(3, t);
+      const seen = new Map<number, Planting>();
+      for (let i = 0; i < Math.round(90 / STEP); i++) {
+        // (held at n: a run can't start that high, so the number is set each step, as the transition viewer does)
+        s.score = n;
+        s.factors = factorise(n);
+        step(s, [], t);
+        for (const p of s.plantings ?? []) seen.set(p.id, p);
+      }
+      // (only those planted while the number was held: a gate or a wipeout in the run can cut it for a step)
+      const held = towardsStarfield(n, t) + pastStarfield(n, t);
+      const all = [...seen.values()].filter((p) => p.d > 1500 && Math.abs(p.p - held) < 1e-6);
+      expect(all.length).toBeGreaterThan(20);
+      return { ps: all.map((p) => p.p), onRibbon: all.filter((p) => p.poles).length / all.length };
+    };
+    const atTransition = ride(20000000000021);
+    const nearEnd = ride(4000000000000037);
+    expect(atTransition.ps[0]).toBeLessThan(1.2);
+    expect(nearEnd.ps[0]).toBeGreaterThan(1.7);
+    expect(nearEnd.onRibbon).toBeGreaterThan(atTransition.onRibbon);
+  });
+
 });

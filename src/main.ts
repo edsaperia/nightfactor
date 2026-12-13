@@ -1557,12 +1557,12 @@ async function openGrovePanel(): Promise<void> {
   const { default: GUI } = await import('lil-gui');
   const STORE = 'nightfactor.grove.v3'; // (v1 held scale 0.6, since folded into each tree's size; v2 the old placement)
   const defaults = { ...groveKnobs };
-  const rulesDefaults = { starfieldAt: tuning.starfieldAt, swing: [...tuning.archTreeSwing] as [number, number] };
+  const rulesDefaults = { starfieldAt: tuning.starfieldAt, swing: [...tuning.archTreeSwing] as [number, number], swingEnd: tuning.archTreeSwingEnd, hzEnd: tuning.archTreeHzEnd };
   const glassDefaults = { ...groveGlass };
   try {
     Object.assign(groveKnobs, JSON.parse(localStorage.getItem(STORE) || '{}'));
     Object.assign(groveGlass, JSON.parse(localStorage.getItem(`${STORE}.glass`) || '{}'));
-    const r = JSON.parse(localStorage.getItem(`${STORE}.rules`) || '{}') as { starfieldAt?: number; archTreeSwing?: [number, number]; archTreeBeats?: number; archTreeBpm?: number; archTreeTrunk?: [number, number]; archTreeEdge?: number; archTreeHz?: [number, number] };
+    const r = JSON.parse(localStorage.getItem(`${STORE}.rules`) || '{}') as { starfieldAt?: number; archTreeSwing?: [number, number]; archTreeBeats?: number; archTreeBpm?: number; archTreeTrunk?: [number, number]; archTreeEdge?: number; archTreeHz?: [number, number]; archTreeSwingEnd?: number; archTreeHzEnd?: number };
     if (r.starfieldAt || r.archTreeSwing) recorder.spoil('the transition moved');
     if (r.starfieldAt) tuning.starfieldAt = r.starfieldAt;
     if (r.archTreeSwing) [tuning.archTreeSwing[0], tuning.archTreeSwing[1]] = r.archTreeSwing;
@@ -1571,6 +1571,8 @@ async function openGrovePanel(): Promise<void> {
     if (r.archTreeTrunk) [tuning.archTreeTrunk[0], tuning.archTreeTrunk[1]] = r.archTreeTrunk;
     if (r.archTreeEdge) tuning.archTreeEdge = r.archTreeEdge;
     if (r.archTreeHz) [tuning.archTreeHz[0], tuning.archTreeHz[1]] = r.archTreeHz;
+    if (r.archTreeSwingEnd) tuning.archTreeSwingEnd = r.archTreeSwingEnd;
+    if (r.archTreeHzEnd) tuning.archTreeHzEnd = r.archTreeHzEnd;
   } catch {
     /* the defaults */
   }
@@ -1590,7 +1592,7 @@ async function openGrovePanel(): Promise<void> {
     try {
       localStorage.setItem(STORE, JSON.stringify(groveKnobs));
       localStorage.setItem(`${STORE}.glass`, JSON.stringify(groveGlass));
-      localStorage.setItem(`${STORE}.rules`, JSON.stringify({ starfieldAt: tuning.starfieldAt, archTreeSwing: tuning.archTreeSwing, archTreeBeats: tuning.archTreeBeats, archTreeBpm: tuning.archTreeBpm, archTreeTrunk: tuning.archTreeTrunk, archTreeEdge: tuning.archTreeEdge, archTreeHz: tuning.archTreeHz }));
+      localStorage.setItem(`${STORE}.rules`, JSON.stringify({ starfieldAt: tuning.starfieldAt, archTreeSwing: tuning.archTreeSwing, archTreeBeats: tuning.archTreeBeats, archTreeBpm: tuning.archTreeBpm, archTreeTrunk: tuning.archTreeTrunk, archTreeEdge: tuning.archTreeEdge, archTreeHz: tuning.archTreeHz, archTreeSwingEnd: tuning.archTreeSwingEnd, archTreeHzEnd: tuning.archTreeHzEnd }));
     } catch {
       /* fine */
     }
@@ -1616,6 +1618,8 @@ async function openGrovePanel(): Promise<void> {
   trans.add(tuning.archTreeSwing, '1', 0.3, 40, 0.05).name('wave width at transition (× road)').onFinishChange(rulesMoved('the trees\' wave changed'));
   trans.add(tuning.archTreeHz, '0', 0.005, 1, 0.005).name('wave turns a second, at entry').onFinishChange(rulesMoved('the trees\' wave changed'));
   trans.add(tuning.archTreeHz, '1', 0.005, 1, 0.005).name('wave turns a second, at transition').onFinishChange(rulesMoved('the trees\' wave changed'));
+  trans.add(tuning, 'archTreeSwingEnd', 0.3, 40, 0.05).name('wave width at the end (× road)').onFinishChange(rulesMoved('the trees\' wave changed'));
+  trans.add(tuning, 'archTreeHzEnd', 0.005, 2, 0.005).name('wave turns a second, at the end').onFinishChange(rulesMoved('the trees\' wave changed'));
   trans.add(tuning.archTreeTrunk, '0', 1, 12, 0.1).name('trunk width: lanes at entry').onFinishChange(rulesMoved('the trees\' trunks changed'));
   trans.add(tuning.archTreeTrunk, '1', 0.5, 6, 0.1).name('trunk width: lanes at transition').onFinishChange(rulesMoved('the trees\' trunks changed'));
   trans.add(tuning, 'archTreeEdge', 1, 6, 1).name('trunks cover at most n outer lanes, at entry').onFinishChange(rulesMoved('the trees\' trunks changed'));
@@ -1630,7 +1634,9 @@ async function openGrovePanel(): Promise<void> {
   const numberAt = (u: number): number => {
     const a = Math.log10(tuning.hyperspaceEnter);
     const b = Math.log10(tuning.starfieldAt);
-    return Math.min(2 ** 52, nextPrime(Math.round(10 ** (a + (b - a) * u))));
+    // (past 1, on from the transition to just short of the ceiling, 2^53)
+    const e = u <= 1 ? a + (b - a) * u : b + (Math.log10(2 ** 53 * 0.999) - b) * Math.min(1, u - 1);
+    return Math.min(2 ** 53 * 0.999, nextPrime(Math.round(10 ** e)));
   };
   let spoiled = false;
   const rideAt = (u: number) => {
@@ -1642,7 +1648,7 @@ async function openGrovePanel(): Promise<void> {
     if (!spoiled) recorder.spoil('the number set by the transition viewer');
     spoiled = true;
   };
-  const way = viewerFolder.add(viewer, 'way', 0, 1.15, 0.005).name('speed: entry 0 → transition 1 →').onChange((u: number) => {
+  const way = viewerFolder.add(viewer, 'way', 0, 2, 0.005).name('speed: entry 0 → transition 1 → end 2').onChange((u: number) => {
     viewer.sweep = false;
     sweepBox.updateDisplay();
     rideAt(u);
@@ -1655,11 +1661,11 @@ async function openGrovePanel(): Promise<void> {
     const towards = Math.log10(Math.max(1, state.score));
     viewer.now = `10^${towards.toFixed(2)} · ${Math.round(state.speed)} m/s`;
     if (!viewer.sweep) {
-      phase = viewer.way / 2.3;
+      phase = viewer.way / 4;
       return;
     }
     phase = (phase + 0.25 / viewer.seconds) % 1;
-    viewer.way = 1.15 * (1 - Math.abs(1 - 2 * phase));
+    viewer.way = 2 * (1 - Math.abs(1 - 2 * phase));
     way.updateDisplay();
     rideAt(viewer.way);
   }, 250);
@@ -1670,6 +1676,8 @@ async function openGrovePanel(): Promise<void> {
   const pair = (from: keyof typeof groveKnobs, to: keyof typeof groveKnobs, lo: number, hi: number, step: number, name: string) => {
     shape.add(groveKnobs, from, lo, hi, step).name(`${name}: at entry`).onFinishChange(replant);
     shape.add(groveKnobs, to, lo, hi, step).name(`${name}: at transition`).onFinishChange(replant);
+    // (and at the end, the ceiling: Ed, 2026-12-13, "Keep changing: add end knobs")
+    shape.add(groveKnobs, to.replace(/To$/, 'End') as keyof typeof groveKnobs, lo, hi, step).name(`${name}: at the end`).onFinishChange(replant);
   };
   pair('heightFrom', 'heightTo', 5, 400, 1, 'height (m, × size)');
   pair('levelsFrom', 'levelsTo', 1, 7, 1, 'levels');
@@ -1732,12 +1740,14 @@ async function openGrovePanel(): Promise<void> {
       changed.archTreeTrunk = [...tuning.archTreeTrunk];
       changed.archTreeEdge = tuning.archTreeEdge;
       changed.archTreeHz = [...tuning.archTreeHz];
+      changed.archTreeSwingEnd = tuning.archTreeSwingEnd;
+      changed.archTreeHzEnd = tuning.archTreeHzEnd;
       const text = `Crystal trees in hyperspace: ${JSON.stringify(changed)}`;
       navigator.clipboard?.writeText(text).then(() => alertBox(text, true), () => alertBox(text, false));
       if (!navigator.clipboard) alertBox(text, false);
     },
   }, 'copy').name('Copy settings');
-  gui.add({ reset: () => { Object.assign(groveKnobs, defaults); tuning.starfieldAt = rulesDefaults.starfieldAt; [tuning.archTreeSwing[0], tuning.archTreeSwing[1]] = rulesDefaults.swing; sf.exponent = Math.log10(tuning.starfieldAt); Object.assign(groveGlass, glassDefaults); grove.applyGlass(); gui.controllersRecursive().forEach((c) => c.updateDisplay()); replant(); } }, 'reset').name('Reset');
+  gui.add({ reset: () => { Object.assign(groveKnobs, defaults); tuning.starfieldAt = rulesDefaults.starfieldAt; [tuning.archTreeSwing[0], tuning.archTreeSwing[1]] = rulesDefaults.swing; tuning.archTreeSwingEnd = rulesDefaults.swingEnd; tuning.archTreeHzEnd = rulesDefaults.hzEnd; sf.exponent = Math.log10(tuning.starfieldAt); Object.assign(groveGlass, glassDefaults); grove.applyGlass(); gui.controllersRecursive().forEach((c) => c.updateDisplay()); replant(); } }, 'reset').name('Reset');
   if (window.innerWidth < 700) gui.close();
 }
 

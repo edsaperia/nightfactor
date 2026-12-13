@@ -747,7 +747,7 @@ export interface Planting {
   d: number;
   /** across, in lanes (the road's own numbering, carrying on beyond its edges) */
   x: number;
-  /** how far the number had come towards the transition when it was planted, 0 to 1 */
+  /** how far the number had come when it was planted: 0 at hyperspace's entry, 1 at the transition, 2 at the ceiling */
   p: number;
   /** on the ribbon: its trunk's poles' ids, one a lane (Ed: a thick trunk is several lanes wide) */
   poles?: number[];
@@ -3872,7 +3872,9 @@ function snakePoles(s: SimState, t: Tuning): void {
     // placed on each cycle"; how fast the wave turns drifts, and the poles' rate with it)
     // (the trees' wave: Ed's frequency knob, eased from the entry's to the transition's: archTreeHz)
     const way = towardsStarfield(s.score, t);
-    const hz = t.archTrees ? t.archTreeHz[0] + (t.archTreeHz[1] - t.archTreeHz[0]) * way : between(t.archSnakeHz[0], t.archSnakeHz[1], d / t.archSnakeDrift[1] + k.wave0);
+    // (and on past the transition to the ceiling, towards its end values: Ed, 2026-12-13, "Keep changing: add end knobs")
+    const along = (v: [number, number], end: number) => (way < 1 ? v[0] + (v[1] - v[0]) * way : v[1] + (end - v[1]) * pastStarfield(s.score, t));
+    const hz = t.archTrees ? along(t.archTreeHz, t.archTreeHzEnd) : between(t.archSnakeHz[0], t.archSnakeHz[1], d / t.archSnakeDrift[1] + k.wave0);
     const rate = hz * between(t.archSnakePoles[0], t.archSnakePoles[1], d / t.archSnakeDrift[0] + k.rate0) * share;
     const x = s.hyperspace.find((y) => d >= y.from && d < y.to);
     if (x && d >= (x.quietTo ?? x.from) && !(x.calmFrom !== undefined && d >= x.calmFrom)) {
@@ -3883,10 +3885,10 @@ function snakePoles(s: SimState, t: Tuning): void {
       // (below the transition the snake plants crystal trees, swinging beyond the road and tightening as the number
       // climbs: Ed, 2026-12-12; tuning.starfieldAt, archTreeSwing)
       // (trees past the transition too, in the transition's look: Ed, 2026-12-12, "just use trees past the transition")
-      const p = t.archTrees ? way : -1;
+      const p = t.archTrees ? way + (way < 1 ? 0 : pastStarfield(s.score, t)) : -1;
       roads.forEach((road, i) => {
         const mid = (road.left + road.right) / 2;
-        const reach = p < 0 ? (road.right - road.left) / 2 : ((road.right - road.left) / 2 + 0.5) * (t.archTreeSwing[0] + (t.archTreeSwing[1] - t.archTreeSwing[0]) * p);
+        const reach = p < 0 ? (road.right - road.left) / 2 : ((road.right - road.left) / 2 + 0.5) * along(t.archTreeSwing, t.archTreeSwingEnd);
         const x = mid + reach * Math.sin(k.phase);
         const half = split ? (i === 0 ? 'left' : 'right') : undefined;
         if (p >= 0 && (x < road.left - 0.5 || x > road.right + 0.5)) {
@@ -3911,7 +3913,7 @@ function snakePoles(s: SimState, t: Tuning): void {
         // lanes in from an edge, the band widening to the whole road by the transition (archTreeTrunk, archTreeEdge); a
         // trunk wider than the band overhangs the edge, the rest of it off the ribbon.
         const width = road.right - road.left + 1;
-        const trunk = Math.max(1, t.archTreeTrunk[0] + (t.archTreeTrunk[1] - t.archTreeTrunk[0]) * p);
+        const trunk = Math.max(1, t.archTreeTrunk[0] + (t.archTreeTrunk[1] - t.archTreeTrunk[0]) * Math.min(1, p));
         const band = Math.max(1, Math.min(width, Math.round(t.archTreeEdge + (width / 2 - t.archTreeEdge) * p)));
         const L = road.left - 0.5;
         const R = road.right + 0.5;
@@ -3967,6 +3969,13 @@ function onJoiningRoad(s: SimState, lo: number, hi: number, d: number): boolean 
 }
 
 /** How far the number has come from hyperspace's entry towards the transition (tuning.starfieldAt), 0 to 1, on its log scale. */
+/** How far the number is from the transition (0) to the ceiling, MAX_SCORE (1), on the number's scale. */
+export function pastStarfield(score: number, t: Tuning): number {
+  const a = Math.log(Math.max(1, t.starfieldAt));
+  const b = Math.log(MAX_SCORE);
+  return b <= a ? 0 : Math.min(1, Math.max(0, (Math.log(Math.max(1, score)) - a) / (b - a)));
+}
+
 export function towardsStarfield(score: number, t: Tuning): number {
   const a = Math.log(Math.max(1, t.hyperspaceEnter));
   const b = Math.log(Math.max(t.hyperspaceEnter * 1.0001, t.starfieldAt));

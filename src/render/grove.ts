@@ -32,24 +32,32 @@ export const groveKnobs = {
   /** height before its own size (×1.65 to 1.8) */
   heightFrom: 30,
   heightTo: 130,
+  heightEnd: 200,
   /** levels of branching */
   levelsFrom: 5,
   levelsTo: 4,
+  levelsEnd: 3,
   /** a tree beside the road: its trunk's thickness at its foot as a share of its height (on the ribbon its trunk is its lanes wide) */
   girthFrom: 0.16,
   girthTo: 0.03,
+  girthEnd: 0.03,
   /** three-way forks (many branches), and each level's thickness as a share of its parent's (thick branches) */
   bushyFrom: 0.75,
   bushyTo: 0.2,
+  bushyEnd: 0.1,
   thinFrom: 0.6,
   thinTo: 0.6,
+  thinEnd: 0.6,
   /** how much the branches turn up (1 straight up), the angle at a fork (radians), and how wide the branches grow */
   liftFrom: 0.15,
   liftTo: 0.95,
+  liftEnd: 1,
   spreadFrom: 0.95,
   spreadTo: 0.2,
+  spreadEnd: 0.12,
   widthFrom: 3,
   widthTo: 0.6,
+  widthEnd: 0.6,
   /** a trunk on the ribbon: the share of its lanes it fills across (its branches, above head height, may reach over others) */
   trunkFill: 0.85,
   roots: true,
@@ -88,6 +96,8 @@ export interface GroveScene {
 }
 
 const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
+/** a knob's value at a planting's p: entry (0) to transition (1), then on to the ceiling (2) (Ed, 2026-12-13, end knobs) */
+const at3 = (a: number, b: number, c: number, u: number) => (u <= 1 ? lerp(a, b, u) : lerp(b, c, Math.min(1, u - 1)));
 
 export class Grove {
   readonly group = new THREE.Group();
@@ -180,18 +190,18 @@ export class Grove {
     const k = groveKnobs;
     const t0 = performance.now();
     const u = pl.p;
-    const levels = Math.round(lerp(k.levelsFrom, k.levelsTo, u));
-    const pick = pickTree(pl.id * 7919 + 17, levels, lerp(k.heightFrom, k.heightTo, u), { ...TREE_RANGES, film: [groveGlass.film, Math.max(groveGlass.film, groveGlass.filmMax)] }, k.roots);
+    const levels = Math.round(at3(k.levelsFrom, k.levelsTo, k.levelsEnd, u));
+    const pick = pickTree(pl.id * 7919 + 17, levels, at3(k.heightFrom, k.heightTo, k.heightEnd, u), { ...TREE_RANGES, film: [groveGlass.film, Math.max(groveGlass.film, groveGlass.filmMax)] }, k.roots);
     const o = pick.tree;
     // (each tree a little its own: its picked spread and width against the middle of their ranges)
     const mid = (r: [number, number]) => (r[0] + r[1]) / 2;
-    o.spread = lerp(k.spreadFrom, k.spreadTo, u) * ((o.spread ?? 1) / mid(TREE_RANGES.spread));
-    o.width = lerp(k.widthFrom, k.widthTo, u) * ((o.width ?? 1) / mid(TREE_RANGES.width));
-    o.lift = lerp(k.liftFrom, k.liftTo, u);
-    o.bushy = lerp(k.bushyFrom, k.bushyTo, u);
-    o.thin = lerp(k.thinFrom, k.thinTo, u);
+    o.spread = at3(k.spreadFrom, k.spreadTo, k.spreadEnd, u) * ((o.spread ?? 1) / mid(TREE_RANGES.spread));
+    o.width = at3(k.widthFrom, k.widthTo, k.widthEnd, u) * ((o.width ?? 1) / mid(TREE_RANGES.width));
+    o.lift = at3(k.liftFrom, k.liftTo, k.liftEnd, u);
+    o.bushy = at3(k.bushyFrom, k.bushyTo, k.bushyEnd, u);
+    o.thin = at3(k.thinFrom, k.thinTo, k.thinEnd, u);
     // (on the ribbon its trunk is its lanes wide: the trunk is what hits; beside it, as thick as its look)
-    o.girth = pl.lanes ? (k.trunkFill * pl.lanes * lane * 0.5) / Math.max(1, o.height) : lerp(k.girthFrom, k.girthTo, u);
+    o.girth = pl.lanes ? (k.trunkFill * pl.lanes * lane * 0.5) / Math.max(1, o.height) : at3(k.girthFrom, k.girthTo, k.girthEnd, u);
     const tree = new CrystalTree(this.material, o, pick.roots ? { ...pick.roots, mute: 0.47, lead: 0.15 } : undefined);
     tree.filmShift = pick.film - (this.material.uniforms.uFilm.value as number);
     tree.mesh.rotation.y = ((pl.id * 2654435761) % 6283) / 1000;
