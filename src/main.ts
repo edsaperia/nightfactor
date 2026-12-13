@@ -2,6 +2,7 @@
  * Wires the pieces together: input -> intents -> simulation -> events -> view.
  * The simulation runs on a fixed 60 Hz step; drawing runs as fast as the screen.
  */
+import type { FightEvent } from './render/duels';
 import { gpuMemoryText } from './render/gpuMemory';
 import { FOOT_CYCLE } from './render/motion';
 import { GameAudio, measureMusic, POLE_SOUND_CHOICES, renderEffect } from './audio/audio';
@@ -212,6 +213,11 @@ let winkLoopT = 0;
 // each lane crossed (a share of ?ca's; 0 none).
 if (params.has('hop')) look.hop = Number(params.get('hop')) === 0 ? 0 : 1;
 if (params.has('hopsplit')) look.hopSplit = Math.max(0, Number(params.get('hopsplit')) || 0);
+// ?polys=1: a count-in of polygons before each arch in hyperspace, as many shapes as the arch has lanes (look.polys; Ed,
+// 2026-12-13). ?treedim=0.35: trees off the road at that share of their light, their points unlit (look.treeDim; the
+// clutter pass's item 4, to ride the polygons with and without); ?treedim alone is 0.35. Both drawing only.
+if (params.has('polys')) look.polys = params.get('polys') === '0' ? 0 : 1;
+if (params.has('treedim')) look.treeDim = params.get('treedim') === '' ? 0.35 : Math.max(0, Math.min(1, Number(params.get('treedim')) || 0));
 // Hyperspace is its splits and arches for everyone (Ed, 2026-12-13: "Works well on my phone, please put arches live with
 // the performance improvements"; rules 23), wherever the puzzle field is on (arches are the puzzle field's: its quiet
 // start is their calm entry). ?arches=0 rides the puzzle field without them, for testing (no replay code). A replay
@@ -454,6 +460,8 @@ if (params.has('mechtrack')) look.mechTrack = Number(params.get('mechtrack')) ||
 // ?duel=often makes every neighbouring pair of live mechs and tanks that can fight, fight (for review); ?duel=0 none;
 // a number sets the share (look.duels, 0.35 by default).
 if (params.has('duel')) look.duels = params.get('duel') === 'often' ? 1 : Math.max(0, Math.min(1, Number(params.get('duel')) || 0));
+// ?crossfire=often makes every neighbouring pair of armed machines that can trade shots do so (look.crossfire); ?crossfire=0 none.
+if (params.has('crossfire')) look.crossfire = params.get('crossfire') === 'often' ? 1 : Math.max(0, Math.min(1, Number(params.get('crossfire')) || 0));
 // ?obstaclemotion=0 stands the obstacles' idle motion still (src/render/motion.ts); 0.3 to 0.4 is about the slow motions' rates before 2026-12-09.
 if (params.has('obstaclemotion')) look.obstacleMotion = Number(params.get('obstaclemotion')) || 0;
 if (params.has('leanmodel')) look.laneLeanModel = Number(params.get('leanmodel')) || 0;
@@ -675,7 +683,13 @@ if (params.has('whisperdistance')) audio.setWhisperDistance(Math.max(0, Math.min
 if (params.has('whisperpitch')) audio.setWhisperPitch(Math.max(-1200, Math.min(1200, Number(params.get('whisperpitch')) || 0)));
 view.sky.onThunder = (level) => audio.thunder(level);
 view.onBridgeLeap = (phase) => audio.bridgeLeap(phase);
-view.onDuel = (kind, level) => audio.duel(kind, level);
+// (the last few fight events, for automated checks: battlebike.fights)
+const fightLog: FightEvent[] = [];
+view.onFight = (e) => {
+  audio.fight(e);
+  fightLog.push(e);
+  if (fightLog.length > 40) fightLog.shift();
+};
 view.onEntry = (phase) => audio.entryLeap(phase);
 const hud = new Hud(
   audio.muted,
@@ -1509,6 +1523,10 @@ crashes = startCrashLog(
   get state() {
     return state;
   },
+  /** the last 40 steps of the fights between machines (render/duels.ts FightEvent), as their sounds were played */
+  get fights() {
+    return fightLog;
+  },
   /** where each of your bikes is drawn across the road, and its lane's centre (metres) */
   get bikes() {
     return view.drawnBikes(state);
@@ -2119,6 +2137,8 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'ca', 0, 4, 0.1).name('reform split (hyperspace riders, 0 = off)');
   looks.add(look, 'hop', 0, 1, 1).name('light riders cross with the rules (0 = as the bikes)');
   looks.add(look, 'hopSplit', 0, 2, 0.05).name('split on each lane crossed (share of reform split)');
+  looks.add(look, 'polys', 0, 1, 1).name('polygon count-in before arches');
+  looks.add(look, 'treeDim', 0, 1, 0.05).name('trees off the road: light (1 = as they are)');
   looks.add(look, 'vignette', 0, 2, 0.05);
   looks.add(look, 'grain', 0, 3, 0.1);
   looks.add(look, 'dof', 0, 3, 0.05).name('depth of field');

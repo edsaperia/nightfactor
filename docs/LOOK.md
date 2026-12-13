@@ -586,9 +586,9 @@ From 37 up, scenes of mechs stand on the ground beside the road as scenery, draw
 
 Each scene is of one faction: a lone **sentinel** watching the road (turned a little toward it, its torso turning to the riders as they come) or facing down the road toward them; a **line** of three or four of one faction, each its own design and parts, marching up the road or watching it; a **drill**, a line of one mech repeated, moving in step; a **missile battery**, two or three missile mechs with their own launchers, facing up the road and raising them together; or a **pair** of two factions fighting (the coordinator, 2026-12-10, after Ed's fights): face to face along the roadside, the nearer a gunner (Longbow or Hailstorm), firing on each other with #320's staged fights (duels.ts; drawing only, nothing of them over the road below 2.5 m).
 
-How often (Ed, question 577: "about twice as often as we see bridges"): about one scene every 3.2 km of road actually ridden, counting the river crossings' set pieces (below); each is an event, so the line, drill and battery are the commonest kinds and the lone sentinel the rarest.
+How often (Ed, question 577: "about twice as often as we see bridges"): about one scene every 3.2 km of road actually ridden, counting the river crossings' set pieces (below); each is an event, so the line, drill and battery are the commonest kinds and the lone sentinel the rarest. Then more of them, and tanks among them (Ed, 2026-12-13, question 630, "Both of those", for the fights: more armed machines standing beside the road): a scene's place is taken about one in every 450 m of road before the exclusions (`ROADSIDE.every`, from 800), and a sixth kind, **tanks**: two or three heavy tanks and land fortresses parked along the roadside (the catalogue's own, sound, facing the road or up it), so there is usually something for the fights to find (*Crossfire*). Kinds by weight: sentinel 0.08, line 0.24, drill 0.18, battery 0.22, pair 0.1, tanks 0.18.
 
-A scene's place comes every 170 m along the road, about one in five having one before the roadside's exclusions (`ROADSIDE.every`, 800 m: forks, joining roads, gantries and raised roads take most of the roadside; measured, 22 scenes over 72 km on six seeds, one every 3.3 km, 16 roadside and 6 at river crossings), each place's scene from a hash of which place it is, never from the dice, so the rules' seeded runs are untouched;
+A scene's place comes every 170 m along the road, about one in five having one before the roadside's exclusions (`ROADSIDE.every`, 800 m until question 630, now 450 m, so about one in three: forks, joining roads, gantries and raised roads take most of the roadside; measured, 22 scenes over 72 km on six seeds, one every 3.3 km, 16 roadside and 6 at river crossings), each place's scene from a hash of which place it is, never from the dice, so the rules' seeded runs are untouched;
 
 `node scripts/roadside-rate.cjs [--seeds 3,5,7] [--km 12]` rides a cleared road and counts the scenes actually placed per kilometre.
 
@@ -695,6 +695,79 @@ Below 2.5 m drawn nothing leaves the mech's lanes at any moment (legs move only 
 - **Sound**: a few quiet sounds in the sfx style for fights within 110 m: a shot (a dull crack and a low boom), a blow on armour (a deep thud), a blow blocked (a short clang); softer the further off, at most about five a second.
 
 `look.duels` sets the share: 0 none (`?duel=0`), 1 every pair that can (`?duel=often`, for review), a number between (`?duel=0.6`); the debug panel's Look folder, *mechs and tanks fighting*. `node scripts/duel-frames.cjs` draws the approach strips.
+
+### Crossfire
+
+**Crossfire** (Ed, 2026-12-13: "I'd also like to see tanks and mechs shoot from their guns occasionally", then "Crossfire between machines only, not at you. Note that 'tanks and gunner mechs firing at each other' - I have never seen this! Machines can hit each other but not other scenery"; `src/render/duels.ts`, `look.crossfire`). Drawing only: the rules, the hit-boxes, where anything stands and the seeded runs are unchanged.
+
+- **Who fires at whom.** An armed machine (a live tank, a gunner mech: Longbow, Hailstorm, a line mech with a rifle, rotary arm, shoulder cannon or launchers; not a brawler) that is not already in a duel is paired, `look.crossfire` of the time (0.7; three fifths of it below the military stage, 100,000), with the nearest machine it can shoot at: on the road across the rows (200 m along, three lanes across), between the road and beside it (160 m along, 60 m across), or between two beside the road on opposite sides of it, never two on the same side. Every roadside scene's mech is a fighter for this (before, only the staged pairs were), and any big machine on the road that cannot fight (artillery, a carrier, a crawler, a two-lane mech) is a target: shot at, sparking, never firing. A tank's turret turns only within its idle swing of where it was built (`DUEL_TANK_REACH`), so a target it cannot face is not picked; a target that cannot answer (no gun, or a turret that cannot turn back) takes the shots, jolts and half turns toward it, and never fires.
+- **How: one shoots, the other is hit** (Ed, 2026-12-13: "We should see one shooting and the other getting hit"). On a beat of 3 to 4 s (from the pair's ids), the two in turn: the shooter's gun swings onto its target, fires (the kick and the flash), and the shot lands on the target in a bigger flash with sparks and smoke, the target jolting just after. A pair is made once the nearer of the two is within 220 m ahead and fires its first shot 0.6 to 1.6 s later; a shot (or a burst's or salvo's last) is fired only if both will still be 10 m or more ahead when it lands, so every hit is seen, never behind you. The same shots for the duels' gunners.
+- **Four kinds of shot** (Ed, 2026-12-13: "They can be shells which flash and hit instantly, or lasers which briefly show a beam", "Or several shells / bolts in a row as you go past", "I think some mechs have shoulder rockets too"): a **shell** (a tank's): the muzzle flash and smoke, and the hit on the target at the same instant, a streak between them for a twentieth of a second; a **laser** (a gunner mech's): a cyan beam from gun to target for about a tenth of a second, fading, the hit at once; a **burst**: three to five shells (a tank, three times in ten) or three to six laser bolts (a gunner mech, half the time), a fifth of a second apart, each flashing and hitting; a **salvo of rockets** (a mech with Hailstorm's launchers on its shoulders, six times in ten): three or four rockets leaving with a puff, a tenth of a second apart, each a bright orange exhaust trail arcing over in 0.35 s to hit with a flash. Which is fired, from the pair and the beat. (The launcher vehicles and the scouts' pods are not fighters, so fire nothing.)
+- **Never at you, never at scenery.** Every shot goes from one machine's gun to another machine and lands on it; none is aimed at the riders or anything else.
+- **Safe at ride height**, as the duels: no tracer lower than 3 m above the road, a tank's flash and smoke only over its own lane (or above 2.5 m), the sparks on a tank within its own lane.
+- **Seen at phone size**: the flashes and streaks are bigger than before (muzzle 5.5 m for a tank, 4.5 for a mech, a hit 6.5 with sparks 5 and smoke 6, the shell's smoke 7, the shell's streak 0.7 m thick, a laser 0.45, a bolt 0.35, a rocket's trail 0.45; before: 3.4, 2.6, sparks 3.2, no smoke, tracers 0.35 and 0.25).
+- **Sound** (Ed, 2026-12-13: "This will all needs sounds; get the builder to make a list of events and we can make sounds for them when its done"): the duels' three old sounds stay (`View.onDuel`: a shot, a blow on armour, a blow blocked); every step of a fight is told to `Duels.onEvent`, silent for now, for the music builder, as below (*Sounds of the fights*).
+
+- **A pair across the road** (Ed, 2026-12-13: "They can also be on opposite sides of the road"): half the roadside scenes of a fighting pair are two gunners of two factions, one either side of the road 20 m apart along it, facing each other across it; their shots cross the road high (no streak below 3 m).
+
+- **More to fight** (Ed, 2026-12-13, question 630, "Both of those"): more armed machines beside the road (the roadside scenes more often, and parked tanks among them: *Mechs beside the road*), and road tanks built with their turrets along the road more often (`tanks.ts` `aim`: over the nose or the tail three times in four of a full traverse's turns, from one in two), so more of them can turn onto a machine up or down the road. Look only. Measured with `node scripts/duel-census.cjs` (seeds 3, 5, 11, 3 km each), before → after, per minute: armed machines in view 1.38 → 1.68 at 71, 1.55 → 1.96 at 113, 1.15 → 1.26 at 167, 0.91 → 1.11 at 400, 0.69 → 0.90 at 900; pairs fighting 2.3 → 3.3 at 71, 2.1 → 3.1 at 113, 0.66 → 0.99 at 400, 3.5 → 4.4 at a million; flashes 42 → 58 at 71, 21 → 30 at 113, 28 → 32 at a million (at 167 and 400 23 → 16 and 18 → 16: fewer of three seeds' few fights fell in sight); none below 37, where no machines stand beside the road.
+
+#### Sounds of the fights
+
+`Duels.onEvent` (`FightEvent` in `src/render/duels.ts`) is called for each of these; the view hands each to `GameAudio.fight` (main.ts), which plays its sound (`Sfx.fight`), so the duels' three old sounds (`onSound`) are no longer wired. Every event carries `machine` (`tank` or `mech`: what fires or strikes, or for a hit or a jolt what was hit), `size` (the height of its chest above its ground, m: a bigger machine, a bigger sound), where (`x` across, `y` height, `d` along the road) and `ahead` (m from the riders; negative behind); a burst's and salvo's shots carry `index` and `count`.
+
+| event | when | suggested sound |
+| --- | --- | --- |
+| `aim` | a pair begins, for each gunner (turret or torso swinging onto its target) | a turret's servo whine, a mech's hydraulic turn |
+| `shell` | a shell leaves a tank's gun (each of a burst's) | a deep cannon boom, the crack later with distance |
+| `shellHit` | a shell lands on its target (the same instant) | a heavy metallic impact, a short burst |
+| `laser` | a laser beam fires | a bright electric zap |
+| `laserHit` | the beam strikes the target | a sizzling hiss and pop |
+| `burst` | a burst or salvo begins (`count` shots) | the start of a rattle |
+| `bolt` | each laser bolt of a burst (`index`) | short zaps in a row |
+| `boltHit` | each bolt lands | small sizzles |
+| `rocket` | each rocket of a salvo leaves its pod (`index`) | a whoosh with a puff |
+| `rocketHit` | each rocket lands, 0.35 s later | a sharp explosion |
+| `jolt` | the target jolts from any hit | a groan of armour, a clank |
+| `blow` | a hand-to-hand blow lands | a deep thud |
+| `block` | a hand-to-hand blow is blocked | a short clang |
+
+**Their sounds** (Ed, 2026-12-13: "This will all needs sounds"), all original, sound only:
+- **The sounds:**
+  - `shell`: a muzzle crack, a deep boom and a rumble rolling on.
+  - `shellHit`: a crack, steel ringing, a crunch, a low blow, bits falling.
+  - `laser`: a bright falling zap with a buzz under it.
+  - `laserHit`: a sizzle and a pop.
+  - `burst`: a charge clicking in.
+  - `bolt`: short zaps.
+  - `boltHit`: small sizzles.
+  - `rocket`: a puff, then a whoosh past and away.
+  - `rocketHit`: a crack, a boom, a roar breaking into crackle, then rumble.
+  - `aim`: a tank's turret whining, or a mech's hydraulic turn, quiet.
+  - `jolt`: armour groaning and a clank, a tank's deeper.
+  - `blow`: a deep thud with the armour ringing.
+  - `block`: a short steel clang.
+- **Size:** `fightSize` maps the chest height measured in play (a tank's about 2 m, the mechs' 8 to 21) to 0 to 1, a tank's cannon never under 0.4. A bigger machine sounds heavier and lower.
+- **Distance:** `fightDistance` measures from the camera. Further off, a sound is quieter, low-passed and wetter (the footfalls' street), and later by the speed of sound, up to 0.8 s, so a fight down the road is heard before it is seen.
+- **Voices:** at most six fight sounds at once (`FIGHT_VOICES`), the quietest dropped. The whole lot sits under the rest (`FIGHT_BUS`).
+- **Takes:** the heavy ones (`FIGHT_HEAVY`: shell, shellHit, rocket, rocketHit, jolt) are rendered ahead, two takes at two sizes, and played pitched ±120 cents. The light ones are synthesised, under 40 nodes each.
+- **City only:** fading at the crossing, as the other mech sounds do.
+- **Levels,** measured with the music muted: near (30 m), a tank's shell peaks at 0.89 and a rocket salvo at 0.9, a laser at 0.32, a bolt at 0.29; at 220 m, 0.13, 0.14, 0.03 and 0.04.
+
+`?crossfire=often` makes every pair that can trade shots, `?crossfire=0` none. Why Ed had never seen a fight, measured with `node scripts/duel-census.cjs` (seeds 3, 5 and 11, 3 km each, the number held): fights were rare and small. Since rules 22 the road's one-lane machines are tanks, and the fighting pairs the rules place stand side by side two lanes apart, where a tank's turret cannot turn (it turns only within its idle swing of where it was built), so road fights all but stopped; what was left were the roadside opponents, about one fight a minute at most, each shot a flash a few pixels across at phone size, a tracer on screen under a second a minute; at speed (a million) a pair passed before its first shot. Before → after this change, per minute ridden:
+
+| number | pairs fighting | flashes (shots, smoke, hits) | seconds a tracer is on screen |
+| --- | --- | --- | --- |
+| 13 | 0 → 0.78 | 0 → 2.3 | 0 → 0.5 |
+| 30 | 0.27 → 0.54 | 0 → 0.8 | 0 → 0.1 |
+| 71 | 0.66 → 2.3 | 4.6 → 8.9 | 0.6 → 0.9 |
+| 113 | 1.38 → 2.07 | 5.5 → 10 | 0.6 → 1.0 |
+| 167 | 0.36 → 1.08 | 1.8 → 4.7 | 0.2 → 0.6 |
+| 400 | 0.33 → 0.66 | 2.6 → 5.0 | 0.2 → 0.4 |
+| 900 | 0.32 → 0.32 | 1.9 → 2.8 | 0.2 → 0.2 |
+| 1,000,003 | 0.44 → 3.5 | 0 → 7.4 | 0 → 1.5 |
+
+Still not often below a million: only about one armed machine is in view at a time (0.6 to 1.5), and a tank can only shoot what its turret already half faces.
 
 ### Burning through
 

@@ -103,6 +103,13 @@ const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
 /** a knob's value at a planting's p: entry (0) to transition (1), then on to the ceiling (2) (Ed, 2026-12-13, end knobs) */
 const at3 = (a: number, b: number, c: number, u: number) => (u <= 1 ? lerp(a, b, u) : lerp(b, c, Math.min(1, u - 1)));
 
+/**
+ * Trees off the road as backdrop (`?treedim=0.35`; the clutter pass's item 4, for Ed to ride with and without, 2026-12-13):
+ * the light of a tree that is no pole to the rules, times `offRoad` (1: as it is), and below 1 its points unlit. Trees in
+ * the lanes keep their full light and their lit points. Drawing only.
+ */
+export const groveDim = { offRoad: 1 };
+
 export class Grove {
   readonly group = new THREE.Group();
   readonly material = makeCrystalMaterial();
@@ -212,6 +219,11 @@ export class Grove {
       s.mesh.position.set(x, 0, -ahead);
       s.setGrowth(Math.min(1, Math.max(0, (k.plantAt - ahead) / Math.max(1, k.plantAt - k.grownAt))));
       s.fade = Math.min(1, Math.max(0, (k.plantAt - ahead) / 90)) * Math.min(1, p.here * 1.5);
+      // (a tree off the road as backdrop: its light cut to groveDim.offRoad and its points unlit; one in the lanes, a pole
+      // to the rules, as bright as ever)
+      const off = !pl.poles?.length && groveDim.offRoad < 1;
+      s.dim = off ? Math.max(0, groveDim.offRoad) : 1;
+      s.tips = off ? 0 : 1;
       const lit = pl.poles?.some((id) => p.threats.has(id)) ? 1 : 0;
       s.hazard += (lit - s.hazard) * Math.min(1, dt * 10);
       // (the flash reaches a tree as it runs out from the road: up in 0.06 s, then dying away over the rest)

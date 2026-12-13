@@ -115,6 +115,8 @@ export interface Model {
 export interface Fight {
   kind: 'mech' | 'tank';
   gun: boolean;
+  /** it carries rocket launchers (Hailstorm's shoulders): it fires salvoes of rockets (duels.ts; Ed, 2026-12-13) */
+  rockets?: boolean;
   pivot: V3;
   front: number;
   muzzle: V3;
@@ -212,10 +214,10 @@ export class Kit {
   private moved = 0;
   moves = false;
   /** a live mech or tank being built (duels.ts): its marks, the first of each in the current frame */
-  private fighter: { kind: Fight['kind']; gun: boolean; pivot?: V3; front?: number; muzzle?: V3; chest?: V3 } | null = null;
+  private fighter: { kind: Fight['kind']; gun: boolean; rockets?: boolean; pivot?: V3; front?: number; muzzle?: V3; chest?: V3 } | null = null;
   /** Mark this model as one that can fight (a live mech or tank); `mark` and `markFront` then record its places. */
-  fightAs(kind: Fight['kind'], gun: boolean): this {
-    this.fighter = { kind, gun };
+  fightAs(kind: Fight['kind'], gun: boolean, rockets = false): this {
+    this.fighter = { kind, gun, ...(rockets ? { rockets } : {}) };
     return this;
   }
   /** Where a fighter's pivot, muzzle or chest is (in the current frame); the first mark of each counts. */
@@ -706,7 +708,7 @@ export class Kit {
       this.flames.forEach((p) => p.dispose());
     }
     const f = this.fighter;
-    const fight = f && f.pivot && f.front !== undefined && f.muzzle && f.chest ? { kind: f.kind, gun: f.gun, pivot: f.pivot, front: f.front, muzzle: f.muzzle, chest: f.chest } : undefined;
+    const fight = f && f.pivot && f.front !== undefined && f.muzzle && f.chest ? { kind: f.kind, gun: f.gun, ...(f.rockets ? { rockets: true } : {}), pivot: f.pivot, front: f.front, muzzle: f.muzzle, chest: f.chest } : undefined;
     return { geos, flames, moves: this.moves || undefined, fight, beacons: this.beaconMarks.length ? this.beaconMarks : undefined };
   }
 }

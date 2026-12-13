@@ -4,7 +4,7 @@
  * engine in the music lab page, saved as MP3 (needs ffmpeg) and measured: loudness each second, the peak,
  * and the tempo and gear every half second.
  *
- *   npm run build:lab && node scripts/music-clips.cjs [--out DIR] [--only NAME] [--wav] [--starfield] [--lightriders] [--reprise] [--mechs]
+ *   npm run build:lab && node scripts/music-clips.cjs [--out DIR] [--only NAME] [--wav] [--starfield] [--lightriders] [--reprise] [--mechs] [--fights]
  *
  * Clips: each drum & bass style for 15 s at the number 1,000,000; a sweep from 28 to 120 m/s and back;
  * the synthwave alone with the tempo following 28 to 65 m/s (normal play); and the same sweep with a
@@ -20,6 +20,8 @@
  * colour and its repeat, climb and resolve in each, the whisper over it, to frames/city-reprise/.
  * --mechs renders the mechs' footfalls (Ed, 2026-12-13): a small walker and a giant, each near, mid and far, and a giant
  * walking in from 400 m, over the city's synthwave and the whisper, to frames/mech-footfalls/.
+ * --fights renders the fights between machines (Ed, 2026-12-13): a tank shell exchange, a laser duel, a rocket salvo and
+ * bolt bursts, each near (30 m) and far (220 m), over the city's synthwave and the whisper, to frames/fight-sounds/.
  */
 'use strict';
 const { chromium } = require('playwright');
@@ -57,7 +59,8 @@ async function main() {
   const lightriders = a.includes('--lightriders');
   const reprise = a.includes('--reprise');
   const mechs = a.includes('--mechs');
-  const out = a.includes('--out') ? a[a.indexOf('--out') + 1] : starfield ? 'frames/starfield-lead' : lightriders ? 'frames/light-riders' : reprise ? 'frames/city-reprise' : mechs ? 'frames/mech-footfalls' : 'frames/music-tempo';
+  const fights = a.includes('--fights');
+  const out = a.includes('--out') ? a[a.indexOf('--out') + 1] : starfield ? 'frames/starfield-lead' : lightriders ? 'frames/light-riders' : reprise ? 'frames/city-reprise' : mechs ? 'frames/mech-footfalls' : fights ? 'frames/fight-sounds' : 'frames/music-tempo';
   const only = a.includes('--only') ? a[a.indexOf('--only') + 1] : null;
   fs.mkdirSync(out, { recursive: true });
   const server = await serve(path.resolve('dist-lab'));
@@ -115,7 +118,30 @@ async function main() {
     { name: 'footfall-giant-walking-in', seconds: 26, speeds: [[0, 28]], set: { dnbOn: false }, voice: { from: 3, seed: 20261213, first: 4 },
       sfx: steps(1, Array.from({ length: 12 }, (_, i) => 400 - i * 34), 1.8) },
   ];
-  const clips = starfield ? starClips : lightriders ? lightClips : reprise ? repriseClips : mechs ? mechClips : [
+  // (the fights between machines, Ed 2026-12-13, Duels.onEvent: each exchange near and far, over the city's synthwave and
+  // the whisper; Sfx.fight(kind, size, distance, machine))
+  const hit = (at, kind, size, dist, machine) => ({ at, call: 'fight', args: [kind, size, dist, machine] });
+  const exchange = {
+    tanks: (d) => [hit(1, 'aim', 0, d, 'tank'), hit(1.2, 'aim', 0, d + 8, 'tank'),
+      ...[2.2, 5.0, 7.8].flatMap((t, i) => {
+        const [from, to] = i % 2 ? [d + 8, d] : [d, d + 8];
+        return [hit(t, 'shell', 0.45, from, 'tank'), hit(t, 'shellHit', 0.45, to, 'tank'), hit(t, 'jolt', 0, to, 'tank')];
+      }),
+      hit(10.4, 'burst', 0, d, 'tank'), ...[0, 0.3, 0.6].flatMap((k) => [hit(10.4 + k, 'shell', 0.45, d, 'tank'), hit(10.4 + k, 'shellHit', 0.45, d + 8, 'tank'), hit(10.4 + k, 'jolt', 0, d + 8, 'tank')])],
+    lasers: (d) => [hit(1, 'aim', 0.4, d, 'mech'), hit(1.3, 'aim', 0.4, d + 10, 'mech'),
+      ...[2, 3.4, 4.6, 6.2, 7.3, 9, 10.2, 11.5].flatMap((t, i) => {
+        const [from, to] = i % 2 ? [d + 10, d] : [d, d + 10];
+        return [hit(t, 'laser', 0.4, from, 'mech'), hit(t + 0.12, 'laserHit', 0.4, to, 'mech'), hit(t + 0.12, 'jolt', 0.4, to, 'mech')];
+      })],
+    rockets: (d) => [hit(1, 'aim', 0.8, d, 'mech'),
+      ...[2, 7].flatMap((t0) => [hit(t0, 'burst', 0.8, d, 'mech'), ...[0, 0.25, 0.5, 0.75].flatMap((k) => [hit(t0 + k, 'rocket', 0.8, d, 'mech'), hit(t0 + k + 0.35, 'rocketHit', 0.8, d + 12, 'mech'), hit(t0 + k + 0.35, 'jolt', 0.5, d + 12, 'mech')])])],
+    bolts: (d) => [hit(1, 'aim', 0.35, d, 'mech'),
+      ...[2, 5, 8.5].flatMap((t0, j) => [hit(t0, 'burst', 0.35, d, 'mech'), ...Array.from({ length: 4 + j }, (_, k) => [hit(t0 + k * 0.09, 'bolt', 0.35, d, 'mech'), hit(t0 + k * 0.09 + 0.06, 'boltHit', 0.35, d + 10, 'mech')]).flat(), hit(t0 + 0.1, 'jolt', 0.35, d + 10, 'mech')])],
+  };
+  const fightClips = Object.entries(exchange).flatMap(([name, make]) => [['near', 30], ['far', 220]].map(([where, d]) => ({
+    name: `fight-${name}-${where}`, seconds: 14, speeds: [[0, 28]], set: { dnbOn: false }, voice: { from: 3, seed: 20261213, first: 4 }, sfx: make(d),
+  })));
+  const clips = starfield ? starClips : lightriders ? lightClips : reprise ? repriseClips : mechs ? mechClips : fights ? fightClips : [
     ...['liquid', 'neuro', 'jumpup', 'amen'].map((style) => ({ name: `dnb-${style}`, seconds: style === 'liquid' ? 30 : 15, speeds: [[0, million]], set: { style } })),
     { name: 'sweep-28-120-28', seconds: 72, speeds: [[0, 28], [4, 28], [34, 120], [42, 120], [67, 28], [72, 28]], set: { style: 'liquid' } },
     { name: 'sweep-crossfade-neuro', seconds: 72, speeds: [[0, 28], [4, 28], [34, 120], [42, 120], [67, 28], [72, 28]], set: { style: 'neuro', transition: 'crossfade' } },
