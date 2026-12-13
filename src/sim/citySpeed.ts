@@ -5,10 +5,10 @@
  * rides at fullSpeed (k = 37 / ln 500, about 5.95). No cap.
  *
  * The top is flattened a little (Ed, 2026-12-13, question 626: "Flatten the top but only by less than the
- * recommendation (~10%)"; rules 24): up to speedEaseFrom (1,000) the speed is exactly as before; above it the speed is
+ * recommendation (~10%)"; rules 25): up to speedEaseFrom (1,000) the speed is exactly as before; above it the speed is
  * multiplied by 1 − (1 − speedTopFactor)(1 − e^−(x/speedEaseWidth)²), x = ln(n / speedEaseFrom). That factor starts at 1
  * with no slope (no kink at 1,000) and settles to speedTopFactor (0.9: 10% slower) by about a million; the speed keeps
- * rising all the way. speedTopFactor 1 is the curve as it was (codes made before rules 24).
+ * rising all the way. speedTopFactor 1 is the curve as it was (codes made before rules 25).
  */
 export interface CitySpeedLaw {
   startSpeed: number;

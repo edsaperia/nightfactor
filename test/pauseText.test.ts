@@ -44,7 +44,7 @@ describe('the pause screen\'s debug text', () => {
   it('never throws on Ed\'s run, replayed past where it froze', () => {
     const replay = decodeReplay(ED.replace(/ /g, '-'));
     expect(replay.seed).toBe(91687);
-    // (on the rules it was made on: the city's speed as it was then, rules 24 and on flattening its top)
+    // (on the rules it was made on: the city's speed as it was then, rules 25 and on flattening its top)
     const r = new Replayer(replay, { ...tuning, speedTopFactor: olderRules(replay.rules ?? 0).speedTopFactor ?? tuning.speedTopFactor, startScore: replay.startScore, laneCount: replay.laneCount });
     let looked = 0;
     while (!r.finished) {

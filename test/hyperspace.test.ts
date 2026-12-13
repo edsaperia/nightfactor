@@ -27,8 +27,8 @@ const TEN_BILLION = 10000000005; // 3 · 5 · 666,666,667
 // (its recordings are from before moving traffic, tuning.carTraffic, 2026-12-10: off here)
 // (fighting pairs placed on purpose, tuning.duelPairs, came after every recording here: off; and the giant mechs, with a
 // lifting foot never relied on, rules 10: off)
-// (and the city's speed curve as it was before rules 24 flattened its top)
-const OFF = { ...tuning, speedTopFactor: 1, hyperspace: false, carTraffic: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mechWalk: 0, mechStandFoot: 1, mechPairs: 0, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 };
+// (and the city's speed curve as it was before rules 25 flattened its top)
+const OFF = { ...tuning, speedTopFactor: 1, hyperspace: false, carTraffic: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mechWalk: 0, mechStandFoot: 1, mechPairs: 0, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 };
 const LEFT: Intent = { type: 'lane', dir: -1 };
 const RIGHT: Intent = { type: 'lane', dir: 1 };
 
@@ -520,8 +520,8 @@ describe('switched off', () => {
 
   it('changes nothing in a run that stays below ten billion (or a billion, where it began until 2026-12-10)', () => {
     // (OFF has moving traffic off as well, for its recordings: put back as the game has it; and the fairness check, which
-    // at rules 24's speeds changes one obstacle in the run at 9,999,999,967 whether hyperspace is on or off)
-    const OFF_HERE = { ...OFF, carTraffic: tuning.carTraffic, duelPairs: tuning.duelPairs, mechGiants: tuning.mechGiants, liftOpens: tuning.liftOpens, mechWalk: tuning.mechWalk, mechStandFoot: tuning.mechStandFoot, mechPairs: tuning.mechPairs, mechLanes: tuning.mechLanes, mechArches: tuning.mechArches, speedTopFactor: tuning.speedTopFactor, passable: tuning.passable, wideKeepsOpen: tuning.wideKeepsOpen, forkLarger: tuning.forkLarger };
+    // at rules 25's speeds changes one obstacle in the run at 9,999,999,967 whether hyperspace is on or off)
+    const OFF_HERE = { ...OFF, carTraffic: tuning.carTraffic, duelPairs: tuning.duelPairs, mechGiants: tuning.mechGiants, liftOpens: tuning.liftOpens, mechWalk: tuning.mechWalk, mechStandFoot: tuning.mechStandFoot, mechPairs: tuning.mechPairs, mechLanes: tuning.mechLanes, mechArches: tuning.mechArches, mechGiantsLow: tuning.mechGiantsLow, mechLiftShare: tuning.mechLiftShare, speedTopFactor: tuning.speedTopFactor, passable: tuning.passable, wideKeepsOpen: tuning.wideKeepsOpen, forkLarger: tuning.forkLarger };
     expect(fingerprint(2, 999999937, tuning)).toBe(fingerprint(2, 999999937, OFF_HERE));
     expect(fingerprint(2, 9999999967, tuning)).toBe(fingerprint(2, 9999999967, OFF_HERE));
   });

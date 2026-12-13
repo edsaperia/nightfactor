@@ -44,7 +44,7 @@ describe('speed follows the number (Ed, 2026-12-06)', () => {
     expect(targetSpeed(1000)).toBeCloseTo(65, 6);
     expect(targetSpeed(30)).toBeCloseTo(44.1, 1);
     expect(targetSpeed(360)).toBeCloseTo(58.9, 1);
-    // (the curve as it was, before rules 24 flattened its top)
+    // (the curve as it was, before rules 25 flattened its top)
     const was = { ...tuning, speedTopFactor: 1 };
     expect(targetSpeed(1e6, was)).toBeCloseTo(106.1, 1);
     expect(targetSpeed(1e12, was)).toBeCloseTo(188.4, 1);
@@ -53,7 +53,7 @@ describe('speed follows the number (Ed, 2026-12-06)', () => {
     expect(targetSpeed(1)).toBe(28);
   });
 
-  it('flattens the top by about 10% (Ed, 2026-12-13, question 626; rules 24): the same up to 1,000, smoothly, still rising', () => {
+  it('flattens the top by about 10% (Ed, 2026-12-13, question 626; rules 25): the same up to 1,000, smoothly, still rising', () => {
     const was = { ...tuning, speedTopFactor: 1 };
     for (const n of [2, 3, 30, 360, 999, 1000]) expect(targetSpeed(n)).toBe(targetSpeed(n, was));
     expect(targetSpeed(1e4)).toBeCloseTo(76.5, 1);

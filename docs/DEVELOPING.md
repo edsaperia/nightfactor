@@ -23,7 +23,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `&replaylead=9` | plays the replay's last 9 s on screen (2 by default) | `main.ts` | [SCREENS](SCREENS.md) |
 | `?slow=0.1` | runs everything, rules and drawing, at that fraction of the speed (0.1 a tenth), to look closely at animations; like `?seed`, it skips the title card | `main.ts` | here |
 | `?speed=150` | rides at that speed whatever the number (*run*, for looking only) | `main.ts` | [below](#useful-addresses) |
-| `?topspeed=0.85` | flattens the city's top speed by that factor instead of 0.9 (`speedTopFactor`; 1 is the curve before rules 24): the same up to 1,000, eased to that share of the old speed above it (*run*: the run keeps no replay code) | `main.ts` | [RULES](RULES.md#your-number-your-speed-and-your-bikes) |
+| `?topspeed=0.85` | flattens the city's top speed by that factor instead of 0.9 (`speedTopFactor`; 1 is the curve before rules 25): the same up to 1,000, eased to that share of the old speed above it (*run*: the run keeps no replay code) | `main.ts` | [RULES](RULES.md#your-number-your-speed-and-your-bikes) |
 | `?tune` | opens the options panel at the start | `main.ts` | [SCREENS](SCREENS.md#the-options-panel) |
 | `?set=classic` | the named obstacle mix (*run*) | `obstacleMix.ts` | [below](#useful-addresses), [RULES](RULES.md#the-obstacle-mix) |
 | `?mix=60,30,10` | the obstacle mix's three shares (*run*) | `obstacleMix.ts` | [below](#useful-addresses) |
@@ -70,6 +70,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?peakfx=on` | the High Score's peak flames always on (`off`, `log`) | `hud.ts` | [below](#useful-addresses) |
 | `?hzcalm=0` | the hazard colour as before the calm look | `main.ts` | [below](#useful-addresses), [LOOK](LOOK.md#palettes) |
 | `?hzlight=` `?wash=` `?rim=` `?fill=` `?selflit=` | seeing the obstacles: the hazard highlight on the models, the headlight wash, the neutral rim, the fill, their own lights (each 0 to 2; defaults 0, 0, 0.1, 0.1, 0.5) | `main.ts` | [LOOK](LOOK.md#palettes) |
+| `?whitecap=1.2` | how bright a white light on an obstacle may go before the bloom (signs, lamps; 0 holds nothing; the debug panel's Look folder has it as *white light cap*) | `main.ts` | [LOOK](LOOK.md#palettes) |
 | `?lights` | the tuning page for seeing the obstacles: the five sliders, palette, city stage, Copy settings; autopilot, and the lanes the bikes do not ride lined with obstacles of every size | `main.ts` | [below](#useful-addresses) |
 | `?blend=ink,jade,0.5` | holds a blend of two palettes | `main.ts` | [LOOK](LOOK.md#palette-drift) |
 | `?sky=sunset` | that sky whatever the palette | `main.ts` | [below](#useful-addresses) |
@@ -320,7 +321,7 @@ Useful addresses while developing:
 
   `?mechmotion=0` stands the mechs still (the debug panel's Look folder, *mechs moving*, `look.mechMotion`, 0 to 1.5; the garage takes it too; see [Heavy mechs moving](LOOK.md)).
 
-  `?stomp=near` (or `?lift=near`) places a two-lane titan 300 m ahead, walking toward you (`&walk=away` away; since rules 19 only a walker has a moving foot), whose foot in the lane right of the lead bike stomps down (or lifts) as you come; `?stomp=often` / `?lift=often` makes every mech that can do it ([RULES](RULES.md#mechs-that-stomp-and-lift-their-feet)); `?walk=often` makes every two-lane mech piece that can walk, `?walk=0` none, and `&walk=toward` (or `away`) with `?stomp=near` or `?lift=near` makes that mech walk ([RULES](RULES.md#walking-mechs)); `?giant=near` stands a giant mech 300 m ahead across the lead bike's lane and those beside it (`&giantlanes=3|4|5`, five by default, no wider than the road; `&gait=0..8`, 3 × the left foot's + the right's, 0 stays, 1 stomps, 2 lifts, 7 by default: the left lifts, the right stomps), `?giant=often` makes every colossus that can a giant mech and `?giant=0` none ([RULES](RULES.md#giant-mechs-the-fortress-class));
+  `?stomp=near` (or `?lift=near`) places a two-lane titan 300 m ahead, walking toward you (`&walk=away` away; since rules 19 only a walker has a moving foot), whose foot in the lane right of the lead bike stomps down (or lifts) as you come; `?stomp=often` / `?lift=often` makes every mech that can do it ([RULES](RULES.md#mechs-that-stomp-and-lift-their-feet)); `?walk=often` makes every two-lane mech piece that can walk, `?walk=0` none, and `&walk=toward` (or `away`) with `?stomp=near` or `?lift=near` makes that mech walk ([RULES](RULES.md#walking-mechs)); `?giant=near` stands a giant mech 300 m ahead across the lead bike's lane and those beside it (`&giantlanes=3|4|5`, five by default, no wider than the road; `&giantlevel=167` a titan's, below 211, as from rules 24; `&gait=0..8`, 3 × the left foot's + the right's, 0 stays, 1 stomps, 2 lifts, 7 by default: the left lifts, the right stomps), `?giant=often` makes every colossus that can a giant mech and `?giant=0` none ([RULES](RULES.md#giant-mechs-the-fortress-class));
 
   `garage.html?catalogue&page=machines&tier=colossus&builds=all` shows the giants, a build for each gait; `garage.html?catalogue&page=machines&builds=all` shows the foot mechs planted.
 

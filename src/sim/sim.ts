@@ -1054,7 +1054,7 @@ export function handOverState(seed: number, t: Tuning, h: HandOver): SimState {
 
 /**
  * The speed the bikes aim for on the number n: in the city, the city's curve (src/sim/citySpeed.ts: Ed, 2026-12-06,
- * startSpeed + k ln(n / 2), k about 5.95, no cap; flattened about 10% at the top from rules 24, question 626); past
+ * startSpeed + k ln(n / 2), k about 5.95, no cap; flattened about 10% at the top from rules 25, question 626); past
  * hyperspaceEnter with hyperspace's own speed, that. Below 2 (no bikes, after a wipeout) it is the starting speed.
  */
 export function targetSpeed(n: number, t: Tuning = defaultTuning): number {
@@ -4808,10 +4808,14 @@ function footUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
         a.foot = b.foot = { kind, lane, done: false };
         row.push(b);
       };
-      if (!t.passable) make(lifts ? 'lift' : 'stomp')();
+      // (from rules 24, tuning.mechLiftShare of them, by hash, a lift first where it can be: Ed, 2026-12-13, question 629)
+      const liftFirst = canLift && t.mechLiftShare > 0 && hash3(s.seed, a.row, a.lane ^ 0x41f7) % 1000 < t.mechLiftShare * 1000;
+      if (!t.passable) make(lifts || (liftFirst && liftFair(road, row, [], [lane])) ? 'lift' : 'stomp')();
       // (tuning.passable: a stomp where it keeps the formation's run and the road can be got through, else a lift where
       // that can be; else none)
-      else if (!(!narrow && keepIfPasses(s, t, row, make('stomp'))) && !(canLift && keepIfPasses(s, t, row, make('lift')))) continue;
+      else if (liftFirst) {
+        if (!keepIfPasses(s, t, row, make('lift')) && !(!narrow && keepIfPasses(s, t, row, make('stomp')))) continue;
+      } else if (!(!narrow && keepIfPasses(s, t, row, make('stomp'))) && !(canLift && keepIfPasses(s, t, row, make('lift')))) continue;
       taken.add(lane);
       break;
     }
@@ -4964,12 +4968,16 @@ function giantUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[
     if (moves(o)) riders.add(o.lane);
     else byLane.set(o.lane, o);
   }
-  const reach = reachOf('colossus');
   const sorted = [...byLane.values()].sort((x, y) => x.lane - y.lane);
   for (const m of sorted) {
-    if (m.kind !== 'colossus' || m.trio || m.pair !== undefined || m.foot || m.wall !== undefined || m.variety || !row.includes(m)) continue;
+    // (from rules 24, tuning.mechGiantsLow, the lone titans and war machines too, across four or three lanes)
+    const low = m.kind === 'titan' || m.kind === 'war';
+    if ((m.kind !== 'colossus' && !(low && t.mechGiantsLow > 0)) || m.trio || m.pair !== undefined || m.foot || m.wall !== undefined || m.variety || !row.includes(m)) continue;
     const h = hash3(s.seed, m.row, m.lane ^ 0x6a17);
-    if (h % 1000 >= t.mechGiants * 1000) continue;
+    if (h % 1000 >= (low ? t.mechGiantsLow : t.mechGiants) * 1000) continue;
+    // (a titan's lanes titans, a war machine's war machines: each hit-box its class's)
+    const kind: ObstacleKind = low ? m.kind : 'colossus';
+    const reach = reachOf(kind);
     const road = branches.find((r) => m.lane >= r.left && m.lane <= r.right);
     if (!road) continue;
     if (m.d - reach <= s.clearRoadTo || onDrawbridge(s, t, m.d, reach)) continue;
@@ -4981,7 +4989,8 @@ function giantUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[
     if (!t.liftOpens && does.includes(2) && t.mechLift <= 0) continue;
     // The shape: five, four or three lanes a third of the time each (Ed, 2026-12-10: "three lane ones are fine, I just
     // want a variety between the different kinds"), narrower where the wanted one does not fit.
-    const want = [5, 4, 3][(h >> 14) % 3];
+    // (below 211, four or three lanes, half each wanted: Ed, 2026-12-13, question 628)
+    const want = low ? [4, 3][(h >> 14) % 2] : [5, 4, 3][(h >> 14) % 3];
     const shapes = ([5, 4, 3] as const).filter((n) => n <= want && n <= road.right - road.left + 1);
     let made = false;
     for (let k = 0; k < shapes.length && !made; k++) {
@@ -5018,7 +5027,8 @@ function giantUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[
         // (with tuning.passable, whether the road can be got through is passable's to say: liftFair stands aside)
         if (!t.passable && !liftFair(road, others, shut, footLanes)) continue;
         // Its primes: the nearest colossi's either side of its own, each lane its own.
-        const levels = giantPrimes(m.level, footLanes.length, footLanes.indexOf(m.lane));
+        // (a titan's or war machine's: the nearest primes of its own class, 101 to 199)
+        const levels = low ? giantPrimes(m.level, footLanes.length, footLanes.indexOf(m.lane), 101, 199) : giantPrimes(m.level, footLanes.length, footLanes.indexOf(m.lane));
         const lanesBefore = new Map(byLane);
         const kept = keepIfPasses(s, t, row, () => {
           const ids: number[] = [];
@@ -5045,7 +5055,7 @@ function giantUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[
               const o = byLane.get(lane)!;
               o.level = levels[footLanes.indexOf(lane)];
               o.size = sizeForLevel(o.level);
-              o.kind = 'colossus';
+              o.kind = kind;
               if (m.cls) {
                 o.cls = m.cls;
                 o.stage = m.stage;
@@ -5074,20 +5084,23 @@ function giantUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[
   }
 }
 
-/** The primes of a giant mech's foot lanes: its own at `at`, the rest the nearest primes of the colossi (211 up) to it. */
-function giantPrimes(level: number, n: number, at: number): number[] {
+/**
+ * The primes of a giant mech's foot lanes: its own at `at`, the rest the nearest primes to it from `floor` (the colossi's
+ * 211 up) to `cap` (a titan's or war machine's: 101 to 199).
+ */
+function giantPrimes(level: number, n: number, at: number, floor = 211, cap = Infinity): number[] {
   const others: number[] = [];
   let lo = level;
   let hi = level;
   for (let guard = 0; others.length < n - 1 && guard < 16; guard++) {
-    const down = lo > 211 ? prevPrime(lo - 1) : 0;
-    if (down >= 211 && down < lo) {
+    const down = lo > floor ? prevPrime(lo - 1) : 0;
+    if (down >= floor && down < lo) {
       others.push(down);
       lo = down;
     }
     // (at the ceiling there is no prime above: the rest go below)
     const up = nextPrimeAfter(hi);
-    if (others.length < n - 1 && up > hi) {
+    if (others.length < n - 1 && up > hi && up <= cap) {
       others.push(up);
       hi = up;
     }
@@ -5125,14 +5138,16 @@ export function placeGiant(s: SimState, n: 3 | 4 | 5, left: number, d: number, g
   const lanes = Array.from({ length: n }, (_, i) => left + i);
   const feet = giantFeet(n, lanes);
   const footLanes = feet.flat();
-  const levels = giantPrimes(level, footLanes.length, 0);
+  // (below 211, from rules 24, a titan's or war machine's: tuning.mechGiantsLow)
+  const kind: ObstacleKind = level >= 211 ? 'colossus' : level >= 149 ? 'titan' : 'war';
+  const levels = level >= 211 ? giantPrimes(level, footLanes.length, 0) : giantPrimes(level, footLanes.length, 0, 101, 199);
   const ids = lanes.map(() => s.nextId++);
   const does = [Math.floor(gait / 3) % 3, gait % 3];
   feet.forEach((foot, i) => {
     for (const lane of foot) {
       const lv = levels[footLanes.indexOf(lane)];
       const o: Obstacle = {
-        id: ids[lanes.indexOf(lane)], kind: 'colossus', row: s.rows, lane, d, level: lv, size: sizeForLevel(lv), passed: false, v: 0, targetV: 0, targetLane: lane,
+        id: ids[lanes.indexOf(lane)], kind, row: s.rows, lane, d, level: lv, size: sizeForLevel(lv), passed: false, v: 0, targetV: 0, targetLane: lane,
         signal: 0, think: 0, trio: ids, trioLanes: lanes, giant: n, gait,
       };
       if (does[i]) o.foot = { kind: does[i] === 1 ? 'stomp' : 'lift', lane, done: false };

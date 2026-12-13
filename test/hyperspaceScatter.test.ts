@@ -13,7 +13,7 @@ import { createState, inHyperspace, OBSTACLE_SHAPE, roadAt, step, targetSpeed, t
 import { tuning as gameTuning } from '../src/sim/tuning';
 
 // (the scattered poles of hyperspace before its own speed, at the number's speed on the city's curve as it was before
-// rules 24 flattened its top: so these are still the fastest rides, 188 to 240 m/s)
+// rules 25 flattened its top: so these are still the fastest rides, 188 to 240 m/s)
 const tuning = { ...gameTuning, speedTopFactor: 1 };
 
 type T = typeof tuning;

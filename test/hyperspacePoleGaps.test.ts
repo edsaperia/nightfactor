@@ -7,7 +7,7 @@ import { factorise } from '../src/sim/primes';
 import { createState, step, targetSpeed, type Obstacle } from '../src/sim/sim';
 import { tuning as gameTuning, type Tuning } from '../src/sim/tuning';
 
-// (hyperspace before its own speed, at the number's speed on the city's curve as it was before rules 24 flattened its top)
+// (hyperspace before its own speed, at the number's speed on the city's curve as it was before rules 25 flattened its top)
 const tuning: Tuning = { ...gameTuning, speedTopFactor: 1 };
 
 function measure(score: number, t: Tuning): { perKm: number; p95: number; max: number } {
