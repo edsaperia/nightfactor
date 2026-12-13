@@ -39,7 +39,7 @@ import { RowLanes } from './rowLanes';
 import { PUZZLE_BLUE } from './puzzleColours';
 import { bend, BEND_START, installBend, keepUntwisted, nearFade, setOnRoad, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP, updateBend, voidCam, voidFade, voidZone } from './bend';
 import { followRoll, Hyperspace, starStage, THIN_IN, THIN_OUT } from './hyperspace';
-import { Grove } from './grove';
+import { Grove, groveDim } from './grove';
 import { SURFACES } from './surfaces';
 import { makeLabel } from './labels';
 import { Trail } from './trail';
@@ -111,6 +111,13 @@ export const look = {
    */
   hop: 1,
   hopSplit: 0.5,
+  /**
+   * A count-in of polygons before each arch, as many shapes as the arch has lanes, the arch its last (Ed, 2026-12-13;
+   * rings.ts archPolySides; `?polys=1`). Off until Ed has ridden it.
+   */
+  polys: 0,
+  /** trees off the road: their light, times this, and below 1 their points unlit (grove.ts groveDim; `?treedim=0.35`) */
+  treeDim: 1,
   vignette: 1,
   grain: 1,
   /**
@@ -3736,6 +3743,8 @@ export class View {
     this.lane = this.t.laneWidth * ribbonLaneScale(this.hyperspace.here, look.ribbonWidth);
     this.rings.laneWidth = this.lane;
     this.rings.sunk = this.t.hyperspacePuzzle;
+    this.rings.archPolys = look.polys > 0;
+    groveDim.offRoad = look.treeDim;
     const dist = state.prevDist + (state.dist - state.prevDist) * alpha;
     const leadLane = state.prevLeadX + (state.leadX - state.prevLeadX) * alpha;
 
