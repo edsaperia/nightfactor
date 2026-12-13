@@ -372,7 +372,7 @@ Measured with `node scripts/mech-census.cjs 90 1-50 13,30,71,113,167,400,900` (t
 | 400 | 9.20 → 8.95 | 0.35 → 0.52 | 0.20 → 0.39 | 0.11 | 0.40 → 0.92 | 0.93 → 0.81 |
 | 900 | 10.17 → 10.08 | 0.48 → 0.64 | 0.12 → 0.19 | 0.13 | 0.80 → 1.25 | 0.73 → 0.64 |
 
-(Before → after; one number where nothing changed.) So from the titans and war machines up, a three- or four-lane mech every minute or two (none below 149 before but the rare three-lane arch), and below 211 lifts about as often as stomps, about one a minute from 71 up. `mechGiantsLow` 0 and `mechLiftShare` 0: a seeded run exactly as on rules 23; codes made before rules 24 play back so (`LOWER_MECH_RULES`).
+(Before → after; one number where nothing changed.) So from the titans and war machines up, a three- or four-lane mech every minute or two (none below 149 before but the rare three-lane arch), and below 211 lifts about as often as stomps, about one a minute from 71 up. `mechGiantsLow` 0 and `mechLiftShare` 0: a seeded run exactly as on rules 23; codes made before rules 25 play back so (`LOWER_MECH_RULES`).
 
 ## The road
 
@@ -725,3 +725,4 @@ A replay code (the pause screen's, played back with `?replay=`; [SCREENS](SCREEN
 | 22 | every mech two to five lanes: none drawn in one lane, a three-lane mech an arch with its middle open, standing two-lane mechs among the war machines and colossi too, heights by lanes (questions 607 and 608; `mechLanes`, `mechArches`; `MECH_LANES_RULES`) | one-lane mechs, three-lane mechs solid across |
 | 23 | hyperspace is the strip of splits and arches, at its own speed, wherever the puzzle field is on; the city's ramps and walls gone before the strip (Ed, 2026-12-13; `hyperspaceArches`, `hyperspaceSpeed`; `ARCHES_RULES`) | the puzzle field without arches, at the speed of the number |
 | 24 | titans and war machines become giant mechs across four or three lanes (question 628; `mechGiantsLow`), and about half the walkers' moving feet lift instead of stomping (question 629; `mechLiftShare`; `LOWER_MECH_RULES`) | giant mechs only from 211; a walker lifts only where a stomp would not do |
+| 25 | the city's top speed flattened about 10% above 1,000, the same below it (Ed, 2026-12-13, question 626; `speedTopFactor` 0.9; `CITY_SPEED_RULES`) | 28 + 5.95 ln(n ÷ 2) all the way (`speedTopFactor` 1) |

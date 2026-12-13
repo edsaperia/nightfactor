@@ -11,6 +11,7 @@ src/sim/       The rules. Plain data, fixed 60 Hz step, seeded randomness. No Th
   diagonal.ts    a long vehicle on a diagonal across two to four lanes at full size: its turn and where each lane's box stands (pure, shared by the rules and the drawing, tested)
   sizeClasses.ts the size classes: which class each prime is, each class's box, the huge ladder from 67, the big machines' tiers and the titans' primes; the large classes' primes and each lane's of a long vehicle across lanes (`spanPrimes`)
   rng.ts         seeded random numbers
+  citySpeed.ts   the city's speed on the number (28 + k ln(n / 2), its top flattened about 10% since rules 25) and its inverse: pure, read by sim.ts's targetSpeed and the music's tempo (src/audio/tempo.ts)
   passable.ts    the one fairness check's geometry (question 598): can a bike, riding as the rules move it (settled in a lane or sliding to the next), get from any free lane at one place to another past a set of footprints; sim.ts's `passable` turns the road and its things into footprints. Pure, tested in test/passable.test.ts (with an independent check of the road ahead, test/passOracle.ts)
   stages.ts      stages and size by comparison (question 578): each stage's classes for each size tier, the stage of a number (blended), the tier of a prime against your number, the stages' variants; pure, tested in test/stages.test.ts
 src/input/     Keyboard and touch, turned into intents ("change lane left").
@@ -102,6 +103,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   riderVariety.ts  clearly individual riders in a lane change: each rider's own swing size and timing, reflex, lean and drop back
                  from its identity, a pack's riders a bike's gap apart, shrinking near danger (pure, tested; Ed, question 534)
   packLoose.ts     loose packs: each rider's own offset from its grid place and slow wander, and keeping a pack's riders apart (pure, tested)
+  lightSmear.ts    the light smear behind the riders of light crossing lanes (Ed, 2026-12-13): one batched mesh of glowing bands, each from where its rider was a quarter of a second ago to where it is, with its own colour split (red trailing, blue leading); `SMEAR`, `?smear=`
   laneHop.ts       the riders of light cross lanes with the rules' line in hyperspace: brought onto the line, and the cue for the split on each lane crossed (pure, tested)
   flock.ts         the flock: much looser packs within the lane, and each rider's fall back and catch-up in a lane change, the same at any speed (pure, tested)
   unroll.ts        each rider leans about its own wheels: its place in its lane's rolled root, so it never sinks into the road (pure, tested)

@@ -45,7 +45,8 @@ describe('mechs that stomp and lift their feet', () => {
   it('both kinds appear among the titans and the heavy industry (every one that can, here), only on mechs of those classes', () => {
     let stomps = 0;
     let lifts = 0;
-    for (const startScore of [AT.titans, AT.industry]) for (const seed of [1, 2, 3, 4]) {
+    // (six seeds: at rules 25's slower top speed four covered too little road to meet nine)
+    for (const startScore of [AT.titans, AT.industry]) for (const seed of [1, 2, 3, 4, 5, 6]) {
       for (const o of ride(seed, { ...base, startScore, mechStomp: 1, mechLift: 1 }, 60 * 120).seen.values()) {
         // (a giant mech's feet are the colossi's: test/giantMechs.test.ts)
         if (!o.foot || o.foot.lane !== o.lane || o.giant) continue;
