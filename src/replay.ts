@@ -74,7 +74,13 @@ const VERSION_PUZZLE = 2;
  * crystal tree's trunk a whole number of lanes, 1 to 4, narrowing in steps to 1 at the transition (tuning.archTreeWhole;
  * Ed, 2026-12-13: "Quantise trunk widths to 1-4 lanes"; TRUNK_RULES).
  */
-export const RULES = 26;
+export const RULES = 27;
+/**
+ * the first rules on which an open drawbridge is sized to the bikes' speed when it is placed, its leap a true parabola
+ * (tuning.bridgeLeap; Ed, 2026-12-13: "Is it possible to make raising bridge jumps wider based on the speed you're going
+ * when they're placed?"); before, every one was 56 m at 15°
+ */
+export const BRIDGE_LEAP_RULES = 27;
 /**
  * the first rules on which titans and war machines become giant mechs across three and four lanes (tuning.mechGiantsLow;
  * Ed, 2026-12-13, question 628: "Bring them lower") and half the walkers' moving feet lift instead of stomping
@@ -124,6 +130,7 @@ export function olderRules(rules: number): Partial<Tuning> {
   if (rules < CITY_SPEED_RULES) Object.assign(noFeet, { speedTopFactor: 1 });
   // (before rules 26: the trees' trunks eased through in-between widths)
   if (rules < TRUNK_RULES) Object.assign(noFeet, { archTreeWhole: false });
+  if (rules < BRIDGE_LEAP_RULES) Object.assign(noFeet, { bridgeLeap: false });
   const was = rules < 2 ? BILLION_RULES : rules < 4 ? TRILLION_RULES : null;
   return was ? { ...was, twoLaneByNumber: was.twoLaneByNumber.map((p) => [...p] as [number, number]), ...noFeet, ...noDiagonals } : { ...noFeet, ...noDiagonals };
 }
@@ -154,7 +161,8 @@ export function olderRulesText(rules: number): string {
   if (rules < LOWER_MECH_RULES) return 'made on an older build (giant mechs only from 211, walkers mostly stomping)';
   if (rules < CITY_SPEED_RULES) return 'made on an older build (the city\'s top speed before it was flattened)';
 
-  return rules < TRUNK_RULES ? 'made on an older build (crystal trees\' trunks of in-between widths)' : '';
+  if (rules < TRUNK_RULES) return 'made on an older build (crystal trees\' trunks of in-between widths)';
+  return rules < BRIDGE_LEAP_RULES ? 'made on an older build (every open drawbridge 56 m wide)' : '';
 }
 /** Whether runs recorded now have the puzzle field on (main.ts sets it from the tuning), and the rules they are made on. */
 export const replayFlags = { puzzle: false, rules: RULES };

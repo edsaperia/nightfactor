@@ -21,7 +21,8 @@ import { classForLevel, TITAN_PRIMES, titanFlanks } from '../src/sim/sizeClasses
 import { BILLION_LADDERS, TRILLION_RULES, tuning as gameTuning } from '../src/sim/tuning';
 
 // (every recording here is from before rules 25 flattened the city's top speed: they hold with the curve as it was)
-const tuning = { ...gameTuning, speedTopFactor: 1 };
+// (and the fixed 56 m drawbridge of before rules 27, which these recordings crossed: tuning.bridgeLeap)
+const tuning = { ...gameTuning, speedTopFactor: 1, bridgeLeap: false };
 
 const LEFT: Intent = { type: 'lane', dir: -1 };
 const RIGHT: Intent = { type: 'lane', dir: 1 };

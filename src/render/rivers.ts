@@ -15,11 +15,11 @@
  * Pure functions and one small planner, no Three.js, so the tests can reach them.
  */
 import type { RoadSegment, SimState } from '../sim/sim';
-import { bascule, BRIDGE_KINDS, DRAWBRIDGE, inShare, inWindow, kindAt, planCrossing, RIVER, type BridgeKind, type Crossing } from '../sim/crossings';
+import { bascule, BRIDGE_KINDS, DRAWBRIDGE, leafAngle, inShare, inWindow, kindAt, planCrossing, RIVER, type BridgeKind, type Crossing } from '../sim/crossings';
 
 // Where crossings fall, and their kinds, are the rules' (src/sim/crossings.ts): the rules keep the plan and
 // place nothing on an open drawbridge. Re-exported here for the drawing and its tests.
-export { bascule, BRIDGE_KINDS, DRAWBRIDGE, inWindow, planCrossing, RIVER, type BridgeKind, type Crossing };
+export { bascule, BRIDGE_KINDS, DRAWBRIDGE, leafAngle, inWindow, planCrossing, RIVER, type BridgeKind, type Crossing };
 
 export const NO_CROSSINGS: readonly Crossing[] = [];
 

@@ -17,7 +17,8 @@ import { tuning } from '../src/sim/tuning';
 const LEFT: Intent = { type: 'lane', dir: -1 };
 const RIGHT: Intent = { type: 'lane', dir: 1 };
 /** By place among the primes, so runs at 200 meet titans often (as test/bigMachines.test.ts does); arches as the game has them. */
-const T = { ...tuning, levelScale: 'index' as const };
+// (the fixed drawbridge of before rules 27: these rides, and the share of arches among them, were found with it)
+const T = { ...tuning, levelScale: 'index' as const, bridgeLeap: false };
 
 interface Arch {
   outer: [Obstacle, Obstacle];

@@ -553,6 +553,15 @@ export const tuning = {
    * `bridgeKind` (?bridge=) makes every crossing that kind ('' = chosen per crossing).
    */
   drawbridges: true,
+  /**
+   * An open drawbridge sized to the bikes' speed when it is placed (Ed, 2026-12-13; rules 27; crossings.ts LEAP): a true
+   * parabola under real gravity, the air time `bridgeAirSlow` seconds at 30 m/s rising to `bridgeAirFast` at 145 (by the
+   * log of the speed), the leaves raised to the angle that gives it and the tips that leap apart, the crossing as long
+   * as the bascule needs. Off: the fixed bridge of before (56 m at 15°), and a seeded run is as it was.
+   */
+  bridgeLeap: true,
+  bridgeAirSlow: 1.6,
+  bridgeAirFast: 3.0,
   bridgeKind: '' as string,
 
   /**

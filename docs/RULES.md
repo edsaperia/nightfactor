@@ -414,6 +414,19 @@ Rows of obstacles are 1.8 s apart, so the fall fits between two rows: 1.0 to 1.7
 
 About one road coming down a level in three ends in a broken deck (three in four are candidates, chosen from the fork itself so a seeded run always has the same ones, and a little under half of those leave room for a fair fall). It is decided while the edge is still 190 m or more ahead, in the haze; until then the road is drawn as the ramp it would otherwise be, and it eases into the broken deck over 0.6 s.
 
+### Open drawbridges
+
+One river crossing in six is an open drawbridge, which every bike leaps; no number changes. Since rules 27 (Ed, 2026-12-13) **each is sized to the bikes' speed when it is placed**, its leap a true parabola under real gravity: the air time is 1.6 s at 30 m/s rising to 3.0 s at 145 m/s (by the log of the speed), and the leaf angle and the gap between the tips follow from it. The drawing, and what happens when the speed has changed by the time you arrive, are in [LOOK](LOOK.md#open-drawbridges).
+
+| Speed when placed | Air time | Leaf angle | Gap | Crossing, bank to bank |
+| --- | --- | --- | --- | --- |
+| 30 m/s | 1.6 s | 15.2° | 46 m | 300 m |
+| 65 m/s | 2.3 s | 9.9° | 147 m | 392 m |
+| 106 m/s | 2.7 s | 7.2° | 286 m | 531 m |
+| 145 m/s | 3.0 s | 5.8° | 433 m | 679 m |
+
+What the rules see of it: the crossing is longer (so the city is open for longer, and the stretch to the next fork has less road left), and **nothing is placed** from 40 m before the near hinge to 80 m past the far one: no obstacle, wall, machine or jump ramp, nor a ramp's run-up or landing. The road itself is continuous over the gap, so lanes and hits are as anywhere else. Before rules 27 every drawbridge was 56 m at 15° on a 300 m crossing, clear to 40 m past the far hinge.
+
 ## Enemy riders and traffic
 
 ### Enemy riders
@@ -697,7 +710,7 @@ The browser remembers it has proved it (`localStorage` `nightfactor.proved`: `{c
 
 ## Replay codes and the rules they were made on
 
-A replay code (the pause screen's, played back with `?replay=`; [SCREENS](SCREENS.md)) records the rules it was made on, a number raised each time the rules changed what a seeded run does in a way no flag covers (`RULES` in `src/replay.ts`, 24 on this build; it reads codes of rules 1 to 24 and refuses a newer one). A code made on older rules plays back with them, `olderRules` turning off what came after it, and the pause screen says so (`olderRulesText`). A code from rules 2 on starts with an escape (7) in the version's place, so an older build refuses it rather than playing it wrongly.
+A replay code (the pause screen's, played back with `?replay=`; [SCREENS](SCREENS.md)) records the rules it was made on, a number raised each time the rules changed what a seeded run does in a way no flag covers (`RULES` in `src/replay.ts`, 27 on this build; it reads codes of rules 1 to 27 and refuses a newer one). A code made on older rules plays back with them, `olderRules` turning off what came after it, and the pause screen says so (`olderRulesText`). A code from rules 2 on starts with an escape (7) in the version's place, so an older build refuses it rather than playing it wrongly.
 
 | Rules | What changed (all Ed, 2026-12-10) | A code made before it plays with |
 | --- | --- | --- |
@@ -726,3 +739,4 @@ A replay code (the pause screen's, played back with `?replay=`; [SCREENS](SCREEN
 | 23 | hyperspace is the strip of splits and arches, at its own speed, wherever the puzzle field is on; the city's ramps and walls gone before the strip (Ed, 2026-12-13; `hyperspaceArches`, `hyperspaceSpeed`; `ARCHES_RULES`) | the puzzle field without arches, at the speed of the number |
 | 24 | titans and war machines become giant mechs across four or three lanes (question 628; `mechGiantsLow`), and about half the walkers' moving feet lift instead of stomping (question 629; `mechLiftShare`; `LOWER_MECH_RULES`) | giant mechs only from 211; a walker lifts only where a stomp would not do |
 | 25 | the city's top speed flattened about 10% above 1,000, the same below it (Ed, 2026-12-13, question 626; `speedTopFactor` 0.9; `CITY_SPEED_RULES`) | 28 + 5.95 ln(n ÷ 2) all the way (`speedTopFactor` 1) |
+| 27 | an open drawbridge sized to the bikes' speed when it is placed: its gap, leaf angle and the crossing's length from a true parabola under gravity, its cleared stretch 40 m longer past the far hinge (Ed, 2026-12-13; `bridgeLeap`, `bridgeAirSlow`, `bridgeAirFast`; `BRIDGE_LEAP_RULES`) | every drawbridge 56 m at 15° on 300 m |
