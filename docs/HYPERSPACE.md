@@ -46,6 +46,9 @@ In the city ramps are unchanged; **no forks and no merges** (Ed, 2026-12-08, que
 **A lane that leaves ends at a pole**: an ordinary pole stands in the leaving lane just before the strip narrows, placed with the scattered poles' stretch (so it is seen at least 320 m off), never in a ramp's run-up or clear stretch, and the open corridor is kept inside the lanes that remain, so a leaving lane is never one the formation needs and there is time to slide off it.
 
 **The edges stay smooth** (drawing only): the ribbon's edge and its rail follow a gentle 180 m taper (`EDGE_TAPER`, `edgesAt` in `src/render/hyperspace.ts`) as a lane grows or leaves, the new lane's line fading in as it opens. Where hyperspace ends (or at a wipeout) the road narrows back within the room the city was built for along the same taper, sliding in rather than cut, so the city's own layout is untouched. No river crossings and no broken decks anywhere near it. (For the tests, `hyperspace: false` in `tuning.ts` leaves seeded runs exactly as before it, `test/hyperspace.test.ts`, against fingerprints recorded on main; there is no switch in the game.)
+
+**The dial** turns to liquid crystals while in hyperspace (Ed, 2026-12-13: "In hyperspace, let's change the chronometer colouring to look like liquid crystals"): its lit ticks and segments filled with angular domains of banded interference colour, the polariser turning slowly, easing in and out at the crossings. See [SCREENS](SCREENS.md#the-dial).
+
 ### The horizon leads the way in and out
 
 **The horizon leads the way in and out** (Ed, 2026-12-09: "Transition to and from hyperspace is too slow; at least I should see the horizon start changing as soon as I go above or below the threshold"; drawing only, the strip is where the rules put it; `leadTargets`, `horizonOf`, `Hyperspace.horizon` in `src/render/hyperspace.ts`, `look.hyperLead`).
