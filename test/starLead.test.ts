@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MODE_SECTIONS, type Mode } from '../src/audio/harmony';
-import { fitNotes, GEN_RHYTHM, generatedPhrase, offbeatSet, OFFBEATS, SLOW_FORM, slowNotes, STAR_MELODY_NAMES, starNotes, starPhrase, starPlace } from '../src/audio/starLead';
+import { doubleSpeed, fitNotes, GEN_RHYTHM, generatedPhrase, offbeatSet, OFFBEATS, SLOW_FORM, slowNotes, STAR_MELODY_NAMES, starNotes, starPhrase, starPlace } from '../src/audio/starLead';
 
 describe('the starfield lead (src/audio/starLead.ts)', () => {
   it('follows hyperspace\'s chords: four bars a chord, each 32-bar section twice through its four', () => {
@@ -182,6 +182,8 @@ describe('the starfield lead (src/audio/starLead.ts)', () => {
     expect(SLOW_FORM).toEqual(['aaaa', 'aabb', 'aaaa', 'aabc']);
     // (a crotchet, a quaver rest, two quavers, a quaver rest, two quavers: the stabs' lengths fill the bar)
     expect(OFFBEATS.cqq.reduce((t, v) => t + v, 0)).toBe(12);
+    // (at twice the speed, each half bar: a quaver, a sixteenth's rest, two sixteenths, a sixteenth's rest, two sixteenths)
+    expect(doubleSpeed(OFFBEATS.cqq)).toEqual([2, 0, 0, 1, 1, 0, 1, 1, 2, 0, 0, 1, 1, 0, 1, 1]);
     const pcs = [9, 11, 0, 2, 4, 5, 7];
     for (let seed = 1; seed <= 200; seed++) {
       for (const sec of [0, 1]) {
