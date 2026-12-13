@@ -55,6 +55,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?river=near` | a river crossing just ahead (*run*) | `main.ts` | [below](#useful-addresses) |
 | `?bridge=` | the kind of bridge every crossing is | `main.ts` | [GLOSSARY](GLOSSARY.md) |
 | `?hyperspace=near` | hyperspace 450 m ahead; `=below` starts just below where it begins (*run*) | `main.ts` | [GLOSSARY](GLOSSARY.md), [HYPERSPACE](HYPERSPACE.md) |
+| `?ca=0` | no chromatic aberration on your riders as they reform in hyperspace; `=2` twice as strong (`look.ca`, the debug panel's *reform split*) | `main.ts` | [HYPERSPACE](HYPERSPACE.md#the-riders-are-figures-of-light) |
 | `?crystals` | the crystal trees' panel in play (trees grow with `&arches=1`): autopilot, where and how big, planting, glass and colours, Copy settings; `?crystals=0` no trees | `main.ts`, `render/grove.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees) |
 | `?autopilot` | nothing harms the bikes: every obstacle smashed (`tuning.noHits`), no replay code kept (*run*) | `main.ts`, `sim/sim.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees) |
 | `&grove.scale=0.5` | any of the crystal trees' knobs (`groveKnobs`), with `?crystals` | `main.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees) |
@@ -64,6 +65,8 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?jump=0` | the old, lower jump | `main.ts` | [below](#useful-addresses) |
 | `?peakfx=on` | the High Score's peak flames always on (`off`, `log`) | `hud.ts` | [below](#useful-addresses) |
 | `?hzcalm=0` | the hazard colour as before the calm look | `main.ts` | [below](#useful-addresses), [LOOK](LOOK.md#palettes) |
+| `?hzlight=` `?wash=` `?rim=` `?fill=` `?selflit=` | seeing the obstacles: the hazard highlight on the models, the headlight wash, the neutral rim, the fill, their own lights (each 0 to 2; defaults 0, 0, 0.1, 0.1, 0.5) | `main.ts` | [LOOK](LOOK.md#palettes) |
+| `?lights` | the tuning page for seeing the obstacles: the five sliders, palette, city stage, Copy settings; autopilot, and the lanes the bikes do not ride lined with obstacles of every size | `main.ts` | [below](#useful-addresses) |
 | `?blend=ink,jade,0.5` | holds a blend of two palettes | `main.ts` | [LOOK](LOOK.md#palette-drift) |
 | `?sky=sunset` | that sky whatever the palette | `main.ts` | [below](#useful-addresses) |
 | `&strike=2` | lightning that many seconds in | `main.ts` | [below](#useful-addresses) |
@@ -126,6 +129,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?whisperphone=0.5` | the phone line's strength | `main.ts` | [The whisper](#the-whisper) |
 | `?music=synth` | the synthwave alone; `=fixed` the old fixed-108 soundtrack | `main.ts` | [CODE](CODE.md) |
 | `&musicset=` | the music lab's copied settings | `main.ts` | [CODE](CODE.md) |
+| `?starlead=raw` | the starfield lead's take: `bright`, `harsh` (the default), `raw` or `off` | `main.ts` | [HYPERSPACE](HYPERSPACE.md#two-phases-mountains-and-starfield) |
 | `?ahead=0` | the music played live anywhere; `=1` drawn ahead anywhere | `main.ts` | [The audio check](#the-audio-check-and-the-whisper-lab) |
 | `?audiocheck` | the audio check panel | `main.ts` | [The audio check](#the-audio-check-and-the-whisper-lab) |
 | `?latency=` | the audio output buffer for one load | `audio/audio.ts` | [The audio check](#the-audio-check-and-the-whisper-lab) |
@@ -187,6 +191,7 @@ The debug panel itself opens with `/#debug` (a hash, not a switch).
 | `?mute` | a steady clock without sound | `rhythm/main.ts` | [HYPERSPACE](HYPERSPACE.md) |
 | `?seed=` | fixes the chart | `rhythm/main.ts` | [HYPERSPACE](HYPERSPACE.md) |
 | `?palette=` | another palette | `rhythm/main.ts` | [HYPERSPACE](HYPERSPACE.md) |
+| `?starfield` | the starfield lead comes in 12 s after the music starts; `?starfield=20` after 20 s, `?starfield=12,60` out again at 60 s; `&lead=bright`, `harsh` or `raw` for its takes | `rhythm/main.ts` | [HYPERSPACE](HYPERSPACE.md#two-phases-mountains-and-starfield) |
 
 ### The crystal trees' test page (`/crystals.html`)
 
@@ -255,6 +260,7 @@ Useful addresses while developing:
 - `?peakfx=on` keeps the High Score's peak flames alight, `?peakfx=off` keeps them out, `?peakfx=log` records the beat against their level (`window.nightfactorPeakFx`); `battlebike.scoreDots` gives the dot grid's size and pitch and whether the flames are alight. `node scripts/peakfx-frames.cjs [--size phone|desktop|landscape]` saves frames of the bottom left at the peak, leaving it, off it, coming back and at the ceiling (real time).
 - `?trick=backflip` (or `barrel`, `spin`, `superman`, `nohander`, `heelclick`) makes every lone jumper do that trick, for review; `?jump=0` draws the old, lower jump. `node scripts/jump-frames.cjs` saves frames of a plain jump and of each trick, desktop and phone, under the bench's deterministic harness.
 - `/?ramp=near` stands a jump ramp in the lead bike's lane 150 m ahead, whatever the bikes carry; `?ramp=often` puts one every 300 to 500 m. The debug panel's Look folder has *ramp run-up* (`look.rampRunup`): 0 paints no run-up, and the picture is then exactly as before it.
+- `?lights` opens the tuning page for seeing the obstacles (Ed, 2026-12-12; [LOOK](LOOK.md#palettes), *Seeing the obstacles*): a panel with the city stage (street 1,001, industry 30,031, military 3,000,017, war zone 300,000,007: the run restarts there), the palette, the five sliders (also on the debug panel's Look folder), the settings as a line, *Copy settings* and *Back to the game's defaults*; the values are kept on the device (localStorage, `nightfactor.lights.v1`). Nothing hits the bikes, their own lanes are kept clear, and every 0.8 s a row of obstacles of a spread of sizes stands 300 m ahead in the other lanes (`showcase` in `main.ts`). Ed's copy was a private Artifact, the game built as one file with the switches baked in: `NF_QUERY='lights&harness' npx vite build --mode single` (`dist-single/index.html`; `NF_QUERY` works with any switches).
 - `?hzcalm=0` (or the debug panel's Look folder, *hazard calm*, `look.hazardCalm`, 0 to 1, default 1) draws the hazard colour on obstacles and smash-wall panels as before 2026-12-09 (strong, chevrons, a far wash, on close up too); 1 is the calm look, highlights far off fading out close (see [the calm hazard look](LOOK.md#palettes)). The garage's catalogue takes `&hzcalm=0` too.
 - `?zeta=0` (or the debug panel's Look folder, *zeta range*, `look.zetaRange`, 0 to 1) sets how strongly the zeta range is drawn: 0 draws none, and the picture is then exactly as before it.
 - `?puzzle=0` rides hyperspace as it was before the puzzle field (`tuning.hyperspacePuzzle`, on in the game since 2026-12-09; the rules' own default is off, so the tests' seeded runs are as before). A replay code records it; one from before it plays with it off. The ribbon-shape panel used while the puzzle field was tried is gone; its settings are fixed in `look.puzzleShape`.

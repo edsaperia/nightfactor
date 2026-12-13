@@ -4,11 +4,13 @@
  * engine in the music lab page, saved as MP3 (needs ffmpeg) and measured: loudness each second, the peak,
  * and the tempo and gear every half second.
  *
- *   npm run build:lab && node scripts/music-clips.cjs [--out DIR] [--only NAME] [--wav]
+ *   npm run build:lab && node scripts/music-clips.cjs [--out DIR] [--only NAME] [--wav] [--starfield]
  *
  * Clips: each drum & bass style for 15 s at the number 1,000,000; a sweep from 28 to 120 m/s and back;
  * the synthwave alone with the tempo following 28 to 65 m/s (normal play); and the same sweep with a
- * crossfade instead of the drop.
+ * crossfade instead of the drop. --starfield renders only the starfield lead's clips (src/audio/starLead.ts; Ed,
+ * 2026-12-12), one for each of its three takes: hyperspace from the start at its tempo, into the starfield at 10 s, out
+ * again at 40 s, with the whisper reading over it as in play, to frames/starfield-lead/ unless --out says otherwise.
  */
 'use strict';
 const { chromium } = require('playwright');
@@ -42,7 +44,8 @@ function wav(left, right, rate) {
 
 async function main() {
   const a = process.argv.slice(2);
-  const out = a.includes('--out') ? a[a.indexOf('--out') + 1] : 'frames/music-tempo';
+  const starfield = a.includes('--starfield');
+  const out = a.includes('--out') ? a[a.indexOf('--out') + 1] : starfield ? 'frames/starfield-lead' : 'frames/music-tempo';
   const only = a.includes('--only') ? a[a.indexOf('--only') + 1] : null;
   fs.mkdirSync(out, { recursive: true });
   const server = await serve(path.resolve('dist-lab'));
@@ -53,18 +56,25 @@ async function main() {
   await page.waitForFunction(() => window.musicLab);
 
   const million = 106.25;
-  const clips = [
+  const hyperspace = 161;
+  // (the whisper over them, as in play: Ed, 2026-12-12, "when you're making samples, please put the voiceover over them")
+  const starClips = ['bright', 'harsh', 'raw'].map((lead) => ({
+    name: `starfield-${lead}`, seconds: 48, speeds: [[0, hyperspace]], set: { starLead: lead }, hyper: [0, 999], star: [10, 40],
+    voice: { from: 2, seed: 20261212, first: 4 },
+  }));
+  const clips = starfield ? starClips : [
     ...['liquid', 'neuro', 'jumpup', 'amen'].map((style) => ({ name: `dnb-${style}`, seconds: style === 'liquid' ? 30 : 15, speeds: [[0, million]], set: { style } })),
     { name: 'sweep-28-120-28', seconds: 72, speeds: [[0, 28], [4, 28], [34, 120], [42, 120], [67, 28], [72, 28]], set: { style: 'liquid' } },
     { name: 'sweep-crossfade-neuro', seconds: 72, speeds: [[0, 28], [4, 28], [34, 120], [42, 120], [67, 28], [72, 28]], set: { style: 'neuro', transition: 'crossfade' } },
     { name: 'synth-tempo-28-65', seconds: 40, speeds: [[0, 28], [5, 28], [25, 65], [32, 65], [40, 28]], set: { dnbOn: false } },
-  ].filter((c) => !only || c.name === only);
+  ];
+  const chosen = clips.filter((c) => !only || c.name === only);
 
-  for (const c of clips) {
+  for (const c of chosen) {
     const t0 = Date.now();
     const r = await page.evaluate(async (c) => {
       const settings = { ...window.musicLab.defaultMusicSettings(), ...c.set };
-      const got = await window.musicLab.render({ seconds: c.seconds, speeds: c.speeds, settings });
+      const got = await window.musicLab.render({ seconds: c.seconds, speeds: c.speeds, settings, hyper: c.hyper, star: c.star, voice: c.voice });
       return { rate: got.rate, left: Array.from(got.left), right: Array.from(got.right), bpm: got.bpm };
     }, c);
     const ms = Date.now() - t0;

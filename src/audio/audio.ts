@@ -10,9 +10,12 @@ import { bomps } from '../render/obstacleCatalogue';
 import { isLoneJump } from '../render/jumpMotion';
 import { burnsThrough } from '../render/burnHoles';
 import { look } from '../render/view';
+import { masterLimiter } from './masterLimiter';
 import { Music } from './music';
 import { type AudioMend, AudioWatchdog } from './watchdog';
 import { type MusicSettings } from './tempo';
+
+export { masterLimiter } from './masterLimiter';
 
 /** How the soundtrack follows the speed (from the address: ?music=synth, ?music=fixed, &musicset=). */
 export interface MusicOptions {
@@ -74,7 +77,7 @@ export class GameAudio {
    * What the music was last told, so a rebuilt one (the watchdog's mend) carries on where it was: the ending's level
    * (setEnding), hyperspace, the muffle after a wipeout, the speed and the energy.
    */
-  private musicTold = { level: 1, hyper: false, muffled: false, speed: 28, energy: 0.5 };
+  private musicTold = { level: 1, hyper: false, star: false, muffled: false, speed: 28, energy: 0.5 };
   /** the watchdog (src/audio/watchdog.ts): once a second, resumes a suspended context and rebuilds silent music */
   private watchdog: AudioWatchdog | null = null;
   /** times the watchdog has rebuilt the music */
@@ -213,6 +216,8 @@ export class GameAudio {
     m.setSpeed(told.speed);
     m.setEnergy(told.energy);
     m.setHyperspace(told.hyper);
+    m.setStarfield(told.star);
+    m.setVoiceWindows(this.voiceHeard);
     if (told.muffled) m.setMuffled(true);
     this.music = m;
     m.start(this.musicOptions.ahead !== false);
@@ -355,6 +360,15 @@ export class GameAudio {
     this.whisper?.setHyperspace(on);
   }
 
+  /**
+   * Past the starfield (tuning.starfieldAt) or not, every frame from main.ts: the starfield lead over hyperspace's music
+   * (src/audio/starLead.ts), in on the next downbeat but one, out over a bar.
+   */
+  setStarfield(on: boolean): void {
+    this.musicTold.star = on;
+    this.music?.setStarfield(on);
+  }
+
   private applyWhisper(): void {
     const w = this.whisper;
     if (!w) return;
@@ -388,7 +402,14 @@ export class GameAudio {
     }
     // Not while paused: the context's suspend is asynchronous, so its state alone could let a line start.
     if (!this.paused) this.whisper?.update();
+    // The starfield lead ducks under the whisper's lines (src/audio/starLead.ts): the last two, as the music knows them.
+    const heard = this.whisper?.speaking ?? null;
+    if (heard && (!this.voiceHeard.length || this.voiceHeard[this.voiceHeard.length - 1][0] !== heard[0] || this.voiceHeard[this.voiceHeard.length - 1][1] !== heard[1])) {
+      this.voiceHeard = [...this.voiceHeard.filter((w) => w[0] !== heard[0]).slice(-1), heard];
+      this.music?.setVoiceWindows(this.voiceHeard);
+    }
   }
+  private voiceHeard: [number, number][] = [];
 
   /** The whisper's phone-line filter, 0 (clean) to 1 (full, the default): the debug panel's slider. */
   whisperPhone = DEFAULT_VOICE.phone;
@@ -683,24 +704,6 @@ export class GameAudio {
   }
 }
 
-/**
- * The master limiter: everything passes through it on its way to the speakers. A fast compressor just under
- * full scale, so ordinary play is untouched and only the summed peaks (a smash over a loud bar) are held down.
- * A trim in front of it pays back the make-up gain the browser's compressor adds (about +1 dB at these settings),
- * so the mix is as loud as before.
- */
-export function masterLimiter(ctx: BaseAudioContext): { input: AudioNode; output: AudioNode } {
-  const trim = ctx.createGain();
-  trim.gain.value = 0.89;
-  const c = ctx.createDynamicsCompressor();
-  c.threshold.value = -3;
-  c.knee.value = 2;
-  c.ratio.value = 20;
-  c.attack.value = 0.001;
-  c.release.value = 0.12;
-  trim.connect(c);
-  return { input: trim, output: c };
-}
 
 /**
  * Render the first `seconds` of the soundtrack without playing it and report

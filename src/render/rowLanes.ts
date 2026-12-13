@@ -28,6 +28,8 @@ import { NO_REFLECT } from './world';
 // (sixteen times the critical line's 1.5 m: Ed, 2026-12-09, "lower dot density on lines", then "halve the line dot
 // density", "Halve it again", and "reduce line dot density more")
 export const LANE_BEAD_GAP = 24;
+/** how far each bead lies off its even place, at most, as a share of the gap (Ed, 2026-12-12: no rows across the strip) */
+export const BEAD_JITTER = 0.3;
 /** metres across each lane line's strip (room for a bead's glow) */
 const LINE_WIDTH = 0.7;
 /** a dot's radius, metres: a pinpoint, the bloom making its glow */
@@ -150,10 +152,20 @@ void main() {
   // Seen far ahead (Ed, 2026-12-09: "I can't see dots very far ahead"): where the dots would crowd under a few pixels
   // apart, every fourth stays (then every sixteenth, ...), the ones between fading out, so a far line is still a row of
   // separate points; and a far point keeps about a pixel's size at full brightness rather than dimming with its area.
+  // Each line's beads its own (Ed, 2026-12-12: "the hyperspace lane's random edge dots seems to line up horizontally ...
+  // they should be random independently"): a phase of its own along the road from the line's identity (vBefore, for a
+  // lane line: addLine's \`before\`), and each bead moved up to BEAD_JITTER of the gap off its place by a hash of the line
+  // and its index, so no rows form across the strip. The far beads kept (every fourth, sixteenth...) are the near ones'
+  // own, so thinning out moves none of them.
+  float seed = vBefore;
+  float u = vP.y / ${LANE_BEAD_GAP.toFixed(2)} - fract(sin(seed * 12.9898) * 43758.5453);
   float bead = 0.0;
   for (int L = 0; L < 4; L++) {
-    float P = ${LANE_BEAD_GAP.toFixed(2)} * pow(4.0, float(L));
-    float ph = (fract(vP.y / P) - 0.5) * P;
+    float span = pow(4.0, float(L));
+    float P = ${LANE_BEAD_GAP.toFixed(2)} * span;
+    float i = floor(u / span) * span;
+    float h = fract(sin(i * 78.233 + seed * 37.719) * 43758.5453);
+    float ph = (u - (i + 0.5 + (h - 0.5) * ${(2 * BEAD_JITTER).toFixed(2)})) * ${LANE_BEAD_GAP.toFixed(2)};
     bead = max(bead, ldSeen(P, fwA) * pin(vec2(vP.x, ph), ${PIN.toFixed(3)}, fwX, fwA));
   }
   // pinpoints of silver light, bright past the bloom's threshold so the bloom gives each its halo; no thread between
@@ -302,6 +314,9 @@ function addLine(st: Strip, m4: THREE.Matrix4, x: number, dNear: number, dFar: n
   }
 }
 
+/** A lane line's identity for its beads (LANE_FRAG): its lane edge (or its line on a side road) and which road, 0 yours. */
+const lineSeed = (edge: number, road: number): number => 1 + ((edge * 7.31 + road * 101.7 + 1000) % 997);
+
 function finish(st: Strip): void {
   st.mesh.count = st.n;
   st.mesh.instanceMatrix.needsUpdate = st.n > 0;
@@ -392,7 +407,8 @@ export class RowLanes {
             // (drawn under a jump's chevrons too: Ed, 2026-12-09, "where chevrons are drawn, keep drawing lines as well")
             // (bent with the road where a split's halves curve apart: each piece slants from end to end)
             const x0 = laneToX(e);
-            addLine(st, this.m4, x0, a, b, dist, fade, (d) => -(d % WRAP), 0, fresh ? seg.d : NaN, lift, 0, bend ? (d) => x0 + bend(d) : undefined, fadeAt);
+            // (`before`, unused by a lane line, carries its identity, its lane edge, for its beads' own places: LANE_FRAG)
+            addLine(st, this.m4, x0, a, b, dist, fade, (d) => -(d % WRAP), lineSeed(e, 0), fresh ? seg.d : NaN, lift, 0, bend ? (d) => x0 + bend(d) : undefined, fadeAt);
           }
         }
       }
@@ -412,7 +428,7 @@ export class RowLanes {
     dist: number): void {
     const st = this.lanes;
     if (!on) return;
-    for (const side of sides) {
+    sides.forEach((side, k) => {
       const { aheads, vals } = side;
       let i = 0;
       while (i < vals.length - 1) {
@@ -432,11 +448,11 @@ export class RowLanes {
           const xn = v[0] + ((v[1] - v[0]) * m) / Math.max(1, v[3]);
           const xf = xL + ((xR - xL) * m) / Math.max(1, lanes);
           const xAt = (d: number) => xn + ((xf - xn) * (d - near)) / Math.max(1e-3, far - near);
-          addLine(st, this.m4, xf, near, far, dist, Math.min(1, alpha), (d) => -(d % WRAP), 0, NaN, y, 0, xAt);
+          addLine(st, this.m4, xf, near, far, dist, Math.min(1, alpha), (d) => -(d % WRAP), lineSeed(m, k + 1), NaN, y, 0, xAt);
         }
         i = j;
       }
-    }
+    });
     finish(st);
   }
 

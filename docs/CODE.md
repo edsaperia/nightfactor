@@ -68,10 +68,16 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   obstacleKit.ts     the kit of parts the catalogue builds from: the car kit (body styles, poses, liveries, damage, turns),
                      trucks and buses, street clutter, military hardware, the huge pieces, the barricades' gates and big pieces
   bigMachines.ts the big machines' models: war machines and titans (67 to 97 is light mechs and heavy tanks since 2026-12-09, drawn by mechs.ts and tanks.ts), the titan arches and their lit passage (original designs, a note on each)
-  mechs.ts       the heavy mechs (six designs: Bulwark, Longbow, Stevedore, Warden, Brute, Hailstorm), standing in one lane; each design as parts (body, head, pauldrons, arms, mounts) and the line class's generator (linePlan); the scout mech (scoutMech); the siege mech over two or three lanes, a foot that stomps or lifts (siegeMech); the mechs' shaped feet (shapedFoot) and what a standing one stands among (standAmong); the giant mech, a walking platform across three to five lanes on telescoping pillar legs (fortressMech); the factions' liveries (FACTIONS)
+  mechs.ts       the heavy (line) mech (six designs: Bulwark, Longbow, Stevedore, Warden, Brute, Hailstorm) and the scout mech; re-exports the rest of the mech kit, split by job (question 603):
+  mechKit.ts     the mechs' frame, named specs (MechSpec, HeavySpec, LanesSpec), the parts that move (part, outer, arm, head), blocks, bells, warning beacons, lit soles, the clearance and lane
+  mechFactions.ts the seventeen factions' liveries (FACTIONS, livery) and their chest and back marks
+  mechLegs.ts    legs and locomotion: lowerBody, shapedFoot, standing sideways (sidewaysBy), standAmong, the triangular track units (trackedBase, triTrack, laneTracks)
+  mechParts.ts   the designs' parts (bodies, heads, pauldrons, arms, mounts, skirts), paints and stances, the presets, the line generator (linePlan) and upper
+  mechsOld.ts    the models drawn only for replays before rules 22: the siege mech, the giant mech (fortressMech) and the old felled mech
+  mechBuilds.ts  what each build number of the mech variants means, as named tables (FOOT_BUILDS, GIANT_BUILDS, WALKER_BUILDS)
   laneReads.ts   how a blocked lane must read from the rider's seat (LANE_READS_BLOCKED, one constant) and its measure (laneReads, readsBlocked), for test/solidLanes.test.ts and any builder checking a new obstacle
   walkers.ts     the walkers over two to five lanes (Ed, 2026-12-12, questions 607 and 608), original: a boxy biped on legs or on the line mechs' triangular track units, three designs (brawler, lancer, track walker), feet filling their lanes, the three- and five-lane ones arches; every mech on the road since rules 22 (?walkers=0 the old models) (walkerMech, WALKER_FEET, WALKER_HEIGHT); and laid down as the felled mechs (fallenWalker)
-  mechConcepts.ts Ed's five concepts (2026-12-10), original designs: the armoured brick and the crouched gunner (line mechs), the egg walker (a scout), the hunchback (a siege mech over two lanes, stomping, lifting and walking), the stilt lander (a siege mech over three lanes); the garage's page=concepts
+  mechConcepts.ts Ed's five concepts (2026-12-10), original designs: the armoured brick and the crouched gunner (line mechs), the egg walker (a scout), the hunchback (a siege mech over two lanes, stomping, lifting and walking), the stilt lander (a siege mech over three lanes); the garage's page=concepts (all drawn only for replays before rules 22, which leaves no one-lane mech and draws the multi-lane ones as walkers)
   roadside.ts    mechs beside the road: scenes of one faction (a pair, two fighting) placed by a hash of the place, where World.roadsideSpot finds the roadside free; drawn with the obstacles' meshes and materials
   camo.ts        the mechs' whole-body patterns: four camouflage patterns in one small texture, the hazard stripes, the colour sets, the code a part's aTint carries and the paint shader's part; the bright vehicles' paints, liveries and their swap clear of the live hazard colour (question 605)
   clearance.ts   footbridges and gantries stand aside: the stretches of road where something taller than them passes, from the rules' obstacles and each kind's drawn height, its floating number included
@@ -148,6 +154,10 @@ src/audio/     Sound, driven by the same events.
   hyper.ts       hyperspace's music, four directions to choose from (autonomic, atmospheric, dub techno, drumless), a
                  layer over the gears with a two-bar way in and out at the same tempo; in the music lab only, not yet
                  wired to the game (Ed, 2026-12-07)
+  starLead.ts    the starfield lead (Ed, 2026-12-12): a gated hard trance lead over hyperspace's music past
+                 tuning.starfieldAt, its riser and landing, its melody (our own), its three takes (bright, harsh, raw),
+                 ducking under the whisper's lines
+  masterLimiter.ts  the limiter before the speakers (audio.ts), on its own so the music lab can mix the whisper as in play
   harmony.ts     the key, chords and scale both gears share
   sfx.ts         smashes, hits, score blips, thunder (the smash and wall sounds rendered into buffers ahead of time)
   poleSounds.ts  riding into a pole in hyperspace (Ed, 2026-12-09): explosive glass, then the synthwave chord losing

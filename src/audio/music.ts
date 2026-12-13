@@ -16,6 +16,7 @@
 
 import { DnbGear } from './dnb';
 import { HyperGear } from './hyper';
+import { StarLead, starPlace } from './starLead';
 import { MusicAhead } from './ahead';
 import { Lookahead } from './scheduler';
 import { A, Am, B, type Chord, hz, type Section, SCALE } from './harmony';
@@ -106,6 +107,8 @@ export interface MusicSnapshot {
   dnbBar: number;
   hyperPhase: Music['hyperPhase'];
   hyperBar: number;
+  starPhase: Music['starPhase'];
+  starBar: number;
   drumBar: number;
   hyperDrumsNow: boolean;
   hook: Hook | null;
@@ -119,6 +122,10 @@ export interface MusicInputs {
   fast: boolean;
   energy: number;
   hyper: boolean;
+  /** past the starfield (tuning.starfieldAt): the lead wanted */
+  star: boolean;
+  /** when the whisper's lines are heard (setVoiceWindows), as text: the lead ducks under them */
+  voice: string;
   settings: MusicSettings;
   flags: string;
 }
@@ -127,7 +134,7 @@ export interface MusicInputs {
 const GRAPH_KEYS = [
   'ctx', 'pumped', 'tone', 'reverb', 'delay', 'drive', 'synthBus', 'dnbBus', 'dnbFilter', 'dnbPumped', 'dnbDelay', 'dnb',
   'hyperDrums', 'hyper', 'groundBus', 'groundFilter', 'hyperBus', 'hyperFilter', 'hyperPumped', 'hyperDelay', 'dnbDrive',
-  'drives', 'driveMadeFor', 'bassLevels', 'dnbTrim',
+  'drives', 'driveMadeFor', 'bassLevels', 'dnbTrim', 'star',
 ] as const;
 
 export class Music {
@@ -176,6 +183,15 @@ export class Music {
   /** off; in1 (the lift), in2 (arrived, the ground fading); on; out1 (the riser), out2 (back, hyperspace fading) */
   private hyperPhase: 'off' | 'in1' | 'in2' | 'on' | 'out1' | 'out2' = 'off';
   private hyperBar = 0;
+  /**
+   * The starfield lead (src/audio/starLead.ts; Ed, 2026-12-12): over hyperspace's music once the number passes
+   * tuning.starfieldAt (setStarfield). off; rise (the riser bar, its first note swelling); on; fall (its last bar, fading).
+   */
+  private star!: StarLead;
+  private starWanted = false;
+  private starPhase: 'off' | 'rise' | 'on' | 'fall' = 'off';
+  /** bars since the lead landed (its filter opens over the first eight) */
+  private starBar = 0;
   private dnbDrive!: WaveShaperNode;
   /** the bass's overdrives, one for each gear, and the growl their curve was made for */
   private drives: WaveShaperNode[] = [];
@@ -423,6 +439,16 @@ export class Music {
       made: (k) => (this.cost.sources += k),
       bass: (chord, notes, slide) => this.bass(chord, slide, notes, hyperDrive, this.hyperPumped),
     });
+    this.star = new StarLead({
+      ctx,
+      out: this.hyperPumped,
+      fx: this.hyperBus,
+      delay: this.hyperDelay,
+      reverb: this.reverb,
+      noise: this.noise,
+      mix: () => this.settings.mix,
+      made: (k) => (this.cost.sources += k),
+    });
   }
 
   /**
@@ -544,6 +570,8 @@ export class Music {
       dnbBar: this.dnbBar,
       hyperPhase: this.hyperPhase,
       hyperBar: this.hyperBar,
+      starPhase: this.starPhase,
+      starBar: this.starBar,
       drumBar: this.drumBar,
       hyperDrumsNow: this.hyperDrumsNow,
       hook: this.hook,
@@ -563,6 +591,8 @@ export class Music {
     this.dnbBar = s.dnbBar;
     this.hyperPhase = s.hyperPhase;
     this.hyperBar = s.hyperBar;
+    this.starPhase = s.starPhase;
+    this.starBar = s.starBar;
     this.drumBar = s.drumBar;
     this.hyperDrumsNow = s.hyperDrumsNow;
     this.hook = s.hook;
@@ -578,6 +608,9 @@ export class Music {
       fast: this.speed >= switchSpeedOf(this.settings),
       energy: this.energy,
       hyper: this.hyperWanted,
+      star: this.starWanted,
+      // (only while the lead is wanted: a line starting redraws the bars queued, which matters to nothing else)
+      voice: !this.starWanted ? '' : this.voiceWindows.map(([a, b]) => `${a.toFixed(2)}-${b.toFixed(2)}`).join(','),
       settings: this.settings,
       flags: `${this.tempoFollowsSpeed}${this.dnbEnabled}`,
     };
@@ -772,8 +805,9 @@ export class Music {
       if (hp === 'in2') this.hyper.arrive(t);
       if (hp === 'in1') this.hyper.lift(plan, this.tone);
       if (hp === 'out1') this.dnb.riser(plan, this.tone);
+      this.starfieldBar(plan, hp, this.hyperBar, st);
       this.hyper.bar(plan, this.hyperBar++, st.hyperStyle, st.hyperMode);
-    }
+    } else this.starPhase = 'off';
     const groundHeard = gFrom > 0 || gTo > 0;
     if (hp === 'out2' && this.gear === 'dnb') this.impactNext = true;
 
@@ -811,6 +845,49 @@ export class Music {
       if (phase.left <= 0) this.changeGear(phase.to);
     }
     this.bar++;
+  }
+
+  /**
+   * The starfield lead's part of a bar of hyperspace (`hb`, its bar count): a riser bar when it is wanted, landing on the
+   * next downbeat with a crash; then the melody; one fading bar when it is no longer wanted or hyperspace is leaving.
+   */
+  private starfieldBar(plan: BarPlan, hp: Music['hyperPhase'], hb: number, st: MusicSettings): void {
+    const here = hp === 'on' || hp === 'in2';
+    const want = this.starWanted && here && st.starLead !== 'off';
+    const style = st.hyperStyle;
+    const chord = this.hyper.chordFor(hb, style, st.hyperMode);
+    const place = starPlace(hb, style === 'intelligent' || style === 'spacedisco');
+    if (this.starPhase === 'fall') this.starPhase = 'off';
+    if (this.starPhase === 'rise') {
+      if (!want) this.starPhase = 'off';
+      else {
+        this.starPhase = 'on';
+        this.starBar = 0;
+        this.star.impact(plan.beats[0]);
+      }
+    } else if (this.starPhase === 'on' && !want) this.starPhase = 'fall';
+    else if (this.starPhase === 'off' && want) {
+      this.starPhase = 'rise';
+      this.star.riser(plan, this.hyper.chordFor(hb + 1, style, st.hyperMode), st.hyperMode, st.starLead);
+      return;
+    }
+    if (this.starPhase === 'on' || this.starPhase === 'fall') {
+      this.star.bar(plan, place, chord, st.hyperMode, st.starLead, this.starBar++, this.starPhase === 'fall', this.voiceWindows);
+    }
+  }
+
+  /**
+   * Past the starfield or not (tuning.starfieldAt; main.ts): the lead comes in over hyperspace's music (a bar's riser, then
+   * on the next downbeat) and leaves again over a bar. Heard only while hyperspace's music is playing.
+   */
+  setStarfield(on: boolean): void {
+    this.starWanted = on;
+  }
+
+  /** When the whisper's lines are heard, on the audio clock ([start, end] each; the last few): the starfield lead ducks under them. */
+  private voiceWindows: [number, number][] = [];
+  setVoiceWindows(windows: [number, number][]): void {
+    this.voiceWindows = windows;
   }
 
   /** Go into hyperspace or come out (heard from the next bar; a change already under way finishes first). */

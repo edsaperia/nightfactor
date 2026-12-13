@@ -27,6 +27,31 @@ import { FullScreenQuad, Pass } from 'three/examples/jsm/postprocessing/Pass.js'
 /** the most depth-of-field blur, in pixels of the frame: past this, five reads show as copies, not blur */
 const DOF_CAP_PX = 3;
 
+/**
+ * Chromatic aberration on your riders as they reform in hyperspace (Ed, 2026-12-12: "When you switch numbers in
+ * hyperspace, there should be a brief chromatic aberration effect on your riders as they reform"). Inside the riders'
+ * box on the screen (`uCARect`: x0, y0, x1, y1 in 0..1, fading out softly past it), red is read from one side and blue from
+ * the other, each `uCA` of the width off (about a rider's width: a red ghost on one side, a blue one on the other),
+ * a little of the green moved a quarter as far (its cyan fringe): the difference
+ * from the frame as it is, to add to the colour. Shared by the lens and the plain output pass (view.ts), so it is
+ * there at every quality; one more uniform in each, no program of its own.
+ */
+export const CA_GLSL = /* glsl */ `
+  uniform float uCA;
+  uniform vec4 uCARect;
+  vec3 caSplit(sampler2D src, vec2 uv, vec3 here) {
+    // Whole inside the box, fading out over one and a half splits outside it (so no edge of the box is seen).
+    vec2 out2 = max(max(uCARect.xy - uv, uv - uCARect.zw), 0.0);
+    float m = 1.0 - smoothstep(0.0, uCA * 1.5, max(out2.x, out2.y * 0.6));
+    if (m <= 0.0) return vec3(0.0);
+    vec2 off = vec2(uCA, 0.0);
+    float r = texture2D(src, uv + off).r;
+    float g = texture2D(src, uv + vec2(-uCA * 0.25, uCA * 0.12)).g;
+    float b = texture2D(src, uv - off).b;
+    return m * (vec3(r, mix(here.g, g, 0.5), b) - here);
+  }
+`;
+
 export function makeLensPass(): ShaderPass {
   const pass = new ShaderPass({
     uniforms: {
@@ -64,6 +89,9 @@ export function makeLensPass(): ShaderPass {
       uFlare: { value: 0 },
       /** 1 in hyperspace: the glow is taken back off the figures' dark numbers (lightFigure.ts), so they cut through it */
       uCut: { value: 0 },
+      /** the riders' chromatic aberration as they reform in hyperspace (CA_GLSL): its offset (a share of the width) and their screen box */
+      uCA: { value: 0 },
+      uCARect: { value: new THREE.Vector4(0, 0, 0, 0) },
       /** the renderer's exposure, for the tone mapping this pass finishes with (see below) */
       toneMappingExposure: { value: 1 },
     },
@@ -99,6 +127,7 @@ export function makeLensPass(): ShaderPass {
       uniform float uHeight;
       uniform float uFlare;
       uniform float uCut;
+      ${CA_GLSL}
       varying vec2 vUv;
 
       float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -170,6 +199,8 @@ export function makeLensPass(): ShaderPass {
           }
           col /= 5.0;
         }
+        // Your riders reforming in hyperspace: their red and blue split sideways (caSplit, below).
+        if (uCA > 0.0) col += caSplit(tDiffuse, vUv, here.rgb);
         if (uCut > 0.0) {
           // A dark number on a figure of light (it cuts the alpha as the floating numbers do, and is dark where
           // they are bright): the glow spread over it is taken back off, so it cuts through the glow round it.

@@ -12,7 +12,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { FlarePass, makeLensPass } from './lens';
+import { CA_GLSL, FlarePass, makeLensPass } from './lens';
 import { APPROACH_TIME } from '../approach';
 import { inHyperspace, OBSTACLE_SCALE, roadView, speedFeel, STEP, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState, type Stretch } from '../sim/sim';
 import { Wrecks } from './wrecks';
@@ -25,7 +25,7 @@ import type { DuelSound } from './duels';
 import { hugeColours } from './hugeColours';
 import { PALETTES } from './palettes';
 import { aside, currentPalette, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
-import { HAZARD, obstacleDebris, Obstacles, type BurnCut } from './obstacles';
+import { HAZARD, OBSTACLE_LIGHT_DEFAULTS, obstacleDebris, Obstacles, type BurnCut } from './obstacles';
 import { columnShift } from './coneColumns';
 import { Roadside } from './roadside';
 import { tallSpans, type TallSpan } from './clearance';
@@ -91,6 +91,11 @@ export const look = {
   /** edge streaking at speed, colour fringing, corner darkening, film grain */
   rush: 1,
   fringe: 1,
+  /**
+   * Your riders' chromatic aberration as they reform in hyperspace (Ed, 2026-12-12; `?ca=0` off): how strong (1 the
+   * default: red and blue each about a rider's width off at the start, settling over CA.settle seconds).
+   */
+  ca: 1,
   vignette: 1,
   grain: 1,
   /**
@@ -134,6 +139,17 @@ export const look = {
    * paint and lights; the smash wall's panel likewise. 0 = the full hazard look as before.
    */
   hazardCalm: 1,
+  /**
+   * Seeing the obstacles (Ed, 2026-12-12; OBSTACLE_LIGHT in obstacles.ts), each 0 to 2: the hazard highlight on the
+   * obstacle models (1: the look until 2026-12-12, 0: none, Ed's choice; the numbers are left alone), the bikes' headlight wash on the faces turned
+   * toward them, a neutral rim in the sky's colour, more fill light, and their own lamps, panels and screens brighter.
+   */
+  // (Ed's values from the tuning page: OBSTACLE_LIGHT_DEFAULTS)
+  obstacleHighlight: OBSTACLE_LIGHT_DEFAULTS.highlight,
+  obstacleWash: OBSTACLE_LIGHT_DEFAULTS.wash,
+  obstacleRim: OBSTACLE_LIGHT_DEFAULTS.rim,
+  obstacleFill: OBSTACLE_LIGHT_DEFAULTS.fill,
+  obstacleSelfLit: OBSTACLE_LIGHT_DEFAULTS.selfLit,
   /**
    * The ramp run-up: chevrons painted along a jump ramp's lane for the last 100 m before it,
    * closer together and brighter as it nears, with ripples of light running toward it. 0 = none.
@@ -518,6 +534,13 @@ const SWEEP_GAP = 0.35;
 const CRANE_FOCUS = 160;
 /** the most depth-of-field blur at the lead bike's usual focus, as a radius in screen heights */
 const DOF_MAX = 0.0025;
+
+/**
+ * The riders' chromatic aberration as they reform in hyperspace (look.ca; lens.ts CA_GLSL): the split at the start, in
+ * riders' widths on the screen (each colour that far off), settling to nothing over `settle` seconds (eased out), with a light
+ * flicker (`flicker` of it, on a fixed beat from the clock, so seeded runs are untouched).
+ */
+export const CA = { start: 1, settle: 0.35, flicker: 0.3 };
 /**
  * how much of the formation's own speed a following bike matches outright: below 1, so it is still
  * a little behind when the line stops and eases in rather than running past its lane
@@ -934,6 +957,76 @@ export class View {
   /** how far the biggest machine in the formation is past a titan's size, eased (the camera backs off for it) */
   private camSize = 0;
   private slots: Slot[] = [];
+  /** seconds since your number last changed in hyperspace (the riders' chromatic aberration), and the number then */
+  private caAge = Infinity;
+  private caScore = -1;
+  private caBox = new THREE.Box3();
+  private caCorner = new THREE.Vector3();
+
+  /**
+   * Your riders reforming in hyperspace (Ed, 2026-12-12): when the number changes (a swipe, a jump or arch, a hit) while
+   * they are figures of light, their image splits into red, green and blue for a moment (CA, CA_GLSL), in their box on
+   * the screen only. Drawing only.
+   */
+  private reformSplit(state: SimState, dt: number): void {
+    if (state.score !== this.caScore) {
+      if (this.era === 'figure' && this.caScore >= 0) this.caAge = 0;
+      this.caScore = state.score;
+    } else this.caAge += dt;
+    const t = this.caAge / CA.settle;
+    const outputs = [this.lens.uniforms, this.output.uniforms] as { uCA: { value: number }; uCARect: { value: THREE.Vector4 } }[];
+    if (t >= 1 || look.ca <= 0 || this.era !== 'figure' || !this.slots.length) {
+      for (const u of outputs) u.uCA.value = 0;
+      return;
+    }
+    // The riders' box on the screen, from each rider's own bounds.
+    let widths = 0;
+    let riders = 0;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const box = this.caBox;
+    const c = this.caCorner;
+    for (const slot of this.slots) {
+      for (const r of slot.pack) {
+        if (!r.bike.group.visible) continue;
+        box.setFromObject(r.bike.group);
+        if (box.isEmpty()) continue;
+        // As tall and wide as the rider will stand once gathered (it gathers out of light from the feet up).
+        const g = r.bike.group;
+        const k = g.getWorldScale(c).y / Math.max(1e-6, g.scale.y);
+        const tall = r.bike.height * k;
+        const half = Math.max((box.max.x - box.min.x) / 2, tall * 0.2);
+        const mid = (box.min.x + box.max.x) / 2;
+        box.max.y = Math.max(box.max.y, box.min.y + tall);
+        box.min.x = Math.min(box.min.x, mid - half);
+        box.max.x = Math.max(box.max.x, mid + half);
+        let rx0 = Infinity, rx1 = -Infinity;
+        for (let k = 0; k < 8; k++) {
+          c.set(k & 1 ? box.max.x : box.min.x, k & 2 ? box.max.y : box.min.y, k & 4 ? box.max.z : box.min.z).project(this.camera);
+          if (c.z > 1) continue;
+          x0 = Math.min(x0, c.x); x1 = Math.max(x1, c.x); y0 = Math.min(y0, c.y); y1 = Math.max(y1, c.y);
+          rx0 = Math.min(rx0, c.x); rx1 = Math.max(rx1, c.x);
+        }
+        // its width on the screen (a share of the frame's), for the split's size
+        if (rx1 > rx0) {
+          widths += (rx1 - rx0) / 2;
+          riders++;
+        }
+      }
+    }
+    if (!(x1 > x0)) {
+      for (const u of outputs) u.uCA.value = 0;
+      return;
+    }
+    const ease = (1 - t) * (1 - t);
+    const beat = Math.floor(this.caAge * 30) % 3 === 1 ? 1 - CA.flicker : 1;
+    // About a rider's width (the riders' average on the screen) at the start (Ed, 2026-12-12: "make it clearly visible - the
+    // aberration should be around the width of a rider").
+    const amount = look.ca * CA.start * (riders ? widths / riders : 0.03) * ease * beat;
+    for (const u of outputs) {
+      u.uCA.value = amount;
+      u.uCARect.value.set(x0 * 0.5 + 0.5, y0 * 0.5 + 0.5, x1 * 0.5 + 0.5, y1 * 0.5 + 0.5);
+    }
+  }
   private spareRoots: { root: THREE.Group; label: THREE.Sprite; under: THREE.Mesh }[] = [];
   private spareTrails: Trail[] = [];
   private formationKey = '';
@@ -1237,6 +1330,11 @@ export class View {
     this.lens.uniforms.tBloom.value = this.bloom.renderTargetsHorizontal[0].texture;
     this.lens.uniforms.tFlare.value = this.flare.texture;
     this.composer.addPass(this.lens);
+    // The riders' chromatic aberration (CA_GLSL) in the plain output pass too, so it is there below the lens level.
+    Object.assign(this.output.uniforms, { uCA: { value: 0 }, uCARect: { value: new THREE.Vector4() } });
+    this.output.material.fragmentShader = this.output.material.fragmentShader
+      .replace('uniform sampler2D tDiffuse;', `uniform sampler2D tDiffuse;\n${CA_GLSL}`)
+      .replace('gl_FragColor = texture2D( tDiffuse, vUv );', 'gl_FragColor = texture2D( tDiffuse, vUv );\n\t\t\tif ( uCA > 0.0 ) gl_FragColor.rgb += caSplit( tDiffuse, vUv, gl_FragColor.rgb );');
     this.composer.addPass(this.output);
     this.camera.layers.enable(NO_REFLECT);
     this.mirrorCam.matrixAutoUpdate = false;
@@ -3643,6 +3741,16 @@ export class View {
     this.world.deckThickness = look.deckThickness;
     this.obstacles.hazard = look.hazard;
     this.obstacles.hazardCalm = look.hazardCalm;
+    this.obstacles.setLight({ highlight: look.obstacleHighlight, wash: look.obstacleWash, rim: look.obstacleRim, fill: look.obstacleFill, selfLit: look.obstacleSelfLit });
+    if (this.slots.length) {
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (const sl of this.slots) {
+        lo = Math.min(lo, sl.x);
+        hi = Math.max(hi, sl.x);
+      }
+      this.obstacles.setWash((lo + hi) / 2, (hi - lo) / 2 + this.lane * 0.5);
+    }
     this.walls.calmK = look.hazardCalm;
     this.obstacles.mechMotion.value = look.mechMotion;
     this.obstacles.mechTrack.value = look.mechTrack;
@@ -4430,6 +4538,7 @@ export class View {
     lens.uFringe.value = look.fringe * (1 + this.shake * 4);
     lens.uVignette.value = look.vignette;
     lens.uGrain.value = look.grain;
+    this.reformSplit(state, dt);
 
     this.placeTimes(alive);
 
