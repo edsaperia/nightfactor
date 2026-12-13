@@ -1691,7 +1691,7 @@ async function openGrovePanel(): Promise<void> {
   const { groveKnobs, groveGlass } = await import('./render/grove');
   const { COLOUR_RINGS } = await import('./render/crystals');
   const { ribbonCool } = await import('./render/hyperspace');
-  const ribbonDefaults = { ...ribbonCool };
+  const ribbonDefaults = JSON.parse(JSON.stringify(ribbonCool)) as typeof ribbonCool;
   const { PALETTES } = await import('./render/palettes');
   const { default: GUI } = await import('lil-gui');
   const STORE = 'nightfactor.grove.v3'; // (v1 held scale 0.6, since folded into each tree's size; v2 the old placement)
@@ -1701,7 +1701,11 @@ async function openGrovePanel(): Promise<void> {
   try {
     Object.assign(groveKnobs, JSON.parse(localStorage.getItem(STORE) || '{}'));
     Object.assign(groveGlass, JSON.parse(localStorage.getItem(`${STORE}.glass`) || '{}'));
-    Object.assign(ribbonCool, JSON.parse(localStorage.getItem(`${STORE}.ribbon`) || '{}'));
+    // (the ribbon's stored knobs; the fixed blue and purple of before question 625 are left behind)
+    const rib = JSON.parse(localStorage.getItem(`${STORE}.ribbon`) || '{}') as Partial<typeof ribbonCool>;
+    for (const k of ['amount', 'peak', 'spread'] as const) if (typeof rib[k] === 'number') ribbonCool[k] = rib[k];
+    if (Array.isArray(rib.hue)) ribbonCool.hue.splice(0, 2, ...rib.hue.slice(0, 2));
+    if (Array.isArray(rib.lum)) ribbonCool.lum.splice(0, 2, ...rib.lum.slice(0, 2));
     const r = JSON.parse(localStorage.getItem(`${STORE}.rules`) || '{}') as { starfieldAt?: number; archTreeSwing?: [number, number]; archTreeBeats?: number; archTreeBpm?: number; archTreeTrunk?: [number, number]; archTreeEdge?: number; archTreeHz?: [number, number]; archTreeSwingEnd?: number; archTreeHzEnd?: number };
     if (r.starfieldAt || r.archTreeSwing) recorder.spoil('the transition moved');
     if (r.starfieldAt) tuning.starfieldAt = r.starfieldAt;
@@ -1835,9 +1839,12 @@ async function openGrovePanel(): Promise<void> {
   shape.add(groveKnobs, 'fogFar', 100, 3000, 10).name('gone at (m)').onFinishChange(save);
   // (the ribbon cooled, black to purple: Ed, 2026-12-13)
   const ribbon = gui.addFolder('The ribbon');
-  ribbon.add(ribbonCool, 'amount', 0, 1, 0.01).name('cooled (0 the palette, 1 black, blue, purple)').onChange(save);
-  ribbon.addColor(ribbonCool, 'blue').name('its blue (after black)').onChange(save);
-  ribbon.addColor(ribbonCool, 'purple').name('its purple (the hottest)').onChange(save);
+  ribbon.add(ribbonCool, 'amount', 0, 1, 0.01).name('cooled (0 the palette\'s old ramp, 1 its blues and purples)').onChange(save);
+  ribbon.add(ribbonCool.hue, '0', 0, 1, 0.01).name('its blue: hue taken from the palette').onChange(save);
+  ribbon.add(ribbonCool.hue, '1', 0, 1, 0.01).name('its purple: hue taken from the palette').onChange(save);
+  ribbon.add(ribbonCool.lum, '0', 0.01, 0.5, 0.01).name('its blue: brightness').onChange(save);
+  ribbon.add(ribbonCool.lum, '1', 0.01, 0.5, 0.01).name('its purple: brightness').onChange(save);
+  ribbon.add(ribbonCool, 'spread', 0.02, 0.3, 0.01).name('how near in hue counts').onChange(save);
   ribbon.add(ribbonCool, 'peak', 0.5, 3, 0.05).name('brightest, at the zeros (× purple)').onChange(save);
   const glass = gui.addFolder('Glass and colours');
   const looks = () => {
@@ -1889,13 +1896,13 @@ async function openGrovePanel(): Promise<void> {
       changed.archTreeHz = [...tuning.archTreeHz];
       changed.archTreeSwingEnd = tuning.archTreeSwingEnd;
       changed.archTreeHzEnd = tuning.archTreeHzEnd;
-      for (const [key, v] of Object.entries(ribbonCool)) if (v !== (ribbonDefaults as Record<string, unknown>)[key]) changed[`ribbon.${key}`] = v;
+      for (const [key, v] of Object.entries(ribbonCool)) if (JSON.stringify(v) !== JSON.stringify((ribbonDefaults as Record<string, unknown>)[key])) changed[`ribbon.${key}`] = v;
       const text = `Crystal trees in hyperspace: ${JSON.stringify(changed)}`;
       navigator.clipboard?.writeText(text).then(() => alertBox(text, true), () => alertBox(text, false));
       if (!navigator.clipboard) alertBox(text, false);
     },
   }, 'copy').name('Copy settings');
-  gui.add({ reset: () => { Object.assign(groveKnobs, defaults); tuning.starfieldAt = rulesDefaults.starfieldAt; [tuning.archTreeSwing[0], tuning.archTreeSwing[1]] = rulesDefaults.swing; tuning.archTreeSwingEnd = rulesDefaults.swingEnd; tuning.archTreeHzEnd = rulesDefaults.hzEnd; sf.exponent = Math.log10(tuning.starfieldAt); Object.assign(groveGlass, glassDefaults); Object.assign(ribbonCool, ribbonDefaults); grove.applyGlass(); gui.controllersRecursive().forEach((c) => c.updateDisplay()); replant(); } }, 'reset').name('Reset');
+  gui.add({ reset: () => { Object.assign(groveKnobs, defaults); tuning.starfieldAt = rulesDefaults.starfieldAt; [tuning.archTreeSwing[0], tuning.archTreeSwing[1]] = rulesDefaults.swing; tuning.archTreeSwingEnd = rulesDefaults.swingEnd; tuning.archTreeHzEnd = rulesDefaults.hzEnd; sf.exponent = Math.log10(tuning.starfieldAt); Object.assign(groveGlass, glassDefaults); ribbonCool.amount = ribbonDefaults.amount; ribbonCool.peak = ribbonDefaults.peak; ribbonCool.spread = ribbonDefaults.spread; ribbonCool.hue.splice(0, 2, ...ribbonDefaults.hue); ribbonCool.lum.splice(0, 2, ...ribbonDefaults.lum); grove.applyGlass(); gui.controllersRecursive().forEach((c) => c.updateDisplay()); replant(); } }, 'reset').name('Reset');
   if (window.innerWidth < 700) gui.close();
 }
 
