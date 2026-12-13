@@ -336,9 +336,9 @@ export const REPRISE_REPEATS = [
   'Three, three, two, each group\'s last a step up',
   'Straight eighths, stepping up and back at the end of each bar',
 ];
-export const REPRISE_CLIMBS = ['A step each phrase (as it was)', 'Two steps each phrase', 'A step each bar as well'];
+export const REPRISE_CLIMBS = ['A step each phrase', 'Two steps each phrase', 'A step each bar as well'];
 export const REPRISE_RESOLVES = [
-  'Down to the root (as it was)',
+  'Down to the root',
   'Up to the root',
   'Stepping back down to the root',
   'A step higher still, then the root held',
