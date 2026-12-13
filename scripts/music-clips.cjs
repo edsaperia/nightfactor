@@ -4,7 +4,7 @@
  * engine in the music lab page, saved as MP3 (needs ffmpeg) and measured: loudness each second, the peak,
  * and the tempo and gear every half second.
  *
- *   npm run build:lab && node scripts/music-clips.cjs [--out DIR] [--only NAME] [--wav] [--starfield] [--lightriders] [--reprise]
+ *   npm run build:lab && node scripts/music-clips.cjs [--out DIR] [--only NAME] [--wav] [--starfield] [--lightriders] [--reprise] [--mechs]
  *
  * Clips: each drum & bass style for 15 s at the number 1,000,000; a sweep from 28 to 120 m/s and back;
  * the synthwave alone with the tempo following 28 to 65 m/s (normal play); and the same sweep with a
@@ -18,6 +18,8 @@
  * 2026-12-13: "Make a few variations of all these ideas in a new music lab"): eight bars of the city's synthwave with
  * its hook (the same hook in every clip: one seed), then hyperspace and the starfield lead reprising it, a different
  * colour and fit in each, the whisper over it, to frames/city-reprise/.
+ * --mechs renders the mechs' footfalls (Ed, 2026-12-13): a small walker and a giant, each near, mid and far, and a giant
+ * walking in from 400 m, over the city's synthwave and the whisper, to frames/mech-footfalls/.
  */
 'use strict';
 const { chromium } = require('playwright');
@@ -54,7 +56,8 @@ async function main() {
   const starfield = a.includes('--starfield');
   const lightriders = a.includes('--lightriders');
   const reprise = a.includes('--reprise');
-  const out = a.includes('--out') ? a[a.indexOf('--out') + 1] : starfield ? 'frames/starfield-lead' : lightriders ? 'frames/light-riders' : reprise ? 'frames/city-reprise' : 'frames/music-tempo';
+  const mechs = a.includes('--mechs');
+  const out = a.includes('--out') ? a[a.indexOf('--out') + 1] : starfield ? 'frames/starfield-lead' : lightriders ? 'frames/light-riders' : reprise ? 'frames/city-reprise' : mechs ? 'frames/mech-footfalls' : 'frames/music-tempo';
   const only = a.includes('--only') ? a[a.indexOf('--only') + 1] : null;
   fs.mkdirSync(out, { recursive: true });
   const server = await serve(path.resolve('dist-lab'));
@@ -103,7 +106,19 @@ async function main() {
     pair('5-gate-rhythm-natural-minor', { repriseFit: 3, repriseColour: 1 }),
     pair('6-first-set-then-generated', { repriseFit: 1, repriseColour: 1, reprisePlace: 0 }, 76),
   ];
-  const clips = starfield ? starClips : lightriders ? lightClips : reprise ? repriseClips : [
+  // (the mechs' footfalls, Ed 2026-12-13: a small walker and a giant, each near, mid and far, over the city's synthwave
+  // and the whisper; and a giant walking in from 400 m)
+  const steps = (size, dists, gap) => dists.map((dist, i) => ({ at: 2 + i * gap, call: 'footfall', args: [size, dist] }));
+  const mechClips = [
+    ...[['small', 0.25, 1.1], ['giant', 1, 1.8]].flatMap(([who, size, gap]) =>
+      [['near', 25], ['mid', 110], ['far', 300]].map(([where, dist]) => ({
+        name: `footfall-${who}-${where}`, seconds: 14, speeds: [[0, 28]], set: { dnbOn: false },
+        voice: { from: 3, seed: 20261213, first: 4 }, sfx: steps(size, Array(Math.floor(10 / gap)).fill(dist), gap),
+      }))),
+    { name: 'footfall-giant-walking-in', seconds: 26, speeds: [[0, 28]], set: { dnbOn: false }, voice: { from: 3, seed: 20261213, first: 4 },
+      sfx: steps(1, Array.from({ length: 12 }, (_, i) => 400 - i * 34), 1.8) },
+  ];
+  const clips = starfield ? starClips : lightriders ? lightClips : reprise ? repriseClips : mechs ? mechClips : [
     ...['liquid', 'neuro', 'jumpup', 'amen'].map((style) => ({ name: `dnb-${style}`, seconds: style === 'liquid' ? 30 : 15, speeds: [[0, million]], set: { style } })),
     { name: 'sweep-28-120-28', seconds: 72, speeds: [[0, 28], [4, 28], [34, 120], [42, 120], [67, 28], [72, 28]], set: { style: 'liquid' } },
     { name: 'sweep-crossfade-neuro', seconds: 72, speeds: [[0, 28], [4, 28], [34, 120], [42, 120], [67, 28], [72, 28]], set: { style: 'neuro', transition: 'crossfade' } },
