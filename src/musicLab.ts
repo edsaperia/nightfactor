@@ -10,6 +10,7 @@ import { HYPER_STYLE_NOTES } from './audio/hyper';
 import { masterLimiter } from './audio/masterLimiter';
 import { Music } from './audio/music';
 import { Sfx } from './audio/sfx';
+import { STAR_TAKES } from './audio/starLead';
 import { gapFor, lineIds, Whisper, type WhisperEntry } from './audio/whisper';
 import {
   defaultMusicSettings,
@@ -588,6 +589,15 @@ export interface RenderOptions {
    * arguments, at `level` (default 1; the light riders' cross-fade, src/audio/audio.ts, played by hand)
    */
   sfx?: { at: number; call: string; args?: unknown[]; level?: number }[];
+  /**
+   * The city reprise lab's pairs: the run's melody from `seed` (the same city hook every clip), the synthwave's song past
+   * its intro (`skipIntro`), the city on the synthwave gear alone (`synthOnly`), and the lead's take changed by `take`
+   * (the reprise's settings) for this render only.
+   */
+  seed?: number;
+  skipIntro?: boolean;
+  synthOnly?: boolean;
+  take?: Record<string, number>;
   /** ease the speed like the throttle (default true) */
   ease?: boolean;
   rate?: number;
@@ -627,7 +637,16 @@ export async function render(o: RenderOptions): Promise<{ rate: number; left: Fl
       void off.resume();
     });
   }
-  m.dnbEnabled = true;
+  m.dnbEnabled = !o.synthOnly;
+  if (o.seed !== undefined) {
+    m.reseed(o.seed);
+    m.leadSeed = (o.seed ^ 0x9e3779b9) >>> 0;
+  }
+  if (o.skipIntro) m.skipIntro();
+  const lead = m.settings.starLead;
+  const take = lead === 'off' ? null : STAR_TAKES[lead];
+  const before = take ? { ...take } : null;
+  if (take && o.take) Object.assign(take, o.take);
   const at = (t: number) => {
     const p = o.speeds;
     if (t <= p[0][0]) return p[0][1];
@@ -650,7 +669,9 @@ export async function render(o: RenderOptions): Promise<{ rate: number; left: Fl
     m.scheduleUntil(t + 0.35);
     if (Math.abs(t * 2 - Math.round(t * 2)) < 1e-6) bpm.push([Math.round(t * 10) / 10, Math.round(m.bpm * 10) / 10, m.playingAt(t).hyper === 'off' ? m.gear : m.playingAt(t).hyper]);
   }
-  const buf = await off.startRendering();
+  const buf = await off.startRendering().finally(() => {
+    if (take && before) Object.assign(take, before);
+  });
   return { rate, left: buf.getChannelData(0), right: buf.getChannelData(1), bpm };
 }
 
