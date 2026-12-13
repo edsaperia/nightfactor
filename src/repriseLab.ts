@@ -12,12 +12,12 @@
 import { Am } from './audio/harmony';
 import { masterLimiter } from './audio/masterLimiter';
 import { Music } from './audio/music';
-import { noteName, REPRISE_COLOURS, REPRISE_REPEATS, REPRISE_CLIMBS, REPRISE_RESOLVES, REPRISE_PLACES, reprisePhrase, STAR_TAKES } from './audio/starLead';
+import { noteName, REPRISE_COLOURS, REPRISE_REPEATS, REPRISE_CLIMBS, REPRISE_RESOLVES, REPRISE_PLACES, hookNotes, STAR_TAKES } from './audio/starLead';
 import { defaultMusicSettings, type StarLeadSound } from './audio/tempo';
 import { gapFor, Whisper } from './audio/whisper';
 
 const $ = (id: string) => document.getElementById(id)!;
-const STORE = 'nightfactor.reprise.v3';
+const STORE = 'nightfactor.reprise.v4';
 
 /** The choices (each a row of buttons). */
 interface Choices {
@@ -195,7 +195,7 @@ $('voice').addEventListener('click', () => {
 function showHook(): void {
   const hook = music?.hooksHeard[music.hooksHeard.length - 1];
   if (!hook) return;
-  const notes = reprisePhrase(hook, Am, 0, 0).slice(0, hook.rhythm.length).map((n) => noteName(n[2]));
+  const notes = hookNotes(hook, Am).map(noteName);
   $('hook').innerHTML = `The city's hook: <b>${notes.join(' · ')}</b> on sixteenths ${hook.rhythm.join(', ')} of the bar${choices.from === 1 ? ' (the reprise plays a fresh one instead)' : ''}.`;
 }
 
