@@ -35,6 +35,7 @@ import { LIGHT_DOTS_GLSL } from './lightDots';
 import { gramBetween, zerosBetween } from './stripMath';
 import { STRIP_METRES_PER_T, STRIP_T0 } from '../sim/shapeRows';
 import { zetaRowComplex } from './zeta';
+import { MAX_SCORE } from '../sim/primes';
 
 
 /**
@@ -1187,6 +1188,26 @@ void main() {
  * draw call.
  */
 const VORTEX_P_MAX = 120000;
+/**
+ * The starfield's stars (Ed, 2026-12-13: "The dirichilet dots winks into existence when the transition into starfield
+ * happens. At first they don't streak at all and are just dots, like a night sky. Towards the end they're long bright
+ * lines"): with arches only (HyperspaceScene.starStage).
+ * - `wink`: seconds over which the stars come out, one by one, from the moment the starfield is shown (the transition).
+ * - `maxLen`: a streak's length at the ceiling, as a share of the tunnel (about the longest before, at the top speed).
+ * - `dotScale`: a star's size as a dot, times a streak's width.
+ * - `ease`: the streaks' growth from the transition to the ceiling, on the log scale, to this power (most of it late).
+ * - `still`: how fast the stars pour past just after the transition, a share of their pace at the ceiling.
+ * - `dim`: their brightness just after the transition, a share of theirs at the ceiling (the most, as before).
+ * - `stage`: 0 to 1 sets the stage whatever the number (`?stars=`), below 0 the number's.
+ */
+export const STARS = { wink: 1, maxLen: 0.045, dotScale: 1.4, ease: 2, still: 0.12, dim: 0.75, stage: -1 };
+
+/** How far the number is from the transition (starfieldAt) to the ceiling, 0 to 1, on the log scale (STARS). */
+export function starStage(score: number, starfieldAt: number): number {
+  const a = Math.log(Math.max(2, starfieldAt));
+  const b = Math.log(MAX_SCORE);
+  return b > a ? Math.min(1, Math.max(0, (Math.log(Math.max(1, score)) - a) / (b - a))) : 1;
+}
 // Each dot is drawn as a streak (Ed, 2026-12-07: "the dirichlet dots should streak", a jump to hyperspace): a thin quad
 // pointing straight out from the centre, its head at the dot, its tail reaching back towards the centre, longer the
 // further out it is and the faster the bikes go, brightest at the head.
@@ -1195,12 +1216,14 @@ const PTS_VERT = /* glsl */ `
 attribute float aP;
 attribute vec2 aDir;
 uniform float uCount, uTurn, uFlow, uLen, uNear, uFar, uR0, uR1, uWidthPx, uOpen;
+uniform float uWinkT, uWinkDur, uDotScale;
 uniform vec2 uViewport;
 varying float vB;
 varying vec2 vUv;
 varying float vA;
 varying float vEdge;
 varying float vSpark;
+varying float vDot;
 // Where a prime stands in the tunnel, u from 0 (its far centre) to 1 (beside the camera): depth falls and the radius
 // widens as u grows, so the further a point is from the spiral's centre, the nearer it is (Ed, 2026-12-07: "can we
 // make it 3D and the further out points are closer?"). In the mesh's own frame, -z ahead along the camera's line of sight.
@@ -1212,7 +1235,15 @@ vec3 tunnel(vec2 d, float u) {
 void main() {
   vUv = position.xy;
   vA = 0.0;
+  vDot = 0.0;
   if (aP > uCount) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vB = 0.0; return; }
+  // The wink-in at the transition (STARS; Ed, 2026-12-13: "The dirichilet dots winks into existence when the transition
+  // into starfield happens"): each star comes out at its own moment in the first uWinkDur seconds, in an order from a
+  // hash of its prime, with a little twinkle (brighter and bigger, flickering, gone in about a quarter of a second).
+  float age = uWinkT - fract(sin(aP * 45.164) * 24634.6345) * uWinkDur;
+  if (age < 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vB = 0.0; return; }
+  float twinkle = exp(-age * 9.0);
+  float pop = smoothstep(0.0, 0.03, age) * (1.0 + 2.5 * twinkle * (0.65 + 0.35 * cos(age * 50.0)));
   float c = cos(uTurn), s = sin(uTurn);
   vec2 d = vec2(c * aDir.x - s * aDir.y, s * aDir.x + c * aDir.y);
   // streaming towards the camera along its arm, coming round again at the far centre
@@ -1223,12 +1254,32 @@ void main() {
   vec4 tail = projectionMatrix * modelViewMatrix * vec4(tunnel(d, max(0.0, u - len)), 1.0);
   vec2 hs = head.xy / max(head.w, 1e-3);
   vec2 ts = tail.xy / max(tail.w, 1e-3);
-  vec2 along = (hs - ts) * uViewport;
-  vec2 dir = length(along) > 1e-4 ? normalize(along) : vec2(1.0, 0.0);
-  vec2 across = vec2(-dir.y, dir.x) / uViewport * 2.0;
-  vec4 at = mix(tail, head, position.x);
-  at.xy += across * position.y * uWidthPx * at.w;
+  vec2 along = (hs - ts) * uViewport * 0.5;
+  float L = length(along);
+  // (straight out from the centre, the way the tunnel carries it, when it has no length yet)
+  vec2 out2 = hs * uViewport;
+  vec2 dir = L > 1e-3 ? along / L : (length(out2) > 1e-3 ? normalize(out2) : vec2(1.0, 0.0));
+  // A streak shorter than a star is drawn as a star: a round dot on the head (vDot 1), going over to the streak as it
+  // grows past that (so just after the transition the sky is a still field of points, streaking only towards the end).
+  float w = uWidthPx * (1.0 + 1.2 * twinkle);
+  float dotW = w * uDotScale;
+  vDot = 1.0 - smoothstep(dotW, 2.5 * dotW, L);
+  w = mix(w, dotW, vDot);
+  // (built in clip space from the head and the tail, as the streaks always were, so their light still falls off
+  // towards the far tail with depth; a star's quad is a w-square on the head)
+  vec2 px = 2.0 / uViewport;
+  vec4 hC = head;
+  hC.xy += dir * (0.5 * w * vDot) * px * head.w;
+  vec4 tD = head;
+  tD.xy -= dir * (0.5 * w * vDot) * px * head.w;
+  vec4 tC = mix(tail, tD, vDot);
+  vec4 at = mix(tC, hC, position.x);
+  at.xy += vec2(-dir.y, dir.x) * position.y * w * px * at.w;
   gl_Position = at;
+  // (once they streak, one too far in to streak on the screen stays as faint as its sliver of a streak would be, not a
+  // whole star: the thousands crowded at the far centre, where the road heads, would add up to a glare)
+  float streaking = smoothstep(0.0, 0.01, uLen);
+  pop *= mix(1.0, clamp(L / dotW, 0.15, 1.0), streaking * vDot);
   // brighter towards the dense centre; a few in every hundred brighter still
   vB = 0.6 + 0.6 * (1.0 - aP / uCount) + (fract(sin(aP * 12.9898) * 43758.5453) > 0.96 ? 0.8 : 0.0);
   // fading in at the far centre and out before it reaches the camera, so nothing pops; and thinner where the road is
@@ -1256,7 +1307,7 @@ void main() {
   vSpark = fract(sin(aP * 3.7) * 9431.3) > 0.8 ? 1.0 : 0.0;
   // (the ending, uOpen 1: no strip left to keep clear, so the floor, the middle and the lower half fill in)
   float open = uOpen;
-  vA = smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.988, 0.999, u)) * mix(floorK, 1.0, open) * mix(0.03, 1.0, smoothstep(0.04, 0.5, u)) * mix(clearMiddle * clearRoad, 1.0, open) * (1.0 + vEdge * (1.6 + 2.4 * vSpark));
+  vA = pop * smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.988, 0.999, u)) * mix(floorK, 1.0, open) * mix(0.03, 1.0, smoothstep(0.04, 0.5, u)) * mix(clearMiddle * clearRoad, 1.0, open) * (1.0 + vEdge * (1.6 + 2.4 * vSpark));
   // (a streak too faint to see is not drawn at all: moved off the screen, so none of its pixels are shaded; all four corners
   // share the head's fade, so a streak goes whole. Many in the faint middle and over the strip go this way, which keeps
   // the vortex cheap now it is drawn before the strip, where the strip cannot hide them from the GPU)
@@ -1284,9 +1335,11 @@ varying vec2 vUv;
 varying float vA;
 varying float vEdge;
 varying float vSpark;
+varying float vDot;
 void main() {
-  // bright at the head, fading along the tail, soft across
-  float d = pow(vUv.x, 1.6) * exp(-vUv.y * vUv.y * 9.0);
+  // bright at the head, fading along the tail, soft across; a star (vDot) round, as soft along as across
+  float x = vUv.x - 0.5;
+  float d = mix(pow(vUv.x, 1.6), exp(-x * x * 9.0), vDot) * exp(-vUv.y * vUv.y * 9.0);
   vec3 col = mix(uA, uHot, clamp(vB * 0.6, 0.0, 1.0));
   // capped well under the bloom's threshold even where several streaks cross: the poles and ramps stay the brightest
   // (towards the screen's long edges, beside the camera where no pole stands, they go brighter, 0.6 as before, and the sparks to 1.6, past it, so they bloom)
@@ -1674,6 +1727,8 @@ export interface HyperspaceScene {
   holdWipe?: boolean;
   /** how much of the vortex is drawn (1 all; with arches it comes in with the bikes' speed, the starfield phase: view.ts backdropMix) */
   vortexShare?: number;
+  /** with arches: how far the number is from the transition to the ceiling, 0 to 1, on the log scale (the stars wink in and streak: STARS) */
+  starStage?: number;
   /** the floor alone: how far it stands off the strip's swing at d (view.ts floorBend: straight on while a split is ahead) */
   floorBendAt?: (d: number) => number;
   /** how far sideways the whole strip is swung at d, a split's halves curving apart equally (view.ts splitBend): added to its turn across */
@@ -1869,6 +1924,14 @@ export class Hyperspace {
   private readonly vortex: THREE.Mesh;
   private readonly vortexMat: THREE.ShaderMaterial;
   private vortexGlow = 0.75;
+  /** the stars' wink-in clock, seconds since the starfield was shown (STARS; 1e3 long done) */
+  private winkT = 1e3;
+  private starStage: number | undefined = undefined;
+  private starDim = 1;
+  /** The stars wink in again (the debug panel's button; `battlebike.view.hyperspace.winkAgain()`). */
+  winkAgain(): void {
+    this.winkT = 0;
+  }
   /** the ending (src/ending.ts): the vortex's glow, times its usual, as it brightens to white, and its streaks' width, times their usual */
   endGlow = 1;
   endWiden = 1;
@@ -2080,6 +2143,7 @@ export class Hyperspace {
         uTurn: { value: 0 }, uCount: { value: 1500 }, uFlow: { value: 0 }, uLen: { value: 0.02 }, uNear: { value: TUNNEL_NEAR },
         uFar: { value: TUNNEL_FAR }, uR0: { value: 30 }, uR1: { value: 70 }, uWidthPx: { value: 2.5 }, uViewport: { value: new THREE.Vector2(1280, 720) },
         uOpacity: { value: 0 }, uA: c(), uHot: c(), uOpen: { value: 0 },
+        uWinkT: { value: 1e3 }, uWinkDur: { value: 1 }, uDotScale: { value: 1.4 },
       },
     });
     keepUntwisted(this.vortexMat);
@@ -2224,11 +2288,20 @@ export class Hyperspace {
     const sky = this.horizon * (p.vortexShare ?? 1);
     this.vortex.visible = sky > 0.01;
     this.speed = p.speed;
+    this.starStage = p.starStage;
+    // (the wink-in's clock: held at 0 while the starfield is not shown, so the stars come out whenever it is; none
+    // without arches, where the vortex comes in with the horizon as before)
+    if (p.starStage === undefined) this.winkT = 1e3;
+    else if (!this.vortex.visible) this.winkT = 0;
+    else this.winkT = Math.min(1e3, this.winkT + p.dt);
     if (this.vortex.visible) this.placeVortex(p.dist, p.score, p.dt);
     const vu = this.vortexMat.uniforms;
     // (as bright overall however many primes it draws: twice as many at the top speeds would otherwise double the glare
     // at its centre, where the road heads, and swallow the poles coming)
-    vu.uOpacity.value = 0.55 * sky * this.vortexGlow * this.endGlow * Math.min(1, Math.sqrt(60000 / Math.max(60000, vu.uCount.value)));
+    vu.uWinkT.value = this.winkT;
+    vu.uWinkDur.value = Math.max(0.01, STARS.wink);
+    vu.uDotScale.value = STARS.dotScale;
+    vu.uOpacity.value = 0.55 * sky * this.vortexGlow * this.starDim * this.endGlow * Math.min(1, Math.sqrt(60000 / Math.max(60000, vu.uCount.value)));
     // a bright colour from the palette: its accent (the jump ramps' colour), warming to near-white at the brightest dots
     vu.uA.value.copy(live.accent.color).multiplyScalar(1.3);
     vu.uHot.value.copy(live.accent.color).lerp(this.white, 0.65).multiplyScalar(1.4);
@@ -2950,12 +3023,20 @@ export class Hyperspace {
     // Pouring towards the camera with the speed: half way along a point comes on at about 1.3 times the bikes' speed,
     // near the camera at about their own; the faster they go the faster it pours past.
     const span = (TUNNEL_FAR - TUNNEL_NEAR) * TUNNEL_CURVE * Math.pow(0.5, TUNNEL_CURVE - 1);
-    u.uFlow.value = (u.uFlow.value + (dt * this.speed * 1.3) / span) % 1;
+    // (with arches the stars' stage sets their pour, their streaks and their brightness: STARS; Ed, 2026-12-13)
+    const stage = this.starStage === undefined ? -1 : STARS.stage >= 0 ? Math.min(1, STARS.stage) : this.starStage;
+    const grown = stage < 0 ? 1 : Math.pow(Math.max(0, stage), STARS.ease);
+    this.starDim = stage < 0 ? 1 : STARS.dim + (1 - STARS.dim) * grown;
+    const pour = stage < 0 ? 1 : STARS.still + (1 - STARS.still) * grown;
+    u.uFlow.value = (u.uFlow.value + (dt * this.speed * 1.3 * pour) / span) % 1;
     // A tight centre, widening to pass the camera beyond the screen's edges; a little wider deeper in and as the number grows.
     u.uR0.value = 4;
     u.uR1.value = 55 * (0.9 + 0.1 * deep) * (1 + 0.04 * digits);
     // streaks a tenth of a second of the flow long at 100 m/s, longer at speed
-    u.uLen.value = (this.speed * 0.1) / span + 0.03 * Math.max(0, Math.min(1, (this.speed - 100) / 140));
+    u.uLen.value = stage < 0
+      ? (this.speed * 0.1) / span + 0.03 * Math.max(0, Math.min(1, (this.speed - 100) / 140))
+      // (none just after the transition: points; then short dashes; long lines near the ceiling)
+      : STARS.maxLen * grown;
     // Its centre is pinned to the middle of the screen (pinVortex). The zeros, which used to swing its centre across the
     // road, now brighten it instead: a pulse as each zero passes under the bikes.
     const tNow = this.tAt(dist);

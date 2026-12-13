@@ -12,6 +12,7 @@ import { attachKeyboard, attachSwipe, IntentQueue } from './input/input';
 import { bikeDetail } from './render/bike';
 import { cityLook } from './render/city';
 import { SMEAR } from './render/lightSmear';
+import { STARS } from './render/hyperspace';
 import { graffitiPreview } from './render/graffiti';
 import { farMist } from './render/bend';
 import { drift, forceBlend, paletteBlend, quietly, setPalette } from './render/colors';
@@ -186,6 +187,14 @@ if (params.has('smear')) SMEAR.strength = Math.max(0, Number(params.get('smear')
 if (params.has('smearlen')) SMEAR.time = Math.max(0.02, Number(params.get('smearlen')) || SMEAR.time);
 if (params.has('smearca')) SMEAR.ca = Math.max(0, Number(params.get('smearca')) || 0);
 if (params.has('ca')) look.ca = Math.max(0, Number(params.get('ca')) || 0);
+// ?stars=0.5: the starfield's stars at that stage whatever the number (0 points just after the transition, 1 long
+// lines at the ceiling; hyperspace.ts STARS; Ed, 2026-12-13); &wink= seconds the stars take to come out (1);
+// &starlen= a streak's length at the ceiling (0.045); &winkloop=4 the wink-in again every 4 seconds (for looking)
+if (params.has('stars')) STARS.stage = Math.min(1, Math.max(0, Number(params.get('stars')) || 0));
+if (params.has('wink')) STARS.wink = Math.max(0.01, Number(params.get('wink')) || STARS.wink);
+if (params.has('starlen')) STARS.maxLen = Math.max(0, Number(params.get('starlen')) || 0);
+const winkLoop = Number(params.get('winkloop')) || 0;
+let winkLoopT = 0;
 // ?hop=0: in hyperspace the riders of light cross lanes as the bikes do (trailing, drift, arc, lean); as it is they move
 // with the rules' line and arrive with it (look.hop; Ed, 2026-12-13). ?hopsplit=0.5: how strong the reform split is on
 // each lane crossed (a share of ?ca's; 0 none).
@@ -1175,6 +1184,14 @@ function frame(now: number): void {
   audio.setHyperspace(view.hyperspace.musicOn(state.dist));
   // The starfield lead (Ed, 2026-12-12): with arches, over hyperspace's music while the number is at or past the starfield.
   audio.setStarfield(tuning.hyperspaceArches && state.score >= tuning.starfieldAt && view.hyperspace.musicOn(state.dist));
+  // ?winkloop=4: the starfield's stars wink in again every 4 seconds, for looking
+  if (winkLoop > 0) {
+    winkLoopT += dt;
+    if (winkLoopT >= winkLoop) {
+      winkLoopT = 0;
+      view.hyperspace.winkAgain();
+    }
+  }
   // The whisper (src/audio/whisper.ts): in play only, never on the title card or in the tutorial.
   audio.setWhisper(mode === 'play' && !ending.running && !state.proved, state.seed);
   perfSlow(pt, 'HUD and sound');
@@ -2084,6 +2101,10 @@ async function openPanel(): Promise<void> {
   looks.add(SMEAR, 'strength', 0, 3, 0.05).name('light smear (riders of light crossing lanes)');
   looks.add(SMEAR, 'time', 0.05, 1, 0.01).name('light smear: seconds of path');
   looks.add(SMEAR, 'ca', 0, 0.5, 0.01).name('light smear: its own colour split');
+  looks.add(STARS, 'wink', 0.1, 4, 0.05).name('starfield: seconds for the stars to wink in');
+  looks.add(STARS, 'maxLen', 0, 0.15, 0.005).name('starfield: streak length at the ceiling');
+  looks.add(STARS, 'stage', -1, 1, 0.01).name('starfield: stage (-1 = the number\'s)');
+  looks.add({ wink: () => view.hyperspace.winkAgain() }, 'wink').name('starfield: wink the stars in again');
   looks.add(look, 'hyperDrift', 0, 10, 0.5).name('palette drift in hyperspace (x the city\'s pace)');
   // Choosing a palette pins it (as ?palette= does) and starts a fresh run in it.
   looks
