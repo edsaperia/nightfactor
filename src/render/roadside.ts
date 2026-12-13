@@ -25,7 +25,7 @@ import { RIVER, type Crossing } from './rivers';
 import { FACTION_COUNT, MECH_CLEAR } from './mechs';
 import { ROADSIDE_MECH, TANKS, variantModel } from './obstacleCatalogue';
 import { canDuel, type Fighter } from './duels';
-import type { Model } from './obstacleModels';
+import type { Fight, Model } from './obstacleModels';
 import type { Obstacles, SceneryHolder } from './obstacles';
 import type { World } from './world';
 
@@ -98,13 +98,16 @@ export function sceneFid(item: number, i: number, river = false): number {
   return -((river ? 2e9 : 1e9) + Math.floor(item) * 8 + i);
 }
 
+/** A road machine that cannot fight, as a fighter for placing its roadside opponent only (never handed to the duels). */
+const UNARMED: Fight = { kind: 'tank', gun: false, pivot: [0, 0, 0], front: -Math.PI / 2, muzzle: [0, 1, 0], chest: [0, 1, 0] };
+
 /** The default share of the fights (look.duels), against which `FOES.pick` is scaled. */
 const DUELS_DEFAULT = 0.35;
 
 /** A road fighter's opponent beside the road, from its id alone: which side, which gunner, which faction, its variation. */
-export function foeFor(id: number, x: number): { side: -1 | 1; builds: number[]; variation: number } {
+export function foeFor(id: number, x: number, beside?: -1 | 1): { side: -1 | 1; builds: number[]; variation: number } {
   const h = (salt: number) => itemHash(id, salt);
-  const side: -1 | 1 = x < 0 ? -1 : 1;
+  const side: -1 | 1 = beside ?? (x < 0 ? -1 : 1);
   const faction = Math.floor(h(602) * FACTION_COUNT);
   const first = FOES.gunners[Math.floor(h(603) * 2)];
   const builds = [first, ...FOES.gunners.filter((d) => d !== first)].map((d) => d + 6 * faction + 6 * FACTION_COUNT * Math.floor(h(604) * 7));
@@ -508,6 +511,13 @@ export class Roadside {
     }
     // Opponents beside the road for the road's live mechs and tanks (FOES), drawn with what the pool has left.
     this.obstacles.roadFighters(this.road);
+    // (a pair the rules stood with one at the roadside, rules 28, whose road half is drawn as a machine that cannot fight:
+    // given its opponent all the same, which shoots at it, crossfire in duels.ts)
+    for (const o of state.obstacles) {
+      if (o.duelBeside === undefined || this.road.some((r) => r.id === o.id)) continue;
+      const at = this.obstacles.standing(o.id);
+      if (at) this.road.push({ id: o.id, x: at.x, y: at.y, z: at.z, sx: at.sx, sy: at.sx, sz: at.sx, fight: UNARMED });
+    }
     this.partners.clear();
     const fids = new Map<string, { fid: number; partner: number }>();
     for (const f of this.opponents(dist, world, state, this.obstacles.duels.share, scale)) {
@@ -576,40 +586,51 @@ export class Roadside {
       // (A machine of a pair placed on purpose has its opponent already.)
       if (this.foes.has(r.id) || this.noFoe.has(r.id) || r.partner !== undefined) continue;
       const d = dist - r.z;
-      if (d - dist > FOES.decide || d - dist < FOES.least) continue;
-      if (itemHash(r.id, 601) >= pick || inHyperspace(state, d) || state.hyperspace.some((x) => d > x.from - ROADSIDE.voidBefore && d < x.to + ROADSIDE.voidAfter)) {
+      // (a fighting pair's road half whose opponent the rules stood at the roadside, rules 28: always given one, there,
+      // trying until 70 m off: the roadside's places come into being only so far ahead)
+      const beside = state.obstacles.find((o) => o.id === r.id)?.duelBeside;
+      if (d - dist > FOES.decide || d - dist < (beside ? 70 : FOES.least)) continue;
+      if ((itemHash(r.id, 601) >= pick && !beside) || inHyperspace(state, d) || state.hyperspace.some((x) => d > x.from - ROADSIDE.voidBefore && d < x.to + ROADSIDE.voidAfter)) {
         this.noFoe.add(r.id);
         continue;
       }
-      const foe = foeFor(r.id, r.x);
-      const yaw = yawOf('road', foe.side);
       let placed: { key: string; model: Model; x: number; d: number; yaw: number; fid: number } | null = null;
       let waiting = false;
-      for (const build of foe.builds) {
-        const model = this.model({ build, variation: foe.variation, facing: 'road' });
-        if (!model) {
-          waiting = true;
-          break;
+      // (a pair the rules stood at the roadside: on the other side if its own has no place for it)
+      for (const side of beside ? [beside, -beside as -1 | 1] : [undefined]) {
+        if (placed || waiting) break;
+        const foe = foeFor(r.id, r.x, side);
+        const yaw = yawOf('road', foe.side);
+        for (const build of foe.builds) {
+          const model = this.model({ build, variation: foe.variation, facing: 'road' });
+          if (!model) {
+            waiting = true;
+            break;
+          }
+          if (!model.fight?.gun) continue;
+          const reach = reachOf(footprint(model), yaw);
+          // (a pair the rules stood at the roadside: nearer it too, as it comes within the roadside's places)
+          for (const off of beside ? [...FOES.ahead, 20, 35, 10, -20] : FOES.ahead) {
+            const at = d + off;
+            if (at < dist + (beside ? 50 : FOES.least * 0.7)) continue;
+            // Clear of the scenes' mechs on that side.
+            if ([...this.accepted.values()].some((ps) => ps.some((p) => Math.sign(p.x) === foe.side && Math.abs(p.d - at) < FOES.apart))) continue;
+            const spot = world.roadsideSpot(at, foe.side, ROADSIDE.gap + reach.across * scale, reach.along * scale);
+            if (!spot) continue;
+            const fid = -1 - r.id;
+            const them: Fighter = { id: fid, x: spot.x, y: world.roadsideGround, z: -(at - dist), sx: scale, sy: scale, sz: scale, fight: model.fight, turn: yaw, beside: true };
+            // (a pair the rules stood with one at the roadside, rules 28: wherever it fits; its gunner turns to the machine on the
+            // road, which answers if its turret can turn to it: crossfire, duels.ts)
+            if (!beside && !canDuel(r, them)) continue;
+            placed = { key: `foe:${r.id}`, model, x: spot.x, d: at, yaw, fid };
+            break;
+          }
+          if (placed) break;
         }
-        if (!model.fight?.gun) continue;
-        const reach = reachOf(footprint(model), yaw);
-        for (const off of FOES.ahead) {
-          const at = d + off;
-          if (at < dist + FOES.least * 0.7) continue;
-          // Clear of the scenes' mechs on that side.
-          if ([...this.accepted.values()].some((ps) => ps.some((p) => Math.sign(p.x) === foe.side && Math.abs(p.d - at) < FOES.apart))) continue;
-          const spot = world.roadsideSpot(at, foe.side, ROADSIDE.gap + reach.across * scale, reach.along * scale);
-          if (!spot) continue;
-          const fid = -1 - r.id;
-          const them: Fighter = { id: fid, x: spot.x, y: world.roadsideGround, z: -(at - dist), sx: scale, sy: scale, sz: scale, fight: model.fight, turn: yaw, beside: true };
-          if (!canDuel(r, them)) continue;
-          placed = { key: `foe:${r.id}`, model, x: spot.x, d: at, yaw, fid };
-          break;
-        }
-        if (placed) break;
       }
       if (placed) this.foes.set(r.id, placed);
-      else if (!waiting) this.noFoe.add(r.id);
+      // (one the rules stood at the roadside tries again each frame as it comes, until it is decided or too near)
+      else if (!waiting && !beside) this.noFoe.add(r.id);
     }
     // Forget the turned down once passed (an id is never reused in a run; a new run starts from 0 again).
     if (this.noFoe.size > 256) this.noFoe.clear();

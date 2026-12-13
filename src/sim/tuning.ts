@@ -406,6 +406,16 @@ export const tuning = {
   duelPairs: 0.35,
   duelThree: 0.15,
   /**
+   * Where a fighting pair stands (Ed, 2026-12-13: "I noticed there were lots of tanks two lanes apart. fighting pairs can
+   * be down the road from each other, and/or one is standing off the side of the road"; rules 28): of the pairs, by hash,
+   * `duelDown` have the opponent down the road (one to three lanes across, 30 to 70 m nearer the riders, where it fits and
+   * the road can be got through), `duelBeside` have none on the road (the drawing stands one at the roadside, firing
+   * across: `Obstacle.duelBeside`), and the rest stand side by side two lanes apart in the row, as before. 0 and 0 for codes
+   * made before rules 28.
+   */
+  duelDown: 0.45,
+  duelBeside: 0.35,
+  /**
    * A lifting foot counts as an open lane (Ed, 2026-12-10, to the mech builder: "a lift counts as an open lane, so lifting
    * mechs may fill a road that just fits them (2 on 2, 4 on 4) if the lift is fair"): where a stomp would leave its road
    * no open lane (or too narrow a run for the formation), the mech still takes that lane, its foot planted there and
