@@ -17,6 +17,7 @@
 import { tuning } from '../sim/tuning';
 import * as THREE from 'three';
 import { pick, range } from '../sim/rng';
+import { missile, missileLook } from './missiles';
 import { AMBER, C, cylGeo, D, dim, FIRE, Kit, L, type V3 } from './obstacleModels';
 import { BRIGHT_PAINTS, LIVERY_COLOURS, LIVERY_STYLES, packLivery, type LiveryStyle } from './camo';
 import { deltaEHex } from './colorMath';
@@ -1373,9 +1374,14 @@ export function launcher(k: Kit, at: V3, len: number, w: number, h: number, turn
     k.frame([0, lift, 0], [0, 0, 0], 1, () => {
       truckCab(k, -hl, 1.8, w, h * 0.7, OLIVE, { hazards: true });
       k.box('paint', C.graphite, [0, 0.45, 0.9], [w * 0.7, 0.25, len - 1.8]);
-      k.put('paint', OLIVE, cylGeo(14), [0, h * 0.62, 0.8], [0.9 * SQ, len - 2.2, 0.9], [Math.PI / 2 - 0.1, 0, 0]);
+      // The missile on its rails (Ed, 2026-12-13: "Can the missiles be more colourful?"): raised a little toward the
+      // back, its nose there, in its own bright colours; a slim cradle under it in the truck's paint.
+      const ml = len - 2.2;
+      k.frame([0, h * 0.62, 0.8], [Math.PI / 2 - 0.1, 0, 0], 1, () => {
+        k.put('paint', OLIVE, cylGeo(10), [0, 0, 0.38], [0.3, ml * 0.8, 0.22]);
+        k.frame([0, -ml / 2, 0], [0, 0, 0], 1, () => missile(k, ml, 0.86, missileLook(k)));
+      });
       k.tint = 0;
-      for (let i = 0; i < 3; i++) k.put('glow', LX.reflectRed, cylGeo(14), [0, h * 0.62 + (i - 1) * 0.08, 0.8 + (i - 1) * 2.2], [0.93 * SQ, 0.08, 0.93], [Math.PI / 2 - 0.1, 0, 0]);
       rearEnd(k, hl, w / 2, 0.85);
     });
     tallWheels(k, w / 2, [-hl + 0.95, -hl + 2.15, 1.2, hl - 1.0], 0.55, 0.36, 0.33 + lift);
