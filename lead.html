@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Starfield lead lab</title>
+<meta name="claude:search" content="A synth panel for tuning Night Factor's starfield lead: the game's own hyperspace music plays with the trance lead over it, and sliders change the lead's saws, filter, drive, tone and level live. A live spectrum shows the sound, with the whisper's band marked. Presets load the bright, harsh and raw takes; Copy settings gives one line to paste back.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600;800&family=Red+Hat+Text:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday tool, for one listener tuning a sound
+   IDEA the front panel of a hardware trance synth: dark chassis, lit screen, labelled rows of controls
+   PICTURE the live spectrum of what is playing, full width, the whisper's band marked on it
+   COLOUR night navy chassis, phosphor cyan for the sound, amber for the whisper band, hot red for live
+   TYPE Red Hat Display 800 + Red Hat Text
+   LAYOUT title and transport across the top, the screen beneath, then four control groups in a grid (one column on a phone) */
+:root{color-scheme:dark;--bg:#0b1020;--panel:#121a33;--edge:#24305a;--ink:#e8ecf8;--dim:#9aa6c8;--sig:#4fe0d0;--voice:#f2b13c;--live:#ff4d5e}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(16px,3vw,32px);padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px));max-width:1280px;margin:0 auto}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between}
+h1{font:800 clamp(30px,4.4vw,46px)/1.05 "Red Hat Display",sans-serif;letter-spacing:-.02em;margin:0}
+h1 small{display:block;font:500 15px/1.4 "Red Hat Text",sans-serif;letter-spacing:0;color:var(--dim);margin-top:6px}
+.transport{display:flex;flex-wrap:wrap;gap:8px}
+button{font:500 15px "Red Hat Text",sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--edge);border-radius:8px;min-height:44px;padding:0 14px;cursor:pointer}
+button:hover{border-color:var(--sig)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--sig);outline-offset:2px}
+button[aria-pressed=true]{background:var(--sig);color:#04121a;border-color:var(--sig)}
+button.go{background:var(--live);border-color:var(--live);color:#fff;font-weight:600}
+button.go[aria-pressed=true]{background:var(--panel);color:var(--ink);border-color:var(--edge)}
+.screen{position:relative;height:clamp(200px,32vw,320px);margin-top:16px;border-radius:12px;background:#050914;border:1px solid var(--edge);overflow:hidden}
+.screen canvas{position:absolute;inset:0;width:100%;height:100%}
+.readout{position:absolute;left:14px;top:10px;font:500 14px "Red Hat Text",sans-serif;color:var(--dim)}
+.readout b{color:var(--ink);font-weight:500}
+.hint{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim);font-size:16px;text-align:center;padding:16px}
+.presets{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px}
+.presets span{color:var(--dim);font-size:15px;margin-right:4px}
+.groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}
+@media(min-width:1180px){.groups{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media(max-width:640px){.groups{grid-template-columns:minmax(0,1fr)}}
+fieldset{margin:0;border:1px solid var(--edge);border-radius:12px;background:var(--panel);padding:12px 14px 6px}
+legend{font:600 17px "Red Hat Display",sans-serif;padding:0 6px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;margin-bottom:10px}
+.row label{font-size:14px;color:var(--dim)}
+.row output{font:500 14px "Red Hat Text",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.row output.changed{color:var(--sig)}
+input[type=range]{grid-column:1/-1;width:100%;height:28px;margin:0;background:transparent;-webkit-appearance:none;appearance:none}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:var(--edge)}
+input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:var(--edge)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;margin-top:-9px;border-radius:50%;background:var(--sig);border:3px solid #050914}
+input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--sig);border:3px solid #050914}
+.copy{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;margin-top:14px;align-items:start}
+textarea{font:13px/1.45 ui-monospace,Menlo,monospace;color:var(--ink);background:#050914;border:1px solid var(--edge);border-radius:8px;padding:10px;width:100%;min-height:64px;resize:vertical;overflow-wrap:anywhere}
+.note{color:var(--dim);font-size:14px;margin:10px 0 0}
+</style>
+</head>
+<body>
+<div class="band">
+  <header>
+    <h1>Starfield lead lab<small>The game's hyperspace music with the starfield lead over it. Move a slider and you hear it from the next bar.</small></h1>
+    <div class="transport">
+      <button id="play" class="go" aria-pressed="false">Start the music</button>
+      <button id="star" aria-pressed="true">Lead on</button>
+      <button id="again">Hear the entry again</button>
+      <button id="voice" aria-pressed="true">Whisper on</button>
+    </div>
+  </header>
+  <div class="screen">
+    <canvas id="scope"></canvas>
+    <div class="readout" id="readout">Output <b id="db">–</b> · whisper band shaded</div>
+    <div class="hint" id="hint">Press Start the music: hyperspace at 167.5 beats a minute, the lead comes in after a one-bar riser.</div>
+  </div>
+  <div class="presets"><span>Start from</span><button data-preset="bright">Bright</button><button data-preset="harsh" aria-pressed="true">Harsh</button><button data-preset="raw">Raw</button><button id="reset">Reset to the preset</button></div>
+  <div class="presets" id="melodyRow"><span>Melody</span><span id="melodies" class="presets" style="margin:0"></span><button id="newTune">New tune</button></div>
+  <div class="groups" id="groups"></div>
+  <div class="copy">
+    <textarea id="json" readonly aria-label="Settings to paste back"></textarea>
+    <button id="copyBtn">Copy settings</button>
+  </div>
+  <p class="note" id="copied">Paste the line into the chat and the game's lead becomes this sound.</p>
+</div>
+<script type="module" src="/src/leadLab.ts"></script>
+</body>
+</html>
