@@ -32,7 +32,7 @@ import { BUILDERS, modelFor, SIGN_ATLAS_H, SIGN_ATLAS_W, SLOTS, type Model, type
 import { graffitiAtlas, graffitiShader, updateGraffitiInks } from './graffiti';
 import { paintSignAtlas } from './billboards';
 import { cjkWorks } from './signs';
-import { addMotion } from './motion';
+import { addMotion, gaitBeat, gaitSteps } from './motion';
 import { BRIGHT_PAINTS, CAMO_GLSL, camoPaletteTexture, camoPatternTexture, clearOfHazard } from './camo';
 import { Duels, type Fighter } from './duels';
 import { makeGroundGlow } from './world';
@@ -179,6 +179,8 @@ interface Visual {
   paint?: number;
   bikeHolder: THREE.Group | null;
   arrow: THREE.Sprite | null;
+  /** a mech in its gait: where it was in it last frame (seconds before its last move: motion.ts `gaitSteps`) */
+  gaitTau: number;
   lastLane: number;
   /** how far a ghost has faded away (Obstacle.ghost: 0 not at all, 1 gone), sinking out of sight */
   ghost?: number;
@@ -192,6 +194,20 @@ interface Visual {
   /** running cars only: its speed last frame, and how long its brake lights stay lit */
   lastV: number;
   braking: number;
+}
+
+/**
+ * A mech's footfall in its gait (Ed, 2026-12-13: "screenshake on heavy steps (bigger for bigger robots, and nearer you
+ * are to their foot landing)"; `Obstacles.footfalls`): how big the mech is (its hips' height, metres), where the foot
+ * came down (across, metres, and along the road), how far that is from the camera (metres), and whether it is the rules'
+ * stomp itself (its last move). The view jolts the camera and throws up dust; `View.onFootfall` hands it on (the sound).
+ */
+export interface Footfall {
+  size: number;
+  x: number;
+  d: number;
+  distance: number;
+  stomp: boolean;
 }
 
 /** a rider's hole through a burnt model (Obstacles.burn) */
@@ -747,6 +763,13 @@ export class Obstacles {
   readonly mechTrack = { value: 1 };
   /** the riders' speed (m/s), from how far they went in the last frame: a mech's torso swings round in about a second */
   readonly mechSpeed = { value: 55 };
+  /**
+   * Where the mechs' gait keeps time from (motion.ts `uGaitZ`, world z): the bikes, so its distance is the rules' own
+   * (`footDistance` counts from them) and a stomping foot lands at the rules' moment, wherever the camera is.
+   */
+  readonly gaitZ = { value: 0 };
+  /** this frame's footfalls of the mechs in their gait (`stepMechs`): for the camera's jolt, the dust and the sound */
+  readonly footfalls: Footfall[] = [];
   /** mechs and tanks fighting their neighbours (duels.ts; \`look.duels\`, which the view copies into \`duels.share\`) */
   readonly duels = new Duels();
   private fighters: Fighter[] = [];
@@ -846,7 +869,7 @@ if (uWhiteCap > 0.0) {
       const c = m.clone();
       c.onBeforeCompile = withBend((shader: THREE.WebGLProgramParametersWithUniforms) => {
         hook(shader);
-        addMotion(shader, this.time, this.mechMotion, this.idleTime, this.mechTrack, this.mechSpeed, this.duels.table);
+        addMotion(shader, this.time, this.mechMotion, this.idleTime, this.mechTrack, this.mechSpeed, this.duels.table, this.gaitZ);
       });
       markNearFade(c);
       const own = c.customProgramCacheKey;
@@ -1032,7 +1055,7 @@ if (uWhiteCap > 0.0) {
     // seeded runs draw, and \`look.hazard\` 0 must match the look before it exactly.)
     const v: Visual = {
       kind, group, stretch: new THREE.Vector2(1, 1), label, glow, pool, parts: {}, flame: null, model: null, phase: Math.random() * 10, level: 0, oid: -1, bareTop: 0, pairHere: false, small: false, spanIndex: -1, spanLong: false,
-      danger: null, bike: null, bikeHolder: null, arrow: null, lastLane: 0, lean: 0, lamps: null, lastV: 0, braking: 0,
+      danger: null, bike: null, bikeHolder: null, arrow: null, gaitTau: NaN, lastLane: 0, lean: 0, lamps: null, lastV: 0, braking: 0,
     };
     if (kind === 'rider') {
       v.bikeHolder = new THREE.Group();
@@ -1590,6 +1613,42 @@ if (uWhiteCap > 0.0) {
     while (this.burnt.length > BURNT_MOST) this.unburn(this.burnt.shift()!);
   }
 
+  /**
+   * The footfalls of the mechs in their gait since last frame (motion.ts `gaitSteps`, the shader's own beat: counted
+   * from the bikes at the eased speed), into `footfalls`. `camera` is where the camera stands (world), for how near.
+   */
+  private stepMechs(dist: number): void {
+    this.footfalls.length = 0;
+    const speed = this.mechSpeed.value;
+    for (const v of this.live.values()) {
+      const g = v.model?.gait;
+      if (!g || !v.group.visible) {
+        v.gaitTau = NaN;
+        continue;
+      }
+      const sy = Math.abs(v.group.scale.y) || 1;
+      const hip = g.hip * sy;
+      const beat = gaitBeat(speed, hip);
+      const along = this.gaitZ.value - v.group.position.z;
+      const tau = (along - beat.fd) / beat.v;
+      const before = v.gaitTau;
+      v.gaitTau = tau;
+      if (!Number.isFinite(before) || before - tau > 1) continue;
+      for (const step of gaitSteps(before, tau, beat.T, beat.W, (g.bits & 2) !== 0)) {
+        // (the moving foot, or a walker's first leg, on its side: bit 1 its +x side)
+        const right = step.lead === ((g.bits & 1) !== 0);
+        const x = v.group.position.x + (right ? 1 : -1) * 1.5 * (v.model?.lanes ?? 1) * 0.5;
+        const z = v.group.position.z;
+        const c = this.camera;
+        const distance = Math.hypot(x - c.x, z - c.z);
+        this.footfalls.push({ size: hip, x, d: dist - z, distance, stomp: step.last });
+      }
+    }
+  }
+
+  /** where the camera stood last frame (world), for how near a footfall is: set by the view */
+  readonly camera = new THREE.Vector3(0, 3, 8);
+
   /** half the model's width, in its own units (from its parts' shapes, measured once each) */
   private halfWidthOf(v: Visual): number {
     let w = 0;
@@ -1786,6 +1845,7 @@ if (uWhiteCap > 0.0) {
         v.lit = undefined;
         v.group.visible = true;
         v.lastLane = o.lane;
+        v.gaitTau = NaN;
         // (one that is a ghost before it is ever drawn never shows)
         v.ghost = o.ghost ? 1 : 0;
         v.lean = 0;
@@ -1898,6 +1958,8 @@ if (uWhiteCap > 0.0) {
     this.coneColumns.update(obstacles, dist, place, this.columnScale, this.litTarget, dt);
     this.lastDt = dt;
     this.lastFightDist = dist;
+
+    this.stepMechs(dist);
 
     // Real lights go to whatever lit thing is nearest the bikes (the nearest few, ties to the first met,
     // as a stable sort would have them, without making a list each frame).

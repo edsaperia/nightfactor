@@ -2192,6 +2192,7 @@ export function variantModel(variant: Variant, build: number, cls: SizeClass, va
   const geo = k.build();
   model = {
     ...geo, top: built.top,
+    gait: k.gait ? { hip: k.gait.hip, bits: k.gait.bits } : undefined,
     light: built.light ?? k.flameColor ?? NEUTRAL.clone(),
     lightPower: built.lightPower ?? (k.flameColor ? 55 : 22),
     flickers: !!k.flameColor,

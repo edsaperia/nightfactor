@@ -11,7 +11,7 @@ import { chevrons, FADED, fire, lamp, LX, OLIVE } from './obstacleKit';
 import { MACHINE } from './bigMachines';
 import type { MotionKind } from './motion';
 import { FACTIONS, type Faction, livery } from './mechFactions';
-import { CLEAR, type Frame, LANE, type LanesSpec, type MechDesign, arm, bell, block, head, outer, part, sole, warningBeacon } from './mechKit';
+import { CLEAR, type Frame, gaitOf, LANE, type LanesSpec, legKind, type MechDesign, arm, bell, block, head, outer, part, sole, warningBeacon } from './mechKit';
 import { laneTracks, lowerBody, shapedFoot, standAmong } from './mechLegs';
 import { PAINTS, PRESETS, SKIRT, STANCE, upper } from './mechParts';
 
@@ -67,7 +67,10 @@ export function siegeMech(k: Kit, rng: Rng, spec: LanesSpec & { middle?: boolean
   // three-lane siege's middle lane is blocked in the rules, and three-lane treads leave the middle empty: Ed, "With
   // three lane tread mechs, the centre lane is empty").
   const tracked = tracks && !f.foot && !walk && !middle;
+  // Its gait (`gaitOf`): walking, or a moving foot's side stepping (both its legs together) and the other between.
+  const feetOf = (side: number): number => (fs === side ? (f.foot!.stomp ? 1 : 2) : 0);
   k.frame([cx, 0, 0], [0, toward ? Math.PI : 0, 0], 1, () => {
+    if (!tracked) gaitOf(f, hullY + 0.6 * s, [feetOf(-1), feetOf(1)], walk);
     if (tracked) laneTracks(k, [-wide, wide], 0, hullY + 0.1 * s, -Math.min(3.6 * s, 6.0), Math.min(2.8 * s, 5.0), 0.3 * s, s);
     // Four legs: from the hull's flank up to a knee above and outside it, and down into the lane to a shaped foot.
     if (!tracked) for (const side of [-1, 1]) for (const zf of [-1, 1]) {
@@ -79,9 +82,7 @@ export function siegeMech(k: Kit, rng: Rng, spec: LanesSpec & { middle?: boolean
       const ankle: V3 = [lx, CLEAR + 0.2 + 0.85 * s, z];
       // Walking (tuning.mechWalk): the moving foot's legs step with its beat, the other side's between (motion.ts
       // `mechWalk`); with no moving foot, each side by turns.
-      const moving: MotionKind = walk
-        ? fs === side ? (f.foot!.stomp ? 'mechWalkStomp' : 'mechWalkLift') : fs ? (f.foot!.stomp ? 'mechWalkOfStomp' : 'mechWalkOfLift') : side < 0 ? 'mechWalkA' : 'mechWalkB'
-        : fs === side ? (f.foot!.stomp ? 'mechFootStomp' : 'mechFootLift') : outer(f, 'mechLeg');
+      const moving: MotionKind = legKind(f, feetOf(side), feetOf(-side), side < 0 ? 0 : 1, walk);
       part(f, moving, hip, null, () => part(f, 'mechStep', hip, [1, 0, 0], () => {
         k.cyl('metal', C.gunmetal, hip, 0.7 * s, 1.1 * s, 'x', 12);
         k.beam('paint', paint, hip, knee, 1.05 * s, 1.2 * s);

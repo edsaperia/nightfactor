@@ -433,6 +433,8 @@ if (params.has('loose')) look.packLoose = Number(params.get('loose')) || 0;
 if (params.has('flock')) look.flock = Number(params.get('flock')) || 0;
 // ?ripple=0 drops the ripple from front to back of a pack (src/render/flock.ts `RIPPLE`): the convoy's delay alone.
 if (params.has('ripple')) look.ripple = Number(params.get('ripple')) || 0;
+// ?shake=0 stops the camera's jolt on a mech's heavy footfall (look.footShake, 0 to 1; Ed, 2026-12-13).
+if (params.has('shake')) look.footShake = Math.max(0, Math.min(1, Number(params.get('shake')) || 0));
 // ?mechmotion=0 stands the heavy mechs still (src/render/motion.ts); a share between.
 if (params.has('mechmotion')) look.mechMotion = Number(params.get('mechmotion')) || 0;
 // ?roadside=0 draws no mechs beside the road (src/render/roadside.ts); ?roadside=often two and a half times as many scenes; a number scales them.
@@ -2030,6 +2032,7 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'exposure', 0.3, 2.5, 0.05);
   looks.add(look, 'trailLength', 0, 30, 0.5);
   looks.add(look, 'shake', 0, 3, 0.1);
+  looks.add(look, 'footShake', 0, 1, 0.05).name('mech footfall jolt');
   looks.add(look, 'bend', 0, 3, 0.1);
   looks.add(cityLook, 'blur', 0, 2, 0.05).name('city blur (near faces)');
   looks.add(cityLook, 'detail', 0, 1, 0.05).name('city detail (near faces)');
@@ -2183,13 +2186,13 @@ const tunePanel = new TunePanel(
   },
   () => state.score,
 );
-// The mechs' stomping cycle (Ed, 2026-12-10: "both should be on a stomping cycle, so you see them stomp as you're
-// approaching"; motion.ts FOOT_CYCLE), drawing only: its period and the share of it a foot is up, adjustable in play.
-tunePanel.addRow('mech feet: cycle (s)', () => FOOT_CYCLE.period.value.toFixed(1), (d) => {
+// The mechs' walking gait (Ed, 2026-12-13: "the walking gait as the new lift and stomp"; motion.ts FOOT_CYCLE), drawing
+// only: its pace (2.0 as tuned; higher is slower) and the share of a stride each foot is in the air, adjustable in play.
+tunePanel.addRow('mech gait: pace', () => FOOT_CYCLE.period.value.toFixed(1), (d) => {
   FOOT_CYCLE.period.value = Math.round(Math.max(0.8, Math.min(4, FOOT_CYCLE.period.value + d * 0.2)) * 10) / 10;
 });
-tunePanel.addRow('mech feet: up (share)', () => `${Math.round(FOOT_CYCLE.open.value * 100)}%`, (d) => {
-  FOOT_CYCLE.open.value = Math.round(Math.max(0.2, Math.min(0.8, FOOT_CYCLE.open.value + d * 0.1)) * 10) / 10;
+tunePanel.addRow('mech gait: in the air (share)', () => `${Math.round(FOOT_CYCLE.open.value * 100)}%`, (d) => {
+  FOOT_CYCLE.open.value = Math.round(Math.max(0.2, Math.min(0.48, FOOT_CYCLE.open.value + d * 0.02)) * 100) / 100;
 });
 // Walking mechs (Ed, 2026-12-10: "a mech walking towards or away from you ... they walk pretty slowly"; tuning.mechWalk,
 // mechWalkSpeed): the share of the two-lane mech pieces that walk, and their pace. Rules, not drawing: a change takes

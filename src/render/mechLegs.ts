@@ -7,7 +7,7 @@ import { pick, range } from '../sim/rng';
 import { C, dim, Kit, type V3 } from './obstacleModels';
 import { chevrons, FADED, LX } from './obstacleKit';
 import { MACHINE } from './bigMachines';
-import { CLEAR, type Frame, LANE, type MechDesign, PREVIEW_PARAMS, block, outer, part } from './mechKit';
+import { CLEAR, type Frame, gaitOf, LANE, legKind, type MechDesign, PREVIEW_PARAMS, block, outer, part } from './mechKit';
 
 /**
  * A shaped foot on the road at (`x`, `z`), `w` across and `len` long, facing -z (Ed, 2026-12-10: "The standing mechs
@@ -93,6 +93,9 @@ export function standAmong(f: Frame, x: number, z: number, none = 0.3, force = f
  */
 export function lowerBody(f: Frame, hipY: number, legThick: number, skirt: (y: number) => void, wide = 0, sideways = false): void {
   const { k, s, paint } = f;
+  // A moving foot puts it in its gait (`gaitOf`): the other leg steps between that foot's steps, on the spot.
+  const does = (side: number): number => (f.foot && f.foot.side === side ? (f.foot.stomp ? 1 : 2) : 0);
+  gaitOf(f, hipY, [does(-1), does(1)], false);
   const legs = (): void => {
     // In one lane its feet stand apart, one ahead of the other; striding over two (`wide`, from the middle to each foot's
     // lane) one foot in each lane, a little staggered; sideways, the hips spread along the road (its own x) and the feet
@@ -109,7 +112,7 @@ export function lowerBody(f: Frame, hipY: number, legThick: number, skirt: (y: n
       const ankle: V3 = [x, Math.max(0.65 * s, 0.6), z];
       // Each leg lifts and steps at its hip (motion.ts): straight up and about the hip's line across (sideways, about
       // the line across the lane), so its foot and shin never leave the lane.
-      const moving = f.foot && f.foot.side === side ? (f.foot.stomp ? 'mechFootStomp' : 'mechFootLift') : outer(f, 'mechLeg');
+      const moving = legKind(f, does(side), does(-side), side < 0 ? 0 : 1, false);
       part(f, moving, hip, null, () => part(f, 'mechStep', hip, sideways ? [0, 0, 1] : [1, 0, 0], () => {
         // Thigh, the hip joint, the knee's armour cap; a shin far thicker than the thigh, its lower end narrowed into
         // the lane before it reaches the road.
@@ -191,7 +194,7 @@ export function trackedBase(f: Frame, hipY: number, skirt: (y: number) => void):
  * bottom, a frame from the sprocket's hub to the end wheels' hubs and a coil-spring strut down the open middle.
  * `x` is its middle across, `w` its width, `r` its big wheels' radius. Everything is within `w`/2 + 0.1 of `x` across.
  */
-export function triTrack(k: Kit, x: number, zf: number, zb: number, za: number, th: number, w: number, r: number, side?: number): void {
+export function triTrack(k: Kit, x: number, zf: number, zb: number, za: number, th: number, w: number, r: number, side?: number, roll = false): void {
   const half = (zb - zf) / 2;
   const out = side ?? (Math.sign(x) || 1);
   // A band and big chunky tread blocks all round it (Ed's reference: "Like this"; "Treads should be big, chunky"). The
@@ -241,11 +244,18 @@ export function triTrack(k: Kit, x: number, zf: number, zb: number, za: number, 
   }
   // Big wheels filling the triangle: a dark rim, a pale dished face standing out from it, a hub and its bolt ring.
   const face = x + out * (w / 2 - 0.02);
+  // (on a walking tracked mech they roll with the ground it covers, still once it stands: motion.ts `trackRoll`)
   const wheel = (z: number, y: number, R: number): void => {
-    k.cyl('metal', C.gunmetal, [x, y, z], R, w * 0.92, 'x', 18);
-    k.cyl('metal', C.steel, [face + out * 0.02, y, z], R * 0.78, 0.05, 'x', 18);
-    k.cyl('metal', C.gunmetal, [face + out * 0.05, y, z], R * 0.42, 0.05, 'x', 12);
-    k.cyl('metal', C.chrome, [face + out * 0.08, y, z], R * 0.16, 0.04, 'x', 8);
+    const build = (): void => {
+      k.cyl('metal', C.gunmetal, [x, y, z], R, w * 0.92, 'x', 18);
+      k.cyl('metal', C.steel, [face + out * 0.02, y, z], R * 0.78, 0.05, 'x', 18);
+      k.cyl('metal', C.gunmetal, [face + out * 0.05, y, z], R * 0.42, 0.05, 'x', 12);
+      k.cyl('metal', C.chrome, [face + out * 0.08, y, z], R * 0.16, 0.04, 'x', 8);
+      // (a bolt off the hub's middle, so the turn shows)
+      if (roll) k.box('metal', C.steel, [face + out * 0.1, y + R * 0.3, z], [0.04, R * 0.22, R * 0.12]);
+    };
+    if (roll) k.moving('track', [x, y, z], [1, 0, 0], build);
+    else build();
   };
   for (const c of P) wheel(c[0], c[1], r - band);
   // An idler half way up each sloping side, and road wheels along the bottom run.
@@ -275,10 +285,10 @@ export function triTrack(k: Kit, x: number, zf: number, zb: number, za: number, 
  * `s` is the machine's module. Each unit keeps within its lane below the clearance, and from behind its back wheel and
  * tread close most of the lane (LANE_READS_BLOCKED).
  */
-export function laneTracks(k: Kit, xs: number[], mid: number, th: number, zf: number, zb: number, za: number, s: number): void {
+export function laneTracks(k: Kit, xs: number[], mid: number, th: number, zf: number, zb: number, za: number, s: number, roll = false): void {
   const w = 1.45;
   const r = Math.min(1.1, 0.8 * s);
-  for (const x of xs) triTrack(k, x, zf, zb, za, th, w, r, x < mid ? -1 : 1);
+  for (const x of xs) triTrack(k, x, zf, zb, za, th, w, r, x < mid ? -1 : 1, roll);
 }
 
 /** How each design stands: hip height (of H), leg thickness (modules), forward lean of the torso (radians). */
