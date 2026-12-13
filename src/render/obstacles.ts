@@ -33,7 +33,7 @@ import { graffitiAtlas, graffitiShader, updateGraffitiInks } from './graffiti';
 import { paintSignAtlas } from './billboards';
 import { cjkWorks } from './signs';
 import { addMotion } from './motion';
-import { CAMO_GLSL, camoPaletteTexture, camoPatternTexture } from './camo';
+import { BRIGHT_PAINTS, CAMO_GLSL, camoPaletteTexture, camoPatternTexture, clearOfHazard } from './camo';
 import { Duels, type Fighter } from './duels';
 import { makeGroundGlow } from './world';
 
@@ -175,6 +175,8 @@ interface Visual {
   lit?: number;
   /** riders only */
   bike: Bike | null;
+  /** an enemy rider's bike's paint (an index into BRIGHT_PAINTS; enemyPaintOf) */
+  paint?: number;
   bikeHolder: THREE.Group | null;
   arrow: THREE.Sprite | null;
   lastLane: number;
@@ -594,6 +596,32 @@ export const HAZARD = {
 function recolourRider(bike: Bike, level: number): void {
   const lp = livePrime(level);
   bike.recolour(lp.identity ? null : lp.remap);
+}
+
+/**
+ * Enemy riders' bodies (Ed, 2026-12-13: "They should have colourful bodies like cars do"; until then the palette's hazard
+ * colour, question 563): each rider's machine one of the vehicles' bright paints (BRIGHT_PAINTS, camo.ts) from its own
+ * dice (its obstacle's id), never black (it would vanish at night), and, as the vehicles do, swapped for another while
+ * the live palette's hazard colour is near it (clearOfHazard), so no enemy bike is near the hazard colour of the palette
+ * it is seen in. A wet gloss lit a little from within (ENEMY_PAINT), as before.
+ */
+const ENEMY_BLACK = BRIGHT_PAINTS.indexOf(0x111114);
+export function enemyPaintOf(id: number): number {
+  let h = Math.imul(id ^ 0x5bd1e995, 0x2c1b3c6d) >>> 0;
+  h ^= h >>> 15;
+  const n = BRIGHT_PAINTS.length - 1;
+  const i = (h >>> 0) % n;
+  return i >= ENEMY_BLACK ? i + 1 : i;
+}
+/** The bright paint an enemy painted BRIGHT_PAINTS[i] wears under the live hazard colour: clear of it, and never black. */
+export function enemyPaintUnder(i: number, hazard: number): number {
+  let j = clearOfHazard(i, hazard);
+  // (black is skipped: a step on through the list, cleared again)
+  if (j === ENEMY_BLACK) j = clearOfHazard((ENEMY_BLACK + 1) % BRIGHT_PAINTS.length, hazard);
+  return BRIGHT_PAINTS[j];
+}
+function paintRider(bike: Bike, i: number): void {
+  bike.paint?.(enemyPaintUnder(i, live.hazard.color.getHex()));
 }
 
 /** A scenery mech's meshes (roadside.ts): made once, dressed with whichever model it shows. */
@@ -1226,7 +1254,10 @@ if (uWhiteCap > 0.0) {
   }
 
   private recolourVisual = (vis: Visual): void => {
-    if (vis.bike) recolourRider(vis.bike, vis.level);
+    if (vis.bike) {
+      recolourRider(vis.bike, vis.level);
+      paintRider(vis.bike, vis.paint ?? 0);
+    }
   };
 
   /** Follow the live palette: the accents in their primes' colours, and the enemy riders' bikes. */
@@ -1396,6 +1427,8 @@ if (uWhiteCap > 0.0) {
       // Enemy riders wear their number as well as showing it overhead.
       v.bike.setJacket(String(level), livePrime(level).baseColor);
       recolourRider(v.bike, level);
+      v.paint = enemyPaintOf(o.id);
+      paintRider(v.bike, v.paint);
       v.bikeHolder.add(v.bike.group);
       this.placeLabel(v, v.bike.height);
     } else if (this.models) {

@@ -184,6 +184,11 @@ export interface Bike {
    * included. null, or the identity, puts back the colours it was built in, exactly.
    */
   recolour(remap: THREE.Matrix3 | null): void;
+  /**
+   * An enemy's body paint (Ed, 2026-12-13: "They should have colourful bodies like cars do"): its bodywork, and the
+   * glass that is the body of a machine of light, in this colour (sRGB hex). Not on your own bikes.
+   */
+  paint?(hex: number): void;
   dispose(): void;
 }
 
@@ -812,10 +817,13 @@ export function buildBike(spec: BikeSpec, headSeed?: number): Bike {
     m.envMapIntensity = 1.1;
     return m;
   };
+  // (since 2026-12-13 each enemy's own bright paint, like the vehicles', set by the obstacles: `paint`; Ed, "They should
+  // have colourful bodies like cars do")
+  const enemyColour = new THREE.Color(0xe0368a);
   const hazardPaint = () => {
     const m = gloss(0xffffff, ENEMY_PAINT.metalness, ENEMY_PAINT.roughness);
-    m.color = live.enemyPaint.color;
-    m.emissive = live.enemyPaint.color;
+    m.color = enemyColour;
+    m.emissive = enemyColour;
     m.emissiveIntensity = ENEMY_PAINT.glow;
     m.envMapIntensity = ENEMY_PAINT.reflect;
     return m;
@@ -899,7 +907,7 @@ export function buildBike(spec: BikeSpec, headSeed?: number): Bike {
     const enemyEnergy = () => {
       const m = track(new THREE.MeshBasicMaterial({ color: 0x07070c, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide }));
       if (energyClass) {
-        m.color = live.enemyPaint.color;
+        m.color = enemyColour;
         m.opacity = 0.5;
       }
       return m;
@@ -2093,6 +2101,7 @@ export function buildBike(spec: BikeSpec, headSeed?: number): Bike {
       currentRemap = remap && !isIdentity(remap) ? remap : null;
       applyRemap();
     },
+    ...(spec.hostile ? { paint: (hex: number) => void enemyColour.setHex(hex) } : {}),
     dispose() {
       for (const d of disposables) d.dispose();
       for (const d of headStuff) d.dispose();
