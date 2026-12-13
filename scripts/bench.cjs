@@ -13,7 +13,7 @@
  *
  *   --dist DIR        a built game (default: build this checkout into a temp folder, with source maps)
  *   --build           build first (default when --dist is not given)
- *   --size desktop|phone|WxH[@scale]   desktop = 1280x720@1, phone = 390x844@2 (default desktop)
+ *   --size desktop|phone|WxH[@scale]   desktop = 1280x720@1, phone = 390x844@2 with touch (default desktop)
  *   --frames N        frames to run (default 400)
  *   --warm N          frames before measuring starts (default 60)
  *   --shots 12,120,360   save PNG frames at these frame numbers into --out
@@ -574,7 +574,10 @@ async function main() {
   const browser = await chromium.launch({
     args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-gpu-vsync'],
   });
-  const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, deviceScaleFactor: size.scale });
+  const context = await browser.newContext({
+    viewport: { width: size.width, height: size.height }, deviceScaleFactor: size.scale,
+    hasTouch: size.name === 'phone', isMobile: size.name === 'phone',
+  });
   const page = await context.newPage();
   const problems = [];
   page.on('pageerror', (e) => problems.push(String(e)));
@@ -653,11 +656,22 @@ async function main() {
   if (o.alloc) allocProfile = (await client.send('HeapProfiler.stopSampling')).profile;
   const measured = frames.slice(measureFrom);
 
+  const targets = await page.evaluate(() => {
+    const { renderer, mirrorTarget } = window.battlebike.view;
+    return {
+      coarse: matchMedia('(pointer: coarse)').matches,
+      pixelRatio: renderer.getPixelRatio(),
+      canvas: [renderer.domElement.width, renderer.domElement.height],
+      mirror: [mirrorTarget.width, mirrorTarget.height],
+    };
+  });
+
   let passTimes = null;
   if (o.passes) {
     // Separately from the frames above, so the waits do not change their timing.
     await page.evaluate(() => { window.__bench.timing = true; });
-    await step(30);
+    // Synchronisation blocks JS artificially. Exclude these frames from the hitch log.
+    await page.evaluate(() => { window.__bench.step(30); });
     passTimes = await page.evaluate(() => window.__bench.passTimes);
     await page.evaluate(() => { window.__bench.timing = false; });
   }
@@ -695,6 +709,7 @@ async function main() {
   }
 
   const rep = {
+    targets,
     label: o.label, size: size.name, url: q, frames: measured.length, from: measureFrom + 1,
     drawCalls: median(measured.map((f) => f.calls)),
     drawCallsRange: [Math.min(...measured.map((f) => f.calls)), Math.max(...measured.map((f) => f.calls))],
