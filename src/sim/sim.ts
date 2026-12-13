@@ -20,7 +20,7 @@ import { diagonalOf } from './diagonal';
 import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, spanPrimes, titanFlanks, type SizeClass } from './sizeClasses';
 import { nearPrimes, stageAt, stagedClass, tierFor, type Stage } from './stages';
 import { RUNUP_CLEAR_MAX, runupClearBefore, runupLength } from './rampRunup';
-import { drawbridgeClear, kindAt, planCrossing, RIVER, type Crossing } from './crossings';
+import { crossingRoom, drawbridgeClear, kindAt, planCrossing, RIVER, shapeDrawbridge, type Crossing } from './crossings';
 import { shutAt, PASS_SPLIT, type Footprint } from './passable';
 import { CHEVRON_AFTER, CHEVRON_LEAD, inRampLanes, puzzleSpan, sidesOfSpan, spanOfSides, STRIP_METRES_PER_T, STRIP_T0 } from './shapeRows';
 // (pure maths only: Hardy's Z and its zeros, no drawing)
@@ -381,7 +381,7 @@ export interface Obstacle {
   /** a fighting pair placed on purpose (tuning.duelPairs): the id of the machine it fights (drawing: duels.ts) */
   duel?: number;
   /**
-   * a fighting pair's road half whose opponent stands at the roadside (tuning.duelBeside, rules 27): which side, -1 left
+   * a fighting pair's road half whose opponent stands at the roadside (tuning.duelBeside, rules 28): which side, -1 left
    * or 1 right. Drawing only (roadside.ts gives it its opponent there); nothing else of the pair is on the road.
    */
   duelBeside?: -1 | 1;
@@ -1625,9 +1625,11 @@ function planCrossings(s: SimState, t: Tuning): void {
     if (s.crossingSeen[0] < s.dist - 5000) s.crossingSeen = s.crossingSeen.filter((k) => k >= s.dist - 5000);
     const c = planCrossing(from, to, RIVER.share, knownBefore);
     if (!c) return;
+    c.kind = kindAt(c.start, t.drawbridges, t.bridgeKind);
+    // An open drawbridge is sized to the bikes' speed now, as it is placed (tuning.bridgeLeap; crossings.ts LEAP).
+    if (c.kind === 'drawbridge' && t.bridgeLeap) shapeDrawbridge(c, s.speed, t.bridgeAirSlow, t.bridgeAirFast, crossingRoom(from, to, knownBefore));
     // No river in hyperspace (Ed, 2026-12-07): none whose reach, its thinning city included, comes near a stretch of it.
     if (nearHyperspace(s, ...crossingReach(c))) return;
-    c.kind = kindAt(c.start, t.drawbridges, t.bridgeKind);
     c.from = from;
     s.crossings.push(c);
     s.crossings.sort((a, b) => a.start - b.start);
@@ -1653,6 +1655,7 @@ function planCrossings(s: SimState, t: Tuning): void {
  */
 export function forceCrossing(s: SimState, start: number, t: Tuning = defaultTuning): Crossing {
   const c: Crossing = { start, end: start + RIVER.length, kind: kindAt(start, t.drawbridges, t.bridgeKind) };
+  if (c.kind === 'drawbridge' && t.bridgeLeap) shapeDrawbridge(c, s.speed, t.bridgeAirSlow, t.bridgeAirFast);
   s.crossingSeen.push(s.road[s.road.length - 1].d);
   // One crossing at a time: any planned close to it gives way.
   s.crossings = s.crossings.filter((x) => x.end + RIVER.bank + RIVER.exit < c.start - RIVER.bank - RIVER.approach || x.start - RIVER.bank - RIVER.approach > c.end + RIVER.bank + RIVER.exit);
@@ -4972,7 +4975,7 @@ function duelUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
     const cls = a.cls ?? classForLevel(a.level, true);
     if (cls !== 'industry' && cls !== 'war' && cls !== 'titan' && cls !== 'colossus') continue;
     const reach = reachOf(a.kind);
-    // Where the pair stands (tuning.duelDown, duelBeside; rules 27): down the road, one at the roadside, or side by side.
+    // Where the pair stands (tuning.duelDown, duelBeside; rules 28): down the road, one at the roadside, or side by side.
     const where = hash3(s.seed, a.row, a.lane ^ 0x2e57) % 1000;
     if (where < t.duelBeside * 1000) {
       // (the opponent at the roadside nearer it: nothing more on the road)
@@ -5028,7 +5031,7 @@ function duelUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
 }
 
 /**
- * A fighting pair down the road from each other (tuning.duelDown; Ed, 2026-12-13; rules 27): the opponent one to three
+ * A fighting pair down the road from each other (tuning.duelDown; Ed, 2026-12-13; rules 28): the opponent one to three
  * lanes across from `a` (either way, by hash) and 30 to 70 m nearer the riders, between the rows, where nothing stands
  * within reach of it in that lane, the road there is steady and has the lane, it is clear of a fork's divide, a jump
  * ramp's clear stretch, the clear road after a respawn, an open drawbridge, a market, a smash wall and hyperspace; kept

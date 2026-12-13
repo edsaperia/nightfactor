@@ -23,6 +23,7 @@ function fighter(id: number, m: Member, side: -1 | 1, out: number, ahead: number
 describe('fights among the scenes beside the road', () => {
   it('a roadside pair is two factions face to face, the nearer a gunner, given to each other', () => {
     let pairs = 0;
+    let across = 0;
     for (let item = 0; item < 4000 && pairs < 30; item++) {
       const s = roadsideScene(item, 1);
       if (!s || s.kind !== 'pair') continue;
@@ -30,11 +31,19 @@ describe('fights among the scenes beside the road', () => {
       expect(s.foes).toEqual([[0, 1]]);
       const [a, b] = s.members;
       expect(Math.floor(a.build / 6) % FACTION_COUNT).not.toBe(Math.floor(b.build / 6) % FACTION_COUNT);
-      expect([a.facing, b.facing]).toEqual(['up', 'down']);
+      // (face to face along the roadside, or, half of them, across the road from each other, both gunners: Ed, 2026-12-13,
+      // "They can also be on opposite sides of the road")
+      if (b.across) {
+        across++;
+        expect([a.facing, b.facing]).toEqual(['road', 'road']);
+        expect(fightOf(b)?.gun).toBe(true);
+      } else expect([a.facing, b.facing]).toEqual(['up', 'down']);
       expect(fightOf(a)?.gun).toBe(true);
       expect(fightOf(b)).toBeDefined();
     }
     expect(pairs).toBeGreaterThan(20);
+    expect(across).toBeGreaterThan(5);
+    expect(across).toBeLessThan(pairs - 5);
     // The other scenes stand as they are.
     for (let item = 0; item < 400; item++) {
       const s = roadsideScene(item, 1);

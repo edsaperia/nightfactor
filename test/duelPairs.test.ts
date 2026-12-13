@@ -63,7 +63,7 @@ describe('fighting pairs placed on purpose', () => {
           expect(other.row).toBe(o.row);
           if (other.d === o.d) expect(Math.abs(other.lane - o.lane)).toBe(2);
           else {
-            // (down the road, rules 27: one to three lanes across, 30 to 70 m apart)
+            // (down the road, rules 28: one to three lanes across, 30 to 70 m apart)
             apart = true;
             expect(Math.abs(other.lane - o.lane)).toBeGreaterThanOrEqual(1);
             expect(Math.abs(other.lane - o.lane)).toBeLessThanOrEqual(3);
@@ -87,8 +87,8 @@ describe('fighting pairs placed on purpose', () => {
     expect(threes).toBeLessThan((side + down) * 0.5);
   });
 
-  it('codes made before rules 27 keep every pair side by side in its row', () => {
-    const older = { ...base, ...olderRules(26) };
+  it('codes made before rules 28 keep every pair side by side in its row', () => {
+    const older = { ...base, ...olderRules(27) };
     let pairs = 0;
     for (const startScore of AT) for (const seed of [1, 2]) {
       const { seen } = ride(seed, { ...older, startScore }, 60 * 60);
@@ -108,7 +108,7 @@ describe('fighting pairs placed on purpose', () => {
   it('a row given a pair keeps an open lane, and an open run as wide as the formation where it had one', () => {
     let checked = 0;
     for (const startScore of AT) for (const seed of [1, 2, 3, 4]) {
-      // (the side-by-side pairs: those down the road or at the roadside, rules 27, stand out of the row)
+      // (the side-by-side pairs: those down the road or at the roadside, rules 28, stand out of the row)
       const t = { ...base, startScore, duelPairs: 1, duelThree: 0.5, hyperspace: false, duelDown: 0, duelBeside: 0 };
       const s = createState(seed, t);
       s.proved = true;

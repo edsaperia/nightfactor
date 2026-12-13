@@ -20,7 +20,7 @@ import { makeRng, range, chance, type Rng } from '../sim/rng';
 import { applyBend } from './bend';
 import { live, quietly, type Tints } from './colors';
 import { cityLook, fadeFromMist } from './city';
-import { bascule, bridgeKind, BRIDGE_KINDS, DRAWBRIDGE, RIVER, type BridgeKind, type Crossing } from './rivers';
+import { bascule, bridgeKind, BRIDGE_KINDS, DRAWBRIDGE, leafAngle, RIVER, type BridgeKind, type Crossing } from './rivers';
 
 /** A lane's width, metres (tuning.laneWidth): the lane paint on the drawbridge's leaves. */
 const LANE = 3.0;
@@ -156,12 +156,13 @@ function placed(P: Parts, m: THREE.Matrix4, build: (Q: Parts) => void): void {
  * warning lamps blink along each tip, and the traffic gates on the approaches stand open, one arm snapped.
  * The road is cut away from hinge to hinge (roadCut in bend.ts); the viaduct carries its own deck either side.
  */
-function drawbridge(P: Parts, W: number, L: number, r: Rng): void {
-  const b = bascule({ start: 0, end: L });
+function drawbridge(P: Parts, W: number, L: number, r: Rng, shape: Pick<Crossing, 'gap' | 'angle'> = {}): void {
+  // (its own gap and angle where it was sized to the speed: crossings.ts shapeDrawbridge)
+  const b = bascule({ start: 0, end: L, ...shape });
   const nearZ = -b.nearHinge;
   const farZ = -b.farHinge;
   const x = W + 2.4;
-  const theta = (DRAWBRIDGE.angle * Math.PI) / 180;
+  const theta = leafAngle(shape);
   // The viaduct either side of the bascule: the shared deck, on low piers every 25 m, a lit rail along each parapet.
   deck(P, W, L, r, 0, nearZ + 6);
   deck(P, W, L, r, farZ - 6, -L);
@@ -449,7 +450,7 @@ function truss(P: Parts, W: number, L: number, r: Rng): void {
   }
 }
 
-const BUILDERS: Record<BridgeKind, (P: Parts, W: number, L: number, r: Rng) => void> = { suspension, cableStayed, arch: arches, causeway, truss, drawbridge };
+const BUILDERS: Record<BridgeKind, (P: Parts, W: number, L: number, r: Rng, shape?: Pick<Crossing, 'gap' | 'angle'>) => void> = { suspension, cableStayed, arch: arches, causeway, truss, drawbridge };
 /** each kind's lights in one of the palette's neons */
 const NEON_OF: Record<BridgeKind, number> = { suspension: 0, cableStayed: 2, arch: 4, causeway: 1, truss: 3, drawbridge: 2 };
 
@@ -506,6 +507,8 @@ export class Rivers {
   private bridges = new Map<string, THREE.Group>();
   private water: THREE.Mesh;
   private quays: THREE.Group;
+  /** the far bank's quay, in the quays' group: moved out with a crossing longer than RIVER.length */
+  private farQuay: THREE.Group;
   private beaconMat: THREE.MeshBasicMaterial;
   private mats: { steel: THREE.Material; asphalt: THREE.Material; paint: THREE.Material; light: Map<BridgeKind, THREE.Material> };
   private time = { value: 0 };
@@ -574,10 +577,11 @@ export class Rivers {
 
       // The quays: a wall down to the water at each bank, a lit edge along the top, bollard lights along it. The wall
       // runs right across (the bridge, as wide as its road, crosses over it wherever the road is in the corridor).
-      const P = new Parts();
+      const bankParts = [new Parts(), new Parts()];
       const r = makeRng(7101);
       for (const z of [0, -L]) {
         const out = z === 0 ? 1 : -1;
+        const P = bankParts[z === 0 ? 0 : 1];
         P.box(P.structure, -QUAY_REACH, QUAY_REACH, -RIVER.depth - DEEP, -0.08, z + out * 3, z);
         P.box(P.lights, -QUAY_REACH, QUAY_REACH, -0.6, -0.4, z - out * 0.05, z - out * 0.15);
         for (const s of [-1, 1]) {
@@ -588,14 +592,23 @@ export class Rivers {
       const wall = new THREE.MeshStandardMaterial({ color: 0x24222b, roughness: 0.9 });
       const lamp = new THREE.MeshBasicMaterial();
       tints.add(lamp.color, live.sodium.color, 2.2);
-      quays.add(new THREE.Mesh(merged(P.structure)!, wall), new THREE.Mesh(merged(P.lights)!, lamp));
-      quays.children[0].name = 'quay walls';
-      quays.children[1].name = 'quay lights';
-      for (const m of quays.children) m.frustumCulled = false;
+      // (each bank its own pieces, the far one in a group of its own: it moves out with a longer crossing)
+      const farQuay = new THREE.Group();
+      for (const [list, name, mat] of [['structure', 'quay walls', wall], ['lights', 'quay lights', lamp]] as const) {
+        for (const [i, to] of [[0, quays], [1, farQuay]] as const) {
+          const src = bankParts[i][list];
+          const mesh = new THREE.Mesh(merged(src)!, mat);
+          mesh.name = name;
+          mesh.frustumCulled = false;
+          to.add(mesh);
+        }
+      }
+      quays.add(farQuay);
       quays.visible = false;
-      return { mats: { steel, asphalt, paint, light }, water, quays, beaconMat };
+      return { mats: { steel, asphalt, paint, light }, water, quays, farQuay, beaconMat };
     });
-    this.noReflect.push(made.water, ...made.quays.children);
+    this.noReflect.push(made.water, ...made.quays.children.filter((m) => m !== made.farQuay), ...made.farQuay.children);
+    this.farQuay = made.farQuay;
     this.mats = made.mats;
     this.water = made.water;
     this.quays = made.quays;
@@ -619,8 +632,11 @@ export class Rivers {
    * The bridge of this kind and half-width (bridgeSpan), built the first time it is asked for. Only the two most
    * recently asked for are kept (the crossing in view and the next one), the others' geometry let go.
    */
-  private bridgeFor(kind: BridgeKind, W: number): THREE.Group {
-    const key = `${kind}|${W.toFixed(2)}`;
+  private bridgeFor(c: Crossing, W: number): THREE.Group {
+    const kind = bridgeKind(c);
+    // (a drawbridge sized to the speed is built for its own length, gap and angle)
+    const L = c.end - c.start;
+    const key = `${kind}|${W.toFixed(2)}|${L.toFixed(1)}|${c.gap?.toFixed(2) ?? ''}|${c.angle?.toFixed(3) ?? ''}`;
     let g = this.bridges.get(key);
     if (g) {
       // Most recently used last.
@@ -628,14 +644,13 @@ export class Rivers {
       this.bridges.set(key, g);
       return g;
     }
-    const L = RIVER.length;
     const { steel, asphalt, paint, light } = this.mats;
     g = quietly(() => {
       const P = new Parts();
       const r = makeRng(7001 + BRIDGE_KINDS.indexOf(kind) * 31);
       // (The drawbridge lays its own deck, open over the bascule.)
       if (kind !== 'drawbridge') deck(P, W, L, r);
-      BUILDERS[kind](P, W, L, r);
+      BUILDERS[kind](P, W, L, r, c);
       const group = new THREE.Group();
       for (const [list, mat] of [[P.structure, steel], [P.under, steel], [P.lights, light.get(kind)!], [P.beacons, this.beaconMat], [P.surface, asphalt], [P.paint, paint]] as const) {
         const geo = merged(list);
@@ -686,12 +701,12 @@ export class Rivers {
     // The next crossing's bridge is built well before it comes into view (a crossing is planned from its stretch,
     // over a kilometre ahead), so building it never lands on a frame with it in view.
     const next = crossings.find((x) => x !== c && x.start > dist && x.start - dist < PREBUILD);
-    if (next) this.bridgeFor(bridgeKind(next), span(next).half);
+    if (next) this.bridgeFor(next, span(next).half);
     this.water.visible = this.quays.visible = !!c;
     if (!c) return null;
     const z = -(c.start - dist);
     const { half, x } = span(c);
-    const bridge = this.bridgeFor(bridgeKind(c), half);
+    const bridge = this.bridgeFor(c, half);
     bridge.visible = true;
     // Comes out of the mist far off, standing at its full height, as the towers do (city.ts), so nothing pops in;
     // with cityLook.fade 0 it rises out of the haze as it used to.
@@ -703,7 +718,12 @@ export class Rivers {
     bridge.scale.set(1, Math.max(0.001, grow), 1);
     const waterY = groundY - RIVER.depth;
     this.water.position.set(0, waterY, z);
+    // (a longer crossing: the water stretched bank to bank, the far quay moved out to its bank)
+    const long = c.end - c.start;
+    this.water.scale.z = (long + 4) / (RIVER.length + 4);
+    this.water.position.z = z - 2 * (this.water.scale.z - 1);
     this.quays.position.set(0, groundY, z);
+    this.farQuay.position.z = -(long - RIVER.length);
     this.time.value = performance.now() / 1000;
     const blink = 0.35 + 0.65 * Math.max(0, Math.sin(performance.now() * 0.003));
     this.beaconMat.color.setRGB(3 * blink, 0.25 * blink, 0.2 * blink);

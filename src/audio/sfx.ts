@@ -48,6 +48,31 @@ export function footSizeIndex(size: number): number {
   });
   return best;
 }
+/**
+ * The fights' sounds (Ed, 2026-12-13: "This will all needs sounds"; Duels.onEvent): the heavy ones rendered ahead, at two
+ * sizes (a tank's or small mech's, a giant's), FIGHT_TAKES of each, played up to FIGHT_PITCH cents higher or lower.
+ */
+export const FIGHT_HEAVY: readonly FightSound[] = ['shell', 'shellHit', 'rocket', 'rocketHit', 'jolt'];
+export const FIGHT_SIZES: readonly number[] = [0.25, 0.85];
+export const FIGHT_TAKES = 2;
+export const FIGHT_PITCH = 120;
+/** at most this many fight sounds at once (the quietest dropped for a louder one), so a busy fight never piles up */
+export const FIGHT_VOICES = 6;
+/** every step of a fight a sound follows (render/duels.ts FightEvent) */
+export type FightSound = 'aim' | 'shell' | 'shellHit' | 'laser' | 'laserHit' | 'burst' | 'bolt' | 'boltHit' | 'rocket' | 'rocketHit' | 'jolt' | 'blow' | 'block';
+/** each fight sound's level close by, and how long it rings (s, at the biggest size), for the voicing */
+const FIGHT_LEVEL: Record<FightSound, [number, number]> = {
+  // (the light ones' oscillators are quiet against the heavy ones' booms: set here so a near laser peaks about half as
+  // high as a near tank's shell, measured with the music muted)
+  aim: [0.5, 0.6], shell: [1, 2.2], shellHit: [0.75, 1.1], laser: [1.5, 0.25], laserHit: [1.2, 0.45], burst: [0.6, 0.15],
+  bolt: [1.4, 0.12], boltHit: [1, 0.25], rocket: [0.5, 0.6], rocketHit: [0.9, 1.6], jolt: [0.45, 0.8], blow: [0.75, 0.6], block: [0.5, 0.45],
+};
+/** the fights' sounds all a little under the rest (they are the background: never over the music or the whisper) */
+const FIGHT_BUS = 0.8;
+/** The fight sound size rendered nearest `size`. */
+export function fightSizeIndex(size: number): number {
+  return size < 0.55 ? 0 : 1;
+}
 /** the takes' sample rate (an iPhone's own; played at another rate, a buffer is resampled) */
 const TAKE_RATE = 48000;
 
@@ -68,7 +93,7 @@ function dice(seed: number): () => number {
   };
 }
 
-/** The rendered takes: `smash:<size index>`, `wall:<parts>`, `pole:<crash>` and `foot:<size index>`. */
+/** The rendered takes: `smash:<size index>`, `wall:<parts>`, `pole:<crash>`, `foot:<size index>` and `fight:<sound>:<size index>`. */
 const takes = new Map<string, AudioBuffer[]>();
 let preparing: Promise<void> | null = null;
 
@@ -112,6 +137,10 @@ export function prepareSfxTakes(pause = 30): Promise<void> {
   }
   for (let take = 1; take < MARKET_TAKES; take++) jobs.push({ key: 'market', seconds: 1, play: (s) => s.marketSmashNow() });
   for (let take = 1; take < FOOTFALL_TAKES; take++) FOOTFALL_SIZES.forEach((_, i) => jobs.push(foot(i)));
+  // The fights' heavy sounds (Ed, 2026-12-13), every one once before the second takes.
+  for (let take = 0; take < FIGHT_TAKES; take++) {
+    for (const kind of FIGHT_HEAVY) FIGHT_SIZES.forEach((size, i) => jobs.push({ key: `fight:${kind}:${i}`, seconds: Math.max(1, 0.4 + FIGHT_LEVEL[kind][1] * (0.6 + 0.5 * size)), play: (s) => s.fightNow(kind, size, 'tank') }));
+  }
   for (let parts = 1; parts <= WALL_PARTS; parts++) jobs.push({ key: `wall:${parts}`, seconds: 1.6, play: (s) => s.wallDownNow(parts) });
   // The pole crashes, in stereo (their shards are spread left and right).
   for (let take = 0; take < POLE_TAKES; take++) {
@@ -140,6 +169,7 @@ export function prepareSfxTakes(pause = 30): Promise<void> {
     }
     for (const crash of POLE_CRASHES) levelTakes(takes.get(`pole:${crash}`));
     FOOTFALL_SIZES.forEach((_, i) => levelTakes(takes.get(`foot:${i}`)));
+    for (const kind of FIGHT_HEAVY) FIGHT_SIZES.forEach((_, i) => levelTakes(takes.get(`fight:${kind}:${i}`)));
   };
   preparing = run();
   return preparing;
@@ -223,6 +253,9 @@ export class Sfx {
     return this.noise;
   }
 
+  /** seconds every tone and burst is put off by (a far-off fight heard late: the speed of sound) */
+  private lag = 0;
+
   /** which take of each key was played last, so the next is another */
   private lastTake = new Map<string, number>();
 
@@ -230,7 +263,7 @@ export class Sfx {
    * Play a rendered take of `key`, if there is one, never the one played last time; false if not (then synthesise it).
    * `cents` pitches it up or down (and so a little shorter or longer); `gain`, below 1, plays it softer.
    */
-  private playTake(key: string, cents = 0, gain = 1, to: AudioNode = this.out): boolean {
+  private playTake(key: string, cents = 0, gain = 1, to: AudioNode = this.out, delay = 0): boolean {
     const list = takes.get(key);
     if (!list || !list.length) return false;
     const last = this.lastTake.get(key) ?? -1;
@@ -247,12 +280,12 @@ export class Sfx {
       src.connect(g);
       g.connect(to);
     } else src.connect(to);
-    src.start(this.ctx.currentTime);
+    src.start(this.ctx.currentTime + delay);
     return true;
   }
 
   private tone(type: OscillatorType, from: number, to: number, length: number, level: number, delay = 0): void {
-    const t = this.ctx.currentTime + delay;
+    const t = this.ctx.currentTime + this.lag + delay;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     osc.type = type;
@@ -268,7 +301,7 @@ export class Sfx {
   }
 
   private burst(length: number, from: number, to: number, type: BiquadFilterType, level: number, q = 0.8, delay = 0): void {
-    const t = this.ctx.currentTime + delay;
+    const t = this.ctx.currentTime + this.lag + delay;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noise;
     const filter = this.ctx.createBiquadFilter();
@@ -1036,6 +1069,164 @@ export class Sfx {
     }
     // 4. The bigger ones: the ground rumbling on after.
     if (s > 0.3) this.burst(length * 0.8, 220, 45, 'lowpass', 0.35 * s, 0.7, 0.05);
+  }
+
+  /** fight sounds still sounding (the voicing: at most FIGHT_VOICES at once) */
+  private fights: { end: number; level: number }[] = [];
+
+  /**
+   * A step of a fight between machines (Ed, 2026-12-13, the crossfire: "This will all needs sounds"; render/duels.ts
+   * FightEvent): `size` 0 to 1 (a tank or small mech about 0.25, a giant 1): heavier and lower the bigger; `distance` in
+   * metres from the camera: quieter, duller (low-passed), wetter (the footfalls' street) and later (the speed of sound,
+   * up to 0.8 s) the further, so a fight down the road is heard before it is seen. At most FIGHT_VOICES at once, the
+   * quietest dropped; the heavy ones (FIGHT_HEAVY) played from takes rendered ahead, the light ones synthesised (a few
+   * nodes each).
+   */
+  fight(kind: FightSound, size = 0.25, distance = 60, machine: 'tank' | 'mech' = 'mech'): void {
+    const ctx = this.ctx;
+    const s = Math.max(0, Math.min(1, size));
+    const d = Math.max(5, distance);
+    const t = ctx.currentTime;
+    const [base, ring] = FIGHT_LEVEL[kind];
+    const level = FIGHT_BUS * base * (0.6 + 0.5 * s) * Math.max(0.05, Math.min(1, Math.pow(40 / d, 0.9)));
+    const lag = Math.min(0.8, d / 343);
+    this.fights = this.fights.filter((f) => f.end > t);
+    if (this.fights.length >= FIGHT_VOICES) {
+      const quietest = this.fights.reduce((a, b) => (b.level < a.level ? b : a));
+      if (quietest.level >= level) return;
+      this.fights.splice(this.fights.indexOf(quietest), 1);
+    }
+    this.fights.push({ end: t + lag + ring * (0.6 + 0.5 * s), level });
+    const dull = ctx.createBiquadFilter();
+    dull.type = 'lowpass';
+    dull.frequency.value = 500 + 15000 * Math.exp(-d / 100);
+    dull.Q.value = 0.5;
+    const far = Math.min(1, Math.max(0, (d - 30) / 250));
+    const fade = this.out === this.home ? 1 : (this.out as GainNode).gain.value;
+    const dry = ctx.createGain();
+    dry.gain.value = level * (1 - 0.45 * far);
+    const wet = ctx.createGain();
+    wet.gain.value = level * fade * (0.08 + 0.55 * far);
+    dull.connect(dry);
+    dry.connect(this.out);
+    dull.connect(wet);
+    wet.connect(this.space());
+    if (FIGHT_HEAVY.includes(kind) && this.playTake(`fight:${kind}:${fightSizeIndex(s)}`, (this.rand() * 2 - 1) * FIGHT_PITCH, 1, dull, lag)) return;
+    if (FIGHT_HEAVY.includes(kind)) perfNote('fight sound synthesised (takes not ready)');
+    const real = this.out;
+    (this as unknown as { out: AudioNode }).out = dull;
+    this.lag = lag;
+    try {
+      this.fightNow(kind, s, machine);
+    } finally {
+      (this as unknown as { out: AudioNode }).out = real;
+      this.lag = 0;
+    }
+  }
+
+  /** A fight sound synthesised on the spot, as heard close by (the heavy ones for the takes, and until they are ready). */
+  fightNow(kind: FightSound, size: number, machine: 'tank' | 'mech'): void {
+    const s = Math.max(0, Math.min(1, size));
+    const r = () => this.rand();
+    const p = 0.94 + r() * 0.12;
+    switch (kind) {
+      case 'aim':
+        // a turret's servo whine (a tank), or a mech's hydraulic turn: quiet
+        if (machine === 'tank') {
+          this.tone('triangle', 520 * p, 760 * p, 0.45, 0.3);
+          this.tone('sine', 1040 * p, 1500 * p, 0.4, 0.08, 0.02);
+        } else {
+          this.tone('sawtooth', (95 - 25 * s) * p, (125 - 30 * s) * p, 0.5, 0.18);
+          this.burst(0.45, 5200, 2600, 'highpass', 0.25, 0.7);
+        }
+        break;
+      case 'shell':
+        // the crack of the muzzle, a deep boom under it, and the rumble rolling on (bigger: lower, longer)
+        this.burst(0.03, 9000, 3000, 'highpass', 1, 0.7);
+        this.tone('square', 1300 * p, 160, 0.04, 0.35);
+        this.tone('sine', (95 - 30 * s) * p, 28, 0.6 + 0.6 * s, 1);
+        this.burst(0.45 + 0.4 * s, 2600, 110, 'lowpass', 1, 0.8, 0.005);
+        this.burst(0.15, 700, 300, 'bandpass', 0.5, 1.2, 0.01);
+        this.burst(1.1 + 0.9 * s, 320, 45, 'lowpass', 0.4, 0.7, 0.06);
+        break;
+      case 'shellHit':
+        // a heavy metallic impact: a crack, steel ringing, a crunch, a low blow, bits falling
+        this.burst(0.02, 10000, 4000, 'highpass', 0.9, 0.7);
+        this.clang((230 - 90 * s) * p, 0.45 + 0.3 * s, 0.28);
+        for (let i = 0; i < 6; i++) {
+          const f = 900 + r() * 2600;
+          this.burst(0.03 + r() * 0.05, f * 1.4, f * 0.6, 'bandpass', 0.6 - i * 0.07, 2.2, i * (0.015 + r() * 0.015));
+        }
+        this.tone('sine', (120 - 40 * s) * p, 38, 0.3 + 0.2 * s, 0.8);
+        this.burst(0.3 + 0.2 * s, 3000, 200, 'lowpass', 0.5, 0.8, 0.01);
+        this.clatter(4 + Math.round(3 * s), 0.45, 0.08);
+        break;
+      case 'laser':
+        // a bright electric zap, falling fast, with a buzz under it
+        this.tone('square', 2600 * p, 520, 0.09, 0.22);
+        this.tone('sawtooth', 1300 * p, 260, 0.11, 0.16);
+        this.burst(0.05, 9000, 5000, 'highpass', 0.18, 0.7);
+        break;
+      case 'laserHit':
+        // a sizzling hiss and a pop
+        this.burst(0.3, 7000, 3000, 'highpass', 0.3, 0.7);
+        for (let i = 0; i < 6; i++) {
+          const f = 1800 + r() * 3500;
+          this.burst(0.008 + r() * 0.015, f, f * 0.8, 'bandpass', 0.35, 3, 0.01 + r() * 0.25);
+        }
+        this.tone('sine', 900 * p, 180, 0.06, 0.3);
+        break;
+      case 'burst':
+        // the start of a rattle: a charge clicking in, a short rising whine
+        this.burst(0.03, 2400, 1800, 'bandpass', 0.5, 2);
+        this.tone('sine', 380 * p, 1400 * p, 0.09, 0.12, 0.01);
+        break;
+      case 'bolt':
+        // a short zap, one of a row
+        this.tone('square', 1900 * p, 640, 0.05, 0.22);
+        this.burst(0.025, 8000, 5000, 'highpass', 0.12, 0.7);
+        break;
+      case 'boltHit':
+        // a small sizzle
+        this.burst(0.14, 7000, 3500, 'highpass', 0.22, 0.7);
+        this.tone('sine', 700 * p, 200, 0.04, 0.2);
+        break;
+      case 'rocket':
+        // a puff from the pod, then a whoosh rising past and away
+        this.burst(0.12, 1400, 200, 'lowpass', 0.7, 0.8);
+        this.burst(0.35, 900, 3200, 'bandpass', 0.45, 1.4, 0.02);
+        this.burst(0.5, 3200, 700, 'bandpass', 0.3, 1.1, 0.25);
+        this.burst(0.4, 6500, 3000, 'highpass', 0.12, 0.7, 0.03);
+        break;
+      case 'rocketHit':
+        // a sharp explosion: a crack, a boom, a roar breaking up into crackle, the ground rumbling after
+        this.burst(0.03, 11000, 3000, 'highpass', 1, 0.7);
+        this.tone('sine', (150 - 45 * s) * p, 32, 0.6 + 0.4 * s, 1);
+        this.burst(0.7 + 0.4 * s, 4500, 140, 'lowpass', 1, 0.8, 0.005);
+        for (let i = 0; i < 10; i++) {
+          const f = 600 + r() * 3000;
+          this.burst(0.02 + r() * 0.04, f, f * 0.7, 'bandpass', 0.35 * (1 - i / 12), 2, 0.03 + Math.pow(r(), 1.5) * 0.35);
+        }
+        this.burst(1 + 0.6 * s, 260, 45, 'lowpass', 0.35, 0.7, 0.08);
+        break;
+      case 'jolt':
+        // armour groaning and a clank (a tank's deeper)
+        this.clang((machine === 'tank' ? 150 : 190) * (1 - 0.3 * s) * p, 0.4, 0.18, 0.01);
+        this.tone('sawtooth', (64 - 18 * s) * p, (46 - 12 * s) * p, 0.5 + 0.3 * s, 0.07);
+        this.burst(0.35, 900, 500, 'bandpass', 0.18, 3, 0.04);
+        break;
+      case 'blow':
+        // a deep thud of metal on metal, the armour ringing a little after
+        this.tone('sine', (80 - 20 * s) * p, 30, 0.35 + 0.2 * s, 1);
+        this.burst(0.15, 900, 150, 'lowpass', 0.7, 0.8);
+        this.clang((170 - 50 * s) * p, 0.3, 0.08, 0.01);
+        break;
+      case 'block':
+        // a short clang, steel on steel
+        this.clang((380 - 80 * s) * p, 0.32, 0.3);
+        this.burst(0.06, 3200, 1400, 'bandpass', 0.4, 1.2);
+        break;
+    }
   }
 
   /** Today's stomp, as a footfall: `near` 0 to 1 over the 250 m ahead (the old call; GameAudio uses footfall). */

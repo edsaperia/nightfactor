@@ -55,6 +55,14 @@ export interface Crossing {
   kind?: BridgeKind;
   /** the merge that starts its stretch: the drawing's share (look.rivers) is decided from it */
   from?: number;
+  /**
+   * An open drawbridge sized to the bikes' speed when it was placed (shapeDrawbridge; rules 27): the open channel between
+   * its tips, metres; how far its leaves are raised, degrees; and that speed, m/s. Absent: the fixed bridge of before
+   * (DRAWBRIDGE.gap, DRAWBRIDGE.angle).
+   */
+  gap?: number;
+  angle?: number;
+  speed?: number;
 }
 
 /** A number in 0..1 from a road distance, the same every time. */
@@ -83,10 +91,18 @@ export function inShare(from: number, share: number): boolean {
  * begins where no tower it touches could have risen into view when the stretch became known.
  * Where it falls in the room there is comes from the merge alone; a bigger share keeps every crossing of a smaller one.
  */
+/** The room a crossing has on the stretch from a merge at `from` to the next fork at `to`: the earliest it may start and the latest it may end. */
+export function crossingRoom(from: number, to: number, knownBefore: number): { earliest: number; latestEnd: number } {
+  return {
+    earliest: Math.max(from - knownBefore + RIVER.look, from + RIVER.mergeClear) + RIVER.approach + RIVER.bank,
+    latestEnd: to - RIVER.forkClear - RIVER.exit - RIVER.bank,
+  };
+}
+
 export function planCrossing(from: number, to: number, share: number, knownBefore: number): Crossing | null {
   if (!inWindow(from) || !inShare(from, share)) return null;
-  const earliest = Math.max(from - knownBefore + RIVER.look, from + RIVER.mergeClear) + RIVER.approach + RIVER.bank;
-  const latest = to - RIVER.forkClear - RIVER.exit - RIVER.bank - RIVER.length;
+  const { earliest, latestEnd } = crossingRoom(from, to, knownBefore);
+  const latest = latestEnd - RIVER.length;
   if (latest < earliest) return null;
   const start = earliest + hash01(from, 42) * (latest - earliest);
   return { start, end: start + RIVER.length };
@@ -123,15 +139,104 @@ export const DRAWBRIDGE = {
   clearAfter: 40,
 };
 
-/** Where a drawbridge crossing's bascule lies: the near hinge, the near tip, the far tip and the far hinge, metres along the road. */
-export function bascule(c: Crossing): { nearHinge: number; nearTip: number; farTip: number; farHinge: number } {
-  const run = DRAWBRIDGE.leaf * Math.cos((DRAWBRIDGE.angle * Math.PI) / 180);
-  const mid = (c.start + c.end) / 2;
-  return { nearHinge: mid - DRAWBRIDGE.gap / 2 - run, nearTip: mid - DRAWBRIDGE.gap / 2, farTip: mid + DRAWBRIDGE.gap / 2, farHinge: mid + DRAWBRIDGE.gap / 2 + run };
+/** A drawbridge's open channel, metres, and how far its leaves are raised, radians: its own (Crossing.gap, angle) or the fixed bridge's. */
+export function leafGap(c: Pick<Crossing, 'gap'>): number {
+  return c.gap ?? DRAWBRIDGE.gap;
+}
+export function leafAngle(c: Pick<Crossing, 'angle'>): number {
+  return ((c.angle ?? DRAWBRIDGE.angle) * Math.PI) / 180;
 }
 
-/** The stretch of road a drawbridge keeps clear of anything placed: its bascule and the margins either side. */
+/** Where a drawbridge crossing's bascule lies: the near hinge, the near tip, the far tip and the far hinge, metres along the road. */
+export function bascule(c: Crossing): { nearHinge: number; nearTip: number; farTip: number; farHinge: number } {
+  const run = DRAWBRIDGE.leaf * Math.cos(leafAngle(c));
+  const gap = leafGap(c);
+  const mid = (c.start + c.end) / 2;
+  return { nearHinge: mid - gap / 2 - run, nearTip: mid - gap / 2, farTip: mid + gap / 2, farHinge: mid + gap / 2 + run };
+}
+
+/**
+ * The stretch of road a drawbridge keeps clear of anything placed: its bascule and the margins either side. A bridge
+ * sized to the speed keeps LEAP.landPast more clear past its far hinge: bikes going faster than it was sized for fly
+ * further and may come down that far beyond it (Ed, 2026-12-13: "if you fly a bit too far that's fine").
+ */
 export function drawbridgeClear(c: Crossing): { from: number; to: number } {
   const b = bascule(c);
-  return { from: b.nearHinge - DRAWBRIDGE.clearBefore, to: b.farHinge + DRAWBRIDGE.clearAfter };
+  return { from: b.nearHinge - DRAWBRIDGE.clearBefore, to: b.farHinge + DRAWBRIDGE.clearAfter + (c.gap === undefined ? 0 : LEAP.landPast) };
+}
+
+/**
+ * The leap over an open drawbridge as a true parabola under real gravity (Ed, 2026-12-13: "Is it possible to make
+ * raising bridge jumps wider based on the speed you're going when they're placed?", "You can work out the distance with
+ * a parabola based on the speed and the launch angle", "Change the launch angle instead?", "Air time can increase as
+ * you go faster"). The air time T grows with the speed, from `airSlow` seconds at `slow` m/s to `airFast` at `fast`, by
+ * the log of the speed (held outside those). The leaves are raised to the angle that gives it, sin θ = g T / 2v, and
+ * the tips stand v² sin 2θ / g apart: the range of a body leaving one tip along its leaf at v and coming down on the
+ * other. The top of the arc is g T² / 8 above the tips.
+ */
+export const LEAP = {
+  g: 9.81,
+  slow: 30,
+  fast: 145,
+  /** the steepest a leaf is raised, degrees (a bridge sized at under about 20 m/s) */
+  steepest: 25,
+  /** the least speed a bridge is sized for, m/s */
+  least: 15,
+  /** metres of viaduct kept between each hinge and its quay (as the fixed bridge has on its 300 m) */
+  shoulder: 91,
+  /** the least of it, where a stretch has no room for the whole bridge and its gap is cut down to fit */
+  shoulderLeast: 40,
+  /** metres past the far hinge within which faster bikes may still come down; a flight that would pass it is drawn to land there */
+  landPast: 40,
+};
+
+/** The air time over a drawbridge placed at `speed` m/s (LEAP), seconds. */
+export function leapAir(speed: number, airSlow: number, airFast: number): number {
+  const k = Math.max(0, Math.min(1, Math.log(Math.max(1, speed) / LEAP.slow) / Math.log(LEAP.fast / LEAP.slow)));
+  return airSlow + (airFast - airSlow) * k;
+}
+
+/** The leaf angle (degrees), the gap between the tips (metres) and the arc's top above the tips (metres) for a drawbridge placed at `speed`. */
+export function leapShape(speed: number, airSlow: number, airFast: number): { angle: number; gap: number; top: number; air: number } {
+  const v = Math.max(LEAP.least, speed);
+  const sin = Math.min(Math.sin((LEAP.steepest * Math.PI) / 180), (LEAP.g * leapAir(v, airSlow, airFast)) / (2 * v));
+  const theta = Math.asin(sin);
+  // (the air time the angle gives: the same, but where the steepest leaf holds it down)
+  const air = (2 * v * sin) / LEAP.g;
+  return { angle: (theta * 180) / Math.PI, gap: (v * v * Math.sin(2 * theta)) / LEAP.g, top: (LEAP.g * air * air) / 8, air };
+}
+
+/** The leaf angle (degrees) whose leap at `speed` spans `gap` metres: the flatter of the two (for a gap cut down to fit its stretch). */
+export function angleForGap(speed: number, gap: number): number {
+  const v = Math.max(LEAP.least, speed);
+  return (Math.asin(Math.min(1, (LEAP.g * gap) / (v * v))) * 90) / Math.PI;
+}
+
+/**
+ * Size an open drawbridge to the bikes' speed as it is placed: its gap and angle (leapShape), and the crossing made
+ * long enough to hold the bascule with its viaduct either side, within the room its stretch has (`room`, from
+ * crossingRoom; none: as long as it needs). Where the room is short the crossing starts earlier, and failing that the gap
+ * is cut down to what fits and the leaves lowered to suit, so the leap is still a true one.
+ */
+export function shapeDrawbridge(c: Crossing, speed: number, airSlow: number, airFast: number, room?: { earliest: number; latestEnd: number }): void {
+  const v = Math.max(LEAP.least, speed);
+  let { angle, gap } = leapShape(v, airSlow, airFast);
+  const need = (g: number, a: number, shoulder: number) => g + 2 * DRAWBRIDGE.leaf * Math.cos((a * Math.PI) / 180) + 2 * shoulder;
+  let length = Math.max(RIVER.length, need(gap, angle, LEAP.shoulder));
+  if (room) {
+    if (c.start + length > room.latestEnd) c.start = Math.max(room.earliest, room.latestEnd - length);
+    const most = room.latestEnd - c.start;
+    if (length > most) {
+      length = Math.max(RIVER.length, most);
+      const fit = length - 2 * DRAWBRIDGE.leaf - 2 * LEAP.shoulderLeast;
+      if (fit < gap) {
+        gap = fit;
+        angle = angleForGap(v, gap);
+      }
+    }
+  }
+  c.end = c.start + length;
+  c.gap = gap;
+  c.angle = angle;
+  c.speed = v;
 }
