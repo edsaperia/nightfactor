@@ -103,6 +103,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   riderVariety.ts  clearly individual riders in a lane change: each rider's own swing size and timing, reflex, lean and drop back
                  from its identity, a pack's riders a bike's gap apart, shrinking near danger (pure, tested; Ed, question 534)
   packLoose.ts     loose packs: each rider's own offset from its grid place and slow wander, and keeping a pack's riders apart (pure, tested)
+  lightSmear.ts    the light smear behind the riders of light crossing lanes (Ed, 2026-12-13): one batched mesh of glowing bands, each from where its rider was a quarter of a second ago to where it is, with its own colour split (red trailing, blue leading); `SMEAR`, `?smear=`
   laneHop.ts       the riders of light cross lanes with the rules' line in hyperspace: brought onto the line, and the cue for the split on each lane crossed (pure, tested)
   flock.ts         the flock: much looser packs within the lane, and each rider's fall back and catch-up in a lane change, the same at any speed (pure, tested)
   unroll.ts        each rider leans about its own wheels: its place in its lane's rolled root, so it never sinks into the road (pure, tested)
