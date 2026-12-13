@@ -91,6 +91,8 @@ export const look = {
   wet: 0.6,
   /** edge streaking at speed, colour fringing, corner darkening, film grain */
   rush: 1,
+  /** Opt-in phone trial, selected before shader warm-up. */
+  adaptiveStreak: false,
   fringe: 1,
   /**
    * Your riders' chromatic aberration as they reform in hyperspace (Ed, 2026-12-12; `?ca=0` off): how strong (1 the
@@ -1358,7 +1360,7 @@ export class View {
     this.composer.addPass(this.bloom);
     this.flare.source = this.bloom.renderTargetBright.texture;
     this.composer.addPass(this.flare);
-    this.lens = makeLensPass();
+    this.lens = makeLensPass(look.adaptiveStreak);
     this.lens.uniforms.tBloom.value = this.bloom.renderTargetsHorizontal[0].texture;
     this.lens.uniforms.tFlare.value = this.flare.texture;
     this.composer.addPass(this.lens);

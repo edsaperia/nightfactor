@@ -140,6 +140,8 @@ if (params.has('runupclear')) tuning.rampRunupClear = Number(params.get('runupcl
 if (params.has('plain') || params.has('noenv')) bikeDetail.reflections = false;
 if (params.has('plain') || params.has('notex')) bikeDetail.texture = false;
 
+if (params.get('streak') === 'adaptive') look.adaptiveStreak = true;
+
 if (params.has('quality')) {
   look.quality = Number(params.get('quality'));
   look.autoQuality = false;
