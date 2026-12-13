@@ -10,11 +10,12 @@ const rng = (seed: number) => () => {
 };
 
 describe('the reprise of the city hook (src/audio/starLead.ts; the reprise lab, Ed 2026-12-13)', () => {
-  it('keeps the chord\'s last bar a rest in every fit and colour', () => {
+  it('keeps the chord\'s last bar a rest in every repeat, climb, resolve and colour', () => {
     for (let seed = 1; seed < 60; seed++) {
       const hook = makeHook(rng(seed));
-      for (let fit = 0; fit < 7; fit++) for (let colour = 0; colour < 5; colour++) for (let slot = 0; slot < 4; slot++) {
-        const notes = reprisePhrase(hook, [Am, F, Em, Em][slot], slot, colour, fit);
+      for (let repeat = 0; repeat < 7; repeat++) for (let climb = 0; climb < 3; climb++) for (let resolve = 0; resolve < 5; resolve++)
+      for (let colour = 0; colour < 5; colour++) for (let slot = 0; slot < 4; slot++) {
+        const notes = reprisePhrase(hook, [Am, F, Em, Em][slot], slot, colour, repeat, climb, resolve);
         expect(notes.length).toBeGreaterThan(0);
         for (const [s, l] of notes) {
           expect(s).toBeGreaterThanOrEqual(0);
@@ -49,20 +50,22 @@ describe('the reprise of the city hook (src/audio/starLead.ts; the reprise lab, 
     }
   });
 
-  it('every variation of the climb ends its set on the chord\'s root, held; resolving up lands above the note before', () => {
+  it('every repeat, climb and resolve ends its set on the chord\'s root; resolving up lands above resolving down', () => {
     for (let seed = 1; seed < 60; seed++) {
       const hook = makeHook(rng(seed));
-      for (let fit = 0; fit < 7; fit++) {
-        const fourth = reprisePhrase(hook, Em, 3, 1, fit);
+      for (let repeat = 0; repeat < 7; repeat++) for (let climb = 0; climb < 3; climb++) for (let resolve = 0; resolve < 5; resolve++) {
+        const fourth = reprisePhrase(hook, Em, 3, 1, repeat, climb, resolve);
         const end = fourth[fourth.length - 1];
         expect(end[2] % 12).toBe(4);
-        if (fit !== 6) expect(end[3]).toBe(false);
+        if (resolve !== 4) expect(end[3]).toBe(false);
       }
-      const up = reprisePhrase(hook, Em, 3, 1, 1);
+      const up = reprisePhrase(hook, Em, 3, 1, 0, 0, 1);
       const down = reprisePhrase(hook, Em, 3, 1, 0);
       expect(up[up.length - 1][2]).toBeGreaterThan(down[down.length - 1][2]);
+      // twice a bar: twice the notes of the hook each bar
+      expect(reprisePhrase(hook, Am, 0, 1, 2).length).toBe(reprisePhrase(hook, Am, 0, 1, 0).length * 2);
       // climbing two steps a phrase lifts further than one
-      expect(reprisePhrase(hook, Am, 2, 1, 2)[0][2]).toBeGreaterThan(reprisePhrase(hook, Am, 2, 1, 0)[0][2]);
+      expect(reprisePhrase(hook, Am, 2, 1, 0, 1)[0][2]).toBeGreaterThan(reprisePhrase(hook, Am, 2, 1, 0)[0][2]);
     }
   });
 
