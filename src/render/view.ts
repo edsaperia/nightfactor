@@ -3841,6 +3841,7 @@ export class View {
       plantings: state.plantings ?? [],
       lane: this.lane,
       hazard: live.hazard.color,
+      starfield: state.score >= this.t.starfieldAt,
       // (a tree in a lane a bike is in: lit in the hazard colour, as a pole is; Ed, 2026-12-12)
       threats: new Set(state.obstacles.filter((o) => o.tree !== undefined && state.factors.some((_, i) => Math.abs(o.lane - (state.lead + state.facing * i)) < 0.5)).map((o) => o.id)),
       // (placed as the poles are, by lane: the strip's swing at a split comes with the twist, for everything alike; once

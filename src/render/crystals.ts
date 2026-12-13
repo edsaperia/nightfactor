@@ -128,6 +128,9 @@ uniform float uFogNear;
 uniform float uFogFar;
 uniform float uMute;
 uniform float uHazard;
+uniform float uHazardBloom;
+uniform float uFlash;
+uniform vec3 uFlashCol;
 uniform vec3 uHazardCol;
 varying vec3 vWorld;
 varying vec3 vBary;
@@ -177,6 +180,10 @@ void main() {
   col = mix(col, vec3(lum), uMute * 0.65) * (1.0 - uMute * 0.6);
   float seen = fog * uFade;
   gl_FragColor = vec4(col * uBright * seen, uBody * seen * (0.4 + 0.6 * fres));
+  // Lit, it blooms: its hazard colour carried past the bloom's threshold, after the glass's dimming (Ed, 2026-12-13: "make
+  // obstacle trees bloom when they light up"); and the transition's flash, a pulse of light into the bloom, brightest
+  // at its edges (Ed: "a transition moment when you go from mountains to starfield where the trees flash").
+  gl_FragColor.rgb += (uHazardCol * (uHazard * uHazardBloom) + uFlashCol * (uFlash * (0.6 + 0.8 * edge + 0.6 * fres))) * seen;
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
@@ -189,7 +196,7 @@ export function makeCrystalMaterial(): THREE.ShaderMaterial {
     vertexShader: VERT,
     fragmentShader: FRAG,
     uniforms: {
-      uGrow: u(1), uFade: u(1), uMute: u(0), uFilmShift: u(0), uHazard: u(0), uHazardCol: u(new THREE.Color(0x00ffe0)), uTime: u(0), uGrowGlow: u(GLASS_DEFAULTS.growGlow),
+      uGrow: u(1), uFade: u(1), uMute: u(0), uFilmShift: u(0), uHazard: u(0), uHazardCol: u(new THREE.Color(0x00ffe0)), uHazardBloom: u(0), uFlash: u(0), uFlashCol: u(new THREE.Color(1, 1, 1)), uTime: u(0), uGrowGlow: u(GLASS_DEFAULTS.growGlow),
       uC0: u(new THREE.Color()), uC1: u(new THREE.Color()), uC2: u(new THREE.Color()), uC3: u(new THREE.Color()),
       uSkyTop: u(new THREE.Color(0x1a1430)), uSkyLow: u(new THREE.Color(0x4e1c2c)),
       uFilm: u(0), uIor: u(0), uFacetShift: u(0), uReflect: u(0), uThrough: u(0), uEdge: u(0), uEdgeWidth: u(0), uBody: u(0),
@@ -270,6 +277,8 @@ export class CrystalMesh {
   hazard = 0;
   /** this tree's film, as a shift from the material's (each tree its own colours) */
   filmShift = 0;
+  /** the transition's flash on it now: 0 none, its peak at groveGlass.flash */
+  flash = 0;
   constructor(material: THREE.ShaderMaterial, geometry: THREE.BufferGeometry) {
     this.mesh = new THREE.Mesh(geometry, material);
     this.mesh.renderOrder = 2;
@@ -281,6 +290,7 @@ export class CrystalMesh {
     m.uniforms.uFade.value = this.fade;
     m.uniforms.uMute.value = mute;
     m.uniforms.uFilmShift.value = this.filmShift;
+    m.uniforms.uFlash.value = this.flash;
     m.uniformsNeedUpdate = true;
   }
 }
