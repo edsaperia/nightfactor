@@ -381,6 +381,11 @@ export interface Obstacle {
   /** a fighting pair placed on purpose (tuning.duelPairs): the id of the machine it fights (drawing: duels.ts) */
   duel?: number;
   /**
+   * a fighting pair's road half whose opponent stands at the roadside (tuning.duelBeside, rules 27): which side, -1 left
+   * or 1 right. Drawing only (roadside.ts gives it its opponent there); nothing else of the pair is on the road.
+   */
+  duelBeside?: -1 | 1;
+  /**
    * a standing two-lane mech made from a lone one-lane titan or heavy-industry machine (tuning.mechPairs; Ed, 2026-12-10,
    * question 595): never walks, no foot moves
    */
@@ -4967,6 +4972,18 @@ function duelUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
     const cls = a.cls ?? classForLevel(a.level, true);
     if (cls !== 'industry' && cls !== 'war' && cls !== 'titan' && cls !== 'colossus') continue;
     const reach = reachOf(a.kind);
+    // Where the pair stands (tuning.duelDown, duelBeside; rules 27): down the road, one at the roadside, or side by side.
+    const where = hash3(s.seed, a.row, a.lane ^ 0x2e57) % 1000;
+    if (where < t.duelBeside * 1000) {
+      // (the opponent at the roadside nearer it: nothing more on the road)
+      const road = branches.find((r) => a.lane >= r.left && a.lane <= r.right);
+      if (road) a.duelBeside = a.lane - road.left <= road.right - a.lane ? -1 : 1;
+      continue;
+    }
+    if (where < (t.duelBeside + t.duelDown) * 1000) {
+      duelDown(s, t, row, a, h, cls);
+      continue;
+    }
     const sides = (h >> 10) % 2 ? [2, -2] : [-2, 2];
     const want = (h >> 11) % 1000 < t.duelThree * 1000 ? 2 : 1;
     let placed = 0;
@@ -5007,6 +5024,46 @@ function duelUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
       taken.add(lane);
       placed++;
     }
+  }
+}
+
+/**
+ * A fighting pair down the road from each other (tuning.duelDown; Ed, 2026-12-13; rules 27): the opponent one to three
+ * lanes across from `a` (either way, by hash) and 30 to 70 m nearer the riders, between the rows, where nothing stands
+ * within reach of it in that lane, the road there is steady and has the lane, it is clear of a fork's divide, a jump
+ * ramp's clear stretch, the clear road after a respawn, an open drawbridge, a market, a smash wall and hyperspace; kept
+ * only if the road can still be got through (keepIfPasses). Tries the lanes in turn, and places none if none fits.
+ */
+function duelDown(s: SimState, t: Tuning, row: Obstacle[], a: Obstacle, h: number, cls: SizeClass): void {
+  const reach = reachOf(a.kind);
+  const back = 30 + ((h >>> 14) % 41);
+  const bd = a.d - back;
+  if (bd - reach <= s.clearRoadTo || onDrawbridge(s, t, bd, reach)) return;
+  if (t.hyperspace && nearHyperspace(s, bd - reach - 50, bd + reach + 50)) return;
+  if (s.market && bd + reach > s.market.from - 20 && bd - reach < s.market.clearTo) return;
+  if (s.walls.some((w) => Math.abs(w.d - bd) < reach + 20)) return;
+  const across = 1 + ((h >>> 18) % 3);
+  const dir = (h >>> 20) % 2 ? 1 : -1;
+  for (const side of [dir * across, -dir * across, dir * (across === 1 ? 2 : 1), -dir * (across === 1 ? 2 : 1)]) {
+    const lane = a.lane + side;
+    let steady = true;
+    for (const dd of [-reach - 3, 0, reach + 3]) {
+      const r = s.fork && bd + dd >= s.fork.d ? null : roadAt(s, bd + dd);
+      if (!r || lane < r.left || lane > r.right) steady = false;
+    }
+    if (!steady) continue;
+    if (s.fork && bd >= s.fork.d - 60 && Math.min(a.lane, lane) <= s.fork.boundary && Math.max(a.lane, lane) > s.fork.boundary) continue;
+    if (nearRamp(s, t, lane, bd, reach)) continue;
+    // (nothing in that lane within reach of it, on the road or in the row)
+    if ([...s.obstacles, ...row].some((o) => Math.abs(o.lane - lane) < 0.6 && Math.abs(o.d - bd) < reach + reachOf(o.kind) + 4)) continue;
+    const up = primeAbove(a.level, 0);
+    const level = a.cls || classForLevel(up, true) === cls ? up : prevPrime(a.level - 1);
+    const kept = keepIfPasses(s, t, row, () => {
+      const b: Obstacle = { ...a, id: s.nextId++, lane, targetLane: lane, d: bd, level, size: sizeForLevel(level), duel: a.id };
+      a.duel = b.id;
+      row.push(b);
+    });
+    if (kept) return;
   }
 }
 

@@ -74,7 +74,9 @@ const VERSION_PUZZLE = 2;
  * crystal tree's trunk a whole number of lanes, 1 to 4, narrowing in steps to 1 at the transition (tuning.archTreeWhole;
  * Ed, 2026-12-13: "Quantise trunk widths to 1-4 lanes"; TRUNK_RULES).
  */
-export const RULES = 26;
+export const RULES = 27;
+/** The rules from which a fighting pair stands down the road or with one at the roadside (tuning.duelDown, duelBeside; Ed, 2026-12-13). */
+export const DUEL_PLACE_RULES = 27;
 /**
  * the first rules on which titans and war machines become giant mechs across three and four lanes (tuning.mechGiantsLow;
  * Ed, 2026-12-13, question 628: "Bring them lower") and half the walkers' moving feet lift instead of stomping
@@ -124,6 +126,8 @@ export function olderRules(rules: number): Partial<Tuning> {
   if (rules < CITY_SPEED_RULES) Object.assign(noFeet, { speedTopFactor: 1 });
   // (before rules 26: the trees' trunks eased through in-between widths)
   if (rules < TRUNK_RULES) Object.assign(noFeet, { archTreeWhole: false });
+  // (before rules 27: every fighting pair side by side in its row)
+  if (rules < DUEL_PLACE_RULES) Object.assign(noFeet, { duelDown: 0, duelBeside: 0 });
   const was = rules < 2 ? BILLION_RULES : rules < 4 ? TRILLION_RULES : null;
   return was ? { ...was, twoLaneByNumber: was.twoLaneByNumber.map((p) => [...p] as [number, number]), ...noFeet, ...noDiagonals } : { ...noFeet, ...noDiagonals };
 }
@@ -154,7 +158,8 @@ export function olderRulesText(rules: number): string {
   if (rules < LOWER_MECH_RULES) return 'made on an older build (giant mechs only from 211, walkers mostly stomping)';
   if (rules < CITY_SPEED_RULES) return 'made on an older build (the city\'s top speed before it was flattened)';
 
-  return rules < TRUNK_RULES ? 'made on an older build (crystal trees\' trunks of in-between widths)' : '';
+  if (rules < TRUNK_RULES) return 'made on an older build (crystal trees\' trunks of in-between widths)';
+  return rules < DUEL_PLACE_RULES ? 'made on an older build (every fighting pair side by side in its row)' : '';
 }
 /** Whether runs recorded now have the puzzle field on (main.ts sets it from the tuning), and the rules they are made on. */
 export const replayFlags = { puzzle: false, rules: RULES };

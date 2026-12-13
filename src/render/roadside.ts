@@ -102,9 +102,9 @@ export function sceneFid(item: number, i: number, river = false): number {
 const DUELS_DEFAULT = 0.35;
 
 /** A road fighter's opponent beside the road, from its id alone: which side, which gunner, which faction, its variation. */
-export function foeFor(id: number, x: number): { side: -1 | 1; builds: number[]; variation: number } {
+export function foeFor(id: number, x: number, beside?: -1 | 1): { side: -1 | 1; builds: number[]; variation: number } {
   const h = (salt: number) => itemHash(id, salt);
-  const side: -1 | 1 = x < 0 ? -1 : 1;
+  const side: -1 | 1 = beside ?? (x < 0 ? -1 : 1);
   const faction = Math.floor(h(602) * FACTION_COUNT);
   const first = FOES.gunners[Math.floor(h(603) * 2)];
   const builds = [first, ...FOES.gunners.filter((d) => d !== first)].map((d) => d + 6 * faction + 6 * FACTION_COUNT * Math.floor(h(604) * 7));
@@ -549,11 +549,13 @@ export class Roadside {
       if (this.foes.has(r.id) || this.noFoe.has(r.id) || r.partner !== undefined) continue;
       const d = dist - r.z;
       if (d - dist > FOES.decide || d - dist < FOES.least) continue;
-      if (itemHash(r.id, 601) >= pick || inHyperspace(state, d) || state.hyperspace.some((x) => d > x.from - ROADSIDE.voidBefore && d < x.to + ROADSIDE.voidAfter)) {
+      // (a fighting pair's road half whose opponent the rules stood at the roadside, rules 27: always given one, there)
+      const beside = state.obstacles.find((o) => o.id === r.id)?.duelBeside;
+      if ((itemHash(r.id, 601) >= pick && !beside) || inHyperspace(state, d) || state.hyperspace.some((x) => d > x.from - ROADSIDE.voidBefore && d < x.to + ROADSIDE.voidAfter)) {
         this.noFoe.add(r.id);
         continue;
       }
-      const foe = foeFor(r.id, r.x);
+      const foe = foeFor(r.id, r.x, beside);
       const yaw = yawOf('road', foe.side);
       let placed: { key: string; model: Model; x: number; d: number; yaw: number; fid: number } | null = null;
       let waiting = false;
