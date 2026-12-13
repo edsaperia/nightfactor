@@ -201,6 +201,12 @@ export interface BurnCut {
   rx: number;
   ry: number;
   color: THREE.Color;
+  /**
+   * a smash, not a burn (Ed, 2026-12-13: "Can we have just part of the mech that was hit be destroyed when struck?
+   * Similar to burning holes logic but more like a normal smash effect"; `strikeLanes`): the whole of the model over
+   * its lane, from the road to the top, broken away, its edge scorched dark with no glowing rim; `y` and `ry` unused
+   */
+  lane?: boolean;
 }
 
 /** a model burnt through and kept (Obstacles.burn) */
@@ -213,7 +219,7 @@ interface Burnt {
   d: number;
   holes: HoleUniforms;
   /** each hole's rider's colour, and its age when burnt */
-  cuts: { color: THREE.Color; born: number }[];
+  cuts: { color: THREE.Color; born: number; smash?: boolean }[];
   /** seconds since the first burn */
   age: number;
   /** its age already counted this frame (settled from a piece) */
@@ -595,6 +601,9 @@ export interface SceneryHolder {
   fid?: number;
   partner?: number;
 }
+
+/** A struck lane's cut has no glowing rim (`BurnCut.lane`). */
+const STRUCK = new THREE.Color(0, 0, 0);
 
 /**
  * The lanes of pieces drawn whole that a bike struck (hit, or smashed without burning through) since last frame: gone
@@ -1430,11 +1439,16 @@ float lightLevel(float b) {
    * A lane of a piece drawn whole (a mech over two to five lanes, a titan, a two-lane piece) that a bike hit or smashed
    * without burning through it has left the road while its other lanes stand (Ed, 2026-12-13: "Mechs turn into other
    * models when you crash into them"): the piece stays the model it was, standing, as a burnt-through lane keeps it
-   * (`burn`, with no holes and its lamps lit), until its other lanes go too. Before, its other lanes lost the piece and
+   * (`burn`, its lamps lit), until its other lanes go too; and the part of it over the struck lane breaks away (Ed: "Can
+   * we have just part of the mech that was hit be destroyed when struck? Similar to burning holes logic but more like a
+   * normal smash effect": a cut of the whole column over that lane, `BurnCut.lane`). Before, its other lanes lost the piece and
    * each was dressed again as a one-lane obstacle of its own, from its own dice: another model.
    */
-  private strikeLanes(before: Map<number, Obstacle>): void {
-    for (const o of struckLanes(before, this.present, this.burntAway, (id) => !!this.live.get(id)?.pairHere)) this.burn(o, [], false);
+  private strikeLanes(before: Map<number, Obstacle>, place: (o: Obstacle) => { x: number }): void {
+    for (const o of struckLanes(before, this.present, this.burntAway, (id) => !!this.live.get(id)?.pairHere)) {
+      // The part over the struck lane breaks away (its debris and sound are the smash's or the hit's own: view.ts).
+      this.burn(o, [{ x: place(o).x, y: 0, rx: tuning.laneWidth * 0.5, ry: 0, color: STRUCK, lane: true }], false);
+    }
   }
 
 
@@ -1486,8 +1500,12 @@ float lightLevel(float b) {
       if (n >= HOLES_MAX) break;
       const dx = c.x - v.group.position.x;
       if (Math.abs(dx) > reach + c.rx) continue;
-      keep.holes.uHole.value[n].set(dx / sx, c.y / sy, c.rx / sx, c.ry / sy);
-      keep.cuts.push({ color: c.color.clone(), born: keep.age });
+      if (c.lane) {
+        // (a column from below the road to over the model's top: everything over the lane goes)
+        const top = v.model ? drawnTop(v.model) : 10;
+        keep.holes.uHole.value[n].set(dx / sx, top * 0.5, c.rx / sx, top * 2);
+      } else keep.holes.uHole.value[n].set(dx / sx, c.y / sy, c.rx / sx, c.ry / sy);
+      keep.cuts.push({ color: c.color.clone(), born: keep.age, smash: c.lane });
     }
     keep.holes.uHoleN.value = keep.cuts.length;
     this.paintHoles(keep);
@@ -1525,7 +1543,10 @@ float lightLevel(float b) {
 
   /** each hole's rim, as hot as it is now (burnHoles.ts rimColour) */
   private paintHoles(b: Burnt): void {
-    for (let i = 0; i < b.cuts.length; i++) rimColour(b.age - b.cuts[i].born, b.cuts[i].color, b.holes.uHoleCol.value[i]);
+    for (let i = 0; i < b.cuts.length; i++) {
+      if (b.cuts[i].smash) b.holes.uHoleCol.value[i].setRGB(0, 0, 0);
+      else rimColour(b.age - b.cuts[i].born, b.cuts[i].color, b.holes.uHoleCol.value[i]);
+    }
   }
 
   /** a burnt model let go: its own materials back, the copies thrown away, and it goes back to the spares */
@@ -1689,7 +1710,7 @@ float lightLevel(float b) {
       this.present.add(obstacles[i].id);
       this.onRoad.set(obstacles[i].id, obstacles[i]);
     }
-    this.strikeLanes(before);
+    this.strikeLanes(before, place);
     for (const s of this.beaconSprites) s.visible = false;
     this.beaconUsed = 0;
     this.rankLit(obstacles, dist, danger);
