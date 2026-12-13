@@ -62,6 +62,7 @@ import { CameraDirector, cinematic } from './director';
 import { BURN_FROM, burnsThrough } from './burnHoles';
 import { packColumns, packPlace, rigBack, SIZE_CAMERA_BACK, SIZE_CAMERA_FROM, SIZE_CAMERA_UP } from './reach';
 import { CALM, calmBody, calmLoose, calmStep, clearDanger, sweepLimits } from './calmLane';
+import { laneNext, onLine } from './laneHop';
 import { laneDanger, ORGANIC, PEEL, peelBias, peelCap, peelEagerness, peelGap, planPeel } from './peel';
 import { LaneBody, LEAN_CAP, MASS, MASS_LANE, RiderBody, type Sweep, sweepStep } from './laneMass';
 import { keepApart, keepApartFrom, LOOSE, looseOffset, looseWander } from './packLoose';
@@ -96,6 +97,13 @@ export const look = {
    * default: red and blue each about a rider's width off at the start, settling over CA.settle seconds).
    */
   ca: 1,
+  /**
+   * The riders of light cross lanes with the rules' line, with none of the bikes' trailing, drift, arc or lean (Ed,
+   * 2026-12-13; laneHop.ts; `?hop=0` they move as the bikes do), and how strong the reform split is on each lane crossed
+   * (a share of look.ca's; `?hopsplit=`).
+   */
+  hop: 1,
+  hopSplit: 0.5,
   vignette: 1,
   grain: 1,
   /**
@@ -969,6 +977,11 @@ export class View {
   private slots: Slot[] = [];
   /** seconds since your number last changed in hyperspace (the riders' chromatic aberration), and the number then */
   private caAge = Infinity;
+  /** how strong this split is, a share of look.ca's: 1 for a reform, look.hopSplit for a hop across lanes */
+  private caK = 1;
+  /** the riders of light set off for another lane this frame, and the lane the front one was last making for (laneNext) */
+  private hopped = false;
+  private hopNext: number | null = null;
   private caScore = -1;
   private caBox = new THREE.Box3();
   private caCorner = new THREE.Vector3();
@@ -980,9 +993,18 @@ export class View {
    */
   private reformSplit(state: SimState, dt: number): void {
     if (state.score !== this.caScore) {
-      if (this.era === 'figure' && this.caScore >= 0) this.caAge = 0;
+      if (this.era === 'figure' && this.caScore >= 0) {
+        this.caAge = 0;
+        this.caK = 1;
+      }
       this.caScore = state.score;
     } else this.caAge += dt;
+    // (and a lighter one on each lane crossed, unless a reform's own is still plain: Ed, 2026-12-13)
+    if (this.hopped && look.hopSplit > 0 && (this.caK <= look.hopSplit || this.caAge > CA.settle * 0.5)) {
+      this.caAge = 0;
+      this.caK = look.hopSplit;
+    }
+    this.hopped = false;
     const t = this.caAge / CA.settle;
     const outputs = [this.lens.uniforms, this.output.uniforms] as { uCA: { value: number }; uCARect: { value: THREE.Vector4 } }[];
     if (t >= 1 || look.ca <= 0 || this.era !== 'figure' || !this.slots.length) {
@@ -1031,7 +1053,7 @@ export class View {
     const beat = Math.floor(this.caAge * 30) % 3 === 1 ? 1 - CA.flicker : 1;
     // About a rider's width (the riders' average on the screen) at the start (Ed, 2026-12-12: "make it clearly visible - the
     // aberration should be around the width of a rider").
-    const amount = look.ca * CA.start * (riders ? widths / riders : 0.03) * ease * beat;
+    const amount = look.ca * this.caK * CA.start * (riders ? widths / riders : 0.03) * ease * beat;
     for (const u of outputs) {
       u.uCA.value = amount;
       u.uCARect.value.set(x0 * 0.5 + 0.5, y0 * 0.5 + 0.5, x1 * 0.5 + 0.5, y1 * 0.5 + 0.5);
@@ -4035,7 +4057,40 @@ export class View {
     this.bridgeAir = false;
     this.slots.forEach((slot, i) => {
       let driftLean = 0;
-      if (alive) {
+      if (alive && this.era === 'figure' && look.hop > 0) {
+        // The riders of light cross with the rules' line (laneHop.ts): drawn where the rules have them, arriving as the
+        // rules arrive, with no trailing in their turns, no slow drift, no arc, no mass, no lean, no falling back.
+        const lagWas = slot.lag;
+        slot.lag = onLine(slot.lag, dt);
+        if (i === 0) {
+          const next = laneNext(leadLane, state.lead);
+          if (this.hopNext !== null && next !== this.hopNext && !rebuilt) this.hopped = true;
+          this.hopNext = next;
+        }
+        for (const r of slot.pack) {
+          r.sweep = r.sweepGap = undefined;
+          r.lag = slot.lag;
+          r.lagSpeed = 0;
+          r.hold = 0;
+          if (r.flock) r.flock.step(dt, 0, 1, 0, 1, FLOCK.max);
+        }
+        slot.mass = 0;
+        slot.tight = 0;
+        slot.arc = 0;
+        slot.lean += (0 - slot.lean) * Math.min(1, dt * 14);
+        slot.yaw = slot.body ? slot.body.yawStep(dt, 0, state.speed, 0) : 0;
+        slot.drop = slot.body ? slot.body.dropStep(dt, 0, state.speed, 0) : 0;
+        slot.settle *= Math.exp(-dt * 16);
+        // They still float about within their lane, holding their line only while they cross or change.
+        const busy = shifting || slot.lag !== lagWas || Math.abs(slot.settle) > 0.05 || slot.pop < 1
+          || slot.pack.some((r) => r.old !== null || r.pop < 1 || r.leave >= 0);
+        slot.calm = busy ? Math.max(0, slot.calm - dt * 6) : Math.min(1, slot.calm + dt * 1.5);
+        const calm = slot.calm * slot.calm * (3 - 2 * slot.calm);
+        const drift = look.drift * (slot.power > 1 ? 0.5 : 1) * this.lane * calm * wander(this.driftTime, slot.phase);
+        slot.drift = drift;
+        slot.x = leadX + state.facing * i * this.lane + slot.settle + drift + slot.lag;
+      } else if (alive) {
+        if (i === 0) this.hopNext = null;
         // Each rider follows the formation into the next lane in their turn; the bike sits where
         // its riders are on average, and leans into its own move rather than the formation's.
         const lagWas = slot.lag;
