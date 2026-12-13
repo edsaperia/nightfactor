@@ -6,7 +6,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { catalogueModel } from '../src/render/obstacleCatalogue';
-import { canCross, Duels, fighterPoint, targetFight, type Fighter, type Flash } from '../src/render/duels';
+import { canCross, Duels, fighterPoint, targetFight, type Fighter, type FightEvent, type Flash } from '../src/render/duels';
+import { tuning } from '../src/sim/tuning';
 import type { Model } from '../src/render/obstacleModels';
 import { OBSTACLE_SCALE } from '../src/sim/sim';
 
@@ -45,22 +46,25 @@ function run(d: Duels, fighters: Fighter[], seconds: number, speed = 0): { x: nu
 const PAIR = (): Fighter[] => [stand(1, 0, 60, false, undefined, UP), stand(2, 2, 160, false, undefined, DOWN)];
 
 describe('crossfire', () => {
-  it('two armed machines in rows apart trade shots on a long beat; none with crossfire off', () => {
-    // (a tank's turret turns only so far: two in lanes apart, rows apart, can face each other)
-    const pair = PAIR;
+  it('two armed machines in rows apart trade shots in turn, every shell landing; none with crossfire off', () => {
+    const fs = PAIR();
     const d = new Duels();
     d.share = 0;
     d.cross = 1;
-    const flashes = run(d, pair(), 30);
+    const flashes = run(d, fs, 30);
     expect(d.fighting).toEqual([[1, 2]]);
-    // each fires once a beat (8 to 12 s), the two in turn: in 30 s, 2 to 4 shots each (a muzzle flash and a puff of smoke)
-    const smoke = flashes.filter((f) => f.size === 7);
-    expect(smoke.length).toBeGreaterThanOrEqual(4);
-    expect(smoke.length).toBeLessThanOrEqual(8);
+    // shells, singly or in bursts: a muzzle flash (5.5) each, and a hit (6.5) each on the other tank
+    const muzzles = flashes.filter((f) => f.size === 5.5);
+    const hits = flashes.filter((f) => f.size === 6.5);
+    expect(muzzles.length).toBeGreaterThanOrEqual(8);
+    expect(hits.length).toBe(muzzles.length);
+    // both fire, in turn (their beat's halves): from near the one and near the other
+    const at = fs.map((f) => -fighterPoint(f, f.fight.muzzle)[2]);
+    for (const a of at) expect(muzzles.some((m) => Math.abs(m.d - a) < 15)).toBe(true);
     const off = new Duels();
     off.share = 0;
     off.cross = 0;
-    expect(run(off, pair(), 30)).toEqual([]);
+    expect(run(off, PAIR(), 30)).toEqual([]);
     expect(off.fighting).toEqual([]);
   });
 
@@ -115,5 +119,72 @@ describe('crossfire', () => {
   it('never between two beside the road on the same side; across the road, yes', () => {
     expect(canCross(stand(1, 0, 100, true, -20), stand(2, 0, 160, true, -24))).toBe(false);
     expect(canCross(stand(1, 0, 100, true, -20), stand(2, 0, 160, true, 20))).toBe(true);
+  });
+
+  it('fires shells, lasers, bursts and rockets, and tells each step to the sound hook (silent by default)', () => {
+    // (gunner mechs, as drawn for codes before rules 22, beside the road: a missile mech among them fires rockets)
+    tuning.mechLanes = false;
+    const mechs: Model[] = [];
+    try {
+      for (let id = 1; id < 3000 && mechs.filter((m) => m.fight?.rockets).length < 1; id++) {
+        const m = catalogueModel(163, id, 1, 'titan' as never);
+        if (m.fight?.kind === 'mech' && m.fight.gun && (m.fight.rockets || mechs.length < 2)) mechs.push(m);
+      }
+    } finally {
+      tuning.mechLanes = true;
+    }
+    const rockets = mechs.find((m) => m.fight?.rockets)!;
+    const laser = mechs.find((m) => !m.fight?.rockets)!;
+    expect(rockets).toBeDefined();
+    const events: (FightEvent & { t: number })[] = [];
+    let now = 0;
+    const d = new Duels();
+    d.share = 0;
+    d.cross = 1;
+    const fs: Fighter[] = [
+      { id: -11, x: -20, y: 0, z: -80, sx: 2, sy: 2, sz: 2, fight: rockets.fight!, beside: true, turn: Math.PI / 2 },
+      { id: -12, x: 20, y: 0, z: -140, sx: 2, sy: 2, sz: 2, fight: laser.fight!, beside: true, turn: -Math.PI / 2 },
+    ];
+    d.flash = () => {};
+    for (let t = 0; t < 60; t += 1 / 60) {
+      now = t;
+      if (t > 1) d.onEvent = (e) => events.push({ ...e, t: now });
+      d.update(fs, t, 1 / 60, 0);
+    }
+    expect(d.fighting).toEqual([[-12, -11]]);
+    const types = new Set(events.map((e) => e.type));
+    for (const k of ['rocket', 'rocketHit', 'laser', 'laserHit', 'jolt']) expect(types.has(k as FightEvent['type']), k).toBe(true);
+    // a rocket lands 0.35 s after it leaves; a laser at once
+    const r = events.find((e) => e.type === 'rocket')!;
+    const rh = events.find((e) => e.type === 'rocketHit' && e.index === r.index && e.t > r.t)!;
+    expect(rh.t - r.t).toBeCloseTo(0.35, 1);
+    const l = events.find((e) => e.type === 'laser')!;
+    expect(events.find((e) => e.type === 'laserHit' && Math.abs(e.t - l.t) < 1e-9)).toBeDefined();
+    // every event says what, how big, where and how far ahead
+    for (const e of events) {
+      expect(['tank', 'mech']).toContain(e.machine);
+      expect(e.size).toBeGreaterThan(0);
+      expect(Number.isFinite(e.x + e.y + e.d + e.ahead)).toBe(true);
+    }
+    // silent by default
+    expect(new Duels().onEvent).toBeNull();
+  });
+
+  it('never fires a shot whose hit would land with a machine out of sight or behind you', () => {
+    // (riding at 60 m/s toward a pair 30 and 130 m ahead: within half a second the nearer is under 10 m ahead)
+    const d = new Duels();
+    d.share = 0;
+    d.cross = 1;
+    // (a pair 60 and 160 m up the road; the riders at 60 m/s reach the nearer within a second)
+    const fs = [stand(1, 0, 60, false, undefined, UP), stand(2, 2, 160, false, undefined, DOWN)];
+    const ahead: number[] = [];
+    let dist = 0;
+    d.flash = (_x, _y, dd, _c, size) => size === 6.5 && ahead.push(Math.min(dd, 60, 160) - dist);
+    for (let t = 0; t < 1.2; t += 1 / 60) {
+      dist += 1;
+      d.update(fs.map((f) => ({ ...f, z: f.z + dist })), t, 1 / 60, dist);
+    }
+    // every hit landed with both still 10 m or more ahead (the nearer at 60 m along the road)
+    for (const a of ahead) expect(a).toBeGreaterThanOrEqual(9.5);
   });
 });
