@@ -213,6 +213,11 @@ let winkLoopT = 0;
 // each lane crossed (a share of ?ca's; 0 none).
 if (params.has('hop')) look.hop = Number(params.get('hop')) === 0 ? 0 : 1;
 if (params.has('hopsplit')) look.hopSplit = Math.max(0, Number(params.get('hopsplit')) || 0);
+// ?polys=1: a count-in of polygons before each arch in hyperspace, as many shapes as the arch has lanes (look.polys; Ed,
+// 2026-12-13). ?treedim=0.35: trees off the road at that share of their light, their points unlit (look.treeDim; the
+// clutter pass's item 4, to ride the polygons with and without); ?treedim alone is 0.35. Both drawing only.
+if (params.has('polys')) look.polys = params.get('polys') === '0' ? 0 : 1;
+if (params.has('treedim')) look.treeDim = params.get('treedim') === '' ? 0.35 : Math.max(0, Math.min(1, Number(params.get('treedim')) || 0));
 // Hyperspace is its splits and arches for everyone (Ed, 2026-12-13: "Works well on my phone, please put arches live with
 // the performance improvements"; rules 23), wherever the puzzle field is on (arches are the puzzle field's: its quiet
 // start is their calm entry). ?arches=0 rides the puzzle field without them, for testing (no replay code). A replay
@@ -2121,6 +2126,8 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'ca', 0, 4, 0.1).name('reform split (hyperspace riders, 0 = off)');
   looks.add(look, 'hop', 0, 1, 1).name('light riders cross with the rules (0 = as the bikes)');
   looks.add(look, 'hopSplit', 0, 2, 0.05).name('split on each lane crossed (share of reform split)');
+  looks.add(look, 'polys', 0, 1, 1).name('polygon count-in before arches');
+  looks.add(look, 'treeDim', 0, 1, 0.05).name('trees off the road: light (1 = as they are)');
   looks.add(look, 'vignette', 0, 2, 0.05);
   looks.add(look, 'grain', 0, 3, 0.1);
   looks.add(look, 'dof', 0, 3, 0.05).name('depth of field');

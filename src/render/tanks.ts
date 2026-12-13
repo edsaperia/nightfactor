@@ -402,7 +402,9 @@ export function tankBody(k: Kit, s: TankSpec): number {
  * raised, high, or dipped. `reach` caps how far the turret swings (a one-lane tank's gun stays near its lane).
  */
 export function aim(k: Kit, reach = Math.PI): { turret: number; elevation: number } {
-  const turns = [0, 0.3, -0.3, 0.75, -0.75, 1.4, -1.4, Math.PI].filter((t) => Math.abs(t) <= reach + 1e-6);
+  // (most along the road, over the nose or the tail, so more can turn onto another machine up or down the road and fight
+  // it: Ed, 2026-12-13, question 630, "Both of those"; three in four of a full traverse's turns, from one in two)
+  const turns = [0, 0, 0, 0, 0.3, -0.3, Math.PI, Math.PI, Math.PI, 0.75, -0.75, 1.4].filter((t) => Math.abs(t) <= reach + 1e-6);
   const turret = turns[Math.floor(range(k.seeds, 0, turns.length)) % turns.length];
   const elevation = [0, 0.08, 0.2, 0.35, -0.04][Math.floor(range(k.seeds, 0, 5)) % 5];
   return { turret, elevation };

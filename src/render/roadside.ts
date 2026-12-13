@@ -23,7 +23,7 @@ import { inHyperspace, OBSTACLE_SCALE, type SimState } from '../sim/sim';
 import { itemHash, itemSigned } from './uneven';
 import { RIVER, type Crossing } from './rivers';
 import { FACTION_COUNT, MECH_CLEAR } from './mechs';
-import { ROADSIDE_MECH, variantModel } from './obstacleCatalogue';
+import { ROADSIDE_MECH, TANKS, variantModel } from './obstacleCatalogue';
 import { canDuel, type Fighter } from './duels';
 import type { Model } from './obstacleModels';
 import type { Obstacles, SceneryHolder } from './obstacles';
@@ -38,7 +38,7 @@ export const ROADSIDE = {
    * "about twice as often as we see bridges currently"). Measured with scripts/roadside-rate.cjs: 22 scenes over 72 km
    * on six seeds, one every 3.3 km (16 roadside, 6 at crossings).
    */
-  every: 800,
+  every: 450,
   /** scenes are considered from this far behind the bikes to this far ahead */
   behind: 60,
   ahead: 320,
@@ -111,7 +111,7 @@ export function foeFor(id: number, x: number): { side: -1 | 1; builds: number[];
   return { side, builds, variation: Math.floor(h(605) * 1000) };
 }
 
-export type SceneKind = 'sentinel' | 'lineup' | 'drill' | 'battery' | 'pair';
+export type SceneKind = 'sentinel' | 'lineup' | 'drill' | 'battery' | 'pair' | 'tanks';
 /** Which way a mech faces: the road, up the road (away from the riders), or down it (toward them). */
 export type Facing = 'road' | 'up' | 'down';
 export interface Member {
@@ -122,6 +122,8 @@ export interface Member {
   facing: Facing;
   /** the other side of the road from its scene's (a pair across the road: Ed, 2026-12-13), standing level with the first */
   across?: true;
+  /** a tank of the catalogue's (`TANKS`), not a mech: `build` its build (Ed, 2026-12-13, question 630: more armed machines) */
+  tank?: 'heavy-tank' | 'land-fortress';
 }
 export interface Scene {
   item: number;
@@ -135,7 +137,8 @@ export interface Scene {
 }
 
 // (Each scene is an event, rare enough: the more spectacular kinds the commoner, Ed's question 577.)
-const KINDS: [SceneKind, number][] = [['sentinel', 0.1], ['lineup', 0.3], ['drill', 0.25], ['battery', 0.25], ['pair', 0.1]];
+// (Tanks parked beside the road too, armed machines for the fights: Ed, 2026-12-13, question 630, "Both of those".)
+const KINDS: [SceneKind, number][] = [['sentinel', 0.08], ['lineup', 0.24], ['drill', 0.18], ['battery', 0.22], ['pair', 0.1], ['tanks', 0.18]];
 const HAILSTORM = 5;
 /** the gunners among the designs (MECH_DESIGNS' order): Longbow and Hailstorm */
 const GUNNERS = [1, 5];
@@ -174,6 +177,12 @@ export function roadsideScene(item: number, share: number): Scene | null {
     // A drill: one mech's model in a row, so every one moves in step.
     const n = 3 + Math.floor(h(409) * 2);
     members = Array.from({ length: n }, () => ({ build: build(design), variation: v, facing: 'road' as Facing }));
+  } else if (kind === 'tanks') {
+    // Two or three tanks parked along the roadside (heavy tanks and land fortresses, sound, facing the road or up it):
+    // armed machines for the fights to find (duels.ts crossfire).
+    const n = 2 + Math.floor(h(414) * 2);
+    const facing: Facing = h(415) < 0.5 ? 'road' : 'up';
+    members = Array.from({ length: n }, (_, i) => ({ build: Math.floor(itemHash(item, 420 + i) * 2), variation: v + i, facing, tank: itemHash(item, 430 + i) < 0.5 ? 'heavy-tank' as const : 'land-fortress' as const }));
   } else if (kind === 'battery') {
     // Missile mechs in a row facing up the road, their launchers raised and lowered together.
     const n = 2 + Math.floor(h(409) * 2);
@@ -369,12 +378,13 @@ export class Roadside {
 
   /** The model of a member, built now if there is room in the build budget, or null. */
   private model(m: Member): Model | null {
-    const key = `${m.build}:${m.variation}`;
+    const key = `${m.tank ?? ''}${m.build}:${m.variation}`;
     const have = this.models.get(key);
     if (have) return have;
     if (this.obstacles.buildRoom() <= 0) return null;
     const t0 = performance.now();
-    const model = variantModel(ROADSIDE_MECH, m.build, 'titan', m.variation);
+    // (a parked tank: the catalogue's own, sound, as the road draws it: its build 0 or 1, facing away or toward)
+    const model = m.tank ? variantModel(TANKS.find((v) => v.id === m.tank)!, m.build, 'industry', m.variation) : variantModel(ROADSIDE_MECH, m.build, 'titan', m.variation);
     this.obstacles.spendBuild(t0);
     this.models.set(key, model);
     return model;
