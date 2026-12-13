@@ -96,9 +96,9 @@ async function main() {
     seed: 32, skipIntro: true, synthOnly: true, take: { reprise: 1, repriseFrom: 0, reprisePlace: 3, ...take },
   });
   const repriseClips = [
-    pair('climb-resolve-down', { repriseColour: 1 }),
-    pair('twice-a-bar', { repriseColour: 1, repriseRepeat: 2 }),
-    pair('building-up', { repriseColour: 1, repriseRepeat: 4 }),
+    pair('eighths-resolve-down', { repriseColour: 1 }),
+    pair('doubles', { repriseColour: 1, repriseRepeat: 2 }),
+    pair('speeding-up', { repriseColour: 1, repriseRepeat: 6 }),
   ];
   const clips = starfield ? starClips : lightriders ? lightClips : reprise ? repriseClips : [
     ...['liquid', 'neuro', 'jumpup', 'amen'].map((style) => ({ name: `dnb-${style}`, seconds: style === 'liquid' ? 30 : 15, speeds: [[0, million]], set: { style } })),
