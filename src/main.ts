@@ -174,6 +174,11 @@ if (params.get('market') === 'often') tuning.marketEvery = 40;
 // ?hyperdrift=1: the palette drifts at the city's pace in hyperspace too (look.hyperDrift, 3 by default; Ed, 2026-12-13, question 620)
 if (params.has('hyperdrift')) look.hyperDrift = Math.max(0, Number(params.get('hyperdrift')) || 0);
 if (params.has('ca')) look.ca = Math.max(0, Number(params.get('ca')) || 0);
+// ?hop=0: in hyperspace the riders of light cross lanes as the bikes do (trailing, drift, arc, lean); as it is they move
+// with the rules' line and arrive with it (look.hop; Ed, 2026-12-13). ?hopsplit=0.5: how strong the reform split is on
+// each lane crossed (a share of ?ca's; 0 none).
+if (params.has('hop')) look.hop = Number(params.get('hop')) === 0 ? 0 : 1;
+if (params.has('hopsplit')) look.hopSplit = Math.max(0, Number(params.get('hopsplit')) || 0);
 if (params.has('arches')) tuning.hyperspaceArches = params.get('arches') !== '0';
 // (arches are the puzzle field's: its quiet start is their calm entry)
 if (tuning.hyperspaceArches) tuning.hyperspacePuzzle = true;
@@ -2032,6 +2037,8 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'rush', 0, 3, 0.1);
   looks.add(look, 'fringe', 0, 4, 0.1);
   looks.add(look, 'ca', 0, 4, 0.1).name('reform split (hyperspace riders, 0 = off)');
+  looks.add(look, 'hop', 0, 1, 1).name('light riders cross with the rules (0 = as the bikes)');
+  looks.add(look, 'hopSplit', 0, 2, 0.05).name('split on each lane crossed (share of reform split)');
   looks.add(look, 'vignette', 0, 2, 0.05);
   looks.add(look, 'grain', 0, 3, 0.1);
   looks.add(look, 'dof', 0, 3, 0.05).name('depth of field');
