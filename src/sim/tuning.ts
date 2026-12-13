@@ -99,12 +99,22 @@ export const tuning = {
    * Speed follows the number you are on, on a log scale, with no cap (Ed, 2026-12-06; it used to
    * build with time, 28 to 65 m/s over about a minute): the bikes aim for
    * startSpeed + k ln(n / 2), where k makes the number fullSpeedAt ride at fullSpeed. So 2 rides at
-   * 28 m/s, 30 at about 44, 360 at 59, 1,000 at 65, a million at 106 and 10^12 at about 190.
+   * 28 m/s, 30 at about 44, 360 at 59, 1,000 at 65 (src/sim/citySpeed.ts).
    * fullSpeed is also where the drawing's speed effects (camera, streaks, music) reach full.
    */
   startSpeed: 28,
   fullSpeed: 65,
   fullSpeedAt: 1000,
+  /**
+   * The top flattened, a little (Ed, 2026-12-13, question 626: "Flatten the top but only by less than the
+   * recommendation (~10%)"; rules 25): the same speed up to speedEaseFrom; above it the speed is multiplied by a share
+   * that eases from 1 (no kink) to speedTopFactor, over speedEaseWidth e-folds of the number (a Gaussian in ln n), so
+   * 10,000 rides at 76.5 (was 78.7), a million at 96 (106), a billion at 132 (147) and 10^12 at 170 (188), still rising.
+   * 1 is the curve as it was (codes made before rules 25). `?topspeed=0.85` tries another factor (no replay code).
+   */
+  speedTopFactor: 0.9,
+  speedEaseFrom: 1000,
+  speedEaseWidth: 4,
   /**
    * The bikes ease towards that speed, like a throttle: seconds to close about two thirds of the gap
    * when speeding up (a swipe up, a jump ramp's kick), and more quickly when slowing down (a hit is
@@ -422,14 +432,14 @@ export const tuning = {
    * titans (149 to 199) and war machines (101 to 139) become a giant mech across four lanes (two two-lane feet) or
    * three (a foot either side, the middle open), half each wanted, as the colossi's giants are made (giantUp): its lanes
    * of its own class, each foot staying, stomping or lifting, drawn as the giant of its lanes at 20 or 15 m. 0 for codes made
-   * before rules 24.
+   * before rules 25.
    */
   mechGiantsLow: 0.15,
   /**
    * More lifts (Ed, 2026-12-13, question 629: "More lifts only"; rules 24): this share (by hash) of the walkers' moving
    * feet (footUp) plant the foot in the lane beside them and lift it as you come (that lane solid until then, open when
    * you meet it) instead of holding it over the lane and stomping, where the road can be got through so; the rest
-   * stomp, as before. 0 for codes made before rules 24 (a lift only where a stomp would leave the road too narrow).
+   * stomp, as before. 0 for codes made before rules 25 (a lift only where a stomp would leave the road too narrow).
    */
   mechLiftShare: 0.5,
   /**

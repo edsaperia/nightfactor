@@ -10,7 +10,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { debugLines, type DebugContext } from '../src/debugLine';
-import { decodeReplay, Replayer } from '../src/replay';
+import { decodeReplay, olderRules, Replayer } from '../src/replay';
 import { dressFor, dressReady } from '../src/render/obstacleCatalogue';
 import { factorise } from '../src/sim/primes';
 import { createState, step, STEP, trioParts, type Intent, type SimState } from '../src/sim/sim';
@@ -44,7 +44,8 @@ describe('the pause screen\'s debug text', () => {
   it('never throws on Ed\'s run, replayed past where it froze', () => {
     const replay = decodeReplay(ED.replace(/ /g, '-'));
     expect(replay.seed).toBe(91687);
-    const r = new Replayer(replay, { ...tuning, startScore: replay.startScore, laneCount: replay.laneCount });
+    // (on the rules it was made on: the city's speed as it was then, rules 25 and on flattening its top)
+    const r = new Replayer(replay, { ...tuning, speedTopFactor: olderRules(replay.rules ?? 0).speedTopFactor ?? tuning.speedTopFactor, startScore: replay.startScore, laneCount: replay.laneCount });
     let looked = 0;
     while (!r.finished) {
       r.stepOnce();

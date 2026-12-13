@@ -15,6 +15,7 @@
 import { chance, int, makeRng, rand, range, type Rng } from './rng';
 import { factorise, LARGEST_PRIME, MAX_SCORE, nextPrime as nextPrimeAfter, prevPrime, primeAbove, primeAtLogShare, primeAtShare, primeIndex, type Factor } from './primes';
 import { tuning as defaultTuning, type Tuning } from './tuning';
+import { citySpeed } from './citySpeed';
 import { diagonalOf } from './diagonal';
 import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, spanPrimes, titanFlanks, type SizeClass } from './sizeClasses';
 import { nearPrimes, stageAt, stagedClass, tierFor, type Stage } from './stages';
@@ -1052,14 +1053,13 @@ export function handOverState(seed: number, t: Tuning, h: HandOver): SimState {
 }
 
 /**
- * The speed the bikes aim for on the number n (Ed, 2026-12-06): startSpeed + k ln(n / 2), with k such
- * that fullSpeedAt rides at fullSpeed (k = 37 / ln 500, about 5.95). No cap. Below 2 (no bikes, after a
- * wipeout) it is the starting speed.
+ * The speed the bikes aim for on the number n: in the city, the city's curve (src/sim/citySpeed.ts: Ed, 2026-12-06,
+ * startSpeed + k ln(n / 2), k about 5.95, no cap; flattened about 10% at the top from rules 25, question 626); past
+ * hyperspaceEnter with hyperspace's own speed, that. Below 2 (no bikes, after a wipeout) it is the starting speed.
  */
 export function targetSpeed(n: number, t: Tuning = defaultTuning): number {
   if (t.hyperspaceSpeed && n >= t.hyperspaceEnter) return hyperspaceSpeedAt(n, t);
-  const k = (t.fullSpeed - t.startSpeed) / Math.log(Math.max(2.0001, t.fullSpeedAt) / 2);
-  return t.startSpeed + k * Math.log(Math.max(2, n) / 2);
+  return citySpeed(n, t);
 }
 
 /** a change in the target speed larger than this (m/s) eases over tuning.hyperspaceSpeedEase: entering, dropping out */
@@ -1074,7 +1074,7 @@ export function hyperspaceSpeedAt(n: number, t: Tuning = defaultTuning): number 
 
 /**
  * How fast the bikes feel, for the drawing and the music: 0 at the starting speed, 1 at fullSpeed (the
- * speed at 1,000), then still rising past it, ever more gently (1.3 at a million, about 1.6 at 10^12).
+ * speed at 1,000), then still rising past it, ever more gently (1.24 at a million, about 1.54 at 10^12).
  * Readers that must not grow without end (the camera's angle of view, its vibration) take at most 1.
  */
 export function speedFeel(speed: number, t: Tuning = defaultTuning): number {

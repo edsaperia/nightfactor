@@ -23,6 +23,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `&replaylead=9` | plays the replay's last 9 s on screen (2 by default) | `main.ts` | [SCREENS](SCREENS.md) |
 | `?slow=0.1` | runs everything, rules and drawing, at that fraction of the speed (0.1 a tenth), to look closely at animations; like `?seed`, it skips the title card | `main.ts` | here |
 | `?speed=150` | rides at that speed whatever the number (*run*, for looking only) | `main.ts` | [below](#useful-addresses) |
+| `?topspeed=0.85` | flattens the city's top speed by that factor instead of 0.9 (`speedTopFactor`; 1 is the curve before rules 25): the same up to 1,000, eased to that share of the old speed above it (*run*: the run keeps no replay code) | `main.ts` | [RULES](RULES.md#your-number-your-speed-and-your-bikes) |
 | `?tune` | opens the options panel at the start | `main.ts` | [SCREENS](SCREENS.md#the-options-panel) |
 | `?set=classic` | the named obstacle mix (*run*) | `obstacleMix.ts` | [below](#useful-addresses), [RULES](RULES.md#the-obstacle-mix) |
 | `?mix=60,30,10` | the obstacle mix's three shares (*run*) | `obstacleMix.ts` | [below](#useful-addresses) |

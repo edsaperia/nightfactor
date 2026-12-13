@@ -134,7 +134,13 @@ replayFlags.puzzle = tuning.hyperspacePuzzle;
 // ?runupclear=0 keeps only the old 40 m before each jump ramp, not its whole run-up (tuning.rampRunupClear), to compare.
 // ?speed=150 rides at that speed whatever the number (startSpeed and fullSpeed both set to it): for looking at the
 // drawing at speed with a small formation (the flock lane change at 150 m/s on a 30). Changes the run: not for play.
-if (Number(params.get('speed')) > 0) tuning.startSpeed = tuning.fullSpeed = Number(params.get('speed'));
+if (Number(params.get('speed')) > 0) {
+  tuning.startSpeed = tuning.fullSpeed = Number(params.get('speed'));
+  tuning.speedTopFactor = 1;
+}
+// ?topspeed=0.85 flattens the city's top speed by that factor instead (tuning.speedTopFactor, 0.9; 1 the curve before
+// rules 25: Ed, 2026-12-13, question 626). It changes the rules, so the run keeps no replay code.
+if (params.has('topspeed') && Number(params.get('topspeed')) > 0) tuning.speedTopFactor = Number(params.get('topspeed'));
 if (params.has('runupclear')) tuning.rampRunupClear = Number(params.get('runupclear')) || 0;
 
 // ?plain turns off the reflections and surface texture on the bikes; ?noenv or ?notex just one of them.
@@ -1956,6 +1962,9 @@ async function openPanel(): Promise<void> {
   rules.add(tuning, 'startSpeed', 5, 60, 1).name('startSpeed (on 2)');
   rules.add(tuning, 'fullSpeed', 20, 200, 1).name('fullSpeed (on fullSpeedAt)');
   rules.add(tuning, 'fullSpeedAt', 10, 100000, 10);
+  rules.add(tuning, 'speedTopFactor', 0.5, 1.2, 0.01).name('speedTopFactor (top speed ×)');
+  rules.add(tuning, 'speedEaseFrom', 100, 1e6, 100);
+  rules.add(tuning, 'speedEaseWidth', 0.5, 12, 0.1).name('speedEaseWidth (e-folds)');
   rules.add(tuning, 'speedRiseTime', 0, 3, 0.05);
   rules.add(tuning, 'speedFallTime', 0, 3, 0.05);
   rules.add(tuning, 'respawnDelay', 0.2, 4, 0.05);
