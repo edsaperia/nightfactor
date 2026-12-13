@@ -56,7 +56,9 @@ describe('mechs that stomp and lift their feet', () => {
         else lifts++;
       }
     }
-    expect(stomps).toBeGreaterThan(4);
+    // (from rules 24 about half the walkers' feet lift instead of stomping: tuning.mechLiftShare, test/mechsLower.test.ts)
+    expect(stomps + lifts).toBeGreaterThan(8);
+    expect(stomps).toBeGreaterThan(0);
     expect(lifts).toBeGreaterThan(0);
   });
 
