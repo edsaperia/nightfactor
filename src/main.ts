@@ -1849,7 +1849,6 @@ async function openGrovePanel(): Promise<void> {
   };
   pair('heightFrom', 'heightTo', 5, 400, 1, 'height (m, × size)');
   pair('levelsFrom', 'levelsTo', 1, 7, 1, 'levels');
-  pair('girthFrom', 'girthTo', 0.005, 0.3, 0.005, 'trunk beside the road (× height; a lane wide from the transition)', false);
   pair('bushyFrom', 'bushyTo', 0, 1, 0.01, 'three-way forks');
   pair('thinFrom', 'thinTo', 0.3, 0.95, 0.01, 'branch thickness each level');
   pair('liftFrom', 'liftTo', 0, 1, 0.01, 'branches turn up');

@@ -41,9 +41,6 @@ export const groveKnobs = {
   levelsFrom: 5,
   levelsTo: 4,
   levelsEnd: 4,
-  /** a tree beside the road: its trunk's thickness at its foot as a share of its height (on the ribbon its trunk is its lanes wide) */
-  girthFrom: 0.16,
-  girthTo: 0.03,
   /** three-way forks (many branches), and each level's thickness as a share of its parent's (thick branches) */
   bushyFrom: 0.75,
   bushyTo: 0.2,
@@ -208,12 +205,10 @@ export class Grove {
     o.lift = at3(k.liftFrom, k.liftTo, k.liftEnd, u);
     o.bushy = at3(k.bushyFrom, k.bushyTo, k.bushyEnd, u);
     o.thin = at3(k.thinFrom, k.thinTo, k.thinEnd, u);
-    // (on the ribbon its trunk is its lanes wide: the trunk is what hits; beside it, as thick as its look)
-    // From the transition every trunk is a lane wide, beside the road too, eased in over the last stretch before it (Ed,
-    // 2026-12-13: "From the transition to the end the trunks should all be the width of a lane")
-    const oneLane = (k.trunkFill * lane * 0.5) / Math.max(1, o.height);
-    const near = Math.min(1, Math.max(0, (u - 0.8) / 0.2));
-    o.girth = pl.lanes ? (k.trunkFill * pl.lanes * lane * 0.5) / Math.max(1, o.height) : lerp(lerp(k.girthFrom, k.girthTo, Math.min(1, u)), oneLane, near * near * (3 - 2 * near));
+    // (every trunk as wide as the rules made it, in lanes: on the ribbon what hits, off it what the rules keep clear of the
+    // ribbon's lanes, so its trunk never stands in the riders' way: Ed, 2026-12-13, "Trunks not destined to be obstacles
+    // shouldn't need to be in the path of the ribbon"; from the transition a lane wide)
+    o.girth = (k.trunkFill * (pl.lanes ?? 1) * lane * 0.5) / Math.max(1, o.height);
     const job = { ticket: ++this.serial, options: o };
     this.pending.set(pl.id, { ...job, film: pick.film });
     if (this.worker) this.worker.postMessage(job);
