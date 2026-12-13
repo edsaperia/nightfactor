@@ -70,6 +70,8 @@ export interface StarTake {
   offbeats: number;
   offbeatStart: number;
   offbeatStyle: number;
+  /** how much of the echo and reverb sends the repeated notes get (quick repeats muddy in a lot of it) */
+  offbeatWet: number;
 }
 
 /** Each slider's [least, most, step] and its name, for the lead lab. */
@@ -95,28 +97,29 @@ export const STAR_TAKE_RANGES: Record<keyof StarTake, [number, number, number, s
   low: [33, 84, 1, 'Lowest note'],
   high: [45, 96, 1, 'Highest note'],
   melody: [0, 5, 1, 'Melody'],
-  offbeats: [0, 1, 0.05, 'Offbeat groups (chance in each four)'],
-  offbeatStart: [0, 1, 1, 'Offbeat A\'s at the start'],
-  offbeatStyle: [0, 1, 1, 'Offbeat notes'],
+  offbeats: [0, 1, 0.05, 'Chance of one in each four'],
+  offbeatStart: [0, 1, 1, 'At the start'],
+  offbeatStyle: [0, 2, 1, 'Rhythm'],
+  offbeatWet: [0, 1, 0.05, 'Their echo and reverb (share)'],
 };
 
 /** The takes (the lead lab changes them in place, to hear a change from the next bar). */
 export const STAR_TAKES: Record<Exclude<StarLeadSound, 'off'>, StarTake> = {
   bright: {
     voices: 7, spread: 22, octave: 0.35, square: 0, sync: 0, ceiling: 9000, q: 2.5, snap: 0.3, drive: 1.6, lean: 0, presence: 4,
-    cut: 220, tame: 11000, scoop: 0, level: 0.095, post: 1, echo: 0.5, verb: 0.45, low: 69, high: 88, melody: 0, offbeats: 0, offbeatStart: 0, offbeatStyle: 0,
+    cut: 220, tame: 11000, scoop: 0, level: 0.095, post: 1, echo: 0.5, verb: 0.45, low: 69, high: 88, melody: 0, offbeats: 0, offbeatStart: 0, offbeatStyle: 0, offbeatWet: 1,
   },
   // Ed's own, from the lead lab (2026-12-12), started from the first harsh take; then "The lead melody goes too high, and
   // the volume is a bit high": the melody an octave down and the level after the drive 0.4 → 0.32 (about 2 dB). Then "C:
   // rising" (melody 2), between A3 and E5; then generated (melody 5), sets of four rising phrases.
   harsh: {
     voices: 4, spread: 40, octave: 0.1, square: 0, sync: 0, ceiling: 16000, q: 1.5, snap: 0.84, drive: 13, lean: 0.1,
-    presence: 6, cut: 400, tame: 13500, scoop: 0, level: 0.14, post: 0.32, echo: 1.2, verb: 0.2, low: 57, high: 76, melody: 5, offbeats: 0.6, offbeatStart: 1, offbeatStyle: 0,
+    presence: 6, cut: 400, tame: 13500, scoop: 0, level: 0.14, post: 0.32, echo: 1.2, verb: 0.2, low: 57, high: 76, melody: 5, offbeats: 0.6, offbeatStart: 1, offbeatStyle: 0, offbeatWet: 0.25,
   },
   // (Ed, 2026-12-12: "Raw is not raw enough"; then, of this: "raw is bad in the wrong direction")
   raw: {
     voices: 13, spread: 55, octave: 0.35, square: 0.65, sync: 0.8, ceiling: 18000, q: 10, snap: 0.3, drive: 18, lean: 0.4,
-    presence: 10, cut: 320, tame: 15000, scoop: 70, level: 0.05, post: 0.62, echo: 0.5, verb: 0.45, low: 69, high: 88, melody: 0, offbeats: 0, offbeatStart: 0, offbeatStyle: 0,
+    presence: 10, cut: 320, tame: 15000, scoop: 70, level: 0.05, post: 0.62, echo: 0.5, verb: 0.45, low: 69, high: 88, melody: 0, offbeats: 0, offbeatStart: 0, offbeatStyle: 0, offbeatWet: 1,
   },
 };
 type Take = StarTake;
@@ -308,12 +311,48 @@ export function generatedPhrase(seed: number, set: number, section: number, slot
 /**
  * The offbeat A's (Ed, 2026-12-12: "Repeated tonic notes: 1/ they should be doubles (quavers maybe?) 2/ whole groups now
  * and then 3/ at the start"): the lead's envelope, sixteenth by sixteenth: 1 a sixteenth's stab, 2 an eighth's, 0 shut.
- * Doubles: two sixteenths on each offbeat; quavers: an eighth on each.
+ * Doubles: two sixteenths on each offbeat; quavers: an eighth on each. Then (Ed: "instead of offbeats maybe should be like
+ * the start of the melody? c.qq.qq c.qq.qq"): a crotchet, a quaver's rest, two quavers, a quaver's rest, two quavers, every
+ * bar (4 a crotchet's stab), the default; the others kept to try in the lab. By StarTake.offbeatStyle: 0, 1, 2.
  */
 export const OFFBEATS = {
+  cqq: [4, 0, 0, 0, 0, 0, 2, 0, 2, 0, 0, 0, 2, 0, 2, 0],
   doubles: [0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1],
   quavers: [0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2, 0],
 };
+const OFFBEAT_STYLES = [OFFBEATS.cqq, OFFBEATS.doubles, OFFBEATS.quavers];
+
+/** The slow melody of a repeated-note group, a note a bar (Ed: "it also feels like it should have a slow melody ( a a a a / a a b b / a a a a / a a b c form)"): [phrase][bar]. */
+export const SLOW_FORM = ['aaaa', 'aabb', 'aaaa', 'aabc'];
+
+/**
+ * A repeated-note group's three notes, scale steps from A4 as written: a the key's A (7, A5 written: A4 between A3 and
+ * E5); b a note that sounds over both the group's second chord (F or G) and its last (Em), next to a (G over F; G or B
+ * over G); c a note of its last chord next to b, not b. From the seed and the set, so a bar drawn again agrees.
+ */
+export function slowNotes(seed: number, set: number, section: number, mode: Mode): { a: number; b: number; c: number } {
+  let x = (Math.imul(seed | 0, 0x2c1b3c6d) ^ Math.imul(set + 3, 0x297a2d39)) >>> 0;
+  x = Math.imul(x ^ (x >>> 15), x | 1);
+  x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+  const u = ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  const pcs = MODE_PITCHES[mode];
+  const chords = MODE_SECTIONS[mode][section].chords;
+  const tones = (c: Chord, from: number, avoid: number) => {
+    const out: number[] = [];
+    for (let d = 2; d <= 11; d++) if (d !== avoid && c.tones.some((t) => (c.root + t) % 12 === pcs[d % 7])) out.push(d);
+    return out.sort((p, q) => Math.abs(p - from) - Math.abs(q - from) || p - q);
+  };
+  const a = 7;
+  // (b sounds over both the second chord and the last (in a a b c): a note of the last chord not a semitone from any
+  // note of the second, so G over F and Em, G or B over G and Em)
+  const second = chords[2].tones.map((t) => (chords[2].root + t) % 12);
+  const near = (pc: number, list: number[]) => list.some((q) => { const d = Math.abs(pc - q) % 12; return d === 1 || d === 11; });
+  const bs = tones(chords[6], a, a).filter((d) => !near(pcs[d % 7], second) || second.includes(pcs[d % 7]));
+  const b = bs[u < 0.5 ? 0 : Math.min(1, bs.length - 1)] ?? 9;
+  const cs = tones(chords[6], b, b);
+  const c = cs[(u * 4) % 1 < 0.5 ? 0 : Math.min(1, cs.length - 1)] ?? 4;
+  return { a, b, c };
+}
 
 /**
  * Whether set `set` (16 bars) plays the offbeat A's rather than melody: from the landing (set `landSet`, bar `landBar`
@@ -445,18 +484,26 @@ export class StarLead {
     const lead = this.k.mix().lead;
     if (lead <= 0) return;
     const take = TAKES[sound];
-    // (an offbeat set: the key's A, as the melody would place it, held through the bar in the offbeat rhythm)
+    // (a repeated-note group: its slow melody's note for this bar, a b or c as SLOW_FORM has it, placed as the melody
+    // would be, held through the bar in the repeated rhythm)
     const offbeat = !!gen.offbeat && Math.round(take.melody) === GENERATED;
-    const notes = offbeat ? fitNotes([[0, 16, 81]], take, mode) : fitNotes(starNotes(place, chord, mode, Math.round(take.melody), gen), take, mode);
+    let notes: [number, number, number][];
+    if (offbeat) {
+      const slow = slowNotes(gen.seed, gen.set, place.section, mode);
+      const letter = SLOW_FORM[place.slot]?.[place.barInChord] ?? 'a';
+      const deg = letter === 'b' ? slow.b : letter === 'c' ? slow.c : slow.a;
+      const scale = modeScale(mode, 45, 100);
+      notes = fitNotes([[0, 16, scale[scale.indexOf(69) + deg]]], take, mode);
+    } else notes = fitNotes(starNotes(place, chord, mode, Math.round(take.melody), gen), take, mode);
     if (!notes.length) return;
     const open = Math.min(1, Math.max(0, sinceIn) / 4);
     const ceiling = take.ceiling * (0.45 + 0.55 * open);
-    const out = this.shaped(take, p.beats[0], leaving ? p.end : null, p.beats[0]);
+    const out = this.shaped(take, p.beats[0], leaving ? p.end : null, p.beats[0], offbeat ? take.offbeatWet : 1);
     for (const [s, len, midi] of notes) {
       const t = stepTime(p, s);
       // (a note may ring past the bar, but not past what a bar drawn ahead keeps: about a bar and a half)
       const end = offbeat ? p.end : Math.min(stepTime(p, s + len), p.end + (p.end - p.beats[0]) * 0.6);
-      this.note(p, take, midi, t, end, ceiling, lead, out, offbeat ? (take.offbeatStyle >= 0.5 ? OFFBEATS.quavers : OFFBEATS.doubles) : GATE);
+      this.note(p, take, midi, t, end, ceiling, lead, out, offbeat ? OFFBEAT_STYLES[Math.max(0, Math.min(2, Math.round(take.offbeatStyle)))] : GATE);
     }
   }
 
@@ -493,7 +540,7 @@ export class StarLead {
    * The bar's shared tone after the notes: a mud cut, the drive, a presence boost at 3 kHz and a top-end tame, then the
    * sends. `fadeBy`: the last bar, its level dying away from `from` to then. Returns its input.
    */
-  private shaped(take: Take, t: number, fadeBy: number | null, from: number): AudioNode {
+  private shaped(take: Take, t: number, fadeBy: number | null, from: number, wet = 1): AudioNode {
     const ctx = this.k.ctx;
     const hp = ctx.createBiquadFilter();
     hp.type = 'highpass';
@@ -532,11 +579,11 @@ export class StarLead {
     tame.connect(level);
     level.connect(this.k.out);
     const delaySend = ctx.createGain();
-    delaySend.gain.value = take.echo;
+    delaySend.gain.value = take.echo * wet;
     level.connect(delaySend);
     delaySend.connect(this.k.delay);
     const verbSend = ctx.createGain();
-    verbSend.gain.value = take.verb;
+    verbSend.gain.value = take.verb * wet;
     level.connect(verbSend);
     verbSend.connect(this.k.reverb);
     return hp;

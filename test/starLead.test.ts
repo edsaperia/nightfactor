@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MODE_SECTIONS, type Mode } from '../src/audio/harmony';
-import { fitNotes, GEN_RHYTHM, generatedPhrase, offbeatSet, STAR_MELODY_NAMES, starNotes, starPhrase, starPlace } from '../src/audio/starLead';
+import { fitNotes, GEN_RHYTHM, generatedPhrase, offbeatSet, OFFBEATS, SLOW_FORM, slowNotes, STAR_MELODY_NAMES, starNotes, starPhrase, starPlace } from '../src/audio/starLead';
 
 describe('the starfield lead (src/audio/starLead.ts)', () => {
   it('follows hyperspace\'s chords: four bars a chord, each 32-bar section twice through its four', () => {
@@ -176,6 +176,29 @@ describe('the starfield lead (src/audio/starLead.ts)', () => {
     expect(off / sets).toBeGreaterThan(0.1);
     expect(off / sets).toBeLessThan(0.2);
     expect(offbeatSet(3, 12, 0, 0, { offbeats: 0, offbeatStart: 0 })).toBe(false);
+  });
+
+  it('gives a repeated-note group a slow melody, a a a a / a a b b / a a a a / a a b c, on c.qq.qq (Ed, 2026-12-13)', () => {
+    expect(SLOW_FORM).toEqual(['aaaa', 'aabb', 'aaaa', 'aabc']);
+    // (a crotchet, a quaver rest, two quavers, a quaver rest, two quavers: the stabs' lengths fill the bar)
+    expect(OFFBEATS.cqq.reduce((t, v) => t + v, 0)).toBe(12);
+    const pcs = [9, 11, 0, 2, 4, 5, 7];
+    for (let seed = 1; seed <= 200; seed++) {
+      for (const sec of [0, 1]) {
+        const { a, b, c } = slowNotes(seed, seed % 7, sec, 'minor');
+        const second = MODE_SECTIONS.minor[sec].chords[2];
+        const last = MODE_SECTIONS.minor[sec].chords[6];
+        expect(pcs[a % 7]).toBe(9);
+        expect(b).not.toBe(a);
+        expect(c).not.toBe(b);
+        // (b over both the second chord and the last: a note of the last, never a semitone from a note of the second)
+        expect(last.tones.map((t) => (last.root + t) % 12)).toContain(pcs[b % 7]);
+        const sec2 = second.tones.map((t) => (second.root + t) % 12);
+        if (!sec2.includes(pcs[b % 7])) for (const q of sec2) expect([1, 11]).not.toContain(Math.abs(pcs[b % 7] - q) % 12);
+        expect(last.tones.map((t) => (last.root + t) % 12)).toContain(pcs[c % 7]);
+        expect(Math.abs(b - a)).toBeLessThanOrEqual(3);
+      }
+    }
   });
 });
 
