@@ -16,7 +16,7 @@
 
 import { DnbGear } from './dnb';
 import { HyperGear } from './hyper';
-import { StarLead, starPlace } from './starLead';
+import { offbeatSet, STAR_TAKES, StarLead, starPlace } from './starLead';
 import { MusicAhead } from './ahead';
 import { Lookahead } from './scheduler';
 import { A, Am, B, type Chord, hz, type Section, SCALE } from './harmony';
@@ -864,8 +864,13 @@ export class Music {
       this.star.impact(plan.beats[0]);
     }
     if (this.starPhase === 'on' || this.starPhase === 'fall') {
-      // (the generated melody: a new set of four phrases every 16 bars, from this run's seed)
-      this.star.bar(plan, place, chord, st.hyperMode, st.starLead, this.starBar++, this.starPhase === 'fall', { seed: this.leadSeed, set: Math.floor(hb / 16) });
+      // (the generated melody: a new set of four phrases every 16 bars, from this run's seed; or a set of offbeat A's, at
+      // the start and now and then)
+      const set = Math.floor(hb / 16);
+      const land = hb - this.starBar;
+      const take = st.starLead === 'off' ? null : STAR_TAKES[st.starLead];
+      const offbeat = !!take && offbeatSet(this.leadSeed, set, Math.floor(land / 16), ((land % 16) + 16) % 16, take);
+      this.star.bar(plan, place, chord, st.hyperMode, st.starLead, this.starBar++, this.starPhase === 'fall', { seed: this.leadSeed, set, offbeat });
     }
   }
 

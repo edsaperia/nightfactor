@@ -10,7 +10,7 @@
  * the synthwave alone with the tempo following 28 to 65 m/s (normal play); and the same sweep with a
  * crossfade instead of the drop. --starfield renders only the starfield lead's clips (src/audio/starLead.ts; Ed,
  * 2026-12-12), one for each of its three takes: hyperspace from the start at its tempo, into the starfield at 10 s, out
- * again at 40 s, with the whisper reading over it as in play, to frames/starfield-lead/ unless --out says otherwise.
+ * again at 72 s (long enough for its offbeat start and then the melody), with the whisper reading over it as in play, to frames/starfield-lead/ unless --out says otherwise.
  */
 'use strict';
 const { chromium } = require('playwright');
@@ -59,7 +59,7 @@ async function main() {
   const hyperspace = 161;
   // (the whisper over them, as in play: Ed, 2026-12-12, "when you're making samples, please put the voiceover over them")
   const starClips = ['bright', 'harsh', 'raw'].map((lead) => ({
-    name: `starfield-${lead}`, seconds: 48, speeds: [[0, hyperspace]], set: { starLead: lead }, hyper: [0, 999], star: [10, 40],
+    name: `starfield-${lead}`, seconds: 80, speeds: [[0, hyperspace]], set: { starLead: lead }, hyper: [0, 999], star: [10, 72],
     voice: { from: 2, seed: 20261212, first: 4 },
   }));
   const clips = starfield ? starClips : [
