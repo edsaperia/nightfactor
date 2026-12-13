@@ -1709,7 +1709,7 @@ async function openGrovePanel(): Promise<void> {
     /* the defaults */
   }
   grove.applyGlass();
-  // (any knob from the address too, for frames: &grove.scale=0.5)
+  // (any knob from the address too, for frames: &grove.heightTo=100)
   for (const key of Object.keys(groveKnobs)) {
     const v = params.get(`grove.${key}`);
     if (v === null) continue;

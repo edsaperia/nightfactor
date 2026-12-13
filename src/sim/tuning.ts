@@ -587,13 +587,6 @@ export const tuning = {
    */
   hyperspaceArches: false,
   /**
-   * With arches, the number at which hyperspace's mountains phase gives way to its starfield phase (Ed, 2026-12-12). The
-   * music marks it: a lead comes in over hyperspace's music (src/audio/starLead.ts) while the number is at or past it.
-   * PLACEHOLDER (1e13, about halfway from hyperspaceEnter to the ending on the log scale): the starfield transition's own
-   * PR defines it and its value; whichever lands second keeps that PR's.
-   */
-  starfieldAt: 1e13,
-  /**
    * The crystal trees' trial's autopilot (?autopilot, or its panel; Ed, 2026-12-12: "an autopilot so I can adjust them
    * without having to steer at the same time"): every bike smashes whatever it meets, so the ride goes on untouched. A
    * look-only aid, off in play; a run with it on keeps no replay code.
@@ -642,7 +635,7 @@ export const tuning = {
    * number partway through hyperspace"): below it the snake's crystal trees change towards their slim, one-lane look,
    * which they keep past it (Ed, 2026-12-12: "Actually we should just use trees past the transition instead of poles");
    * the mountains give way to the Dirichlet dots at it. A knob on the ?crystals panel for now (Ed's choice);
-   * the music reads it too.
+   * the music marks it too: a lead comes in over hyperspace's music while the number is at or past it (src/audio/starLead.ts).
    */
   starfieldAt: 1e13,
   /** with arches, the snake plants crystal trees (Ed, 2026-12-12); off, the poles it stood before them (the arches' own tests) */
