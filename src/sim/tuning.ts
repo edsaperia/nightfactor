@@ -418,6 +418,21 @@ export const tuning = {
    */
   mechGiants: 0.12,
   /**
+   * Bigger mechs lower (Ed, 2026-12-13, question 628: "Bring them lower"; rules 24): this share (by hash) of the lone
+   * titans (149 to 199) and war machines (101 to 139) become a giant mech across four lanes (two two-lane feet) or
+   * three (a foot either side, the middle open), half each wanted, as the colossi's giants are made (giantUp): its lanes
+   * of its own class, each foot staying, stomping or lifting, drawn as the giant of its lanes at 20 or 15 m. 0 for codes made
+   * before rules 24.
+   */
+  mechGiantsLow: 0.15,
+  /**
+   * More lifts (Ed, 2026-12-13, question 629: "More lifts only"; rules 24): this share (by hash) of the walkers' moving
+   * feet (footUp) plant the foot in the lane beside them and lift it as you come (that lane solid until then, open when
+   * you meet it) instead of holding it over the lane and stomping, where the road can be got through so; the rest
+   * stomp, as before. 0 for codes made before rules 24 (a lift only where a stomp would leave the road too narrow).
+   */
+  mechLiftShare: 0.5,
+  /**
    * Walking mechs (Ed, 2026-12-10: "With the stomping machines I was thinking it would be more like a mech walking
    * towards or away from you, and the stomping is their walking cycle"; "We choose which lanes are open or closed in
    * advance, then the mech walk is timed so the lane is open or closed when you get there. Some are just standing.
