@@ -445,6 +445,14 @@ export const look = {
    */
   duels: 0.35,
   /**
+   * Crossfire (src/render/duels.ts; Ed, 2026-12-13: "I'd also like to see tanks and mechs shoot from their guns
+   * occasionally ... Crossfire between machines only, not at you ... Machines can hit each other but not other scenery"),
+   * drawing only: the share of the neighbouring pairs of armed machines not already fighting (on the road, the road and
+   * beside it, or across the road beside it) that trade a shot every few seconds; below the military stage (100,000)
+   * three fifths of it. 0 none (`?crossfire=0`), 1 every pair that can (`?crossfire=often`).
+   */
+  crossfire: 0.7,
+  /**
    * Mechs beside the road (src/render/roadside.ts; Ed, 2026-12-10, question 571: "mechs can also be placed off to the
    * side of the road, towering over it"), drawing only: how many scenes there are, as a share of the usual (1); 0 none
    * (`?roadside=0`), and the picture is then as before them; `?roadside=often` 2.5.
@@ -3822,6 +3830,8 @@ export class View {
     this.obstacles.mechMotion.value = look.mechMotion;
     this.obstacles.mechTrack.value = look.mechTrack;
     this.obstacles.duels.share = look.duels;
+    // (crossfire: more from the military stage up; at 1, ?crossfire=often, every pair that can)
+    this.obstacles.duels.cross = look.crossfire >= 1 ? 1 : look.crossfire * (state.score >= 1e5 ? 1 : 0.6);
     this.obstacles.idleRate = look.obstacleMotion;
     this.paintScene();
     let pt = perfStart();

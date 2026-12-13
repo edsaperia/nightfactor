@@ -681,6 +681,32 @@ Below 2.5 m drawn nothing leaves the mech's lanes at any moment (legs move only 
 
 `look.duels` sets the share: 0 none (`?duel=0`), 1 every pair that can (`?duel=often`, for review), a number between (`?duel=0.6`); the debug panel's Look folder, *mechs and tanks fighting*. `node scripts/duel-frames.cjs` draws the approach strips.
 
+### Crossfire
+
+**Crossfire** (Ed, 2026-12-13: "I'd also like to see tanks and mechs shoot from their guns occasionally", then "Crossfire between machines only, not at you. Note that 'tanks and gunner mechs firing at each other' - I have never seen this! Machines can hit each other but not other scenery"; `src/render/duels.ts`, `look.crossfire`). Drawing only: the rules, the hit-boxes, where anything stands and the seeded runs are unchanged.
+
+- **Who fires at whom.** An armed machine (a live tank, a gunner mech: Longbow, Hailstorm, a line mech with a rifle, rotary arm, shoulder cannon or launchers; not a brawler) that is not already in a duel is paired, `look.crossfire` of the time (0.7; three fifths of it below the military stage, 100,000), with the nearest machine it can shoot at: on the road across the rows (200 m along, three lanes across), between the road and beside it (160 m along, 60 m across), or between two beside the road on opposite sides of it, never two on the same side. Every roadside scene's mech is a fighter for this (before, only the staged pairs were), and any big machine on the road that cannot fight (artillery, a carrier, a crawler, a two-lane mech) is a target: shot at, sparking, never firing. A tank's turret turns only within its idle swing of where it was built (`DUEL_TANK_REACH`), so a target it cannot face is not picked; a target that cannot answer (no gun, or a turret that cannot turn back) takes the shots, jolts and half turns toward it, and never fires.
+- **How.** On a long beat (8 to 12 s, from the pair's ids), each in turn: its gun swings onto the target over about a second, fires (the kick, a muzzle flash and a puff of smoke, a lobbed shell from a tank, a three-round burst from a mech), and the shot lands on the target's chest half a second later in sparks, the target jolting. So each fires every four to six seconds while in range. A pair is made once the nearer of the two is within 220 m ahead, and the first shot comes 0.6 to 1.6 s after (at speed a pair is in sight only a few seconds).
+- **Never at you, never at scenery.** Every shot goes from one machine's gun to another machine and lands on it; none is aimed at the riders or anything else.
+- **Safe at ride height**, as the duels: no tracer lower than 3 m above the road, a tank's flash and smoke only over its own lane (or above 2.5 m), the sparks on a tank within its own lane.
+- **Seen at phone size**: the duels' and crossfire's flashes and tracers are bigger than before (muzzle 5.5 m for a tank, 4.5 for a mech, sparks 5, smoke 7, tracers 0.7 and 0.5 m thick, from 3.4, 2.6, 3.2, none, 0.35 and 0.25), each shell in flight half a second on the long beat.
+- **Sound**: each shot within 110 m makes the duels' `shot` sound and each hit a `thud` (`View.onDuel`), as before; a deeper boom for a tank's gun and a crack delayed by distance are left to the music builder (the event carries its kind and loudness).
+
+`?crossfire=often` makes every pair that can trade shots, `?crossfire=0` none. Why Ed had never seen a fight, measured with `node scripts/duel-census.cjs` (seeds 3, 5 and 11, 3 km each, the number held): fights were rare and small. Since rules 22 the road's one-lane machines are tanks, and the fighting pairs the rules place stand side by side two lanes apart, where a tank's turret cannot turn (it turns only within its idle swing of where it was built), so road fights all but stopped; what was left were the roadside opponents, about one fight a minute at most, each shot a flash a few pixels across at phone size, a tracer on screen under a second a minute; at speed (a million) a pair passed before its first shot. Before → after this change, per minute ridden:
+
+| number | pairs fighting | flashes (shots, smoke, hits) | seconds a tracer is on screen |
+| --- | --- | --- | --- |
+| 13 | 0 → 0.78 | 0 → 2.3 | 0 → 0.5 |
+| 30 | 0.27 → 0.54 | 0 → 0.8 | 0 → 0.1 |
+| 71 | 0.66 → 2.3 | 4.6 → 8.9 | 0.6 → 0.9 |
+| 113 | 1.38 → 2.07 | 5.5 → 10 | 0.6 → 1.0 |
+| 167 | 0.36 → 1.08 | 1.8 → 4.7 | 0.2 → 0.6 |
+| 400 | 0.33 → 0.66 | 2.6 → 5.0 | 0.2 → 0.4 |
+| 900 | 0.32 → 0.32 | 1.9 → 2.8 | 0.2 → 0.2 |
+| 1,000,003 | 0.44 → 3.5 | 0 → 7.4 | 0 → 1.5 |
+
+Still not often below a million: only about one armed machine is in view at a time (0.6 to 1.5), and a tank can only shoot what its turret already half faces.
+
 ### Burning through
 
 Ed, 2026-12-12, question 612: "When you're on a phase bike and above, and you smash through an obstacle smaller than you, it would be cool if instead of knocking it out of the way you just burned a hole straight through it, leaving the model there but with a glowing hole, with no motion stop." And: "note that if there are multiple bikes colliding they will all cut holes." From the phase bike on (number 100,000 and up, `BURN_FROM` in `src/render/burnHoles.ts`, the same test for the drawing, the HUD, the sound and the stillness in `main.ts`), a smash no longer knocks the thing away:

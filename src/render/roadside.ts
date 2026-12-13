@@ -425,7 +425,8 @@ export class Roadside {
           const y = world.roadsideGround - (m.wading ? RIVER.depth + C.wade : 0);
           // (a standoff's pairs fight across the water: their fighter ids and partners, duels.ts)
           const foe = r.scene.foes?.find((f) => f.includes(i));
-          const fid = foe ? sceneFid(c.start, i, true) : undefined;
+          // (every member a fighter id: one not staged in a pair can still trade shots, duels.ts crossfire)
+          const fid = sceneFid(c.start, i, true);
           const partner = foe ? sceneFid(c.start, foe[0] === i ? foe[1] : foe[0], true) : undefined;
           want.push({ key: `river:${c.start}:${i}`, model, at: new THREE.Vector3(m.side * (world.roadHalfWidth + m.out), y, -(d - dist)), yaw: yawOf(m.facing, m.side), scale: rscale, fid, partner });
         }
@@ -459,6 +460,8 @@ export class Roadside {
         }
         if (placed) {
           // (a scene's fighting pairs: their fighter ids and partners, duels.ts)
+          // (every mech of it a fighter id, so one not staged in a pair can still trade shots: duels.ts crossfire)
+          placed.forEach((p, i) => (p.fid = sceneFid(item, i)));
           for (const [a, b] of scene.foes ?? []) {
             if (!placed[a] || !placed[b]) continue;
             placed[a].fid = sceneFid(item, a);
