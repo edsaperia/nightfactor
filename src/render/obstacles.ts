@@ -605,6 +605,21 @@ export interface SceneryHolder {
   partner?: number;
 }
 
+/**
+ * The lanes of pieces drawn whole that a bike struck (hit, or smashed without burning through) since last frame: gone
+ * from the road while another lane of the same piece is still on it, and not burnt through already (Obstacles
+ * `strikeLanes`). `whole`: whether a lane's visual draws the piece whole.
+ */
+export function struckLanes(before: ReadonlyMap<number, Obstacle>, present: ReadonlySet<number>, burnt: ReadonlySet<number>, whole: (id: number) => boolean): Obstacle[] {
+  const out: Obstacle[] = [];
+  for (const [id, o] of before) {
+    if (present.has(id) || burnt.has(id) || (!o.trio && o.pair === undefined) || !whole(id)) continue;
+    const others = o.trio ? trioParts(o).filter((p) => p !== id) : [o.pair!];
+    if (others.some((p) => present.has(p))) out.push(o);
+  }
+  return out;
+}
+
 export class Obstacles {
   readonly group = new THREE.Group();
   private spare = new Map<ObstacleKind, Visual[]>();
@@ -1291,6 +1306,8 @@ if (uWhiteCap > 0.0) {
   private present = new Set<number>();
   /** The obstacles on the road by id (a giant's feet in its other lanes: obstacleCatalogue.ts `giantFeetDrawn`). */
   private onRoad = new Map<number, Obstacle>();
+  /** Last frame's `onRoad`, swapped with it each frame (a lane of a piece struck between the two: `strikeLanes`). */
+  private onRoadSpare = new Map<number, Obstacle>();
   private peer = (id: number): Obstacle | undefined => this.onRoad.get(id);
   /** the lit things nearest the bikes this frame (reused) */
   private nearest: Visual[] = [];
@@ -1431,7 +1448,19 @@ if (uWhiteCap > 0.0) {
    * @param cuts each rider through this lane of it: across (metres, as obstacles are placed), the middle's height above
    * the road, half width and half height (metres), and its colour
    */
-  burn(o: Obstacle, cuts: readonly BurnCut[]): boolean {
+/**
+   * A lane of a piece drawn whole (a mech over two to five lanes, a titan, a two-lane piece) that a bike hit or smashed
+   * without burning through it has left the road while its other lanes stand (Ed, 2026-12-13: "Mechs turn into other
+   * models when you crash into them"): the piece stays the model it was, standing, as a burnt-through lane keeps it
+   * (`burn`, with no holes and its lamps lit), until its other lanes go too. Before, its other lanes lost the piece and
+   * each was dressed again as a one-lane obstacle of its own, from its own dice: another model.
+   */
+  private strikeLanes(before: Map<number, Obstacle>): void {
+    for (const o of struckLanes(before, this.present, this.burntAway, (id) => !!this.live.get(id)?.pairHere)) this.burn(o, [], false);
+  }
+
+
+  burn(o: Obstacle, cuts: readonly BurnCut[], quench = true): boolean {
     const v0 = this.live.get(o.id);
     if (!v0 || v0.kind === 'rider') return false;
     const ids = v0.pairHere ? (o.trio ? trioParts(o) : o.pair !== undefined ? [o.id, o.pair] : [o.id]) : [o.id];
@@ -1454,9 +1483,9 @@ if (uWhiteCap > 0.0) {
         keep.worn.push({ mesh, own, copy });
         mesh.material = copy;
       }
-      // Its fire and its lamps go with the first burn.
-      if (v.flame) v.flame.visible = false;
-      if (v.lamps) {
+      // Its fire and its lamps go with the first burn (not when a lane of it is only struck: `strikeLanes`).
+      if (quench && v.flame) v.flame.visible = false;
+      if (quench && v.lamps) {
         v.lamps.turn.visible = false;
         for (const b of v.lamps.brakes) b.visible = false;
       }
@@ -1673,12 +1702,16 @@ if (uWhiteCap > 0.0) {
     this.blink.a.value = on ? 3 : 0.25;
     this.blink.b.value = on ? 0.25 : 3;
 
+    const before = this.onRoad;
+    this.onRoad = this.onRoadSpare;
+    this.onRoadSpare = before;
     this.present.clear();
     this.onRoad.clear();
     for (let i = 0; i < obstacles.length; i++) {
       this.present.add(obstacles[i].id);
       this.onRoad.set(obstacles[i].id, obstacles[i]);
     }
+    this.strikeLanes(before);
     for (const s of this.beaconSprites) s.visible = false;
     this.beaconUsed = 0;
     this.rankLit(obstacles, dist, danger);
