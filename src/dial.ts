@@ -164,6 +164,8 @@ export const LC_TILE_RADII = 3;
 export const LC_REDRAW_MS = 100;
 /** each lap reads the polariser this many tiles further round (so the laps differ in colour, as in the city) */
 export const LC_LAP_TURN = LC_FRAMES / 4;
+/** the crystals' own glow (Dial.crystalGlow): the wide halo's strength and the near one's */
+export const CRYSTAL_GLOW = { wide: 1.6, near: 0.55 };
 
 const reducedMotion = typeof window !== 'undefined' ? window.matchMedia?.('(prefers-reduced-motion: reduce)') : undefined;
 
@@ -186,6 +188,8 @@ export class Dial {
   private ghost = '';
   private dim = '';
   private accent = '';
+  /** the glow's colour: the accent, fading out as the liquid crystals come in (they glow in their own colours) */
+  private glow = '';
   private accentRgb = [0, 0, 0];
   /** this lap's colour and the last one's (and this lap's as channels, for the sweep) */
   private lapNow = '';
@@ -255,14 +259,17 @@ export class Dial {
     if (k > 0.001) this.lc.step();
     const lcDue = (k > 0.001 && (now - this.lcAt >= LC_REDRAW_MS || this.lc.ready !== this.lcWasReady)) || Math.abs(k - this.hyper) > 0.02 || (k <= 0.001 && this.hyper > 0);
     if (number === this.number && ticks.lit === this.lit && ticks.lap === this.lap && !moved && !resized && !moving && !ending && !lcDue) return;
+    const hyperBefore = this.hyper;
     this.hyper = k <= 0.001 ? 0 : k;
     this.lcNow = now;
+    if (this.hyper !== hyperBefore) this.ticksStale = true;
     if (this.hyper > 0) {
       this.lcAt = now;
       this.lcWasReady = this.lc.ready;
     }
     if (resized || moved || ticks.lit !== this.lit || ticks.lap !== this.lap) this.ticksStale = true;
     this.radius = radius;
+    this.glow = `rgba(${Math.round(r * 255)},${Math.round(g * 255)},${Math.round(b * 255)},${(1 - this.hyper).toFixed(3)})`;
     this.room = room;
     this.ratio = ratio;
     const c = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 255);
@@ -447,7 +454,49 @@ export class Dial {
     pass(true);
     this.g = main;
     fill(turnNow - LC_LAP_TURN * (this.lap % 4));
+    this.crystalGlow(pw, ph);
     lay(this.hyper);
+  }
+
+  /** the glow's working canvases: the lit layer shrunk twice (a cheap blur, drawn back up smoothly) */
+  private glowA = document.createElement('canvas');
+  private glowB = document.createElement('canvas');
+
+  /**
+   * The glow round the lit ticks and segments in hyperspace, in the crystals' own colours (Ed, 2026-12-13: "Change the
+   * outer glow to match"): the patterned layer shrunk to a quarter and then a twelfth (each step smoothed), and drawn
+   * back over the dial at full size, added, so each domain's colour spreads softly round it. Two small draws a redraw.
+   */
+  private crystalGlow(pw: number, ph: number): void {
+    const a = this.glowA;
+    const b = this.glowB;
+    const aw = Math.max(1, Math.round(pw / 4));
+    const ah = Math.max(1, Math.round(ph / 4));
+    const bw = Math.max(1, Math.round(pw / 12));
+    const bh = Math.max(1, Math.round(ph / 12));
+    if (a.width !== aw || a.height !== ah) (a.width = aw), (a.height = ah);
+    if (b.width !== bw || b.height !== bh) (b.width = bw), (b.height = bh);
+    const ag = a.getContext('2d')!;
+    const bg = b.getContext('2d')!;
+    ag.imageSmoothingEnabled = bg.imageSmoothingEnabled = true;
+    ag.clearRect(0, 0, aw, ah);
+    ag.drawImage(this.layer, 0, 0, aw, ah);
+    bg.clearRect(0, 0, bw, bh);
+    bg.drawImage(a, 0, 0, bw, bh);
+    const main = this.g;
+    main.save();
+    main.setTransform(1, 0, 0, 1, 0, 0);
+    main.imageSmoothingEnabled = true;
+    main.globalCompositeOperation = 'lighter';
+    // A wide soft halo and a closer, brighter one.
+    // (an alpha tops out at 1: a strength over 1 is drawn twice)
+    for (let left = CRYSTAL_GLOW.wide * this.hyper; left > 0.01; left -= 1) {
+      main.globalAlpha = Math.min(1, left);
+      main.drawImage(b, 0, 0, pw, ph);
+    }
+    main.globalAlpha = CRYSTAL_GLOW.near * this.hyper;
+    main.drawImage(a, 0, 0, pw, ph);
+    main.restore();
   }
 
   /** The flash's colour at level `f`: the accent towards white, tinted warm for up and cool for down. */
@@ -478,7 +527,7 @@ export class Dial {
       const on = i < this.lit;
       g.strokeStyle = on ? (i === this.lit - 1 ? this.lead : this.lapNow) : this.lapBefore;
       g.globalAlpha = on || this.lap === 0 ? 1 : 0.42;
-      g.shadowColor = this.accent;
+      g.shadowColor = this.glow;
       g.shadowBlur = on ? R * 0.08 : 0;
       tick(g, cx, cy, R, i, 1);
     }
@@ -500,7 +549,7 @@ export class Dial {
     g.save();
     g.globalCompositeOperation = 'lighter';
     g.lineCap = 'butt';
-    g.shadowColor = this.accent;
+    g.shadowColor = this.glow;
     g.shadowBlur = R * 0.16;
     const c = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 255);
     for (let i = 0; i < this.lit; i++) {
@@ -542,7 +591,7 @@ export class Dial {
     const half = h / 2;
     const g = this.g;
     g.fillStyle = colour;
-    g.shadowColor = this.accent;
+    g.shadowColor = this.glow;
     g.shadowBlur = ghosts ? 0 : blur;
     for (let s = 0; s < 7; s++) {
       if (!((mask >> s) & 1)) continue;

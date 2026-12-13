@@ -42,7 +42,7 @@ it('rejects replies across resets and reuses one rootless mesh and its six buffe
   };
   const g = new Grove(PALETTES[0], gl as unknown as WebGLRenderingContext);
   const tree = { id: 1, p: 0, d: 620, x: 0 };
-  const scene: GroveScene = { dist: 0, here: 1, plantings: [tree], toX: () => 0, lane: 4, hazard: new Color(), threats: new Set() };
+  const scene: GroveScene = { dist: 0, here: 1, plantings: [tree], toX: () => 0, lane: 4, hazard: new Color(), threats: new Set(), starfield: false };
   const step = () => g.update(scene, 1 / 60);
   step();
   g.clear();
@@ -64,4 +64,40 @@ it('rejects replies across resets and reuses one rootless mesh and its six buffe
   expect(gl.bufferSubData).toHaveBeenCalledTimes(12);
   g.clear();
   expect(gl.deleteBuffer).toHaveBeenCalledTimes(6);
+});
+
+it('turns to the starfield glass in a flash at the transition, and blooms a lit tree (Ed, 2026-12-13)', () => {
+  const gl = {
+    createBuffer: vi.fn(() => ({})), bindBuffer: vi.fn(), bufferData: vi.fn(), bufferSubData: vi.fn(),
+    isBuffer: () => true, deleteBuffer: vi.fn(),
+  };
+  const g = new Grove(PALETTES[0], gl as unknown as WebGLRenderingContext);
+  const tree = { id: 1, p: 0.9, d: 300, x: 0, poles: [1], lanes: 1 };
+  const scene: GroveScene = { dist: 0, here: 1, plantings: [tree], toX: () => 0, lane: 4, hazard: new Color(1, 0, 0), threats: new Set([1]), starfield: false };
+  const u = g.material.uniforms;
+  const step = (n = 1) => { for (let i = 0; i < n; i++) g.update(scene, 1 / 60); };
+  step();
+  while (replies.length) replies.shift()!();
+  step(30);
+  // the mountains' glass, and a lit tree blooming
+  expect(u.uThrough.value).toBeCloseTo(0.15);
+  expect(u.uHazardBloom.value).toBeGreaterThan(1);
+  const mesh = g.group.children.find((m) => m.visible)!;
+  expect(mesh).toBeTruthy();
+  // crossing: the flash, the glass turning in it, done well under a second
+  scene.starfield = true;
+  step(4);
+  const tr = (g as unknown as { shown: Map<number, { flash: number }> }).shown.get(1)!;
+  expect(tr.flash).toBeGreaterThan(1);
+  step(10);
+  expect(u.uThrough.value).toBeCloseTo(1.6);
+  step(40);
+  expect(tr.flash).toBe(0);
+  expect(u.uThrough.value).toBeCloseTo(1.6);
+  // entering hyperspace already past it: the starfield's glass, no flash
+  const g2 = new Grove(PALETTES[0], gl as unknown as WebGLRenderingContext);
+  g2.update({ ...scene, plantings: [] }, 1 / 60);
+  expect(g2.material.uniforms.uThrough.value).toBeCloseTo(1.6);
+  g.clear();
+  g2.clear();
 });

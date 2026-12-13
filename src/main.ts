@@ -1849,7 +1849,6 @@ async function openGrovePanel(): Promise<void> {
   };
   pair('heightFrom', 'heightTo', 5, 400, 1, 'height (m, × size)');
   pair('levelsFrom', 'levelsTo', 1, 7, 1, 'levels');
-  pair('girthFrom', 'girthTo', 0.005, 0.3, 0.005, 'trunk beside the road (× height; a lane wide from the transition)', false);
   pair('bushyFrom', 'bushyTo', 0, 1, 0.01, 'three-way forks');
   pair('thinFrom', 'thinTo', 0.3, 0.95, 0.01, 'branch thickness each level');
   pair('liftFrom', 'liftTo', 0, 1, 0.01, 'branches turn up');
@@ -1892,7 +1891,15 @@ async function openGrovePanel(): Promise<void> {
   glass.add(groveGlass, 'ior', 1, 2.5, 0.01).name('film index').onChange(looks);
   glass.add(groveGlass, 'facetShift', 0, 1, 0.01).name('facet shift').onChange(looks);
   glass.add(groveGlass, 'reflect', 0, 3, 0.01).name('reflected').onChange(looks);
-  glass.add(groveGlass, 'through', 0, 2, 0.01).name('let through').onChange(looks);
+  glass.add(groveGlass, 'through', 0, 2, 0.01).name('let through (mountains)').onChange(looks);
+  // (Ed, 2026-12-13: "In starfield, change {"through":1.6}, and make obstacle trees bloom when they light up. Make this a
+  // transition moment when you go from mountains to starfield where the trees flash")
+  glass.add(groveGlass, 'throughStarfield', 0, 3, 0.01).name('let through (starfield)').onChange(looks);
+  glass.add(groveGlass, 'hazardBloom', 0, 4, 0.05).name('lit tree bloom').onChange(looks);
+  glass.add(groveGlass, 'flash', 0, 5, 0.05).name('transition flash: peak').onChange(looks);
+  glass.add(groveGlass, 'flashTime', 0.15, 1.5, 0.05).name('transition flash: seconds').onChange(looks);
+  glass.add(groveGlass, 'flashRipple', 50, 2000, 10).name('transition flash: runs out (m/s)').onChange(looks);
+  glass.add({ flash: () => grove.flashNow() }, 'flash').name('Preview the transition flash');
   glass.add(groveGlass, 'edge', 0, 4, 0.01).name('edges').onChange(looks);
   glass.add(groveGlass, 'edgeWidth', 0.3, 4, 0.05).name('edge width (px)').onChange(looks);
   glass.add(groveGlass, 'body', 0, 1, 0.01).name('body (darkens behind)').onChange(looks);
