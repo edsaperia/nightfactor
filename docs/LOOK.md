@@ -699,7 +699,7 @@ Below 2.5 m drawn nothing leaves the mech's lanes at any moment (legs move only 
 
 #### Sounds of the fights
 
-`Duels.onEvent` (`FightEvent` in `src/render/duels.ts`) is called for each of these, silent until the music builder hooks it. Every event carries `machine` (`tank` or `mech`: what fires or strikes, or for a hit or a jolt what was hit), `size` (the height of its chest above its ground, m: a bigger machine, a bigger sound), where (`x` across, `y` height, `d` along the road) and `ahead` (m from the riders; negative behind); a burst's and salvo's shots carry `index` and `count`.
+`Duels.onEvent` (`FightEvent` in `src/render/duels.ts`) is called for each of these; the view hands each to `GameAudio.fight` (main.ts), which plays its sound (`Sfx.fight`), so the duels' three old sounds (`onSound`) are no longer wired. Every event carries `machine` (`tank` or `mech`: what fires or strikes, or for a hit or a jolt what was hit), `size` (the height of its chest above its ground, m: a bigger machine, a bigger sound), where (`x` across, `y` height, `d` along the road) and `ahead` (m from the riders; negative behind); a burst's and salvo's shots carry `index` and `count`.
 
 | event | when | suggested sound |
 | --- | --- | --- |
@@ -716,6 +716,28 @@ Below 2.5 m drawn nothing leaves the mech's lanes at any moment (legs move only 
 | `jolt` | the target jolts from any hit | a groan of armour, a clank |
 | `blow` | a hand-to-hand blow lands | a deep thud |
 | `block` | a hand-to-hand blow is blocked | a short clang |
+
+**Their sounds** (Ed, 2026-12-13: "This will all needs sounds"), all original, sound only:
+- **The sounds:**
+  - `shell`: a muzzle crack, a deep boom and a rumble rolling on.
+  - `shellHit`: a crack, steel ringing, a crunch, a low blow, bits falling.
+  - `laser`: a bright falling zap with a buzz under it.
+  - `laserHit`: a sizzle and a pop.
+  - `burst`: a charge clicking in.
+  - `bolt`: short zaps.
+  - `boltHit`: small sizzles.
+  - `rocket`: a puff, then a whoosh past and away.
+  - `rocketHit`: a crack, a boom, a roar breaking into crackle, then rumble.
+  - `aim`: a tank's turret whining, or a mech's hydraulic turn, quiet.
+  - `jolt`: armour groaning and a clank, a tank's deeper.
+  - `blow`: a deep thud with the armour ringing.
+  - `block`: a short steel clang.
+- **Size:** `fightSize` maps the chest height measured in play (a tank's about 2 m, the mechs' 8 to 21) to 0 to 1, a tank's cannon never under 0.4. A bigger machine sounds heavier and lower.
+- **Distance:** `fightDistance` measures from the camera. Further off, a sound is quieter, low-passed and wetter (the footfalls' street), and later by the speed of sound, up to 0.8 s, so a fight down the road is heard before it is seen.
+- **Voices:** at most six fight sounds at once (`FIGHT_VOICES`), the quietest dropped. The whole lot sits under the rest (`FIGHT_BUS`).
+- **Takes:** the heavy ones (`FIGHT_HEAVY`: shell, shellHit, rocket, rocketHit, jolt) are rendered ahead, two takes at two sizes, and played pitched ±120 cents. The light ones are synthesised, under 40 nodes each.
+- **City only:** fading at the crossing, as the other mech sounds do.
+- **Levels,** measured with the music muted: near (30 m), a tank's shell peaks at 0.89 and a rocket salvo at 0.9, a laser at 0.32, a bolt at 0.29; at 220 m, 0.13, 0.14, 0.03 and 0.04.
 
 `?crossfire=often` makes every pair that can trade shots, `?crossfire=0` none. Why Ed had never seen a fight, measured with `node scripts/duel-census.cjs` (seeds 3, 5 and 11, 3 km each, the number held): fights were rare and small. Since rules 22 the road's one-lane machines are tanks, and the fighting pairs the rules place stand side by side two lanes apart, where a tank's turret cannot turn (it turns only within its idle swing of where it was built), so road fights all but stopped; what was left were the roadside opponents, about one fight a minute at most, each shot a flash a few pixels across at phone size, a tracer on screen under a second a minute; at speed (a million) a pair passed before its first shot. Before → after this change, per minute ridden:
 

@@ -4,6 +4,7 @@
  * `unlock()` is called from one.
  */
 import { APPROACH_TIME } from '../approach';
+import type { FightEvent } from '../render/duels';
 import { classOf, inHyperspace, speedFeel, type Obstacle, type SimEvent, type SimState } from '../sim/sim';
 import { tuning, type Tuning } from '../sim/tuning';
 import { bomps } from '../render/obstacleCatalogue';
@@ -54,6 +55,20 @@ export const MARKET_AIR = 0.55;
 
 /** Seconds over which the sounds cross-fade from the city's to the light riders' and back (followLight). */
 const LIGHT_EASE = 0.5;
+
+/**
+ * A fighter's size for its sounds, 0 to 1, from the height of its chest (FightEvent.size, m: measured in play, a tank's
+ * about 2, the mechs' 8 to 21), a tank's gun never under 0.4: a cannon is a cannon.
+ */
+export function fightSize(chest: number, machine: 'tank' | 'mech' = 'mech', type = ''): number {
+  const s = Math.max(0, Math.min(1, (chest - 2) / 18));
+  return machine === 'tank' && (type === 'shell' || type === 'shellHit') ? Math.max(0.4, s) : s;
+}
+
+/** How far a fight's event is from the camera (m): along the road from a little behind the riders, and across it. */
+export function fightDistance(e: { ahead: number; x: number }): number {
+  return Math.hypot(e.ahead + 6, e.x);
+}
 
 /** How big a mech is, for its footfall (0 to 1): a giant by its lanes, else by its class, else a two-lane walker. */
 export function mechSize(o: Obstacle): number {
@@ -558,7 +573,16 @@ export class GameAudio {
     if (this.sfx && !this.muted) this.sfx.quietly(1 - this.lightK, () => this.sfx!.thunder(level));
   }
 
-  /** Mechs and tanks fighting near the riders (src/render/duels.ts): a distant shot, a blow on armour, a blow blocked. */
+  /**
+   * A step of a fight between machines (Ed, 2026-12-13, the crossfire: "This will all needs sounds"; render/duels.ts
+   * Duels.onEvent): its sound, sized by the machine (`fightSize`) and placed by where it is (`fightDistance`). The
+   * city's alone: it fades with the city at the crossing.
+   */
+  fight(e: FightEvent): void {
+    if (this.sfx && !this.muted) this.sfx.quietly(1 - this.lightK, () => this.sfx!.fight(e.type, fightSize(e.size, e.machine, e.type), fightDistance(e), e.machine));
+  }
+
+  /** Mechs and tanks fighting near the riders (src/render/duels.ts): a distant shot, a blow on armour, a blow blocked (the old three, before Duels.onEvent; unused in play). */
   duel(kind: 'shot' | 'thud' | 'clang', level: number): void {
     // (the city's alone: fading with it at the crossing)
     if (this.sfx && !this.muted) this.sfx.quietly(1 - this.lightK, () => this.sfx!.duel(kind, level));

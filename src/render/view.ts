@@ -21,7 +21,7 @@ import { ribbonLaneScale } from './ribbonWidth';
 import { factorise, MAX_SCORE } from '../sim/primes';
 import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
 import { Bursts } from './bursts';
-import type { DuelSound } from './duels';
+import type { DuelSound, FightEvent } from './duels';
 import { hugeColours } from './hugeColours';
 import { PALETTES } from './palettes';
 import { aside, currentPalette, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
@@ -1237,6 +1237,8 @@ export class View {
   onBridgeLeap: ((phase: 'off' | 'land') => void) | null = null;
   /** a fight near the riders (duels.ts): a shot, a blow on armour or a blow blocked, as loud as \`level\` (0 to 0.3) */
   onDuel: ((kind: DuelSound, level: number) => void) | null = null;
+  /** every step of the fights (render/duels.ts FightEvent), for their sounds (main.ts: audio.fight) */
+  onFight: ((e: FightEvent) => void) | null = null;
   private pivotScratch = { x: 0, y: 0, z: 0 };
   /** from a wipeout until the new 2 has landed: the base rig's swing holds, and the side shot plays */
   private wipeShot = false;
@@ -1378,7 +1380,8 @@ export class View {
     this.bursts = new Bursts(this.glowTex);
     // The fights' flashes are the impact effects' own, small (duels.ts); their sounds go to the audio (main.ts).
     this.obstacles.duels.flash = (x, y, d, color, size, life) => this.bursts.spawn(x, y, d, color, size, life, { core: 1.1 });
-    this.obstacles.duels.onSound = (kind, level) => this.onDuel?.(kind, level);
+    // (every step of a fight to the audio: Duels.onEvent; the old three sounds, onSound, no longer wired)
+    this.obstacles.duels.onEvent = (e) => this.onFight?.(e);
     this.brokenDecks = new BrokenDecks(this.t.laneWidth);
     this.scene.add(this.obstacles.group, this.ramps.group, this.walls.group, this.runups.group, this.rings.group, this.rowLanes.group, this.bursts.group, this.wrecks.group);
     this.scene.add(this.brokenDecks.group);
