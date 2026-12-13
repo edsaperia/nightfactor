@@ -924,7 +924,7 @@ export class Hud {
       !this.root.classList.contains('titled') &&
       !this.root.classList.contains('paused') &&
       !document.documentElement.classList.contains('letterboxed');
-    this.dial.update(state.score, this.accent.r, this.accent.g, this.accent.b, radius, room, performance.now(), shown);
+    this.dial.update(state.score, this.accent.r, this.accent.g, this.accent.b, radius, room, performance.now(), shown, this.voidK);
     // Across (CSS pixels from the left; at the top left, the ticks' glow just off the edge) and down: in
     // portrait 3.5% of the height below the top (under a notch and the wipeout shot's bars, by CSS).
     const left = side ? margin - Math.round(radius * 0.12) : Math.round(Math.max(margin, Math.min(w / 2 - this.dial.centre, w - margin - this.dial.width)));
