@@ -63,6 +63,7 @@ import { BURN_FROM, burnsThrough } from './burnHoles';
 import { packColumns, packPlace, rigBack, SIZE_CAMERA_BACK, SIZE_CAMERA_FROM, SIZE_CAMERA_UP } from './reach';
 import { CALM, calmBody, calmLoose, calmStep, clearDanger, sweepLimits } from './calmLane';
 import { laneNext, onLine } from './laneHop';
+import { LightSmear } from './lightSmear';
 import { laneDanger, ORGANIC, PEEL, peelBias, peelCap, peelEagerness, peelGap, planPeel } from './peel';
 import { LaneBody, LEAN_CAP, MASS, MASS_LANE, RiderBody, type Sweep, sweepStep } from './laneMass';
 import { keepApart, keepApartFrom, LOOSE, looseOffset, looseWander } from './packLoose';
@@ -977,6 +978,9 @@ export class View {
   /** how far the biggest machine in the formation is past a titan's size, eased (the camera backs off for it) */
   private camSize = 0;
   private slots: Slot[] = [];
+  /** the light smear behind your riders of light as they cross lanes in hyperspace (lightSmear.ts) */
+  readonly smear = new LightSmear();
+  private smearRiders: { bike: Bike; color: THREE.Color }[] = [];
   /** seconds since your number last changed in hyperspace (the riders' chromatic aberration), and the number then */
   private caAge = Infinity;
   /** how strong this split is, a share of look.ca's: 1 for a reform, look.hopSplit for a hop across lanes */
@@ -1349,6 +1353,7 @@ export class View {
     this.scene.add(this.brokenDecks.group);
     this.scene.add(this.headlights.cones, this.tailGlow);
     this.scene.add(this.times.mesh, this.equals.mesh);
+    this.scene.add(this.smear.mesh);
 
     // The composer's buffers keep their depth as a texture, for the lens's depth of field.
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(1, 1) });
@@ -4419,6 +4424,11 @@ export class View {
 
     // --- Bike lights: a headlight on the front bike of each lane, and one tail glow for the formation --
     this.placeHeadlights(alive, dt);
+    // The light smear: your riders of light as they cross lanes (lightSmear.ts); none outside hyperspace.
+    const smearing = this.smearRiders;
+    smearing.length = 0;
+    if (alive && this.era === 'figure') for (const slot of this.slots) for (const r of slot.pack) if (r.leave < 0) smearing.push({ bike: r.bike, color: slot.color });
+    this.smear.update(dt, smearing, this.lane);
     this.tailGlow.position.set(centre, 0.8, 1.6);
     if (leadSlot) this.tailGlow.color.copy(leadSlot.color);
 
