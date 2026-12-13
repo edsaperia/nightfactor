@@ -1017,7 +1017,7 @@ describe('walking mechs', () => {
       let walking = 0;
       for (const [seed, n] of [[3, 163], [5, 163], [11, 3e6], [13, 2e9]] as const) {
         // (counted on the runs as they were before riders kept the last lane through open, rules 14)
-        const t = { ...tuning, riderKeepsWay: false, passable: false, wideKeepsOpen: false, mechLanes: false, mechArches: 0, ...over, startScore: n, hyperspace: false };
+        const t = { ...tuning, riderKeepsWay: false, passable: false, wideKeepsOpen: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0, ...over, startScore: n, hyperspace: false };
         const s = createState(seed, t);
         const seen = new Set<number>();
         for (let i = 0; i < 120 / STEP; i++) {
