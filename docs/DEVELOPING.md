@@ -69,6 +69,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?peakfx=on` | the High Score's peak flames always on (`off`, `log`) | `hud.ts` | [below](#useful-addresses) |
 | `?hzcalm=0` | the hazard colour as before the calm look | `main.ts` | [below](#useful-addresses), [LOOK](LOOK.md#palettes) |
 | `?hzlight=` `?wash=` `?rim=` `?fill=` `?selflit=` | seeing the obstacles: the hazard highlight on the models, the headlight wash, the neutral rim, the fill, their own lights (each 0 to 2; defaults 0, 0, 0.1, 0.1, 0.5) | `main.ts` | [LOOK](LOOK.md#palettes) |
+| `?whitecap=1.2` | how bright a white light on an obstacle may go before the bloom (signs, lamps; 0 holds nothing; the debug panel's Look folder has it as *white light cap*) | `main.ts` | [LOOK](LOOK.md#palettes) |
 | `?lights` | the tuning page for seeing the obstacles: the five sliders, palette, city stage, Copy settings; autopilot, and the lanes the bikes do not ride lined with obstacles of every size | `main.ts` | [below](#useful-addresses) |
 | `?blend=ink,jade,0.5` | holds a blend of two palettes | `main.ts` | [LOOK](LOOK.md#palette-drift) |
 | `?sky=sunset` | that sky whatever the palette | `main.ts` | [below](#useful-addresses) |

@@ -387,6 +387,8 @@ if (params.has('hzcalm')) look.hazardCalm = Number(params.get('hzcalm')) || 0;
 for (const [k, key] of [['hzlight', 'obstacleHighlight'], ['wash', 'obstacleWash'], ['rim', 'obstacleRim'], ['fill', 'obstacleFill'], ['selflit', 'obstacleSelfLit']] as const) {
   if (params.has(k)) look[key] = Math.max(0, Math.min(2, Number(params.get(k)) || 0));
 }
+// ?whitecap=1.2: how bright a white light on an obstacle may go before the bloom (look.obstacleWhiteCap; 0 holds nothing).
+if (params.has('whitecap')) look.obstacleWhiteCap = Math.max(0, Number(params.get('whitecap')) || 0);
 if (params.has('drops')) look.drops = Number(params.get('drops')) || 0;
 // ?zeta=0 (or any strength) sets look.zetaRange, the mountain range in the sky.
 // ?follow=0.5 sets how far the camera follows the bikes across the road; ?nearfade=0 turns the near fade off.
@@ -1985,6 +1987,7 @@ async function openPanel(): Promise<void> {
   looks.add({ hits: () => audio.demoPoleHits('wipeout') }, 'hits').name('play 6 random pole hits (wipeout)');
   looks.add(look, 'bloomRadius', 0, 1, 0.05);
   looks.add(look, 'bloomThreshold', 0, 1.5, 0.05);
+  looks.add(look, 'obstacleWhiteCap', 0, 3, 0.05).name('white light cap (obstacles)');
   looks.add(look, 'exposure', 0.3, 2.5, 0.05);
   looks.add(look, 'trailLength', 0, 30, 0.5);
   looks.add(look, 'shake', 0, 3, 0.1);

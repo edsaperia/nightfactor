@@ -259,10 +259,17 @@ export function buildDeck(opts: {
   /** the structure's geometry (`structureGeometry`), shared by every ribbon */
   structureGeo: THREE.BufferGeometry;
   mainEdges?: EdgeUniforms;
+  /**
+   * The ribbon's seam with a road merging into it (world.ts: the side it is on, -1 or 1, 0 none, and where the merge
+   * opens), and how long the seam barrier's end piece is: the fascia on that side is left out along the end piece.
+   */
+  seam?: { uSeam: { value: THREE.Vector2 } };
+  seamEnd?: number;
 }): Deck {
   const { look, edges, edgeGlsl, riverGround } = opts;
   const cut = { uDeckCut: { value: new THREE.Vector3(1e9, 1e9, 1e9) } };
-  const common = { ...look.uniforms, ...edges, ...riverGround, ...cut };
+  const seam = opts.seam ?? { uSeam: { value: new THREE.Vector2(0, -1e6) } };
+  const common = { ...look.uniforms, ...edges, ...riverGround, ...cut, ...seam };
 
   // --- The soffit: the road's own grid, seen from below, pushed down by the slab.
   const soffitMat = new THREE.MeshStandardMaterial({ color: 0x55525c, roughness: 0.96, metalness: 0, side: THREE.BackSide });
@@ -387,6 +394,7 @@ export function buildDeck(opts: {
     shader.fragmentShader = shader.fragmentShader
       .replace('void main() {', `${edgeGlsl}${DECK_GLSL}
         uniform vec3 uDeckLightL;
+        uniform vec2 uSeam;
         uniform vec3 uDeckLightR;
         uniform vec3 uDeckBounce;
         varying vec4 vDeckP;
@@ -407,6 +415,10 @@ export function buildDeck(opts: {
             vec4 eP = roadEdges(D - 15.0), eA = roadEdges(D - 5.0), eB = roadEdges(D + 5.0), eN = roadEdges(D + 15.0);
             vec2 now = left > 0.5 ? vec2(eB.x - eA.x, max(abs(eA.x - eP.x), abs(eN.x - eB.x))) : vec2(eB.y - eA.y, max(abs(eA.y - eP.y), abs(eN.y - eB.y)));
             if (abs(now.x) - now.y > 1.2) discard;
+            // Nor along a merge's seam where the seam barrier's end piece slopes away (world.ts): there two decks meet at
+            // one height, and the fascias' tops, standing a little above the road, showed as a dark block and a stray
+            // strip light as the barrier went down (Ed's "graphical bug on the road just as the road joined", 2026-12-13).
+            if (uSeam.x != 0.0 && (uSeam.x < 0.0) == (left > 0.5) && D > uSeam.y - ${(opts.seamEnd ?? 50).toFixed(1)} && D < uSeam.y + 6.0) discard;
           }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         {
