@@ -10,7 +10,7 @@
  * the synthwave alone with the tempo following 28 to 65 m/s (normal play); and the same sweep with a
  * crossfade instead of the drop. --starfield renders only the starfield lead's clips (src/audio/starLead.ts; Ed,
  * 2026-12-12), one for each of its three takes: hyperspace from the start at its tempo, into the starfield at 10 s, out
- * again at 72 s, a breakdown asked for at 20 s (its rest from about 23 s, its roll back in to about 46 s), with the whisper reading over it as in play, to frames/starfield-lead/ unless --out says otherwise.
+ * again at 72 s, a breakdown asked for at 20 s (its rest from about 23 s, its build from about 34 s, the melody back at about 46 s), with the whisper reading over it as in play, to frames/starfield-lead/ unless --out says otherwise.
  */
 'use strict';
 const { chromium } = require('playwright');

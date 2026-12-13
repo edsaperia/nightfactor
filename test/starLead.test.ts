@@ -175,11 +175,11 @@ describe('the starfield lead (src/audio/starLead.ts)', () => {
     expect(breakdownSet(3, 13, 0, { breakdowns: 0 })).toBe(false);
   });
 
-  it('rolls back in speeding up: cc qqqq, then eight semiquavers and sixteen demisemiquavers (Ed, 2026-12-13)', () => {
-    const lengths = ROLL.map((bar) => bar.map(([, l]) => l));
-    expect(lengths[0]).toEqual([4, 4, 2, 2, 2, 2]);
-    expect(lengths[1]).toEqual([...Array(8).fill(1), ...Array(16).fill(0.5)]);
-    // (each bar filled exactly, stab after stab with no gaps)
+  it('builds back over eight bars: two each of crotchets, quavers, semiquavers, demisemiquavers (Ed, 2026-12-13)', () => {
+    // (his "cc qqqq sq... dsq..." four times as long, the usual eight-bar build: "Maybe it should be 2 or 4 times as long?")
+    const lengths = ROLL.map((bar) => [...new Set(bar.map(([, l]) => l))]);
+    expect(lengths).toEqual([[4], [4], [2], [2], [1], [1], [0.5], [0.5]]);
+    expect(ROLL.map((bar) => bar.length)).toEqual([4, 4, 8, 8, 16, 16, 32, 32]);
     for (const bar of ROLL) {
       let at = 0;
       for (const [s, l] of bar) {

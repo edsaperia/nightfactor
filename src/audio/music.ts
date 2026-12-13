@@ -877,7 +877,8 @@ export class Music {
       const isBreak = (n: number) => !!take && (n === this.breakdownForced || breakdownSet(this.leadSeed, n, landSet, take));
       const breakdown = isBreak(set);
       const returning = hb % 16 === 0 && this.starBar > 0 && isBreak(set - 1) && !breakdown;
-      this.star.bar(plan, place, chord, st.hyperMode, st.starLead, this.starBar++, this.starPhase === 'fall', { seed: this.leadSeed, set, breakdown, returning });
+      const beforeBreak = !breakdown && isBreak(set + 1);
+      this.star.bar(plan, place, chord, st.hyperMode, st.starLead, this.starBar++, this.starPhase === 'fall', { seed: this.leadSeed, set, breakdown, returning, beforeBreak });
     }
   }
 
