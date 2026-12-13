@@ -171,6 +171,8 @@ if (params.get('market') === 'often') tuning.marketEvery = 40;
 // ?arches=1: hyperspace as forks and arches (tuning.hyperspaceArches; Ed, 2026-12-11), &archclear=2.5 (seconds clear after
 // an arch), &archpoles=0.5 (the strip's pole density, a share of its even density), &archmax=11 (most lanes). Not carried in a replay code yet.
 // ?ca=0: no chromatic aberration on your riders as they reform in hyperspace (look.ca; Ed, 2026-12-12); ?ca=2 twice as strong
+// ?hyperdrift=1: the palette drifts at the city's pace in hyperspace too (look.hyperDrift, 3 by default; Ed, 2026-12-13, question 620)
+if (params.has('hyperdrift')) look.hyperDrift = Math.max(0, Number(params.get('hyperdrift')) || 0);
 if (params.has('ca')) look.ca = Math.max(0, Number(params.get('ca')) || 0);
 if (params.has('arches')) tuning.hyperspaceArches = params.get('arches') !== '0';
 // (arches are the puzzle field's: its quiet start is their calm entry)
@@ -1148,8 +1150,9 @@ function frame(now: number): void {
   // The whisper (src/audio/whisper.ts): in play only, never on the title card or in the tutorial.
   audio.setWhisper(mode === 'play' && !ending.running && !state.proved, state.seed);
   perfSlow(pt, 'HUD and sound');
-  // The palette drifts with play (a pinned palette stays put).
-  drift.advance(gameDt, palettePinned ? 0 : look.paletteDrift, look.paletteStep);
+  // The palette drifts with play (a pinned palette stays put), faster in hyperspace (look.hyperDrift), eased with the crossing.
+  const driftPace = look.paletteDrift * (1 + (Math.max(0, look.hyperDrift) - 1) * view.hyperspace.here);
+  drift.advance(gameDt, palettePinned ? 0 : driftPace, look.paletteStep);
   // Behind the loading screen, draw the first frame (it compiles the shaders) and then nothing more until
   // the game is ready, so the curve has the whole machine to itself; from then on draw behind it (the
   // title-card camera), and the screen fades the city in once those frames come smoothly (src/loading.ts).
@@ -1936,6 +1939,7 @@ async function openPanel(): Promise<void> {
   looks.add({ get on() { return perf.on; }, set on(v: boolean) { setPerf(v); } }, 'on').name('perf overlay (?perf)');
   looks.add(look, 'paletteDrift', 0, 1, 0.05).name('paletteDrift (0 = never during a run)');
   looks.add(look, 'paletteStep', 15, 600, 5).name('palette step (s): hold a third, blend the rest');
+  looks.add(look, 'hyperDrift', 0, 10, 0.5).name('palette drift in hyperspace (x the city\'s pace)');
   // Choosing a palette pins it (as ?palette= does) and starts a fresh run in it.
   looks
     .add(look, 'palette', Object.fromEntries(PALETTES.map((p) => [p.name, p.id])))

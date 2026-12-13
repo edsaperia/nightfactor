@@ -269,6 +269,13 @@ export const look = {
   /** seconds per drift step: the first third holding the palette, the rest easing into the next */
   paletteStep: 180,
   /**
+   * How much faster the palette drifts while you are in hyperspace (Ed, 2026-12-13, question 620: hyperspace should drift
+   * through the palettes as the city does, "yes it should"; `?hyperdrift=`): it always drifted there, at the city's pace,
+   * but at a step of three minutes and under the ribbon's heat it hardly showed. 3: a step a minute in the void, eased
+   * with the crossing (view.hyperspace.here). 1 = the city's pace.
+   */
+  hyperDrift: 3,
+  /**
    * How far each bike wanders from side to side within its lane, as a share of
    * the lane's width (the most it can ever be off centre); 0 = dead on the line.
    */
@@ -540,6 +547,9 @@ const DOF_MAX = 0.0025;
  * riders' widths on the screen (each colour that far off), settling to nothing over `settle` seconds (eased out), with a light
  * flicker (`flicker` of it, on a fixed beat from the clock, so seeded runs are untouched).
  */
+/** seconds over which the riders' headlights go out as they turn to light in hyperspace, and come back after (placeHeadlights) */
+export const LAMP_EASE = 0.8;
+
 export const CA = { start: 1, settle: 0.35, flicker: 0.3 };
 /**
  * how much of the formation's own speed a following bike matches outright: below 1, so it is still
@@ -3361,8 +3371,18 @@ export class View {
    * light follows its wander, drift, peel, lean, jumps and tricks. The bikes of light and the starships
    * shine in their prime's colour. Nothing is allocated.
    */
-  private placeHeadlights(alive: boolean): void {
+  /**
+   * How much of the headlights the riders have (1 bikes, 0 figures of light): Ed, 2026-12-13, "I think light riders have
+   * headlights - they probably don't need these". Eased over LAMP_EASE seconds as the riders turn to light and back, so it
+   * never pops.
+   */
+  private lampFade = 1;
+
+  private placeHeadlights(alive: boolean, dt: number): void {
     const lights = this.headlights;
+    const want = this.era === 'figure' ? 0 : 1;
+    this.lampFade += Math.sign(want - this.lampFade) * Math.min(Math.abs(want - this.lampFade), Math.max(0, dt) / LAMP_EASE);
+    const fade = this.lampFade * this.lampFade * (3 - 2 * this.lampFade);
     lights.begin();
     for (const slot of this.slots) {
       let front: Rider | null = null;
@@ -3371,7 +3391,8 @@ export class View {
         if (!front || r.bike.group.position.z < front.bike.group.position.z) front = r;
       }
       if (!front) continue;
-      const strength = (alive ? 1 : 0.35) * Math.min(slot.pop, front.pop);
+      const strength = (alive ? 1 : 0.35) * Math.min(slot.pop, front.pop) * fade;
+      if (strength <= 0) continue;
       const color = isEnergy(front.bike.spec.style) ? this.lampColor.copy(slot.color).lerp(HEADLIGHT_WHITE, 0.25) : HEADLIGHT_WHITE;
       lights.add(slot.root, front.bike.group, front.bike.headLight, color, strength, alive ? strength : 0);
     }
@@ -4311,7 +4332,7 @@ export class View {
     const span = this.slots.length ? right - left : 0;
 
     // --- Bike lights: a headlight on the front bike of each lane, and one tail glow for the formation --
-    this.placeHeadlights(alive);
+    this.placeHeadlights(alive, dt);
     this.tailGlow.position.set(centre, 0.8, 1.6);
     if (leadSlot) this.tailGlow.color.copy(leadSlot.color);
 
