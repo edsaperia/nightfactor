@@ -614,6 +614,46 @@ export interface SceneryHolder {
 
 /** A struck lane's cut has no glowing rim (`BurnCut.lane`). */
 const STRUCK = new THREE.Color(0, 0, 0);
+
+/** Where an obstacle's own light hangs (`OWN_LIGHT_Y` up, `OWN_LIGHT_AHEAD` in front of its middle), metres. */
+const OWN_LIGHT_Y = 2.6;
+const OWN_LIGHT_AHEAD = 1.5;
+/** how far clear of a tall model's near end its own light hangs, metres (`placeOwnLight`) */
+const OWN_LIGHT_CLEAR = 4;
+
+/** a model's middle across and how far it reaches toward you (or away), its own units: measured once each */
+const ownLightReach = new WeakMap<Model, { mid: number; reach: number }>();
+
+/**
+ * Hang a lit obstacle's own light. On a low thing (a car, a bike) the light is over it, 1.5 m on from its middle, as it
+ * always was. On a thing taller than the light (a mech, a walker, a giant, a truck), that place is inside its height,
+ * a hand's width from a leg or a track unit: a light of 45 to 70 there burnt a white patch on the paint (Ed, 2026-12-13:
+ * "I have seen very bright shins on mechs"). There it hangs over the model's middle across, `OWN_LIGHT_CLEAR` (4 m)
+ * clear of its near end instead, lighting the road before it and its front from where the riders come (a light of 70
+ * gives a face 4 m off what a car's 20 gives its roof from 1.2 m).
+ */
+export function placeOwnLight(light: THREE.Object3D, group: THREE.Object3D, model: Model): void {
+  const p = group.position;
+  const sy = Math.abs(group.scale.y) || 1;
+  if (drawnTop(model) * sy <= OWN_LIGHT_Y) {
+    light.position.set(p.x, OWN_LIGHT_Y, p.z + OWN_LIGHT_AHEAD);
+    return;
+  }
+  let m = ownLightReach.get(model);
+  if (!m) {
+    const box = new THREE.Box3();
+    for (const geo of Object.values(model.geos)) {
+      if (!geo) continue;
+      if (!geo.boundingBox) geo.computeBoundingBox();
+      box.union(geo.boundingBox!);
+    }
+    m = box.isEmpty() ? { mid: 0, reach: 0 } : { mid: (box.min.x + box.max.x) / 2, reach: Math.max(-box.min.z, box.max.z) };
+    ownLightReach.set(model, m);
+  }
+  const turned = Math.cos(group.rotation.y) < 0 ? -1 : 1;
+  light.position.set(p.x + m.mid * group.scale.x * turned, OWN_LIGHT_Y, p.z + m.reach * (Math.abs(group.scale.z) || 1) + OWN_LIGHT_CLEAR);
+}
+
 /**
  * How high a struck lane is broken away, model units: a little over `CLEAR` (2.0, the lowest anything outside the lane
  * reaches down to), so the cut takes what stands in the lane at the riders' height and nothing above it.
@@ -1887,8 +1927,8 @@ if (uWhiteCap > 0.0) {
         continue;
       }
       const z = v.group.position.z;
-      light.position.set(v.group.position.x, 2.6, z + 1.5);
       const model = v.model!;
+      placeOwnLight(light, v.group, model);
       light.color.copy(model.light);
       const near = 1 - THREE.MathUtils.smoothstep(Math.abs(z), 45, 90);
       const flicker = model.flickers ? 0.8 + 0.2 * Math.sin(t * 17 + v.phase) * Math.sin(t * 9.1 + v.phase) : 0.9;
