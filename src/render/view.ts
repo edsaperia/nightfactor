@@ -128,6 +128,8 @@ export const look = {
    */
   quality: 3,
   autoQuality: true,
+  /** Wet-road target as a fraction of each scene dimension. */
+  mirrorScale: 0.5,
   /** how strongly the road curves and rolls in the distance; 0 = dead straight */
   bend: 1,
   /**
@@ -1848,7 +1850,7 @@ export class View {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     const ratio = this.renderer.getPixelRatio();
-    this.mirrorTarget.setSize(Math.max(4, Math.floor(w * ratio * 0.5)), Math.max(4, Math.floor(h * ratio * 0.5)));
+    this.mirrorTarget.setSize(Math.max(4, Math.floor(w * ratio * look.mirrorScale)), Math.max(4, Math.floor(h * ratio * look.mirrorScale)));
   }
 
   /** Render the scene as the road would mirror it, for the wet-road reflection. */

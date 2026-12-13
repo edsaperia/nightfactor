@@ -1,5 +1,7 @@
 # Performance
 
+See the [phone performance plan](PHONE-PERFORMANCE.md) for device checks, experiment order and the opt-in wet-road trial.
+
 ## Budgets and current measurements
 
 The budgets the checks hold the game to, and where it stands. Measured on 2026-12-10 on `main` at fe3477c, in this cloud container (software rendering, so the times are a proxy for a real graphics chip); each row says how to measure it again.
