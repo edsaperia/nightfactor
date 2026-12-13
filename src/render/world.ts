@@ -74,6 +74,8 @@ function edgeSample(left: number, right: number, rise: number, drift: number, op
 const OPEN_CODE = [1, 0.9, 0.8, 0.7];
 /** the edges reach 400 m ahead, as ever, and a sample every 1.72 m, as ever */
 const EDGE_SPAN = EDGE_BEHIND + 400;
+/** metres between two edge samples (they are blended between, so a sudden change shows over this far) */
+const EDGE_STEP = EDGE_SPAN / (EDGE_SAMPLES - 1);
 
 const EDGE_GLSL = /* glsl */ `
   uniform sampler2D tEdges;
@@ -624,7 +626,10 @@ export class World {
               vEdgeD = uEdgeDist - (modelMatrix * vec4(transformed, 1.0)).z;
               ${end ? `
               // Read the edge no further than the merge, where the road widens; slope down to the road over the last metres.
-              vec4 edgeInfo = roadEdges(min(vEdgeD, uSeam.y));
+              // (no nearer the merge than a sample's spacing and a little: the samples are blended, and the one at or past the
+              // merge already holds the widened road, so reading closer dragged the end piece's last metres diagonally across
+              // the lanes the road widens over: Ed's "graphical bug on the road just as the road joined", 2026-12-13)
+              vec4 edgeInfo = roadEdges(min(vEdgeD, uSeam.y - ${(EDGE_STEP * 1.05).toFixed(3)}));
               float baseY = modelMatrix[3].y;
               transformed.y = (baseY + transformed.y) * clamp((uSeam.y - vEdgeD) / ${SEAM_TAPER.toFixed(1)}, 0.0, 1.0) - baseY;
               float side = uSeam.x;` : `
@@ -656,7 +661,10 @@ export class World {
               if (uSeam.x == uSide && vEdgeD > uSeam.y - ${SEAM_END.toFixed(1)} && vEdgeD < uSeam.y + 6.0) discard;` : ''}`)
             .replace('#include <map_fragment>', options.dashed
               // Break the neon strip into dashes, so it flickers past at speed.
-              ? `#include <map_fragment>\n  diffuseColor.rgb *= neonDash(vEdgeD, uSide);`
+              ? `#include <map_fragment>\n  diffuseColor.rgb *= neonDash(vEdgeD, uSide);${end ? `
+  // The end piece's strip goes out as the barrier slopes down to the road: brought down with it, it glowed on as a bright
+  // line lying on the road (Ed's "graphical bug on the road just as the road joined", 2026-12-13).
+  diffuseColor.rgb *= smoothstep(0.0, 1.0, clamp((uSeam.y - vEdgeD) / ${SEAM_TAPER.toFixed(1)}, 0.0, 1.0));` : ''}`
               : '#include <map_fragment>');
           if (options.dashed) {
             shader.uniforms.uUneven = this.uneven.uUneven;
@@ -883,7 +891,7 @@ export class World {
       // Its deck: hidden until a stretch of it is off the ground. Below the road, so left out of the reflection.
       const deck = buildDeck({
         look: this.deckLook, edges, edgeGlsl: EDGE_GLSL, riverGround: this.riverGround,
-        roadGeo, roadZ, structureGeo: deckGeo, mainEdges: main ? undefined : mainEdges,
+        roadGeo, roadZ, structureGeo: deckGeo, mainEdges: main ? undefined : mainEdges, seam, seamEnd: SEAM_END,
       });
       if (main) mainEdges = edges;
       deck.soffit.name = `deck soffit${main ? '' : ' (side)'}`;

@@ -41,9 +41,6 @@ export const groveKnobs = {
   levelsFrom: 5,
   levelsTo: 4,
   levelsEnd: 4,
-  /** a tree beside the road: its trunk's thickness at its foot as a share of its height (on the ribbon its trunk is its lanes wide) */
-  girthFrom: 0.16,
-  girthTo: 0.03,
   /** three-way forks (many branches), and each level's thickness as a share of its parent's (thick branches) */
   bushyFrom: 0.75,
   bushyTo: 0.2,
@@ -74,6 +71,14 @@ export const groveGlass = {
   ...GLASS_DEFAULTS, film: TREE_RANGES.film[0], filmMax: TREE_RANGES.film[1], ring: 'palette' as ColourRing,
   // Ed's, set seeing them in hyperspace on the transition's trial (2026-12-12)
   ior: 1.61, facetShift: 1, reflect: 0.5, through: 0.15, edge: 0, body: 0.59, tipGlow: 1.25, growGlow: 3.65, drift: 0.235, bright: 0.43,
+  /** the colour let through, face on, in the starfield (Ed, 2026-12-13: "In starfield, change {"through":1.6}"); `through` the mountains' */
+  throughStarfield: 1.6,
+  /** a lit tree's hazard colour added past the glass's dimming, so it blooms (Ed: "make obstacle trees bloom when they light up") */
+  hazardBloom: 1.2,
+  /** the transition's flash: its peak (× white, past the dimming), how long it lasts (s), how fast it runs out from the road (m/s) */
+  flash: 1.6,
+  flashTime: 0.6,
+  flashRipple: 300,
 };
 groveGlass.ring = 'spectral';
 
@@ -90,6 +95,8 @@ export interface GroveScene {
   threats: ReadonlySet<number>;
   /** the hazard colour now */
   hazard: THREE.Color;
+  /** the number is at or past the transition (tuning.starfieldAt): the starfield's glass, and crossing to it, the flash */
+  starfield: boolean;
 }
 
 const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
@@ -112,6 +119,17 @@ export class Grove {
   private palette: Palette;
   /** milliseconds the last tree took to build */
   lastBuildMs = 0;
+  /** seconds since the transition's flash began (Infinity: none running) */
+  private flashT = Infinity;
+  /** whether the number was past the transition last frame (null: not yet in hyperspace) */
+  private wasStar: boolean | null = null;
+  /** 0 the mountains' glass, 1 the starfield's (switched in the flash) */
+  private starGlass = 0;
+
+  /** The transition's flash now, without crossing it (the panel's preview). */
+  flashNow(): void {
+    this.flashT = 0;
+  }
 
   constructor(palette: Palette, private gl: WebGLRenderingContext) {
     this.group.name = 'crystal-trees';
@@ -155,6 +173,7 @@ export class Grove {
   update(p: GroveScene, dt: number): void {
     this.time += dt;
     if (p.here <= 0) {
+      this.wasStar = null;
       if (this.worker || this.shown.size || this.pending.size || this.spare.length) this.clear();
       return;
     }
@@ -163,6 +182,18 @@ export class Grove {
     this.material.uniforms.uFogNear.value = k.fogNear;
     this.material.uniforms.uFogFar.value = k.fogFar;
     (this.material.uniforms.uHazardCol.value as THREE.Color).copy(p.hazard);
+    const g = groveGlass;
+    this.material.uniforms.uHazardBloom.value = g.hazardBloom;
+    // The transition (Ed, 2026-12-13: "Make this a transition moment when you go from mountains to starfield where the
+    // trees flash"): crossing into the starfield, every tree in view flashes, the flash running out from the road, and its
+    // glass turns to the starfield's in it; already past it on entering hyperspace, the starfield's glass and no flash.
+    if (this.wasStar === false && p.starfield) this.flashT = 0;
+    this.wasStar = p.starfield;
+    if (this.flashT < 1e6) this.flashT += dt;
+    if (!p.starfield) this.starGlass += (0 - this.starGlass) * Math.min(1, dt * 3);
+    else if (this.flashT < g.flashTime) this.starGlass = Math.max(this.starGlass, Math.min(1, this.flashT / 0.15));
+    else this.starGlass = 1;
+    this.material.uniforms.uThrough.value = lerp(g.through, g.throughStarfield, this.starGlass);
     const wanted = new Set<number>();
     // Start during the quiet entry. No worker for ordinary city runs.
     if (!this.worker && !this.fallback) this.startWorker();
@@ -183,6 +214,9 @@ export class Grove {
       s.fade = Math.min(1, Math.max(0, (k.plantAt - ahead) / 90)) * Math.min(1, p.here * 1.5);
       const lit = pl.poles?.some((id) => p.threats.has(id)) ? 1 : 0;
       s.hazard += (lit - s.hazard) * Math.min(1, dt * 10);
+      // (the flash reaches a tree as it runs out from the road: up in 0.06 s, then dying away over the rest)
+      const at = this.flashT - Math.abs(x) / Math.max(1, g.flashRipple);
+      s.flash = at < 0 || at > g.flashTime ? 0 : g.flash * (at < 0.06 ? at / 0.06 : Math.pow(1 - (at - 0.06) / Math.max(0.01, g.flashTime - 0.06), 2));
     }
     for (const id of this.pending.keys()) if (!wanted.has(id)) this.pending.delete(id);
     for (const [id, s] of this.shown) {
@@ -208,12 +242,10 @@ export class Grove {
     o.lift = at3(k.liftFrom, k.liftTo, k.liftEnd, u);
     o.bushy = at3(k.bushyFrom, k.bushyTo, k.bushyEnd, u);
     o.thin = at3(k.thinFrom, k.thinTo, k.thinEnd, u);
-    // (on the ribbon its trunk is its lanes wide: the trunk is what hits; beside it, as thick as its look)
-    // From the transition every trunk is a lane wide, beside the road too, eased in over the last stretch before it (Ed,
-    // 2026-12-13: "From the transition to the end the trunks should all be the width of a lane")
-    const oneLane = (k.trunkFill * lane * 0.5) / Math.max(1, o.height);
-    const near = Math.min(1, Math.max(0, (u - 0.8) / 0.2));
-    o.girth = pl.lanes ? (k.trunkFill * pl.lanes * lane * 0.5) / Math.max(1, o.height) : lerp(lerp(k.girthFrom, k.girthTo, Math.min(1, u)), oneLane, near * near * (3 - 2 * near));
+    // (every trunk as wide as the rules made it, in lanes: on the ribbon what hits, off it what the rules keep clear of the
+    // ribbon's lanes, so its trunk never stands in the riders' way: Ed, 2026-12-13, "Trunks not destined to be obstacles
+    // shouldn't need to be in the path of the ribbon"; from the transition a lane wide)
+    o.girth = (k.trunkFill * (pl.lanes ?? 1) * lane * 0.5) / Math.max(1, o.height);
     const job = { ticket: ++this.serial, options: o };
     this.pending.set(pl.id, { ...job, film: pick.film });
     if (this.worker) this.worker.postMessage(job);

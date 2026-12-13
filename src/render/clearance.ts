@@ -53,6 +53,8 @@ const ownTops = new WeakMap<Obstacle, number | undefined>();
 
 /** How tall a thing in the road is drawn at most, model units (before the drawing's scale). */
 export function modelTop(o: Obstacle): number {
+  // (a giant mech, wherever it stands: from rules 24 titans and war machines too, drawn as the colossi's giants)
+  if (o.giant) return colossusTop(colossusTier(o.level));
   switch (o.kind) {
     case 'colossus':
       return colossusTop(colossusTier(o.level));

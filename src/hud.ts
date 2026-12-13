@@ -632,7 +632,10 @@ export class Hud {
       .animate(
         [
           { transform: `translateX(${from}px)`, opacity: 1 },
-          { transform: `translateX(${step * this.offscreen}px)`, opacity: 0.2 },
+          // (on, the way the finger went: left; until 2026-12-13 the sign was the other way round, so a card swiped left
+          // turned and left to the right, and the next came in from the left: Ed, "tutorial swipe cards don't move in the
+          // expected way")
+          { transform: `translateX(${-step * this.offscreen}px)`, opacity: 0.2 },
         ],
         { duration: 380, easing: 'cubic-bezier(0.4, 0, 0.7, 0.6)', fill: 'forwards' },
       )
@@ -648,7 +651,7 @@ export class Hud {
     if (typeof this.lessonSlide.animate !== 'function') return;
     this.slide = this.lessonSlide.animate(
       [
-        { transform: `translateX(${-step * this.offscreen}px)`, opacity: 0.2 },
+        { transform: `translateX(${step * this.offscreen}px)`, opacity: 0.2 },
         { transform: 'translateX(0)', opacity: 1 },
       ],
       { duration: 460, delay: 60, easing: 'cubic-bezier(0.16, 0.84, 0.3, 1)', fill: 'backwards' },
@@ -921,7 +924,7 @@ export class Hud {
       !this.root.classList.contains('titled') &&
       !this.root.classList.contains('paused') &&
       !document.documentElement.classList.contains('letterboxed');
-    this.dial.update(state.score, this.accent.r, this.accent.g, this.accent.b, radius, room, performance.now(), shown);
+    this.dial.update(state.score, this.accent.r, this.accent.g, this.accent.b, radius, room, performance.now(), shown, this.voidK);
     // Across (CSS pixels from the left; at the top left, the ticks' glow just off the edge) and down: in
     // portrait 3.5% of the height below the top (under a notch and the wipeout shot's bars, by CSS).
     const left = side ? margin - Math.round(radius * 0.12) : Math.round(Math.max(margin, Math.min(w / 2 - this.dial.centre, w - margin - this.dial.width)));

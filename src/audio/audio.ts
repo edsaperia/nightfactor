@@ -4,7 +4,7 @@
  * `unlock()` is called from one.
  */
 import { APPROACH_TIME } from '../approach';
-import { inHyperspace, speedFeel, type SimEvent, type SimState } from '../sim/sim';
+import { classOf, inHyperspace, speedFeel, type Obstacle, type SimEvent, type SimState } from '../sim/sim';
 import { tuning, type Tuning } from '../sim/tuning';
 import { bomps } from '../render/obstacleCatalogue';
 import { isLoneJump } from '../render/jumpMotion';
@@ -51,6 +51,18 @@ export function marketLevel(state: Pick<SimState, 'market' | 'dist'>): number {
 }
 /** the market's air at its loudest (the effects' own output gain, 0.7, on top) */
 export const MARKET_AIR = 0.55;
+
+/** Seconds over which the sounds cross-fade from the city's to the light riders' and back (followLight). */
+const LIGHT_EASE = 0.5;
+
+/** How big a mech is, for its footfall (0 to 1): a giant by its lanes, else by its class, else a two-lane walker. */
+export function mechSize(o: Obstacle): number {
+  if (o.giant) return 0.75 + (o.giant - 3) * 0.125;
+  const cls = classOf(o);
+  if (cls === 'colossus' || cls === 'huge') return 0.7;
+  if (cls === 'titan') return 0.45;
+  return 0.25;
+}
 
 export class GameAudio {
   private ctx: AudioContext | null = null;
@@ -299,51 +311,87 @@ export class GameAudio {
     else sfx.poleTake(this.poleSound, crash === 'wipeout' ? 1.5 : crash === 'bike' ? 1 : 0.7);
   }
 
+  /**
+   * How far the riders are figures of light (src/render/view.ts: in hyperspace, from the moment the formation crosses into
+   * the strip until it leaves it), eased over LIGHT_EASE seconds so the sounds cross-fade at the crossings rather than
+   * switch (Ed, 2026-12-13: "light riders sounds need to all be hyperspace sounds instead of city sounds").
+   */
+  private lightK = 0;
+  private lightAt = -1;
+
+  /** Follow the riders into light or out of it (from update, each frame). */
+  private followLight(state: SimState): void {
+    const now = this.ctx?.currentTime ?? 0;
+    const dt = this.lightAt < 0 ? 1 : Math.max(0, Math.min(0.25, now - this.lightAt));
+    this.lightAt = now;
+    const want = inHyperspace(state, state.dist) ? 1 : 0;
+    this.lightK += Math.sign(want - this.lightK) * Math.min(Math.abs(want - this.lightK), dt / LIGHT_EASE);
+  }
+
+  /**
+   * A sound in its city voice and its light voice, each at its share of the cross-fade: the city's alone in the city,
+   * the light one alone in hyperspace, both, complementary, across the crossing.
+   */
+  private either(sfx: Sfx, city: () => void, light: () => void): void {
+    const k = this.lightK;
+    if (k < 1) sfx.quietly(1 - k, city);
+    if (k > 0) sfx.quietly(k, light);
+  }
+
   handle(events: readonly SimEvent[], state: SimState): void {
     const sfx = this.sfx;
     // The new 2 rides in: the music opens back up under its leap (muted or not, so it is never left muffled).
     if (events.some((e) => e.type === 'respawn')) this.muffle(false);
     if (!sfx || this.muted) return;
+    // (an event in the same frame as the crossing: the riders' state as it is now)
+    if (events.length) this.followLight(state);
+    const lightCrash = (c: PoleCrash) => this.poleCrash(sfx, c);
     for (const e of events) {
       if (e.type === 'smash') {
-        // A traffic cone goes "bomp" (Ed): soft and hollow, not the crunch of everything else.
-        if (e.obstacle.cone?.of === 'market') sfx.marketSmash();
-        // Burnt through, on a phase bike or later (burnHoles.ts): a zap and a hiss, not a crunch.
-        else if (burnsThrough(e.obstacle, state.score)) sfx.burnThrough(e.obstacle.size);
-        else if (tuning.sizeClasses && bomps(e.obstacle)) sfx.bomp();
-        else sfx.smash(e.obstacle.size);
+        // (nothing in the strip can be smashed; were a figure of light to smash something, it glitters as on a pole)
+        this.either(sfx, () => {
+          // A traffic cone goes "bomp" (Ed): soft and hollow, not the crunch of everything else.
+          if (e.obstacle.cone?.of === 'market') sfx.marketSmash();
+          // Burnt through, on a phase bike or later (burnHoles.ts): a zap and a hiss, not a crunch.
+          else if (burnsThrough(e.obstacle, state.score)) sfx.burnThrough(e.obstacle.size);
+          else if (tuning.sizeClasses && bomps(e.obstacle)) sfx.bomp();
+          else sfx.smash(e.obstacle.size);
+        }, () => sfx.obliterate(0.6));
       }
-      else if (e.type === 'wallCleared') sfx.wallDown(e.rest.length);
+      else if (e.type === 'wallCleared') this.either(sfx, () => sfx.wallDown(e.rest.length), () => sfx.obliterate(0.8));
       else if (e.type === 'crash') {
-        // (into a pole in hyperspace: explosive glass and the power going down, not the city's explosion: Ed, 2026-12-09)
-        if (e.obstacle?.kind === 'pole') this.poleCrash(sfx, 'wipeout');
-        else sfx.wipeout();
+        // (into a pole in hyperspace: explosive glass and the power going down, not the city's explosion: Ed, 2026-12-09;
+        // and any wipeout of the figures of light, a pole or not, such as being forced off at a split, is the same)
+        if (e.obstacle?.kind === 'pole') lightCrash('wipeout');
+        else this.either(sfx, () => sfx.wipeout(), () => lightCrash('wipeout'));
         this.revving = false;
         this.muffle(true);
-      } else if (e.type === 'respawn') sfx.jump(); else if (e.type === 'hit') {
-        if (e.obstacle.kind === 'pole') this.poleCrash(sfx, e.lostBike ? 'bike' : 'pack');
-        else sfx.hit(e.lostBike);
+      } else if (e.type === 'respawn') this.either(sfx, () => sfx.jump(), () => sfx.jumpLight()); else if (e.type === 'hit') {
+        if (e.obstacle.kind === 'pole') lightCrash(e.lostBike ? 'bike' : 'pack');
+        else this.either(sfx, () => sfx.hit(e.lostBike), () => lightCrash(e.lostBike ? 'bike' : 'pack'));
       }
-      else if (e.type === 'transform') sfx.transform(e.to > e.from, state.score, inHyperspace(state, state.dist));
-      else if (e.type === 'blocked' || e.type === 'edgeBump') sfx.blocked(state.score);
-      else if (e.type === 'laneChange') sfx.lane(state.score);
-      else if (e.type === 'nearMiss') sfx.nearMiss();
-      else if (e.type === 'stomp' || e.type === 'lift') {
-        // A mech's foot ahead (tuning.mechStomp, mechLift): louder the nearer it is.
+      else if (e.type === 'transform') this.either(sfx, () => sfx.transform(e.to > e.from, state.score), () => sfx.transform(e.to > e.from, state.score, true));
+      else if (e.type === 'blocked' || e.type === 'edgeBump') this.either(sfx, () => sfx.blocked(state.score), () => sfx.blockedLight());
+      else if (e.type === 'laneChange') this.either(sfx, () => sfx.lane(state.score), () => sfx.laneLight(e.dir));
+      else if (e.type === 'nearMiss') this.either(sfx, () => sfx.nearMiss(), () => sfx.nearMissLight());
+      else if (e.type === 'stomp') this.footfall(mechSize(e.obstacle), Math.abs(e.obstacle.d - state.dist));
+      else if (e.type === 'lift') {
+        // A mech's foot lifting ahead (tuning.mechLift): louder the nearer it is.
         const near = 1 - Math.min(1, Math.max(0, (e.obstacle.d - state.dist) / 250));
-        if (e.type === 'stomp') sfx.stomp(near);
-        else sfx.footLift(near);
+        // (the city's alone: a mech left behind at the crossing fades with the city)
+        sfx.quietly(1 - this.lightK, () => sfx.footLift(near));
       }
       else if (e.type === 'jump') {
-        // (through a ring row's last ring, a chime as well: its payoff)
-        sfx.jump();
+        // (through a ring row's last ring, an arch's too, a chime as well: its payoff)
+        this.either(sfx, () => sfx.jump(), () => sfx.jumpLight());
         if (e.ramp.ring) sfx.ringGate();
         // A lone rider's trick (src/render/jumpMotion.ts): a rush of air as they go over (none through a ring row: no flight).
-        if (!e.ramp.ring && isLoneJump(e.bikes) && look.jumpTricks > 0) sfx.whoosh(Math.min(1.2, tuning.rampAirTime * 0.75));
+        const air = Math.min(1.2, tuning.rampAirTime * 0.75);
+        if (!e.ramp.ring && isLoneJump(e.bikes) && look.jumpTricks > 0) this.either(sfx, () => sfx.whoosh(air), () => sfx.whooshLight(air));
       }
-      // Every touchdown off a ramp thumps (only one lane jumps a ramp), harder for the bigger jump.
-      else if (e.type === 'land') sfx.land(look.jumpHeight);
-      else if (e.type === 'landed') sfx.land();
+      // Every touchdown off a ramp thumps (only one lane jumps a ramp), harder for the bigger jump; as light, a soft swell.
+      else if (e.type === 'land') this.either(sfx, () => sfx.land(look.jumpHeight), () => sfx.landLight(look.jumpHeight));
+      else if (e.type === 'landed') this.either(sfx, () => sfx.land(), () => sfx.landLight());
     }
   }
 
@@ -497,13 +545,23 @@ export class GameAudio {
   }
 
   /** Thunder after a lightning flash in the sky (src/render/sky.ts), as loud as `level` (0 to 1). */
+  /**
+   * A mech's foot coming down (Ed, 2026-12-13: "A stomp sound, like metal crushing asphalt"): `size` 0 to 1 (mechSize),
+   * `distance` metres from the camera. The city's alone: it fades with the city at the crossing, as the other mech
+   * sounds do. Today the sim's 'stomp' events call it; the walking gait's footfalls are to call it too.
+   */
+  footfall(size: number, distance: number): void {
+    if (this.sfx && !this.muted) this.sfx.quietly(1 - this.lightK, () => this.sfx!.footfall(size, distance));
+  }
+
   thunder(level: number): void {
-    if (this.sfx && !this.muted) this.sfx.thunder(level);
+    if (this.sfx && !this.muted) this.sfx.quietly(1 - this.lightK, () => this.sfx!.thunder(level));
   }
 
   /** Mechs and tanks fighting near the riders (src/render/duels.ts): a distant shot, a blow on armour, a blow blocked. */
   duel(kind: 'shot' | 'thud' | 'clang', level: number): void {
-    if (this.sfx && !this.muted) this.sfx.duel(kind, level);
+    // (the city's alone: fading with it at the crossing)
+    if (this.sfx && !this.muted) this.sfx.quietly(1 - this.lightK, () => this.sfx!.duel(kind, level));
   }
 
   /** The bikes leap an open drawbridge's gap (the view calls it): a jump's sound and a rush of air going off, a big thump landing. */
@@ -610,6 +668,7 @@ export class GameAudio {
 
   update(state: SimState, t: Tuning): void {
     this.watchUnderruns();
+    this.followLight(state);
     // After a wipeout: you hear the new 2 coming, its engine winding up as it rides in, peaking as it
     // takes off over the wreck, settling as it lands.
     if (state.alive) this.revving = false;

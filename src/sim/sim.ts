@@ -15,6 +15,7 @@
 import { chance, int, makeRng, rand, range, type Rng } from './rng';
 import { factorise, LARGEST_PRIME, MAX_SCORE, nextPrime as nextPrimeAfter, prevPrime, primeAbove, primeAtLogShare, primeAtShare, primeIndex, type Factor } from './primes';
 import { tuning as defaultTuning, type Tuning } from './tuning';
+import { citySpeed } from './citySpeed';
 import { diagonalOf } from './diagonal';
 import { CLASS_SHAPE, classForLevel, hugeKind, hugeStackHeight, spanPrimes, titanFlanks, type SizeClass } from './sizeClasses';
 import { nearPrimes, stageAt, stagedClass, tierFor, type Stage } from './stages';
@@ -751,7 +752,7 @@ export interface Planting {
   p: number;
   /** on the ribbon: its trunk's poles' ids, one a lane (Ed: a thick trunk is several lanes wide) */
   poles?: number[];
-  /** on the ribbon: its trunk's width in lanes */
+  /** its trunk's width in lanes, on the ribbon or off it (off it, kept clear of the ribbon's lanes: treeClear) */
   lanes?: number;
   /** past a split not yet taken: the half it stands beside */
   half?: 'left' | 'right';
@@ -1052,14 +1053,13 @@ export function handOverState(seed: number, t: Tuning, h: HandOver): SimState {
 }
 
 /**
- * The speed the bikes aim for on the number n (Ed, 2026-12-06): startSpeed + k ln(n / 2), with k such
- * that fullSpeedAt rides at fullSpeed (k = 37 / ln 500, about 5.95). No cap. Below 2 (no bikes, after a
- * wipeout) it is the starting speed.
+ * The speed the bikes aim for on the number n: in the city, the city's curve (src/sim/citySpeed.ts: Ed, 2026-12-06,
+ * startSpeed + k ln(n / 2), k about 5.95, no cap; flattened about 10% at the top from rules 25, question 626); past
+ * hyperspaceEnter with hyperspace's own speed, that. Below 2 (no bikes, after a wipeout) it is the starting speed.
  */
 export function targetSpeed(n: number, t: Tuning = defaultTuning): number {
   if (t.hyperspaceSpeed && n >= t.hyperspaceEnter) return hyperspaceSpeedAt(n, t);
-  const k = (t.fullSpeed - t.startSpeed) / Math.log(Math.max(2.0001, t.fullSpeedAt) / 2);
-  return t.startSpeed + k * Math.log(Math.max(2, n) / 2);
+  return citySpeed(n, t);
 }
 
 /** a change in the target speed larger than this (m/s) eases over tuning.hyperspaceSpeedEase: entering, dropping out */
@@ -1074,7 +1074,7 @@ export function hyperspaceSpeedAt(n: number, t: Tuning = defaultTuning): number 
 
 /**
  * How fast the bikes feel, for the drawing and the music: 0 at the starting speed, 1 at fullSpeed (the
- * speed at 1,000), then still rising past it, ever more gently (1.3 at a million, about 1.6 at 10^12).
+ * speed at 1,000), then still rising past it, ever more gently (1.24 at a million, about 1.54 at 10^12).
  * Readers that must not grow without end (the camera's angle of view, its vibration) take at most 1.
  */
 export function speedFeel(speed: number, t: Tuning = defaultTuning): number {
@@ -3896,9 +3896,11 @@ function snakePoles(s: SimState, t: Tuning): void {
         const reach = p < 0 ? (road.right - road.left) / 2 : ((road.right - road.left) / 2 + 0.5) * along(t.archTreeSwing, t.archTreeSwingEnd);
         const x = mid + reach * Math.sin(k.phase);
         const half = split ? (i === 0 ? 'left' : 'right') : undefined;
+        // (a tree off the ribbon: its trunk as wide as one on it would be, archTreeTrunk)
+        const trunk = trunkLanes(t, p, d, i);
         if (p >= 0 && (x < road.left - 0.5 || x > road.right + 0.5)) {
           // Beside the road: scenery, unless it would stand on another road here (the other half of a split).
-          if (!roads.some((r) => x >= r.left - 0.5 && x <= r.right + 0.5) && !onJoiningRoad(s, x - 0.5, x + 0.5, d)) (s.plantings ??= []).push({ id: s.nextId++, d, x, p, half });
+          if (!roads.some((r) => x >= r.left - 0.5 && x <= r.right + 0.5) && !onJoiningRoad(s, x - 0.5, x + 0.5, d)) plantBeside(s, roads, { id: s.nextId++, d, x, p, half, lanes: trunk }, x < mid ? -1 : 1);
           return;
         }
         if (p < 0) {
@@ -3918,7 +3920,6 @@ function snakePoles(s: SimState, t: Tuning): void {
         // lanes in from an edge, the band widening to the whole road by the transition (archTreeTrunk, archTreeEdge); a
         // trunk wider than the band overhangs the edge, the rest of it off the ribbon.
         const width = road.right - road.left + 1;
-        const trunk = Math.max(1, t.archTreeTrunk[0] + (t.archTreeTrunk[1] - t.archTreeTrunk[0]) * Math.min(1, p));
         const band = Math.max(1, Math.min(width, Math.round(t.archTreeEdge + (width / 2 - t.archTreeEdge) * p)));
         const L = road.left - 0.5;
         const R = road.right + 0.5;
@@ -3928,11 +3929,14 @@ function snakePoles(s: SimState, t: Tuning): void {
         // (a trunk about a lane wide stands in the middle of its lane, so it covers one lane, never the line between two:
         // Ed, 2026-12-12, "Post transition trunks don't always seem to be one lane wide")
         if (trunk < 1.5 && cx >= L && cx <= R) cx = Math.max(road.left, Math.min(road.right, Math.round(cx)));
+        // (a trunk of whole lanes stands on whole lanes: an odd width centred on a lane, an even one on the line between
+        // two, so it covers just its width: Ed, 2026-12-13, "Quantise trunk widths to 1-4 lanes")
+        else if (t.archTreeWhole && cx + hw > L && cx - hw < R) cx = trunk % 2 ? Math.round(cx) : Math.floor(cx) + 0.5;
         // (the lanes it covers: each more than a fifth under it)
         const lanes: number[] = [];
         for (let lane = road.left; lane <= road.right; lane++) if (lane + 0.5 > cx - hw + 0.2 && lane - 0.5 < cx + hw - 0.2) lanes.push(lane);
         if (!lanes.length) {
-          if (!roads.some((r) => cx + hw > r.left - 0.5 && cx - hw < r.right + 0.5) && !onJoiningRoad(s, cx - hw, cx + hw, d)) (s.plantings ??= []).push({ id: s.nextId++, d, x: cx, p, half });
+          if (!roads.some((r) => cx + hw > r.left - 0.5 && cx - hw < r.right + 0.5) && !onJoiningRoad(s, cx - hw, cx + hw, d)) plantBeside(s, roads, { id: s.nextId++, d, x: cx, p, half, lanes: trunk }, cx < mid ? -1 : 1);
           return;
         }
         // (room for the whole formation on one side of it, and none of it in an arch's clear stretch)
@@ -3955,6 +3959,66 @@ function snakePoles(s: SimState, t: Tuning): void {
     if (onBeat) k.beat! += 1;
     k.phase = (k.phase + TAU * hz * (gap / v)) % TAU;
     k.d += gap;
+  }
+}
+
+/**
+ * A tree's trunk, in lanes: from archTreeTrunk's entry width to its transition width as the number climbs (`p`, 0 to 1),
+ * and from the transition on its transition width. With tuning.archTreeWhole (rules 26), a whole number of lanes, 1 to 4
+ * (Ed, 2026-12-13: "Quantise trunk widths to 1-4 lanes, getting narrower smoothly up to the starfield transition where
+ * they become 1 lane"): of the two whole widths either side of the eased width, the wider as often as the eased width
+ * is past the narrower (so at 3.4 lanes, 4 four times in ten, 3 otherwise), picked by a hash of where the tree stands
+ * (no draw from the run's random numbers), so the shares slide from one width to the next with no jump.
+ */
+export function trunkLanes(t: Tuning, p: number, d: number, road: number): number {
+  const w = Math.max(1, t.archTreeTrunk[0] + (t.archTreeTrunk[1] - t.archTreeTrunk[0]) * Math.min(1, Math.max(0, p)));
+  if (!t.archTreeWhole) return w;
+  if (p >= 1) return Math.max(1, Math.min(4, Math.round(t.archTreeTrunk[1])));
+  const lo = Math.floor(w);
+  let h = (Math.round(d * 16) * 2654435761 + road * 40503) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
+  h = (h ^ (h >>> 13)) >>> 0;
+  return Math.max(1, Math.min(4, lo + (h / 4294967296 < w - lo ? 1 : 0)));
+}
+
+/** How far a trunk off the ribbon keeps from every lane the ribbon has there, in lanes past its edge (TREE_CLEAR). */
+export const TREE_CLEAR = 0.5;
+/** How far along the road either side of a tree the lanes it keeps clear of are looked for (an edge lane tapering in or out). */
+const TREE_CLEAR_ALONG = 80;
+
+/**
+ * Is a trunk from `lo` to `hi` (lanes, across) at `d` clear of every lane the riders' ribbon will have there, by TREE_CLEAR:
+ * the road (and each half of a split) at `d` and a little either side, and any road joining a merge? (Ed, 2026-12-13: "In
+ * hyperspace I still drive through non-obstacle trunks all the time. We decide where the ribbons go and where trunks are
+ * placed so this doesn't need to happen. Trunks not destined to be obstacles shouldn't need to be in the path of the
+ * ribbon.")
+ */
+export function treeClear(s: SimState, roads: RoadSegment[], lo: number, hi: number, d: number): boolean {
+  const off = (r: { left: number; right: number }) => hi <= r.left - 0.5 - TREE_CLEAR || lo >= r.right + 0.5 + TREE_CLEAR;
+  if (!roads.every(off)) return false;
+  if (!roads.length || roads.length === 1) for (const dd of [d - TREE_CLEAR_ALONG, d + TREE_CLEAR_ALONG]) if (dd > s.dist && !(s.fork && dd >= s.fork.d) && !off(roadAt(s, dd))) return false;
+  if (s.fork) {
+    const b = forkBranches(s.fork);
+    if (d >= s.fork.d - TREE_CLEAR_ALONG && d < s.fork.d && ![b.left.road, b.right.road].every(off)) return false;
+  }
+  return !onJoiningRoad(s, lo - TREE_CLEAR, hi + TREE_CLEAR, d);
+}
+
+/**
+ * Plant a tree off the ribbon where the wave put it, or, if its trunk would reach the ribbon's lanes (its width in lanes
+ * with TREE_CLEAR to spare), pushed out on its own side until it is clear; if it can't be within a few lanes (between the
+ * halves of a split, say), not at all. Its id is taken either way, so every other id, and the run, are as before: a tree
+ * off the ribbon is only scenery.
+ */
+function plantBeside(s: SimState, roads: RoadSegment[], pl: Planting, side: number): void {
+  const hw = (pl.lanes ?? 1) / 2;
+  const most = hw * 2 + 3;
+  for (let push = 0; push <= most; push += 0.25) {
+    const x = pl.x + side * push;
+    if (treeClear(s, roads, x - hw, x + hw, pl.d)) {
+      (s.plantings ??= []).push(push ? { ...pl, x } : pl);
+      return;
+    }
   }
 }
 
@@ -4808,10 +4872,14 @@ function footUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[]
         a.foot = b.foot = { kind, lane, done: false };
         row.push(b);
       };
-      if (!t.passable) make(lifts ? 'lift' : 'stomp')();
+      // (from rules 24, tuning.mechLiftShare of them, by hash, a lift first where it can be: Ed, 2026-12-13, question 629)
+      const liftFirst = canLift && t.mechLiftShare > 0 && hash3(s.seed, a.row, a.lane ^ 0x41f7) % 1000 < t.mechLiftShare * 1000;
+      if (!t.passable) make(lifts || (liftFirst && liftFair(road, row, [], [lane])) ? 'lift' : 'stomp')();
       // (tuning.passable: a stomp where it keeps the formation's run and the road can be got through, else a lift where
       // that can be; else none)
-      else if (!(!narrow && keepIfPasses(s, t, row, make('stomp'))) && !(canLift && keepIfPasses(s, t, row, make('lift')))) continue;
+      else if (liftFirst) {
+        if (!keepIfPasses(s, t, row, make('lift')) && !(!narrow && keepIfPasses(s, t, row, make('stomp')))) continue;
+      } else if (!(!narrow && keepIfPasses(s, t, row, make('stomp'))) && !(canLift && keepIfPasses(s, t, row, make('lift')))) continue;
       taken.add(lane);
       break;
     }
@@ -4964,12 +5032,16 @@ function giantUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[
     if (moves(o)) riders.add(o.lane);
     else byLane.set(o.lane, o);
   }
-  const reach = reachOf('colossus');
   const sorted = [...byLane.values()].sort((x, y) => x.lane - y.lane);
   for (const m of sorted) {
-    if (m.kind !== 'colossus' || m.trio || m.pair !== undefined || m.foot || m.wall !== undefined || m.variety || !row.includes(m)) continue;
+    // (from rules 24, tuning.mechGiantsLow, the lone titans and war machines too, across four or three lanes)
+    const low = m.kind === 'titan' || m.kind === 'war';
+    if ((m.kind !== 'colossus' && !(low && t.mechGiantsLow > 0)) || m.trio || m.pair !== undefined || m.foot || m.wall !== undefined || m.variety || !row.includes(m)) continue;
     const h = hash3(s.seed, m.row, m.lane ^ 0x6a17);
-    if (h % 1000 >= t.mechGiants * 1000) continue;
+    if (h % 1000 >= (low ? t.mechGiantsLow : t.mechGiants) * 1000) continue;
+    // (a titan's lanes titans, a war machine's war machines: each hit-box its class's)
+    const kind: ObstacleKind = low ? m.kind : 'colossus';
+    const reach = reachOf(kind);
     const road = branches.find((r) => m.lane >= r.left && m.lane <= r.right);
     if (!road) continue;
     if (m.d - reach <= s.clearRoadTo || onDrawbridge(s, t, m.d, reach)) continue;
@@ -4981,7 +5053,8 @@ function giantUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[
     if (!t.liftOpens && does.includes(2) && t.mechLift <= 0) continue;
     // The shape: five, four or three lanes a third of the time each (Ed, 2026-12-10: "three lane ones are fine, I just
     // want a variety between the different kinds"), narrower where the wanted one does not fit.
-    const want = [5, 4, 3][(h >> 14) % 3];
+    // (below 211, four or three lanes, half each wanted: Ed, 2026-12-13, question 628)
+    const want = low ? [4, 3][(h >> 14) % 2] : [5, 4, 3][(h >> 14) % 3];
     const shapes = ([5, 4, 3] as const).filter((n) => n <= want && n <= road.right - road.left + 1);
     let made = false;
     for (let k = 0; k < shapes.length && !made; k++) {
@@ -5018,7 +5091,8 @@ function giantUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[
         // (with tuning.passable, whether the road can be got through is passable's to say: liftFair stands aside)
         if (!t.passable && !liftFair(road, others, shut, footLanes)) continue;
         // Its primes: the nearest colossi's either side of its own, each lane its own.
-        const levels = giantPrimes(m.level, footLanes.length, footLanes.indexOf(m.lane));
+        // (a titan's or war machine's: the nearest primes of its own class, 101 to 199)
+        const levels = low ? giantPrimes(m.level, footLanes.length, footLanes.indexOf(m.lane), 101, 199) : giantPrimes(m.level, footLanes.length, footLanes.indexOf(m.lane));
         const lanesBefore = new Map(byLane);
         const kept = keepIfPasses(s, t, row, () => {
           const ids: number[] = [];
@@ -5045,7 +5119,7 @@ function giantUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[
               const o = byLane.get(lane)!;
               o.level = levels[footLanes.indexOf(lane)];
               o.size = sizeForLevel(o.level);
-              o.kind = 'colossus';
+              o.kind = kind;
               if (m.cls) {
                 o.cls = m.cls;
                 o.stage = m.stage;
@@ -5074,20 +5148,23 @@ function giantUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[
   }
 }
 
-/** The primes of a giant mech's foot lanes: its own at `at`, the rest the nearest primes of the colossi (211 up) to it. */
-function giantPrimes(level: number, n: number, at: number): number[] {
+/**
+ * The primes of a giant mech's foot lanes: its own at `at`, the rest the nearest primes to it from `floor` (the colossi's
+ * 211 up) to `cap` (a titan's or war machine's: 101 to 199).
+ */
+function giantPrimes(level: number, n: number, at: number, floor = 211, cap = Infinity): number[] {
   const others: number[] = [];
   let lo = level;
   let hi = level;
   for (let guard = 0; others.length < n - 1 && guard < 16; guard++) {
-    const down = lo > 211 ? prevPrime(lo - 1) : 0;
-    if (down >= 211 && down < lo) {
+    const down = lo > floor ? prevPrime(lo - 1) : 0;
+    if (down >= floor && down < lo) {
       others.push(down);
       lo = down;
     }
     // (at the ceiling there is no prime above: the rest go below)
     const up = nextPrimeAfter(hi);
-    if (others.length < n - 1 && up > hi) {
+    if (others.length < n - 1 && up > hi && up <= cap) {
       others.push(up);
       hi = up;
     }
@@ -5125,14 +5202,16 @@ export function placeGiant(s: SimState, n: 3 | 4 | 5, left: number, d: number, g
   const lanes = Array.from({ length: n }, (_, i) => left + i);
   const feet = giantFeet(n, lanes);
   const footLanes = feet.flat();
-  const levels = giantPrimes(level, footLanes.length, 0);
+  // (below 211, from rules 24, a titan's or war machine's: tuning.mechGiantsLow)
+  const kind: ObstacleKind = level >= 211 ? 'colossus' : level >= 149 ? 'titan' : 'war';
+  const levels = level >= 211 ? giantPrimes(level, footLanes.length, 0) : giantPrimes(level, footLanes.length, 0, 101, 199);
   const ids = lanes.map(() => s.nextId++);
   const does = [Math.floor(gait / 3) % 3, gait % 3];
   feet.forEach((foot, i) => {
     for (const lane of foot) {
       const lv = levels[footLanes.indexOf(lane)];
       const o: Obstacle = {
-        id: ids[lanes.indexOf(lane)], kind: 'colossus', row: s.rows, lane, d, level: lv, size: sizeForLevel(lv), passed: false, v: 0, targetV: 0, targetLane: lane,
+        id: ids[lanes.indexOf(lane)], kind, row: s.rows, lane, d, level: lv, size: sizeForLevel(lv), passed: false, v: 0, targetV: 0, targetLane: lane,
         signal: 0, think: 0, trio: ids, trioLanes: lanes, giant: n, gait,
       };
       if (does[i]) o.foot = { kind: does[i] === 1 ? 'stomp' : 'lift', lane, done: false };

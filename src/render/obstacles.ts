@@ -33,7 +33,7 @@ import { graffitiAtlas, graffitiShader, updateGraffitiInks } from './graffiti';
 import { paintSignAtlas } from './billboards';
 import { cjkWorks } from './signs';
 import { addMotion } from './motion';
-import { CAMO_GLSL, camoPaletteTexture, camoPatternTexture } from './camo';
+import { BRIGHT_PAINTS, CAMO_GLSL, camoPaletteTexture, camoPatternTexture, clearOfHazard } from './camo';
 import { Duels, type Fighter } from './duels';
 import { makeGroundGlow } from './world';
 
@@ -175,6 +175,8 @@ interface Visual {
   lit?: number;
   /** riders only */
   bike: Bike | null;
+  /** an enemy rider's bike's paint (an index into BRIGHT_PAINTS; enemyPaintOf) */
+  paint?: number;
   bikeHolder: THREE.Group | null;
   arrow: THREE.Sprite | null;
   lastLane: number;
@@ -201,6 +203,13 @@ export interface BurnCut {
   rx: number;
   ry: number;
   color: THREE.Color;
+  /**
+   * a smash, not a burn (Ed, 2026-12-13: "Can we have just part of the mech that was hit be destroyed when struck?
+   * Similar to burning holes logic but more like a normal smash effect"; `strikeLanes`): what stands in its lane at
+   * the riders' height broken away (Ed, 2026-12-13: "ideally the parts of the model in the crash area, so e.g. on a
+   * big mech it would just be a foot"; `STRUCK_HIGH`), its edge scorched dark with no glowing rim; `y` and `ry` unused
+   */
+  lane?: boolean;
 }
 
 /** a model burnt through and kept (Obstacles.burn) */
@@ -213,7 +222,7 @@ interface Burnt {
   d: number;
   holes: HoleUniforms;
   /** each hole's rider's colour, and its age when burnt */
-  cuts: { color: THREE.Color; born: number }[];
+  cuts: { color: THREE.Color; born: number; smash?: boolean }[];
   /** seconds since the first burn */
   age: number;
   /** its age already counted this frame (settled from a piece) */
@@ -244,6 +253,15 @@ const WHITE_LIGHT = new THREE.Color(1, 1, 1);
  * until then 1, 0, 0, 0, 0. The game's look (view.ts), the garage and the workshop all start from these.
  */
 export const OBSTACLE_LIGHT_DEFAULTS = { highlight: 0, wash: 0, rim: 0.1, fill: 0.1, selfLit: 0.5 };
+/**
+ * How bright a white light on an obstacle may go, before the bloom (Ed, 2026-12-13: "white light on obstacles in the city
+ * seem to bloom more than before ... Most noticeable with white billboards. Need to tune this down a bit"). Since the
+ * self-lit 0.5 of 2026-12-12 a sign's white went in at 2.25 (the sign's 1.5 times 1.5) and a white lamp's at 1.5,
+ * against the bloom's threshold of 1.0. In the obstacles' lights shader (signs, lamps, panels, accents), a light's
+ * brightness is held to this as far as it is white (a saturated colour, the neon's, keeps all of its own); 0 or less
+ * holds nothing. `?whitecap=`, look.obstacleWhiteCap.
+ */
+export const OBSTACLE_WHITE_CAP = 1.2;
 export const OBSTACLE_LIGHT = {
   /** the headlight wash at 1: its strength, half strength this far ahead (m), how much less beside the formation, over how far (m) */
   wash: 1.6, washHalf: 70, washSide: 0.7, washLaneFade: 8,
@@ -580,6 +598,32 @@ function recolourRider(bike: Bike, level: number): void {
   bike.recolour(lp.identity ? null : lp.remap);
 }
 
+/**
+ * Enemy riders' bodies (Ed, 2026-12-13: "They should have colourful bodies like cars do"; until then the palette's hazard
+ * colour, question 563): each rider's machine one of the vehicles' bright paints (BRIGHT_PAINTS, camo.ts) from its own
+ * dice (its obstacle's id), never black (it would vanish at night), and, as the vehicles do, swapped for another while
+ * the live palette's hazard colour is near it (clearOfHazard), so no enemy bike is near the hazard colour of the palette
+ * it is seen in. A wet gloss lit a little from within (ENEMY_PAINT), as before.
+ */
+const ENEMY_BLACK = BRIGHT_PAINTS.indexOf(0x111114);
+export function enemyPaintOf(id: number): number {
+  let h = Math.imul(id ^ 0x5bd1e995, 0x2c1b3c6d) >>> 0;
+  h ^= h >>> 15;
+  const n = BRIGHT_PAINTS.length - 1;
+  const i = (h >>> 0) % n;
+  return i >= ENEMY_BLACK ? i + 1 : i;
+}
+/** The bright paint an enemy painted BRIGHT_PAINTS[i] wears under the live hazard colour: clear of it, and never black. */
+export function enemyPaintUnder(i: number, hazard: number): number {
+  let j = clearOfHazard(i, hazard);
+  // (black is skipped: a step on through the list, cleared again)
+  if (j === ENEMY_BLACK) j = clearOfHazard((ENEMY_BLACK + 1) % BRIGHT_PAINTS.length, hazard);
+  return BRIGHT_PAINTS[j];
+}
+function paintRider(bike: Bike, i: number): void {
+  bike.paint?.(enemyPaintUnder(i, live.hazard.color.getHex()));
+}
+
 /** A scenery mech's meshes (roadside.ts): made once, dressed with whichever model it shows. */
 const NO_PARTNERS: ReadonlyMap<number, number> = new Map();
 
@@ -594,6 +638,69 @@ export interface SceneryHolder {
    */
   fid?: number;
   partner?: number;
+}
+
+/** A struck lane's cut has no glowing rim (`BurnCut.lane`). */
+const STRUCK = new THREE.Color(0, 0, 0);
+
+/** Where an obstacle's own light hangs (`OWN_LIGHT_Y` up, `OWN_LIGHT_AHEAD` in front of its middle), metres. */
+const OWN_LIGHT_Y = 2.6;
+const OWN_LIGHT_AHEAD = 1.5;
+/** how far clear of a tall model's near end its own light hangs, metres (`placeOwnLight`) */
+const OWN_LIGHT_CLEAR = 4;
+
+/** a model's middle across and how far it reaches toward you (or away), its own units: measured once each */
+const ownLightReach = new WeakMap<Model, { mid: number; reach: number }>();
+
+/**
+ * Hang a lit obstacle's own light. On a low thing (a car, a bike) the light is over it, 1.5 m on from its middle, as it
+ * always was. On a thing taller than the light (a mech, a walker, a giant, a truck), that place is inside its height,
+ * a hand's width from a leg or a track unit: a light of 45 to 70 there burnt a white patch on the paint (Ed, 2026-12-13:
+ * "I have seen very bright shins on mechs"). There it hangs over the model's middle across, `OWN_LIGHT_CLEAR` (4 m)
+ * clear of its near end instead, lighting the road before it and its front from where the riders come (a light of 70
+ * gives a face 4 m off what a car's 20 gives its roof from 1.2 m).
+ */
+export function placeOwnLight(light: THREE.Object3D, group: THREE.Object3D, model: Model): void {
+  const p = group.position;
+  const sy = Math.abs(group.scale.y) || 1;
+  if (drawnTop(model) * sy <= OWN_LIGHT_Y) {
+    light.position.set(p.x, OWN_LIGHT_Y, p.z + OWN_LIGHT_AHEAD);
+    return;
+  }
+  let m = ownLightReach.get(model);
+  if (!m) {
+    const box = new THREE.Box3();
+    for (const geo of Object.values(model.geos)) {
+      if (!geo) continue;
+      if (!geo.boundingBox) geo.computeBoundingBox();
+      box.union(geo.boundingBox!);
+    }
+    m = box.isEmpty() ? { mid: 0, reach: 0 } : { mid: (box.min.x + box.max.x) / 2, reach: Math.max(-box.min.z, box.max.z) };
+    ownLightReach.set(model, m);
+  }
+  const turned = Math.cos(group.rotation.y) < 0 ? -1 : 1;
+  light.position.set(p.x + m.mid * group.scale.x * turned, OWN_LIGHT_Y, p.z + m.reach * (Math.abs(group.scale.z) || 1) + OWN_LIGHT_CLEAR);
+}
+
+/**
+ * How high a struck lane is broken away, model units: a little over `CLEAR` (2.0, the lowest anything outside the lane
+ * reaches down to), so the cut takes what stands in the lane at the riders' height and nothing above it.
+ */
+const STRUCK_HIGH = 2.4;
+
+/**
+ * The lanes of pieces drawn whole that a bike struck (hit, or smashed without burning through) since last frame: gone
+ * from the road while another lane of the same piece is still on it, and not burnt through already (Obstacles
+ * `strikeLanes`). `whole`: whether a lane's visual draws the piece whole.
+ */
+export function struckLanes(before: ReadonlyMap<number, Obstacle>, present: ReadonlySet<number>, burnt: ReadonlySet<number>, whole: (id: number) => boolean): Obstacle[] {
+  const out: Obstacle[] = [];
+  for (const [id, o] of before) {
+    if (present.has(id) || burnt.has(id) || (!o.trio && o.pair === undefined) || !whole(id)) continue;
+    const others = o.trio ? trioParts(o).filter((p) => p !== id) : [o.pair!];
+    if (others.some((p) => present.has(p))) out.push(o);
+  }
+  return out;
 }
 
 export class Obstacles {
@@ -618,15 +725,18 @@ export class Obstacles {
   };
   /** the models' own lamps, panels, screens and accents: extra brightness (0: as built) */
   private selfLit = { value: OBSTACLE_LIGHT_DEFAULTS.selfLit };
+  /** the brightest a white light may go (OBSTACLE_WHITE_CAP; 0: no hold) */
+  private whiteCap = { value: OBSTACLE_WHITE_CAP };
 
   /**
    * How the obstacles are seen (Ed, 2026-12-12; OBSTACLE_LIGHT): the hazard highlight (1: as before, 0: none), the
    * bikes' headlight wash, a neutral rim in the sky's colour, more fill light, and their own lights brighter. Uniforms
    * only: no program is compiled.
    */
-  setLight(l: { highlight: number; wash: number; rim: number; fill: number; selfLit: number }): void {
+  setLight(l: { highlight: number; wash: number; rim: number; fill: number; selfLit: number; whiteCap?: number }): void {
     this.hz.uLightLook.value.set(Math.max(0, l.highlight), Math.max(0, l.wash), Math.max(0, l.rim), Math.max(0, l.fill));
     this.selfLit.value = Math.max(0, l.selfLit);
+    if (l.whiteCap !== undefined) this.whiteCap.value = l.whiteCap;
   }
 
   /** The rim's and the fill's colours from the palette's sky light, as it drifts: its hue, brightened evenly. */
@@ -703,6 +813,7 @@ export class Obstacles {
     shader.uniforms.uBlinkB = this.blink.b;
     shader.uniforms.uTime = this.time;
     shader.uniforms.uSelfLit = this.selfLit;
+    shader.uniforms.uWhiteCap = this.whiteCap;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aBlink;\nvarying float vBlink;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBlink = aBlink;');
@@ -712,6 +823,7 @@ uniform float uBlinkA;
 uniform float uBlinkB;
 uniform float uTime;
 uniform float uSelfLit;
+uniform float uWhiteCap;
 varying float vBlink;
 float lHash(float n) { return fract(sin(n) * 43758.5453); }
 float lightLevel(float b) {
@@ -733,7 +845,15 @@ float lightLevel(float b) {
   }
   return lHash(seed * 7.3 + tick) > 0.93 ? 0.8 : 0.03;
 }`)
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= lightLevel(vBlink) * (1.0 + uSelfLit);');
+      .replace('#include <color_fragment>', `#include <color_fragment>
+diffuseColor.rgb *= lightLevel(vBlink) * (1.0 + uSelfLit);
+// (white light held to uWhiteCap as far as it is white: OBSTACLE_WHITE_CAP)
+if (uWhiteCap > 0.0) {
+  float hi = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
+  float lo = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
+  float white = 1.0 - smoothstep(0.3, 0.7, (hi - lo) / max(hi, 1e-4));
+  if (hi > uWhiteCap) diffuseColor.rgb *= mix(1.0, uWhiteCap / hi, white);
+}`);
   };
 
   constructor(private glowTex: THREE.Texture) {
@@ -1174,7 +1294,10 @@ float lightLevel(float b) {
   }
 
   private recolourVisual = (vis: Visual): void => {
-    if (vis.bike) recolourRider(vis.bike, vis.level);
+    if (vis.bike) {
+      recolourRider(vis.bike, vis.level);
+      paintRider(vis.bike, vis.paint ?? 0);
+    }
   };
 
   /** Follow the live palette: the accents in their primes' colours, and the enemy riders' bikes. */
@@ -1269,6 +1392,8 @@ float lightLevel(float b) {
   private present = new Set<number>();
   /** The obstacles on the road by id (a giant's feet in its other lanes: obstacleCatalogue.ts `giantFeetDrawn`). */
   private onRoad = new Map<number, Obstacle>();
+  /** Last frame's `onRoad`, swapped with it each frame (a lane of a piece struck between the two: `strikeLanes`). */
+  private onRoadSpare = new Map<number, Obstacle>();
   private peer = (id: number): Obstacle | undefined => this.onRoad.get(id);
   /** the lit things nearest the bikes this frame (reused) */
   private nearest: Visual[] = [];
@@ -1342,6 +1467,8 @@ float lightLevel(float b) {
       // Enemy riders wear their number as well as showing it overhead.
       v.bike.setJacket(String(level), livePrime(level).baseColor);
       recolourRider(v.bike, level);
+      v.paint = enemyPaintOf(o.id);
+      paintRider(v.bike, v.paint);
       v.bikeHolder.add(v.bike.group);
       this.placeLabel(v, v.bike.height);
     } else if (this.models) {
@@ -1409,7 +1536,24 @@ float lightLevel(float b) {
    * @param cuts each rider through this lane of it: across (metres, as obstacles are placed), the middle's height above
    * the road, half width and half height (metres), and its colour
    */
-  burn(o: Obstacle, cuts: readonly BurnCut[]): boolean {
+/**
+   * A lane of a piece drawn whole (a mech over two to five lanes, a titan, a two-lane piece) that a bike hit or smashed
+   * without burning through it has left the road while its other lanes stand (Ed, 2026-12-13: "Mechs turn into other
+   * models when you crash into them"): the piece stays the model it was, standing, as a burnt-through lane keeps it
+   * (`burn`, its lamps lit), until its other lanes go too; and the part of it over the struck lane breaks away (Ed: "Can
+   * we have just part of the mech that was hit be destroyed when struck? Similar to burning holes logic but more like a
+   * normal smash effect": a cut of the whole column over that lane, `BurnCut.lane`). Before, its other lanes lost the piece and
+   * each was dressed again as a one-lane obstacle of its own, from its own dice: another model.
+   */
+  private strikeLanes(before: Map<number, Obstacle>, place: (o: Obstacle) => { x: number }): void {
+    for (const o of struckLanes(before, this.present, this.burntAway, (id) => !!this.live.get(id)?.pairHere)) {
+      // The part over the struck lane breaks away (its debris and sound are the smash's or the hit's own: view.ts).
+      this.burn(o, [{ x: place(o).x, y: 0, rx: tuning.laneWidth * 0.5, ry: 0, color: STRUCK, lane: true }], false);
+    }
+  }
+
+
+  burn(o: Obstacle, cuts: readonly BurnCut[], quench = true): boolean {
     const v0 = this.live.get(o.id);
     if (!v0 || v0.kind === 'rider') return false;
     const ids = v0.pairHere ? (o.trio ? trioParts(o) : o.pair !== undefined ? [o.id, o.pair] : [o.id]) : [o.id];
@@ -1432,9 +1576,9 @@ float lightLevel(float b) {
         keep.worn.push({ mesh, own, copy });
         mesh.material = copy;
       }
-      // Its fire and its lamps go with the first burn.
-      if (v.flame) v.flame.visible = false;
-      if (v.lamps) {
+      // Its fire and its lamps go with the first burn (not when a lane of it is only struck: `strikeLanes`).
+      if (quench && v.flame) v.flame.visible = false;
+      if (quench && v.lamps) {
         v.lamps.turn.visible = false;
         for (const b of v.lamps.brakes) b.visible = false;
       }
@@ -1457,8 +1601,14 @@ float lightLevel(float b) {
       if (n >= HOLES_MAX) break;
       const dx = c.x - v.group.position.x;
       if (Math.abs(dx) > reach + c.rx) continue;
-      keep.holes.uHole.value[n].set(dx / sx, c.y / sy, c.rx / sx, c.ry / sy);
-      keep.cuts.push({ color: c.color.clone(), born: keep.age });
+      if (c.lane) {
+        // Only what the riders crash into: the lane from the road up to `STRUCK_HIGH` (an ellipse as wide as the lane
+        // at the road and at that height, bulging a little between and rounding off over it), so a giant loses a foot,
+        // a walker its leg below the knee, and what is overhead stays standing (Ed, 2026-12-13).
+        const h = STRUCK_HIGH;
+        keep.holes.uHole.value[n].set(dx / sx, h * 0.5, (c.rx / sx) * 1.3, h * 0.75);
+      } else keep.holes.uHole.value[n].set(dx / sx, c.y / sy, c.rx / sx, c.ry / sy);
+      keep.cuts.push({ color: c.color.clone(), born: keep.age, smash: c.lane });
     }
     keep.holes.uHoleN.value = keep.cuts.length;
     this.paintHoles(keep);
@@ -1496,7 +1646,10 @@ float lightLevel(float b) {
 
   /** each hole's rim, as hot as it is now (burnHoles.ts rimColour) */
   private paintHoles(b: Burnt): void {
-    for (let i = 0; i < b.cuts.length; i++) rimColour(b.age - b.cuts[i].born, b.cuts[i].color, b.holes.uHoleCol.value[i]);
+    for (let i = 0; i < b.cuts.length; i++) {
+      if (b.cuts[i].smash) b.holes.uHoleCol.value[i].setRGB(0, 0, 0);
+      else rimColour(b.age - b.cuts[i].born, b.cuts[i].color, b.holes.uHoleCol.value[i]);
+    }
   }
 
   /** a burnt model let go: its own materials back, the copies thrown away, and it goes back to the spares */
@@ -1651,12 +1804,16 @@ float lightLevel(float b) {
     this.blink.a.value = on ? 3 : 0.25;
     this.blink.b.value = on ? 0.25 : 3;
 
+    const before = this.onRoad;
+    this.onRoad = this.onRoadSpare;
+    this.onRoadSpare = before;
     this.present.clear();
     this.onRoad.clear();
     for (let i = 0; i < obstacles.length; i++) {
       this.present.add(obstacles[i].id);
       this.onRoad.set(obstacles[i].id, obstacles[i]);
     }
+    this.strikeLanes(before, place);
     for (const s of this.beaconSprites) s.visible = false;
     this.beaconUsed = 0;
     this.rankLit(obstacles, dist, danger);
@@ -1803,8 +1960,8 @@ float lightLevel(float b) {
         continue;
       }
       const z = v.group.position.z;
-      light.position.set(v.group.position.x, 2.6, z + 1.5);
       const model = v.model!;
+      placeOwnLight(light, v.group, model);
       light.color.copy(model.light);
       const near = 1 - THREE.MathUtils.smoothstep(Math.abs(z), 45, 90);
       const flicker = model.flickers ? 0.8 + 0.2 * Math.sin(t * 17 + v.phase) * Math.sin(t * 9.1 + v.phase) : 0.9;

@@ -354,6 +354,26 @@ Everything placed goes through the one fairness check (*The one fairness check*)
 
 Overall a fifth of the pieces were mechs and now about one in seven (20.0% to 13.5%); three in four of them had been in one lane. So mechs are rarer below 200, where most of them were in one lane (the scouts of 37 to 97 and the line mechs of 101 to 199 are gone with nothing in their place but the standing two-lane mechs that fit), and a little more common among the colossi, where the standing two-lane mechs are new. `mechLanes` false and `mechArches` 0: a seeded run exactly as on rules 21; codes made before rules 22 play back so (`MECH_LANES_RULES`).
 
+### Bigger mechs lower, and more lifts
+
+**Bigger mechs lower** (Ed, 2026-12-13, question 628: "Bring them lower", after he reported "I don't see larger mechs"; `tuning.mechGiantsLow`; rules 24). `mechGiantsLow` (0.15, by hash) of the lone titans (149 to 199) and war machines (101 to 139) become a giant mech as the colossi's are made (*Giant mechs, the fortress class*): across **four lanes** (two two-lane feet, every lane shut) or **three** (a foot either side, the middle open), half of each wanted, narrower where four does not fit. Every lane under a foot is its own obstacle of the piece's class (a titan's titans, a war machine's war machines), with the nearest primes of 101 to 199 to its own; each foot stays, stomps or lifts, a third each, by hash; everything else (where it may stand, what goes from its lanes, fairness through `passable`) as for the colossi's giants. Drawn as the giant of its lanes at its height by lanes: 15 m over three, 20 over four (`MECH_HEIGHT`).
+
+**More lifts** (Ed, 2026-12-13, question 629: "More lifts only", after he reported "I don't see mechs raise their feet to open lanes"; `tuning.mechLiftShare`; rules 24). Of the walkers whose foot moves into the lane beside them (*Mechs that stomp and lift their feet*), `mechLiftShare` (0.5, by hash) plant the foot in that lane and lift it as you come (the lane solid until the foot moves, `footLead` ahead, and open when you meet it) instead of holding it over the lane and stomping, wherever the road can be got through so; otherwise a stomp, as before. Nothing changes in how a lift is drawn.
+
+Measured with `node scripts/mech-census.cjs 90 1-50 13,30,71,113,167,400,900` (the number held, 50 seeds, 90 s each; mechs per minute by how many lanes they span, and feet moved per minute, as the rules fire them):
+
+| number | 2-lane | 3-lane | 4-lane | 5-lane | lifts | stomps |
+| --- | --- | --- | --- | --- | --- | --- |
+| 13 | 0.13 | 0 | 0 | 0 | 0 → 0.04 | 0.13 → 0.09 |
+| 30 | 0.03 | 0.03 | 0 | 0 | 0.01 → 0.03 | 0.01 → 0 |
+| 71 | 3.04 | 0.01 | 0 | 0 | 0.07 → 0.56 | 1.05 → 0.56 |
+| 113 | 5.13 → 4.72 | 0 → 0.37 | 0 → 0.25 | 0 | 0.03 → 0.84 | 0.72 → 0.60 |
+| 167 | 6.07 → 5.68 | 0.23 → 0.87 | 0 → 0.32 | 0 | 0.07 → 1.43 | 1.60 → 1.23 |
+| 400 | 9.20 → 8.95 | 0.35 → 0.52 | 0.20 → 0.39 | 0.11 | 0.40 → 0.92 | 0.93 → 0.81 |
+| 900 | 10.17 → 10.08 | 0.48 → 0.64 | 0.12 → 0.19 | 0.13 | 0.80 → 1.25 | 0.73 → 0.64 |
+
+(Before → after; one number where nothing changed.) So from the titans and war machines up, a three- or four-lane mech every minute or two (none below 149 before but the rare three-lane arch), and below 211 lifts about as often as stomps, about one a minute from 71 up. `mechGiantsLow` 0 and `mechLiftShare` 0: a seeded run exactly as on rules 23; codes made before rules 25 play back so (`LOWER_MECH_RULES`).
+
 ## The road
 
 ### Forks, merges and the road's width
@@ -677,7 +697,7 @@ The browser remembers it has proved it (`localStorage` `nightfactor.proved`: `{c
 
 ## Replay codes and the rules they were made on
 
-A replay code (the pause screen's, played back with `?replay=`; [SCREENS](SCREENS.md)) records the rules it was made on, a number raised each time the rules changed what a seeded run does in a way no flag covers (`RULES` in `src/replay.ts`, 23 on this build; it reads codes of rules 1 to 23 and refuses a newer one). A code made on older rules plays back with them, `olderRules` turning off what came after it, and the pause screen says so (`olderRulesText`). A code from rules 2 on starts with an escape (7) in the version's place, so an older build refuses it rather than playing it wrongly.
+A replay code (the pause screen's, played back with `?replay=`; [SCREENS](SCREENS.md)) records the rules it was made on, a number raised each time the rules changed what a seeded run does in a way no flag covers (`RULES` in `src/replay.ts`, 24 on this build; it reads codes of rules 1 to 24 and refuses a newer one). A code made on older rules plays back with them, `olderRules` turning off what came after it, and the pause screen says so (`olderRulesText`). A code from rules 2 on starts with an escape (7) in the version's place, so an older build refuses it rather than playing it wrongly.
 
 | Rules | What changed (all Ed, 2026-12-10) | A code made before it plays with |
 | --- | --- | --- |
@@ -704,3 +724,5 @@ A replay code (the pause screen's, played back with `?replay=`; [SCREENS](SCREEN
 | 21 | at a fork, the branch taken is the side whose bikes leave the larger number (question 604; `forkLarger`; `LARGER_RULES`) | the majority of riders' side |
 | 22 | every mech two to five lanes: none drawn in one lane, a three-lane mech an arch with its middle open, standing two-lane mechs among the war machines and colossi too, heights by lanes (questions 607 and 608; `mechLanes`, `mechArches`; `MECH_LANES_RULES`) | one-lane mechs, three-lane mechs solid across |
 | 23 | hyperspace is the strip of splits and arches, at its own speed, wherever the puzzle field is on; the city's ramps and walls gone before the strip (Ed, 2026-12-13; `hyperspaceArches`, `hyperspaceSpeed`; `ARCHES_RULES`) | the puzzle field without arches, at the speed of the number |
+| 24 | titans and war machines become giant mechs across four or three lanes (question 628; `mechGiantsLow`), and about half the walkers' moving feet lift instead of stomping (question 629; `mechLiftShare`; `LOWER_MECH_RULES`) | giant mechs only from 211; a walker lifts only where a stomp would not do |
+| 25 | the city's top speed flattened about 10% above 1,000, the same below it (Ed, 2026-12-13, question 626; `speedTopFactor` 0.9; `CITY_SPEED_RULES`) | 28 + 5.95 ln(n ÷ 2) all the way (`speedTopFactor` 1) |

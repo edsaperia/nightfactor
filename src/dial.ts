@@ -151,6 +151,22 @@ export function digitsOf(number: number, out: number[] = []): number[] {
   return out;
 }
 
+import { LC_FRAMES, LC_TILE, LiquidCrystal } from './liquidCrystal';
+
+/**
+ * The dial in hyperspace (Ed, 2026-12-13: "In hyperspace, let's change the chronometer colouring to look like liquid
+ * crystals"; liquidCrystal.ts): the lit ticks and the lit segments filled with the liquid-crystal pattern, the polariser
+ * turning once round its period in `LC_TURN_MS`, the pattern this many dial radii across a tile; redrawn at most every
+ * `LC_REDRAW_MS` while it shows (the dial at rest is otherwise never redrawn).
+ */
+export const LC_TURN_MS = 30000;
+export const LC_TILE_RADII = 5;
+export const LC_REDRAW_MS = 100;
+/** each lap reads the polariser this many tiles further round (so the laps differ in colour, as in the city) */
+export const LC_LAP_TURN = LC_FRAMES / 4;
+/** the crystals' own glow (Dial.crystalGlow): the wide halo's strength and the near one's */
+export const CRYSTAL_GLOW = { wide: 1.6, near: 0.55 };
+
 const reducedMotion = typeof window !== 'undefined' ? window.matchMedia?.('(prefers-reduced-motion: reduce)') : undefined;
 
 export class Dial {
@@ -172,6 +188,8 @@ export class Dial {
   private ghost = '';
   private dim = '';
   private accent = '';
+  /** the glow's colour: the accent, fading out as the liquid crystals come in (they glow in their own colours) */
+  private glow = '';
   private accentRgb = [0, 0, 0];
   /** this lap's colour and the last one's (and this lap's as channels, for the sweep) */
   private lapNow = '';
@@ -185,6 +203,15 @@ export class Dial {
   /** the flash's tints, warm for up and cool for down (0..1 sRGB), set by the HUD from the palette */
   private warm = [1, 0.85, 0.6];
   private cool = [0.7, 0.85, 1];
+  /** the liquid-crystal tiles, the layer the lit shapes are filled in, how far into hyperspace as last drawn, and when */
+  private lc = new LiquidCrystal();
+  private layer = document.createElement('canvas');
+  private lg = this.layer.getContext('2d')!;
+  private hyper = 0;
+  private lcAt = -1e9;
+  private lcNow = 0;
+  /** when every tile was made: the polariser's clock starts there, so the pattern never jumps as the last tile comes */
+  private lcReadyAt = -1;
   /** the canvas's size in CSS pixels, and the middle of the ring from its left edge */
   width = 0;
   height = 0;
@@ -210,7 +237,7 @@ export class Dial {
    * colour (0..1, sRGB); `now` the clock in ms; `animate` false (the dial hidden, or the number set
    * rather than ridden) changes it without the pop, the roll and the sweep.
    */
-  update(number: number, r: number, g: number, b: number, radius: number, room: number, now = performance.now(), animate = true): void {
+  update(number: number, r: number, g: number, b: number, radius: number, room: number, now = performance.now(), animate = true, hyper = 0): void {
     const ratio = Math.min(3, window.devicePixelRatio || 1);
     const ticks = dialTicks(number);
     // A colour step under about one part in a hundred is invisible: no redraw for it.
@@ -228,9 +255,23 @@ export class Dial {
     const ending = this.moving && !moving;
     this.moving = moving;
     if (!moving) this.changeAt = -1;
-    if (number === this.number && ticks.lit === this.lit && ticks.lap === this.lap && !moved && !resized && !moving && !ending) return;
+    // In hyperspace: the tiles made one per frame until all are, and a redraw as the polariser turns or the blend moves.
+    const k = Math.max(0, Math.min(1, hyper));
+    if (k > 0.001) this.lc.step();
+    // (every frame while crossing, so the fade is smooth; at most every LC_REDRAW_MS once wholly in)
+    if (this.lc.ready && this.lcReadyAt < 0) this.lcReadyAt = now;
+    const lcDue = (k > 0.001 && (now - this.lcAt >= LC_REDRAW_MS || k < 0.999)) || k !== this.hyper;
+    if (number === this.number && ticks.lit === this.lit && ticks.lap === this.lap && !moved && !resized && !moving && !ending && !lcDue) return;
+    const hyperBefore = this.hyper;
+    this.hyper = k <= 0.001 ? 0 : k;
+    this.lcNow = now;
+    if (this.hyper !== hyperBefore) this.ticksStale = true;
+    if (this.hyper > 0) {
+      this.lcAt = now;
+    }
     if (resized || moved || ticks.lit !== this.lit || ticks.lap !== this.lap) this.ticksStale = true;
     this.radius = radius;
+    this.glow = `rgba(${Math.round(r * 255)},${Math.round(g * 255)},${Math.round(b * 255)},${(1 - this.hyper).toFixed(3)})`;
     this.room = room;
     this.ratio = ratio;
     const c = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 255);
@@ -321,32 +362,143 @@ export class Dial {
     // The bloom (Ed, 2026-12-10): slight at rest, more for a moment as the number pops and flashes.
     const bloom = BLOOM * (1 + BLOOM_FLASH * flash);
     const bloomBlur = w * (1.8 + 1.2 * flash) * px;
-    let x = layout.start;
-    for (let i = digits.length - 1; i >= 0; i--) {
-      const centre = x + box / 2;
-      const at = mid + (centre - mid) * spread;
-      g.setTransform(ratio * s, 0, 0, ratio * s, ratio * (at - s * centre), ratio * (cy - s * cy));
-      this.segments(x, top, w, h, 0x7f, this.ghost, 0, true);
-      const before = i < this.from.length ? this.from[i] : -1;
-      if (roll >= 1 || before === digits[i]) this.litDigit(x, top, w, h, DIGIT_SEGMENTS[digits[i]], lit, blur, bloom, bloomBlur);
-      else {
-        // Rolling, like an odometer: up brings the new digit up from below, down brings it down from
-        // above, each fading as it goes (no clip: a clipped shadow leaves a dark box in some browsers).
-        const travel = h * 0.7 * this.dir;
-        if (before >= 0) {
-          g.globalAlpha = (1 - roll) ** 1.5;
-          g.translate(0, -travel * roll);
-          this.litDigit(x, top, w, h, DIGIT_SEGMENTS[before], lit, blur, bloom, bloomBlur);
-          g.translate(0, travel * roll);
+    const pass = (mask: boolean) => {
+      let x = layout.start;
+      for (let i = digits.length - 1; i >= 0; i--) {
+        const centre = x + box / 2;
+        const at = mid + (centre - mid) * spread;
+        this.g.setTransform(ratio * s, 0, 0, ratio * s, ratio * (at - s * centre), ratio * (cy - s * cy));
+        if (!mask) this.segments(x, top, w, h, 0x7f, this.ghost, 0, true);
+        const before = i < this.from.length ? this.from[i] : -1;
+        if (roll >= 1 || before === digits[i]) (mask ? this.segments(x, top, w, h, DIGIT_SEGMENTS[digits[i]], '#fff', 0, true) : this.litDigit(x, top, w, h, DIGIT_SEGMENTS[digits[i]], lit, blur, bloom, bloomBlur));
+        else {
+          // Rolling, like an odometer: up brings the new digit up from below, down brings it down from
+          // above, each fading as it goes (no clip: a clipped shadow leaves a dark box in some browsers).
+          const travel = h * 0.7 * this.dir;
+          if (before >= 0) {
+            this.g.globalAlpha = (1 - roll) ** 1.5;
+            this.g.translate(0, -travel * roll);
+            (mask ? this.segments(x, top, w, h, DIGIT_SEGMENTS[before], '#fff', 0, true) : this.litDigit(x, top, w, h, DIGIT_SEGMENTS[before], lit, blur, bloom, bloomBlur));
+            this.g.translate(0, travel * roll);
+          }
+          this.g.globalAlpha = Math.min(1, roll * 1.4);
+          this.g.translate(0, travel * (1 - roll));
+          (mask ? this.segments(x, top, w, h, DIGIT_SEGMENTS[digits[i]], '#fff', 0, true) : this.litDigit(x, top, w, h, DIGIT_SEGMENTS[digits[i]], lit, blur, bloom, bloomBlur));
+          this.g.globalAlpha = 1;
         }
-        g.globalAlpha = Math.min(1, roll * 1.4);
-        g.translate(0, travel * (1 - roll));
-        this.litDigit(x, top, w, h, DIGIT_SEGMENTS[digits[i]], lit, blur, bloom, bloomBlur);
-        g.globalAlpha = 1;
+        x += w * (1 + GAP);
       }
-      x += w * (1 + GAP);
-    }
+    };
+    pass(false);
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
+    if (this.hyper > 0) this.drawCrystal(pass, pw, ph);
+    g.setTransform(ratio, 0, 0, ratio, 0, 0);
+  }
+
+  /**
+   * The liquid crystals (hyperspace): the lit ticks and segments drawn as a mask into the layer, the pattern filled into
+   * it (two neighbouring polariser tiles crossfaded), and the layer laid over the dial at the void's blend; the last lap's
+   * ticks likewise, dimmer, read further back round the polariser.
+   */
+  private drawCrystal(pass: (mask: boolean) => void, pw: number, ph: number): void {
+    const turnNow = this.lcReadyAt < 0 ? 0 : ((this.lcNow - this.lcReadyAt) / LC_TURN_MS) * LC_FRAMES;
+    if (!this.lc.frames(0)) return;
+    if (this.layer.width !== pw || this.layer.height !== ph) {
+      this.layer.width = pw;
+      this.layer.height = ph;
+    }
+    const lg = this.lg;
+    const main = this.g;
+    const R = this.radius;
+    const pad = R * 0.12;
+    const scale = (LC_TILE_RADII * R * this.ratio) / LC_TILE;
+    const fill = (turn: number) => {
+      const fr = this.lc.frames(turn)!;
+      lg.setTransform(1, 0, 0, 1, 0, 0);
+      lg.globalCompositeOperation = 'source-in';
+      for (const [tile, alpha] of [[fr.a, 1], [fr.b, fr.f]] as const) {
+        if (alpha <= 0.01) continue;
+        const pat = lg.createPattern(tile, 'repeat');
+        if (!pat) continue;
+        pat.setTransform?.(new DOMMatrix().scale(scale));
+        lg.fillStyle = pat;
+        lg.globalAlpha = alpha;
+        lg.fillRect(0, 0, pw, ph);
+        lg.globalCompositeOperation = 'source-atop';
+      }
+      lg.globalAlpha = 1;
+      lg.globalCompositeOperation = 'source-over';
+    };
+    const lay = (alpha: number) => {
+      main.setTransform(1, 0, 0, 1, 0, 0);
+      main.globalAlpha = alpha;
+      main.drawImage(this.layer, 0, 0);
+      main.globalAlpha = 1;
+      main.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
+    };
+    const ticks = (from: number, to: number) => {
+      lg.setTransform(1, 0, 0, 1, 0, 0);
+      lg.clearRect(0, 0, pw, ph);
+      lg.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
+      lg.lineCap = 'butt';
+      lg.strokeStyle = '#fff';
+      for (let i = from; i < to; i++) tick(lg, R + pad, R + pad, R, i, 1);
+    };
+    // The last lap's ticks, past the number (none on the first lap: they stay faint, as in the city).
+    if (this.lap > 0 && this.lit < DIAL_TICKS) {
+      ticks(this.lit, DIAL_TICKS);
+      fill(turnNow - LC_LAP_TURN * ((this.lap - 1) % 4));
+      lay(0.42 * this.hyper);
+    }
+    // This lap's lit ticks and the number's lit segments.
+    ticks(0, this.lit);
+    this.g = lg;
+    pass(true);
+    this.g = main;
+    fill(turnNow - LC_LAP_TURN * (this.lap % 4));
+    this.crystalGlow(pw, ph);
+    lay(this.hyper);
+  }
+
+  /** the glow's working canvases: the lit layer shrunk twice (a cheap blur, drawn back up smoothly) */
+  private glowA = document.createElement('canvas');
+  private glowB = document.createElement('canvas');
+
+  /**
+   * The glow round the lit ticks and segments in hyperspace, in the crystals' own colours (Ed, 2026-12-13: "Change the
+   * outer glow to match"): the patterned layer shrunk to a quarter and then a twelfth (each step smoothed), and drawn
+   * back over the dial at full size, added, so each domain's colour spreads softly round it. Two small draws a redraw.
+   */
+  private crystalGlow(pw: number, ph: number): void {
+    const a = this.glowA;
+    const b = this.glowB;
+    const aw = Math.max(1, Math.round(pw / 4));
+    const ah = Math.max(1, Math.round(ph / 4));
+    const bw = Math.max(1, Math.round(pw / 12));
+    const bh = Math.max(1, Math.round(ph / 12));
+    if (a.width !== aw || a.height !== ah) (a.width = aw), (a.height = ah);
+    if (b.width !== bw || b.height !== bh) (b.width = bw), (b.height = bh);
+    const ag = a.getContext('2d')!;
+    const bg = b.getContext('2d')!;
+    ag.imageSmoothingEnabled = bg.imageSmoothingEnabled = true;
+    ag.clearRect(0, 0, aw, ah);
+    ag.drawImage(this.layer, 0, 0, aw, ah);
+    bg.clearRect(0, 0, bw, bh);
+    bg.drawImage(a, 0, 0, bw, bh);
+    const main = this.g;
+    main.save();
+    main.setTransform(1, 0, 0, 1, 0, 0);
+    main.imageSmoothingEnabled = true;
+    main.globalCompositeOperation = 'lighter';
+    // A wide soft halo and a closer, brighter one.
+    // (an alpha tops out at 1: a strength over 1 is drawn twice)
+    for (let left = CRYSTAL_GLOW.wide * this.hyper; left > 0.01; left -= 1) {
+      main.globalAlpha = Math.min(1, left);
+      main.drawImage(b, 0, 0, pw, ph);
+    }
+    main.globalAlpha = CRYSTAL_GLOW.near * this.hyper;
+    main.drawImage(a, 0, 0, pw, ph);
+    main.restore();
   }
 
   /** The flash's colour at level `f`: the accent towards white, tinted warm for up and cool for down. */
@@ -377,7 +529,7 @@ export class Dial {
       const on = i < this.lit;
       g.strokeStyle = on ? (i === this.lit - 1 ? this.lead : this.lapNow) : this.lapBefore;
       g.globalAlpha = on || this.lap === 0 ? 1 : 0.42;
-      g.shadowColor = this.accent;
+      g.shadowColor = this.glow;
       g.shadowBlur = on ? R * 0.08 : 0;
       tick(g, cx, cy, R, i, 1);
     }
@@ -399,7 +551,7 @@ export class Dial {
     g.save();
     g.globalCompositeOperation = 'lighter';
     g.lineCap = 'butt';
-    g.shadowColor = this.accent;
+    g.shadowColor = this.glow;
     g.shadowBlur = R * 0.16;
     const c = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 255);
     for (let i = 0; i < this.lit; i++) {
@@ -441,7 +593,7 @@ export class Dial {
     const half = h / 2;
     const g = this.g;
     g.fillStyle = colour;
-    g.shadowColor = this.accent;
+    g.shadowColor = this.glow;
     g.shadowBlur = ghosts ? 0 : blur;
     for (let s = 0; s < 7; s++) {
       if (!((mask >> s) & 1)) continue;

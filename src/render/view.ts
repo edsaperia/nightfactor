@@ -25,7 +25,7 @@ import type { DuelSound } from './duels';
 import { hugeColours } from './hugeColours';
 import { PALETTES } from './palettes';
 import { aside, currentPalette, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
-import { HAZARD, OBSTACLE_LIGHT_DEFAULTS, obstacleDebris, Obstacles, type BurnCut } from './obstacles';
+import { HAZARD, OBSTACLE_LIGHT_DEFAULTS, OBSTACLE_WHITE_CAP, obstacleDebris, Obstacles, type BurnCut } from './obstacles';
 import { columnShift } from './coneColumns';
 import { Roadside } from './roadside';
 import { tallSpans, type TallSpan } from './clearance';
@@ -38,7 +38,7 @@ import { ringScale, RingRows, rowMid, sidesOf } from './rings';
 import { RowLanes } from './rowLanes';
 import { PUZZLE_BLUE } from './puzzleColours';
 import { bend, BEND_START, installBend, keepUntwisted, nearFade, setOnRoad, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP, updateBend, voidCam, voidFade, voidZone } from './bend';
-import { followRoll, Hyperspace, THIN_IN, THIN_OUT } from './hyperspace';
+import { followRoll, Hyperspace, starStage, THIN_IN, THIN_OUT } from './hyperspace';
 import { Grove } from './grove';
 import { SURFACES } from './surfaces';
 import { makeLabel } from './labels';
@@ -63,6 +63,7 @@ import { BURN_FROM, burnsThrough } from './burnHoles';
 import { packColumns, packPlace, rigBack, SIZE_CAMERA_BACK, SIZE_CAMERA_FROM, SIZE_CAMERA_UP } from './reach';
 import { CALM, calmBody, calmLoose, calmStep, clearDanger, sweepLimits } from './calmLane';
 import { laneNext, onLine } from './laneHop';
+import { LightSmear } from './lightSmear';
 import { laneDanger, ORGANIC, PEEL, peelBias, peelCap, peelEagerness, peelGap, planPeel } from './peel';
 import { LaneBody, LEAN_CAP, MASS, MASS_LANE, RiderBody, type Sweep, sweepStep } from './laneMass';
 import { keepApart, keepApartFrom, LOOSE, looseOffset, looseWander } from './packLoose';
@@ -160,6 +161,8 @@ export const look = {
   obstacleRim: OBSTACLE_LIGHT_DEFAULTS.rim,
   obstacleFill: OBSTACLE_LIGHT_DEFAULTS.fill,
   obstacleSelfLit: OBSTACLE_LIGHT_DEFAULTS.selfLit,
+  /** how bright a white light on an obstacle may go before the bloom (OBSTACLE_WHITE_CAP; Ed, 2026-12-13); 0 holds nothing */
+  obstacleWhiteCap: OBSTACLE_WHITE_CAP,
   /**
    * The ramp run-up: chevrons painted along a jump ramp's lane for the last 100 m before it,
    * closer together and brighter as it nears, with ripples of light running toward it. 0 = none.
@@ -977,6 +980,9 @@ export class View {
   /** how far the biggest machine in the formation is past a titan's size, eased (the camera backs off for it) */
   private camSize = 0;
   private slots: Slot[] = [];
+  /** the light smear behind your riders of light as they cross lanes in hyperspace (lightSmear.ts) */
+  readonly smear = new LightSmear();
+  private smearRiders: { bike: Bike; color: THREE.Color }[] = [];
   /** seconds since your number last changed in hyperspace (the riders' chromatic aberration), and the number then */
   private caAge = Infinity;
   /** how strong this split is, a share of look.ca's: 1 for a reform, look.hopSplit for a hop across lanes */
@@ -1349,6 +1355,7 @@ export class View {
     this.scene.add(this.brokenDecks.group);
     this.scene.add(this.headlights.cones, this.tailGlow);
     this.scene.add(this.times.mesh, this.equals.mesh);
+    this.scene.add(this.smear.mesh);
 
     // The composer's buffers keep their depth as a texture, for the lens's depth of field.
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(1, 1) });
@@ -3787,7 +3794,7 @@ export class View {
     this.world.deckThickness = look.deckThickness;
     this.obstacles.hazard = look.hazard;
     this.obstacles.hazardCalm = look.hazardCalm;
-    this.obstacles.setLight({ highlight: look.obstacleHighlight, wash: look.obstacleWash, rim: look.obstacleRim, fill: look.obstacleFill, selfLit: look.obstacleSelfLit });
+    this.obstacles.setLight({ highlight: look.obstacleHighlight, wash: look.obstacleWash, rim: look.obstacleRim, fill: look.obstacleFill, selfLit: look.obstacleSelfLit, whiteCap: look.obstacleWhiteCap });
     if (this.slots.length) {
       let lo = Infinity;
       let hi = -Infinity;
@@ -3836,6 +3843,7 @@ export class View {
       plantings: state.plantings ?? [],
       lane: this.lane,
       hazard: live.hazard.color,
+      starfield: state.score >= this.t.starfieldAt,
       // (a tree in a lane a bike is in: lit in the hazard colour, as a pole is; Ed, 2026-12-12)
       threats: new Set(state.obstacles.filter((o) => o.tree !== undefined && state.factors.some((_, i) => Math.abs(o.lane - (state.lead + state.facing * i)) < 0.5)).map((o) => o.id)),
       // (placed as the poles are, by lane: the strip's swing at a split comes with the twist, for everything alike; once
@@ -4419,6 +4427,11 @@ export class View {
 
     // --- Bike lights: a headlight on the front bike of each lane, and one tail glow for the formation --
     this.placeHeadlights(alive, dt);
+    // The light smear: your riders of light as they cross lanes (lightSmear.ts); none outside hyperspace.
+    const smearing = this.smearRiders;
+    smearing.length = 0;
+    if (alive && this.era === 'figure') for (const slot of this.slots) for (const r of slot.pack) if (r.leave < 0) smearing.push({ bike: r.bike, color: slot.color });
+    this.smear.update(dt, smearing, this.lane);
     this.tailGlow.position.set(centre, 0.8, 1.6);
     if (leadSlot) this.tailGlow.color.copy(leadSlot.color);
 
@@ -4662,7 +4675,10 @@ export class View {
       floor: this.t.hyperspaceArches,
       floorToX: this.corridorToX,
       holdWipe: Math.abs(this.laneShift) > 0.05,
-      vortexShare: this.t.hyperspaceArches ? this.backdropMix(state.speed) : 1,
+      // (with arches the starfield is shown whole from the transition, its stars winking in one by one there, not faded
+      // in as a field; only going back below it does it fade: Ed, 2026-12-13, STARS in hyperspace.ts)
+      vortexShare: this.t.hyperspaceArches ? (state.score >= this.t.starfieldAt ? 1 : this.backdropMix(state.speed)) : 1,
+      starStage: this.t.hyperspaceArches ? starStage(state.score, this.t.starfieldAt) : undefined,
       bendAt: this.t.hyperspaceArches ? this.splitBend : undefined,
       floorBendAt: this.t.hyperspaceArches ? this.floorBend : undefined,
       laneToX: this.laneToX,
