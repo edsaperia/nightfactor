@@ -83,12 +83,21 @@ describe('mechs beside the road', () => {
         expect(new Set(s.members.map((m) => `${m.build}:${m.variation}`)).size).toBe(1);
         expect(s.members.length).toBeGreaterThanOrEqual(2);
       }
+      if (s.kind === 'tanks') {
+        expect(s.members.length).toBeGreaterThanOrEqual(2);
+        for (const m of s.members) {
+          expect(['heavy-tank', 'land-fortress']).toContain(m.tank);
+          // (sound, facing away or toward: never the burning or abandoned builds)
+          expect([0, 1]).toContain(m.build);
+        }
+      } else for (const m of s.members) expect(m.tank).toBeUndefined();
       if (s.kind === 'battery') for (const m of s.members) {
         expect(m.build % 6).toBe(5);
         expect(Math.floor(m.build / (6 * FACTION_COUNT))).toBe(7);
       }
     }
-    expect([...kinds].sort()).toEqual(['battery', 'drill', 'lineup', 'pair', 'sentinel']);
+    // (and tanks parked beside the road: Ed, 2026-12-13, question 630)
+    expect([...kinds].sort()).toEqual(['battery', 'drill', 'lineup', 'pair', 'sentinel', 'tanks']);
     // Each scene an event: a lone sentinel the rarest (question 577).
     expect(sentinels / 3000).toBeLessThan(0.15);
   });
