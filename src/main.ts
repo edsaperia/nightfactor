@@ -2,6 +2,7 @@
  * Wires the pieces together: input -> intents -> simulation -> events -> view.
  * The simulation runs on a fixed 60 Hz step; drawing runs as fast as the screen.
  */
+import type { FightEvent } from './render/duels';
 import { gpuMemoryText } from './render/gpuMemory';
 import { FOOT_CYCLE } from './render/motion';
 import { GameAudio, measureMusic, POLE_SOUND_CHOICES, renderEffect } from './audio/audio';
@@ -668,7 +669,13 @@ if (params.has('whisperdistance')) audio.setWhisperDistance(Math.max(0, Math.min
 if (params.has('whisperpitch')) audio.setWhisperPitch(Math.max(-1200, Math.min(1200, Number(params.get('whisperpitch')) || 0)));
 view.sky.onThunder = (level) => audio.thunder(level);
 view.onBridgeLeap = (phase) => audio.bridgeLeap(phase);
-view.onDuel = (kind, level) => audio.duel(kind, level);
+// (the last few fight events, for automated checks: battlebike.fights)
+const fightLog: FightEvent[] = [];
+view.onFight = (e) => {
+  audio.fight(e);
+  fightLog.push(e);
+  if (fightLog.length > 40) fightLog.shift();
+};
 view.onEntry = (phase) => audio.entryLeap(phase);
 const hud = new Hud(
   audio.muted,
@@ -1501,6 +1508,10 @@ crashes = startCrashLog(
   toggleSound: () => hud.toggleSound(),
   get state() {
     return state;
+  },
+  /** the last 40 steps of the fights between machines (render/duels.ts FightEvent), as their sounds were played */
+  get fights() {
+    return fightLog;
   },
   /** where each of your bikes is drawn across the road, and its lane's centre (metres) */
   get bikes() {
