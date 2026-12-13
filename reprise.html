@@ -65,6 +65,27 @@ textarea{font:13px/1.45 ui-monospace,Menlo,monospace;color:var(--ink);background
 .choice .opts{display:flex;flex-wrap:wrap;gap:6px}
 .choice .opts button{min-height:40px;font-size:14px;padding:0 12px}
 @media(max-width:640px){.choice{grid-template-columns:minmax(0,1fr)}}
+.aud{margin-top:14px;border:1px solid var(--edge);border-radius:12px;background:var(--panel);padding:14px}
+.vhead{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;color:var(--dim);font-size:14px}
+.vname{font:600 clamp(17px,2.2vw,21px)/1.35 "Red Hat Display",sans-serif;margin:4px 0 10px}
+.setbar{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:3px}
+.setbar i{height:14px;border-radius:3px;background:var(--edge)}
+.setbar i.rest{background:transparent;border:1px solid var(--edge)}
+.setbar i.res{background:#3a2c12;border:1px solid var(--voice)}
+.setbar i.past{background:#2a5d62}
+.setbar i.res.past{background:#7a5a1c}
+.setbar i.now{background:var(--sig)}
+.setbar i.res.now{background:var(--voice)}
+.setkey{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));color:var(--dim);font-size:13px;margin-top:4px}
+.judge,.gen{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
+button.keep{background:var(--sig);border-color:var(--sig);color:#04121a;font-weight:600}
+.dim{color:var(--dim);font-size:14px;font-weight:400}
+.aud h2{font:600 17px "Red Hat Display",sans-serif;margin:16px 0 6px}
+.kept{margin:0;padding-left:1.4em;display:grid;gap:6px}
+.kept li{font-size:15px}
+.kept li button{min-height:36px;font-size:13px;padding:0 10px;margin-left:6px}
+.yourself{margin-top:14px}
+.yourself summary{cursor:pointer;color:var(--dim);font-size:15px;min-height:44px;display:flex;align-items:center}
 </style>
 </head>
 <body>
@@ -82,15 +103,39 @@ textarea{font:13px/1.45 ui-monospace,Menlo,monospace;color:var(--ink);background
     <canvas id="scope"></canvas>
     <div class="readout" id="readout">Output <b id="db">–</b></div>
     <div id="where">Ready</div>
-    <div class="hint" id="hint">Press Play the pair: the city's synthwave at 108 beats a minute with its hook, then hyperspace at 167.5 and the lead's reprise.</div>
+    <div class="hint" id="hint">Press Play the pair: a few bars of the city with its hook, then the starfield, where the lab plays one variation per set. Keep the ones you like.</div>
   </div>
   <p class="hook" id="hook">The city's hook appears here once it plays.</p>
-  <div class="choices" id="choices"></div>
+  <section class="aud" aria-label="Variations">
+    <div class="now">
+      <div class="vhead"><span id="vnum">Variation 1</span><span id="vnext"></span></div>
+      <p class="vname" id="vname">Press Play the pair. In the starfield the lab plays one variation per set of four phrases, then the next.</p>
+      <div class="setbar" id="setbar" aria-hidden="true"></div>
+      <div class="setkey"><span>Phrase 1</span><span>2</span><span>3</span><span>4 · the resolve</span></div>
+    </div>
+    <div class="judge">
+      <button id="keep" class="keep">Keep</button>
+      <button id="drop">Drop</button>
+      <button id="again" aria-pressed="false">Hear it again</button>
+      <button id="skip">Skip now</button>
+    </div>
+    <div class="gen">
+      <button id="more">More like my keeps</button>
+      <button id="mix">A new mix</button>
+      <span class="dim" id="left"></span>
+    </div>
+    <h2>Kept <span class="dim" id="keptN"></span></h2>
+    <ol class="kept" id="kept"><li class="dim">Nothing yet: press Keep while one you like is playing.</li></ol>
+  </section>
+  <details class="yourself">
+    <summary>Set it yourself</summary>
+    <div class="choices" id="choices"></div>
+  </details>
   <div class="copy">
     <textarea id="json" readonly aria-label="Settings to paste back"></textarea>
-    <button id="copyBtn">Copy settings</button>
+    <button id="copyBtn">Copy my keeps</button>
   </div>
-  <p class="note" id="copied">Paste the line into the chat. Nothing in the game changes until you pick.</p>
+  <p class="note" id="copied">Copy my keeps and paste it into the chat. Nothing in the game changes until you pick.</p>
 </div>
 <script type="module" src="/src/repriseLab.ts"></script>
 </body>

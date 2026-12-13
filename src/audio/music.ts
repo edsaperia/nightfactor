@@ -851,6 +851,8 @@ export class Music {
    * hyperspace is leaving.
    */
   private starfieldBar(plan: BarPlan, hp: Music['hyperPhase'], hb: number, st: MusicSettings): void {
+    this.starBarsLaid.push([plan.beats[0], hb]);
+    if (this.starBarsLaid.length > 32) this.starBarsLaid.shift();
     const here = hp === 'on' || hp === 'in2';
     const want = this.starWanted && here && st.starLead !== 'off';
     const style = st.hyperStyle;
@@ -1156,6 +1158,8 @@ export class Music {
     return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
   };
   private hook: Hook | null = null;
+  /** hyperspace's bars as laid, [start on the context's clock, bar]: the reprise lab's place in the lead's set of four */
+  starBarsLaid: [number, number][] = [];
   /** the city's hooks heard this run, the latest last (melody): the reprise lab's "the hook this run played" */
   hooksHeard: Hook[] = [];
 
