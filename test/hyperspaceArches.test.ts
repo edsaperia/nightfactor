@@ -321,4 +321,24 @@ describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
     }
     expect(arches).toBeGreaterThan(40);
   });
+  it('takes away the city\'s jump ramps and is done with its smash walls from 320 m before the strip (they were placed before it was)', () => {
+    const s: SimState = createState(7, t);
+    let x = s.hyperspace[0];
+    for (let i = 0; i < 600 && !x; i++) {
+      step(s, [], t);
+      x = s.hyperspace[0];
+    }
+    expect(x).toBeDefined();
+    const ahead = Math.max(s.dist + 20, x.from - t.archEntryClear + 10);
+    expect(ahead).toBeLessThan(x.to);
+    // a city ramp and a smash wall standing there, and one of each well short of the strip
+    const before = s.dist + 5 < x.from - t.archEntryClear - 5 ? s.dist + 5 : NaN;
+    s.ramps.push({ id: 9001, lane: s.roadLeft, d: ahead, runup: 30, passed: false });
+    s.walls.push({ id: 9002, d: ahead + 5, prime: 2, left: s.roadLeft, right: s.roadRight, smashed: 0, hits: 0, done: false });
+    if (!Number.isNaN(before)) s.ramps.push({ id: 9003, lane: s.roadLeft, d: before, runup: 30, passed: false });
+    step(s, [], t);
+    expect(s.ramps.some((r) => r.id === 9001)).toBe(false);
+    expect(s.walls.find((w) => w.id === 9002)!.done).toBe(true);
+    if (!Number.isNaN(before)) expect(s.ramps.some((r) => r.id === 9003)).toBe(true);
+  });
 });

@@ -45,7 +45,7 @@ import { perf, perfData, perfFrameEnd, perfFrameStart, perfLast, perfSetUp, perf
 import { CLASSIC, DEFAULT_SET, debugLine as mixLine, mixTuning, parseOptions, type MixOptions } from './obstacleMix';
 import { TunePanel } from './tunePanel';
 import { attachPuzzleSliders } from './puzzleSliders';
-import { decodeReplay, encodeReplay, olderRules, olderRulesText, Recorder, replayFlags, Replayer, RULES, startPlay, stateCheck, type Replay } from './replay';
+import { archesOn, decodeReplay, encodeReplay, olderRules, olderRulesText, Recorder, replayFlags, Replayer, RULES, startPlay, stateCheck, type Replay } from './replay';
 
 // The load profile (src/loadProfile.ts): the page until now, then each phase of the load.
 scriptStarted();
@@ -168,8 +168,8 @@ if (params.get('cones') === 'often') tuning.coneEvery = 20;
 if (params.get('market') === 'often') tuning.marketEvery = 40;
 
 // (before the first state is made: the corridor is as wide as archMaxLanes with arches)
-// ?arches=1: hyperspace as forks and arches (tuning.hyperspaceArches; Ed, 2026-12-11), &archclear=2.5 (seconds clear after
-// an arch), &archpoles=0.5 (the strip's pole density, a share of its even density), &archmax=11 (most lanes). Not carried in a replay code yet.
+// ?arches=0: hyperspace without its splits and arches (tuning.hyperspaceArches; Ed, 2026-12-11, live 2026-12-13), &archclear=2.5 (seconds clear after
+// an arch), &archpoles=0.5 (the strip's pole density, a share of its even density), &archmax=11 (most lanes): these three keep no replay code.
 // ?ca=0: no chromatic aberration on your riders as they reform in hyperspace (look.ca; Ed, 2026-12-12); ?ca=2 twice as strong
 // ?hyperdrift=1: the palette drifts at the city's pace in hyperspace too (look.hyperDrift, 3 by default; Ed, 2026-12-13, question 620)
 if (params.has('hyperdrift')) look.hyperDrift = Math.max(0, Number(params.get('hyperdrift')) || 0);
@@ -179,9 +179,16 @@ if (params.has('ca')) look.ca = Math.max(0, Number(params.get('ca')) || 0);
 // each lane crossed (a share of ?ca's; 0 none).
 if (params.has('hop')) look.hop = Number(params.get('hop')) === 0 ? 0 : 1;
 if (params.has('hopsplit')) look.hopSplit = Math.max(0, Number(params.get('hopsplit')) || 0);
-if (params.has('arches')) tuning.hyperspaceArches = params.get('arches') !== '0';
-// (arches are the puzzle field's: its quiet start is their calm entry)
-if (tuning.hyperspaceArches) tuning.hyperspacePuzzle = true;
+// Hyperspace is its splits and arches for everyone (Ed, 2026-12-13: "Works well on my phone, please put arches live with
+// the performance improvements"; rules 23), wherever the puzzle field is on (arches are the puzzle field's: its quiet
+// start is their calm entry). ?arches=0 rides the puzzle field without them, for testing (no replay code). A replay
+// plays back as it was recorded: a code made before rules 23 has none. (The rules' own default stays off, as the
+// puzzle field's does, so the tests' seeded runs without them are unchanged.)
+tuning.hyperspaceArches = replay ? archesOn(replay.rules ?? RULES, !!replay.puzzle) : tuning.hyperspacePuzzle && params.get('arches') !== '0';
+if (replay) defaults.tuning.hyperspaceArches = tuning.hyperspaceArches;
+// (and with them hyperspace's own speed, tuning.hyperspaceSpeed, as Ed tuned the arches: Ed, 2026-12-13, "Own speed curve
+// on". It goes with the arches, so a code needs no word of it; ?hspeed= set by hand shows as changed and keeps no code.)
+tuning.hyperspaceSpeed = defaults.tuning.hyperspaceSpeed = tuning.hyperspaceArches;
 for (const [k, key] of [['archclear', 'archClearSeconds'], ['archpoles', 'archPoleShare'], ['archmax', 'archMaxLanes']] as const) {
   if (params.has(k) && Number.isFinite(Number(params.get(k)))) tuning[key] = Number(params.get(k));
 }
@@ -189,7 +196,8 @@ let state: SimState = createState(replay ? replay.seed : Number(params.get('seed
 /** The run so far, for the pause screen's replay code. */
 let recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount, mixNow);
 // Switches that change the road or the rules' settings cannot be replayed from the code alone.
-for (const k of ['skip', 'ramp', 'wall', 'drop', 'river', 'trio', 'arch', 'mecharch', 'runupclear', 'join', 'walk', 'arches', 'archclear', 'archpoles', 'archmax']) if (params.has(k)) recorder.spoil(`?${k}`);
+for (const k of ['skip', 'ramp', 'wall', 'drop', 'river', 'trio', 'arch', 'mecharch', 'runupclear', 'join', 'walk', 'archclear', 'archpoles', 'archmax']) if (params.has(k)) recorder.spoil(`?${k}`);
+if (!replay && params.get('arches') === '0' && tuning.hyperspacePuzzle) recorder.spoil('?arches=0');
 if (params.get('cones') === 'often' || params.get('cones')?.startsWith('near')) recorder.spoil('?cones');
 for (const k of ['jam', 'platoon']) if (params.get(k)?.startsWith('near')) recorder.spoil(`?${k}`);
 if (params.get('market') === 'near' || params.get('market') === 'often') recorder.spoil('?market');

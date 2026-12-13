@@ -12,7 +12,7 @@ Play it at <https://nightf.actor/> (the old address, edsaperia.github.io/nightfa
 - Now and then a **column** runs down a lane or two: cones (2s), a traffic jam or a tank platoon (each vehicle its own class's prime): a bike bigger than them ploughs straight through.
 - Enemy riders and some cars move: they travel your way more slowly, and indicate before changing lane (a car never pulls into your lane within a second of you).
 - Smash walls fill the road with small primes: swipe to a number whose every prime is bigger. Jump ramps add one to the bikes in their lane. The road forks; you take the branch most of your riders are on (on a tie, your lead bike's), and bikes on the other side ride off up the other branch, lost.
-- Past ten billion the city goes out and you ride the critical strip of the Riemann zeta function, in **hyperspace**. There the jumps are rows of shapes spanning 2 to 6 lanes, paying only a formation that fills one exactly, and never the size of either of the last two you scored: the **puzzle field**.
+- Past ten billion the city goes out and you ride the critical strip of the Riemann zeta function, in **hyperspace**. There the road splits and merges, and over the wider half of each split stands an **arch**, 4 to 7 lanes: fill it exactly, a bike in every lane and none outside, and every bike gets +1. An arch is never the width you last scored.
 
 The rules in full are in [docs/RULES.md](docs/RULES.md).
 
