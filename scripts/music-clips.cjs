@@ -17,7 +17,7 @@
  * hits and a wipeout, the whisper over it, to frames/light-riders/. --reprise renders the city reprise lab's pairs (Ed,
  * 2026-12-13: "Make a few variations of all these ideas in a new music lab"): eight bars of the city's synthwave with
  * its hook (the same hook in every clip: one seed), then hyperspace and the starfield lead reprising it, a different
- * colour and fit in each, the whisper over it, to frames/city-reprise/.
+ * colour and its repeat, climb and resolve in each, the whisper over it, to frames/city-reprise/.
  * --mechs renders the mechs' footfalls (Ed, 2026-12-13): a small walker and a giant, each near, mid and far, and a giant
  * walking in from 400 m, over the city's synthwave and the whisper, to frames/mech-footfalls/.
  */
@@ -99,12 +99,9 @@ async function main() {
     seed: 32, skipIntro: true, synthOnly: true, take: { reprise: 1, repriseFrom: 0, reprisePlace: 3, ...take },
   });
   const repriseClips = [
-    pair('1-climb-natural-minor', { repriseFit: 1, repriseColour: 1 }),
-    pair('2-augmented-natural-minor', { repriseFit: 0, repriseColour: 1 }),
-    pair('3-climb-harmonic-minor', { repriseFit: 1, repriseColour: 3 }),
-    pair('4-echo-minor-third', { repriseFit: 2, repriseColour: 2 }),
-    pair('5-gate-rhythm-natural-minor', { repriseFit: 3, repriseColour: 1 }),
-    pair('6-first-set-then-generated', { repriseFit: 1, repriseColour: 1, reprisePlace: 0 }, 76),
+    pair('eighths-resolve-down', { repriseColour: 1 }),
+    pair('doubles', { repriseColour: 1, repriseRepeat: 2 }),
+    pair('speeding-up', { repriseColour: 1, repriseRepeat: 6 }),
   ];
   // (the mechs' footfalls, Ed 2026-12-13: a small walker and a giant, each near, mid and far, over the city's synthwave
   // and the whisper; and a giant walking in from 400 m)

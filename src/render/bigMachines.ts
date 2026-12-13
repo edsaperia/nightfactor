@@ -25,6 +25,7 @@ import { pick, range, type Rng } from '../sim/rng';
 import { AMBER, C, cylGeo, dim, Kit, L, PLASMA, type V3 } from './obstacleModels';
 import type { MotionKind } from './motion';
 import { axles, chevrons, COLUMN, FADED, fire, lamp, LX, OLIVE, post, rearEnd, runningGear, SQ, truckCab, underShadow } from './obstacleKit';
+import { missile, missileLook } from './missiles';
 
 /** A tier's box: half length, half width, height (model units), as the catalogue's `Box`. */
 export interface MachineBox {
@@ -263,6 +264,9 @@ export function walker(k: Kit, box: MachineBox, b: number, rng: Rng): MachineBui
  * erector, stabiliser legs down, a sealed crew box. A real kind of machine; the canister's warning
  * bands catch the light.
  */
+/** how far the missile's nose stands out of the carrier's canister, metres (Ed, 2026-12-13: colourful missiles) */
+const MISSILE_OUT = 3.4;
+
 export function missileCarrier(k: Kit, box: MachineBox, b: number, rng: Rng): MachineBuilt {
   const { L: hl, W: hw, H } = box;
   const paint = pick(rng, WAR_PAINTS);
@@ -277,7 +281,10 @@ export function missileCarrier(k: Kit, box: MachineBox, b: number, rng: Rng): Ma
     k.put('paint', paint, cylGeo(16), [0, 0.75, -hl * 0.8], [1.3 * SQ * 1.3, hl * 1.6, 1.3], [Math.PI / 2, 0, 0]);
     k.tint = 0;
     for (let i = 0; i < 3; i++) k.put('glow', i === 1 ? LX.reflectRed : LX.reflect, cylGeo(16), [0, 0.75, -hl * 1.4 + i * hl * 0.5], [1.34 * SQ * 1.3, 0.1, 1.34], [Math.PI / 2, 0, 0]);
-    k.put('metal', C.dark, cylGeo(16), [0, 0.75, -hl * 1.6], [1.25 * SQ * 1.3, 0.05, 1.25], [Math.PI / 2, 0, 0]);
+    // The missile's nose out of the canister's open mouth, in its own bright colours (Ed, 2026-12-13: "Can the missiles
+    // be more colourful?"); the canister keeps the faction's paint.
+    k.put('metal', C.dark, cylGeo(16, 0.5, 0.5), [0, 0.75, -hl * 1.6], [1.25 * SQ * 1.3, 0.05, 1.25], [Math.PI / 2, 0, 0]);
+    k.frame([0, 0.75, -hl * 1.6 + 1.2], [-Math.PI / 2, 0, 0], 1, () => missile(k, MISSILE_OUT + 1.2, 1.05, missileLook(k), false));
     k.tint = 0.6;
   });
   k.tint = 0;
@@ -289,7 +296,7 @@ export function missileCarrier(k: Kit, box: MachineBox, b: number, rng: Rng): Ma
   beacons(k, [0, H * 0.44, -hl + 0.6], hw * 1.4);
   if (b === 2) fire(k, [0, 1.0, hl * 0.4], 1.0);
   k.trim = 1;
-  return { top: 1.0 + Math.sin(raise) * hl * 1.6 + 1.0, debris: paint, lightPower: 30 };
+  return { top: 1.0 + Math.sin(raise) * (hl * 1.6 + MISSILE_OUT) + 1.0, debris: paint, lightPower: 30 };
 }
 
 /**
