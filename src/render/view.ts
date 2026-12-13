@@ -25,7 +25,7 @@ import type { DuelSound } from './duels';
 import { hugeColours } from './hugeColours';
 import { PALETTES } from './palettes';
 import { aside, currentPalette, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
-import { HAZARD, OBSTACLE_LIGHT_DEFAULTS, obstacleDebris, Obstacles, type BurnCut } from './obstacles';
+import { HAZARD, OBSTACLE_LIGHT_DEFAULTS, OBSTACLE_WHITE_CAP, obstacleDebris, Obstacles, type BurnCut } from './obstacles';
 import { columnShift } from './coneColumns';
 import { Roadside } from './roadside';
 import { tallSpans, type TallSpan } from './clearance';
@@ -158,6 +158,8 @@ export const look = {
   obstacleRim: OBSTACLE_LIGHT_DEFAULTS.rim,
   obstacleFill: OBSTACLE_LIGHT_DEFAULTS.fill,
   obstacleSelfLit: OBSTACLE_LIGHT_DEFAULTS.selfLit,
+  /** how bright a white light on an obstacle may go before the bloom (OBSTACLE_WHITE_CAP; Ed, 2026-12-13); 0 holds nothing */
+  obstacleWhiteCap: OBSTACLE_WHITE_CAP,
   /**
    * The ramp run-up: chevrons painted along a jump ramp's lane for the last 100 m before it,
    * closer together and brighter as it nears, with ripples of light running toward it. 0 = none.
@@ -3785,7 +3787,7 @@ export class View {
     this.world.deckThickness = look.deckThickness;
     this.obstacles.hazard = look.hazard;
     this.obstacles.hazardCalm = look.hazardCalm;
-    this.obstacles.setLight({ highlight: look.obstacleHighlight, wash: look.obstacleWash, rim: look.obstacleRim, fill: look.obstacleFill, selfLit: look.obstacleSelfLit });
+    this.obstacles.setLight({ highlight: look.obstacleHighlight, wash: look.obstacleWash, rim: look.obstacleRim, fill: look.obstacleFill, selfLit: look.obstacleSelfLit, whiteCap: look.obstacleWhiteCap });
     if (this.slots.length) {
       let lo = Infinity;
       let hi = -Infinity;

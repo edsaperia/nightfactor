@@ -250,6 +250,15 @@ const WHITE_LIGHT = new THREE.Color(1, 1, 1);
  * until then 1, 0, 0, 0, 0. The game's look (view.ts), the garage and the workshop all start from these.
  */
 export const OBSTACLE_LIGHT_DEFAULTS = { highlight: 0, wash: 0, rim: 0.1, fill: 0.1, selfLit: 0.5 };
+/**
+ * How bright a white light on an obstacle may go, before the bloom (Ed, 2026-12-13: "white light on obstacles in the city
+ * seem to bloom more than before ... Most noticeable with white billboards. Need to tune this down a bit"). Since the
+ * self-lit 0.5 of 2026-12-12 a sign's white went in at 2.25 (the sign's 1.5 times 1.5) and a white lamp's at 1.5,
+ * against the bloom's threshold of 1.0. In the obstacles' lights shader (signs, lamps, panels, accents), a light's
+ * brightness is held to this as far as it is white (a saturated colour, the neon's, keeps all of its own); 0 or less
+ * holds nothing. `?whitecap=`, look.obstacleWhiteCap.
+ */
+export const OBSTACLE_WHITE_CAP = 1.2;
 export const OBSTACLE_LIGHT = {
   /** the headlight wash at 1: its strength, half strength this far ahead (m), how much less beside the formation, over how far (m) */
   wash: 1.6, washHalf: 70, washSide: 0.7, washLaneFade: 8,
@@ -642,15 +651,18 @@ export class Obstacles {
   };
   /** the models' own lamps, panels, screens and accents: extra brightness (0: as built) */
   private selfLit = { value: OBSTACLE_LIGHT_DEFAULTS.selfLit };
+  /** the brightest a white light may go (OBSTACLE_WHITE_CAP; 0: no hold) */
+  private whiteCap = { value: OBSTACLE_WHITE_CAP };
 
   /**
    * How the obstacles are seen (Ed, 2026-12-12; OBSTACLE_LIGHT): the hazard highlight (1: as before, 0: none), the
    * bikes' headlight wash, a neutral rim in the sky's colour, more fill light, and their own lights brighter. Uniforms
    * only: no program is compiled.
    */
-  setLight(l: { highlight: number; wash: number; rim: number; fill: number; selfLit: number }): void {
+  setLight(l: { highlight: number; wash: number; rim: number; fill: number; selfLit: number; whiteCap?: number }): void {
     this.hz.uLightLook.value.set(Math.max(0, l.highlight), Math.max(0, l.wash), Math.max(0, l.rim), Math.max(0, l.fill));
     this.selfLit.value = Math.max(0, l.selfLit);
+    if (l.whiteCap !== undefined) this.whiteCap.value = l.whiteCap;
   }
 
   /** The rim's and the fill's colours from the palette's sky light, as it drifts: its hue, brightened evenly. */
@@ -727,6 +739,7 @@ export class Obstacles {
     shader.uniforms.uBlinkB = this.blink.b;
     shader.uniforms.uTime = this.time;
     shader.uniforms.uSelfLit = this.selfLit;
+    shader.uniforms.uWhiteCap = this.whiteCap;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aBlink;\nvarying float vBlink;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBlink = aBlink;');
@@ -736,6 +749,7 @@ uniform float uBlinkA;
 uniform float uBlinkB;
 uniform float uTime;
 uniform float uSelfLit;
+uniform float uWhiteCap;
 varying float vBlink;
 float lHash(float n) { return fract(sin(n) * 43758.5453); }
 float lightLevel(float b) {
@@ -757,7 +771,15 @@ float lightLevel(float b) {
   }
   return lHash(seed * 7.3 + tick) > 0.93 ? 0.8 : 0.03;
 }`)
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= lightLevel(vBlink) * (1.0 + uSelfLit);');
+      .replace('#include <color_fragment>', `#include <color_fragment>
+diffuseColor.rgb *= lightLevel(vBlink) * (1.0 + uSelfLit);
+// (white light held to uWhiteCap as far as it is white: OBSTACLE_WHITE_CAP)
+if (uWhiteCap > 0.0) {
+  float hi = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
+  float lo = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
+  float white = 1.0 - smoothstep(0.3, 0.7, (hi - lo) / max(hi, 1e-4));
+  if (hi > uWhiteCap) diffuseColor.rgb *= mix(1.0, uWhiteCap / hi, white);
+}`);
   };
 
   constructor(private glowTex: THREE.Texture) {
