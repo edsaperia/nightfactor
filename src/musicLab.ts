@@ -582,8 +582,6 @@ export interface RenderOptions {
    * through the game's own voice chain at its level, the music and the voice summed into the game's master limiter.
    */
   voice?: { from: number; seed: number; first?: number };
-  /** ask for a starfield lead breakdown at this time, seconds (from the next set of 16 bars: Music.breakdownSoon) */
-  breakdown?: number;
   /** ease the speed like the throttle (default true) */
   ease?: boolean;
   rate?: number;
@@ -620,7 +618,6 @@ export async function render(o: RenderOptions): Promise<{ rate: number; left: Fl
     m.setEnergy(Math.min(1, speedFeel(v)));
     if (o.hyper) m.setHyperspace(t >= o.hyper[0] && t < o.hyper[1]);
     if (o.star) m.setStarfield(t >= o.star[0] && t < o.star[1]);
-    if (o.breakdown !== undefined && t >= o.breakdown && t < o.breakdown + dt) m.breakdownSoon();
     m.scheduleUntil(t + 0.35);
     if (Math.abs(t * 2 - Math.round(t * 2)) < 1e-6) bpm.push([Math.round(t * 10) / 10, Math.round(m.bpm * 10) / 10, m.playingAt(t).hyper === 'off' ? m.gear : m.playingAt(t).hyper]);
   }
