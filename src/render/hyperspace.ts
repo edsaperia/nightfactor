@@ -37,8 +37,16 @@ import { STRIP_METRES_PER_T, STRIP_T0 } from '../sim/shapeRows';
 import { zetaRowComplex } from './zeta';
 
 
-/** The ribbon cooled (Ed, 2026-12-13): how far (0 the palette's ramp, 1 black, blues, purple), its blue and purple, and how bright its zeros. */
-export const ribbonCool = { amount: 1, blue: '#1f3fd8', purple: '#6a2fd0', peak: 1.35 };
+/**
+ * The ribbon cooled (Ed, 2026-12-13): how far (0 the palette's old ramp, 1 near-black, its blues, its purples) and how
+ * bright its zeros. Every colour from the live palette (Ed, 2026-12-13, question 625: "Fully follow the palette"): the
+ * blue is the palette's own colours nearest a blue in hue (`hue[0]`, a share of the colour wheel), the purple those
+ * nearest a purple (`hue[1]`), each a smooth blend weighted by closeness (so nothing jumps as the palette drifts), then
+ * brought to the brightness the cooled ribbon had (`lum`), so it still reads dark to bright, cool, whatever the palette.
+ */
+export const ribbonCool = { amount: 1, peak: 1.35, hue: [0.63, 0.75] as [number, number], lum: [0.088, 0.1] as [number, number], spread: 0.08 };
+/** the palette's colours the ribbon's blue and purple are taken from: its first eleven primes' and its five neons */
+const RIBBON_FROM = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31];
 
 /** t at the start of every strip (the night sky's Dirichlet galaxy is drawn at the same t), and metres of road per unit of t */
 export const T0 = STRIP_T0;
@@ -1772,6 +1780,36 @@ export class Hyperspace {
   private readonly coolCol = new THREE.Color();
   private readonly coolTmp = new THREE.Color();
   private readonly coolBlue = new THREE.Color();
+  private readonly nearHsl = { h: 0, s: 0, l: 0 };
+
+  /**
+   * The live palette's colour nearest a hue (0..1), as a blend of its colours (RIBBON_FROM's primes and its neons)
+   * weighted by how near each is in hue and how saturated, brought to luminance `lum` (linear). Smooth as the palette
+   * drifts: no colour is ever picked outright. (Ed, 2026-12-13, question 625: the ribbon "fully follow the palette".)
+   */
+  private paletteNear(hue: number, lum: number, out: THREE.Color): THREE.Color {
+    out.setRGB(0, 0, 0);
+    let total = 0;
+    const add = (c: THREE.Color) => {
+      c.getHSL(this.nearHsl);
+      let d = Math.abs(this.nearHsl.h - hue);
+      d = Math.min(d, 1 - d);
+      const w = Math.exp(-((d / ribbonCool.spread) ** 2)) * (0.05 + this.nearHsl.s) + 1e-4;
+      const l = Math.max(1e-4, 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b);
+      // each brought to one brightness first, so a bright colour does not outweigh a dark one of the same hue
+      out.r += (c.r / l) * w;
+      out.g += (c.g / l) * w;
+      out.b += (c.b / l) * w;
+      total += w;
+    };
+    for (const p of RIBBON_FROM) add(livePrime(p).color);
+    for (const n of live.neon) add(n.color);
+    out.multiplyScalar(lum / total);
+    // no channel past what the cooled ribbon could reach (keeps a strong hue from blowing out)
+    const peak = Math.max(out.r, out.g, out.b);
+    if (peak > 0.9) out.multiplyScalar(0.9 / peak);
+    return out;
+  }
   /** poles the bikes have passed (the rules forget them 14 m behind), for their skirts to ease away */
   private skirtsBehind: { x: number; d: number; fade: number }[] = [];
   private readonly aheads = new Float32Array(ALONG);
@@ -2368,9 +2406,10 @@ export class Hyperspace {
     // ζ's direction still tints it, in shades between them. The poles' feet follow (heatAt).
     const cool = ribbonCool.amount;
     if (cool > 0) {
-      const pur = this.coolCol.set(ribbonCool.purple);
-      u.uNight.value.lerp(this.coolTmp.setRGB(0, 0, 0), cool);
-      const blue = this.coolBlue.set(ribbonCool.blue);
+      const pur = this.paletteNear(ribbonCool.hue[1], ribbonCool.lum[1], this.coolCol);
+      // (the palette's night, nearly black)
+      u.uNight.value.lerp(this.coolTmp.copy(live.night.color).multiplyScalar(0.25), cool);
+      const blue = this.paletteNear(ribbonCool.hue[0], ribbonCool.lum[0], this.coolBlue);
       u.uC0.value.lerp(blue, cool);
       u.uC1.value.lerp(this.coolTmp.copy(blue).lerp(pur, 0.5), cool);
       u.uC2.value.lerp(pur, cool);
