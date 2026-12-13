@@ -30,10 +30,10 @@ describe('speed and number', () => {
     for (const n of [2, 7, 360, 12345, 1e6, 1e12]) expect(numberOfSpeed(speedOfNumber(n)) / n).toBeCloseTo(1, 9);
   });
 
-  it('100 m/s is about the number 360,000', () => {
+  it('100 m/s is about the number 2.2 million (360,000 before rules 24 flattened the top)', () => {
     const n = numberOfSpeed(100);
-    expect(n).toBeGreaterThan(330_000);
-    expect(n).toBeLessThan(380_000);
+    expect(n).toBeGreaterThan(2_000_000);
+    expect(n).toBeLessThan(2_400_000);
   });
 
   it('never gives a number below 2', () => {

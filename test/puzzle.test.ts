@@ -11,7 +11,8 @@ import { tuning as base, type Tuning } from '../src/sim/tuning';
 
 /** past where hyperspace begins (a trillion since 2026-12-10; it was 2^30, past a billion) */
 const TRILLION = 2 ** 40;
-const puzzle: Tuning = { ...base, hyperspacePuzzle: true, startScore: TRILLION };
+// (at the city's speed curve as it was before rules 24: the puzzle field before arches rides at the number's speed)
+const puzzle: Tuning = { ...base, speedTopFactor: 1, hyperspacePuzzle: true, startScore: TRILLION };
 
 /** A run from 2^40 with no input, `seconds` long, stepping `each` after every step. */
 function ride(seconds: number, each: (s: SimState) => void = () => {}, t: Tuning = puzzle, seed = 3): SimState {
