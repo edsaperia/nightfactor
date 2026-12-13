@@ -160,7 +160,7 @@ import { LC_FRAMES, LC_TILE, LiquidCrystal } from './liquidCrystal';
  * `LC_REDRAW_MS` while it shows (the dial at rest is otherwise never redrawn).
  */
 export const LC_TURN_MS = 30000;
-export const LC_TILE_RADII = 3;
+export const LC_TILE_RADII = 5;
 export const LC_REDRAW_MS = 100;
 /** each lap reads the polariser this many tiles further round (so the laps differ in colour, as in the city) */
 export const LC_LAP_TURN = LC_FRAMES / 4;
@@ -210,7 +210,8 @@ export class Dial {
   private hyper = 0;
   private lcAt = -1e9;
   private lcNow = 0;
-  private lcWasReady = false;
+  /** when every tile was made: the polariser's clock starts there, so the pattern never jumps as the last tile comes */
+  private lcReadyAt = -1;
   /** the canvas's size in CSS pixels, and the middle of the ring from its left edge */
   width = 0;
   height = 0;
@@ -257,7 +258,9 @@ export class Dial {
     // In hyperspace: the tiles made one per frame until all are, and a redraw as the polariser turns or the blend moves.
     const k = Math.max(0, Math.min(1, hyper));
     if (k > 0.001) this.lc.step();
-    const lcDue = (k > 0.001 && (now - this.lcAt >= LC_REDRAW_MS || this.lc.ready !== this.lcWasReady)) || Math.abs(k - this.hyper) > 0.02 || (k <= 0.001 && this.hyper > 0);
+    // (every frame while crossing, so the fade is smooth; at most every LC_REDRAW_MS once wholly in)
+    if (this.lc.ready && this.lcReadyAt < 0) this.lcReadyAt = now;
+    const lcDue = (k > 0.001 && (now - this.lcAt >= LC_REDRAW_MS || k < 0.999)) || k !== this.hyper;
     if (number === this.number && ticks.lit === this.lit && ticks.lap === this.lap && !moved && !resized && !moving && !ending && !lcDue) return;
     const hyperBefore = this.hyper;
     this.hyper = k <= 0.001 ? 0 : k;
@@ -265,7 +268,6 @@ export class Dial {
     if (this.hyper !== hyperBefore) this.ticksStale = true;
     if (this.hyper > 0) {
       this.lcAt = now;
-      this.lcWasReady = this.lc.ready;
     }
     if (resized || moved || ticks.lit !== this.lit || ticks.lap !== this.lap) this.ticksStale = true;
     this.radius = radius;
@@ -399,7 +401,7 @@ export class Dial {
    * ticks likewise, dimmer, read further back round the polariser.
    */
   private drawCrystal(pass: (mask: boolean) => void, pw: number, ph: number): void {
-    const turnNow = (this.lcNow / LC_TURN_MS) * LC_FRAMES;
+    const turnNow = this.lcReadyAt < 0 ? 0 : ((this.lcNow - this.lcReadyAt) / LC_TURN_MS) * LC_FRAMES;
     if (!this.lc.frames(0)) return;
     if (this.layer.width !== pw || this.layer.height !== ph) {
       this.layer.width = pw;
