@@ -120,6 +120,8 @@ export interface Member {
   /** a different variation is the same mech moving to its own phase; the same is in step */
   variation: number;
   facing: Facing;
+  /** the other side of the road from its scene's (a pair across the road: Ed, 2026-12-13), standing level with the first */
+  across?: true;
 }
 export interface Scene {
   item: number;
@@ -181,6 +183,15 @@ export function roadsideScene(item: number, share: number): Scene | null {
     // the nearer a gunner (Longbow or Hailstorm) so they fight with guns, its opponent any design of another faction.
     const other = (faction + 1 + Math.floor(h(411) * (FACTION_COUNT - 1))) % FACTION_COUNT;
     const gunner = GUNNERS[Math.floor(h(412) * 2)];
+    // Half of them across the road from each other (Ed, 2026-12-13: "They can also be on opposite sides of the road"):
+    // two gunners facing each other over the road, a little apart along it, shooting across it high (duels.ts).
+    if (h(413) < 0.5) {
+      members = [
+        { build: gunner + 6 * faction + 6 * FACTION_COUNT * seed, variation: v, facing: 'road' },
+        { build: GUNNERS[(GUNNERS.indexOf(gunner) + 1) % 2] + 6 * other + 6 * FACTION_COUNT * ((seed + 1) % 7), variation: v + 1, facing: 'road', across: true },
+      ];
+      return { item, d: item * ROADSIDE.spacing + h(410) * ROADSIDE.spacing * 0.5, side, kind, members, foes: [[0, 1]] };
+    }
     members = [
       { build: gunner + 6 * faction + 6 * FACTION_COUNT * seed, variation: v, facing: 'up' },
       { build: ((design + 3) % 6) + 6 * other + 6 * FACTION_COUNT * ((seed + 1) % 7), variation: v + 1, facing: 'down' },
@@ -372,13 +383,17 @@ export class Roadside {
   /** Place a scene's mechs from `d` on: their places, 'wait' while a model waits for the build budget, or null. */
   private place(scene: Scene, d: number, world: World, scale: number): Placed[] | 'wait' | null {
     const placed: Placed[] = [];
+    const d0 = d;
     for (const [i, m] of scene.members.entries()) {
       const model = this.model(m);
       if (!model) return 'wait';
-      const yaw = yawOf(m.facing, scene.side);
+      // (one across the road from its scene stands on the other side, 20 m on from the first)
+      const side = m.across ? (-scene.side as -1 | 1) : scene.side;
+      const yaw = yawOf(m.facing, side);
       const r = reachOf(footprint(model), yaw);
-      if (i > 0) d += r.along * scale;
-      const spot = world.roadsideSpot(d, scene.side, ROADSIDE.gap + r.across * scale, r.along * scale);
+      if (m.across) d = d0 + 20;
+      else if (i > 0) d += r.along * scale;
+      const spot = world.roadsideSpot(d, side, ROADSIDE.gap + r.across * scale, r.along * scale);
       if (!spot) return null;
       placed.push({ key: `${scene.item}:${i}`, model, x: spot.x, d, yaw });
       d += r.along * scale;
@@ -425,7 +440,8 @@ export class Roadside {
           const y = world.roadsideGround - (m.wading ? RIVER.depth + C.wade : 0);
           // (a standoff's pairs fight across the water: their fighter ids and partners, duels.ts)
           const foe = r.scene.foes?.find((f) => f.includes(i));
-          const fid = foe ? sceneFid(c.start, i, true) : undefined;
+          // (every member a fighter id: one not staged in a pair can still trade shots, duels.ts crossfire)
+          const fid = sceneFid(c.start, i, true);
           const partner = foe ? sceneFid(c.start, foe[0] === i ? foe[1] : foe[0], true) : undefined;
           want.push({ key: `river:${c.start}:${i}`, model, at: new THREE.Vector3(m.side * (world.roadHalfWidth + m.out), y, -(d - dist)), yaw: yawOf(m.facing, m.side), scale: rscale, fid, partner });
         }
@@ -459,6 +475,8 @@ export class Roadside {
         }
         if (placed) {
           // (a scene's fighting pairs: their fighter ids and partners, duels.ts)
+          // (every mech of it a fighter id, so one not staged in a pair can still trade shots: duels.ts crossfire)
+          placed.forEach((p, i) => (p.fid = sceneFid(item, i)));
           for (const [a, b] of scene.foes ?? []) {
             if (!placed[a] || !placed[b]) continue;
             placed[a].fid = sceneFid(item, a);

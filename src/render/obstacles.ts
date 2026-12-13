@@ -34,7 +34,11 @@ import { paintSignAtlas } from './billboards';
 import { cjkWorks } from './signs';
 import { addMotion } from './motion';
 import { BRIGHT_PAINTS, CAMO_GLSL, camoPaletteTexture, camoPatternTexture, clearOfHazard } from './camo';
-import { Duels, type Fighter } from './duels';
+import { Duels, targetFight, type Fighter } from './duels';
+import type { Fight } from './obstacleModels';
+/** The kinds of big machine crossfire may shoot at (duels.ts `Fighter.target`), and the tallest a target's hit is kept apart by. */
+const MACHINE_KINDS = new Set(['industry', 'war', 'titan', 'colossus']);
+const TARGET_TOPS = 64;
 import { makeGroundGlow } from './world';
 
 const REAL_LIGHTS = 3;
@@ -1139,9 +1143,11 @@ if (uWhiteCap > 0.0) {
    * Live mechs and tanks fight (duels.ts): drawing only. The road's own, and scenery holders given a fighter id, where
    * they stand now: called each frame once everything that places scenery has (View.update, after the roadside).
    */
+  /** crossfire's targets' fights, by their model's height (whole model units): shared, never made each frame */
+  private targetFights: Fight[] = [];
   fight(partners: ReadonlyMap<number, number> = NO_PARTNERS): void {
     const fighters = this.roadFighters(this.fighters);
-    if (this.duels.share <= 0) fighters.length = 0;
+    if (this.duels.share <= 0 && this.duels.cross <= 0) fighters.length = 0;
     else {
       for (const f of fighters) {
         const p = partners.get(f.id);
@@ -1152,6 +1158,14 @@ if (uWhiteCap > 0.0) {
         if (h.fid === undefined || !fight || !h.group.visible) continue;
         const { x, y, z } = h.group.position;
         fighters.push({ id: h.fid, x, y, z, sx: h.group.scale.x, sy: h.group.scale.y, sz: h.group.scale.z, fight, turn: h.group.rotation.y, beside: true, partner: h.partner });
+      }
+      // Crossfire's targets (duels.ts): the big machines on the road that cannot fight, shot at and never firing.
+      if (this.duels.cross > 0) for (const [id, v] of this.live) {
+        const m = v.model;
+        if (!m || m.fight || !v.group.visible || !(v.group.position.z < 30) || !MACHINE_KINDS.has(v.kind)) continue;
+        const { x, y, z } = v.group.position;
+        const sc = v.group.scale;
+        fighters.push({ id, x, y, z, sx: sc.x, sy: sc.y, sz: sc.z, fight: (this.targetFights[Math.min(TARGET_TOPS - 1, Math.round(m.top))] ??= targetFight(Math.min(m.top * 0.6, m.top - 0.5))), target: true });
       }
     }
     this.duels.update(fighters, this.time.value, this.lastDt, this.lastFightDist);

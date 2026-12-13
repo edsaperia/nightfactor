@@ -33,6 +33,14 @@ const SCENES = [
   // A lone gunner on the road (163) and the opponent the roadside gives it (roadside.ts FOES), riding up from 260 m and past.
   { name: 'beside-pass', level: 163, kind: 'titan', hold: false, shots: EVERY(30, 8, 20), stand: [[-2, 260, 60000]] },
   { name: 'tanks-pass', level: 79, kind: 'industry', hold: false, shots: EVERY(24, 8, 40), stand: [[-2, 150, 60019], [-3, 170, 60025], [2, 176, 60013], [1, 160, 60078]] },
+  // Crossfire (Ed, 2026-12-13): two war machines' tanks (113) two rows apart, lanes apart, turrets toward each other (the
+  // nearer's built up the road, the farther's down it), trading shots on their long beat; the duels off, so only the
+  // crossfire. Held 50 and 150 m ahead, then riding up from 220 m and past.
+  { name: 'cross-held', level: 113, kind: 'war', hold: true, query: 'duel=0&crossfire=often', shots: EVERY(40, 15), stand: [[-1, 50, 60024], [1, 150, 60041]] },
+  { name: 'cross-pass', level: 113, kind: 'war', hold: false, query: 'duel=0&crossfire=often', shots: EVERY(30, 8, 20), stand: [[-1, 220, 60024], [1, 320, 60041]] },
+  // Crossfire across the roadside: road tanks (113) held 120 and 200 m ahead while roadside scenes made batteries of
+  // gunners (every scene's place taken) come by them.
+  { name: 'cross-beside', level: 113, kind: 'war', hold: true, query: 'duel=0&crossfire=often&roadside=often&roadscene=battery', shots: EVERY(40, 20, 200), stand: [[-1, 120, 60024], [1, 200, 60117]] },
 ];
 function args() {
   const a = process.argv.slice(2);
@@ -68,7 +76,7 @@ async function main() {
       page.on('pageerror', (e) => console.error(`${scene.name}: ${e}`));
       await page.addInitScript(harness);
       await page.addInitScript(() => { window.__noLoader = true; });
-      await page.goto(`http://127.0.0.1:${port}/index.html?seed=3&skip=600&quality=3&forks=0&score=${scene.level}&palette=ink&lanes=7&${o.query.includes('duel=') ? '' : 'duel=often&'}${o.query}`);
+      await page.goto(`http://127.0.0.1:${port}/index.html?seed=3&skip=600&quality=3&forks=0&score=${scene.level}&palette=ink&lanes=7&${o.query.includes('duel=') || scene.query ? '' : 'duel=often&'}${scene.query ? `${scene.query}&` : ''}${o.query}`);
       await page.waitForFunction(() => window.battlebike && window.battlebike.view);
       await page.evaluate(() => document.fonts.ready);
       await page.addStyleTag({ content: '#banner { display: none !important; }' });
