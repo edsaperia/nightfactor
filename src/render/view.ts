@@ -135,6 +135,8 @@ export const look = {
    * dead lamp. 0 = perfectly regular, as the road used to be.
    */
   uneven: 1,
+  /** Phone trial: use the asphalt colour sample for relief. Chosen before warm-up. */
+  asphaltGradient: false,
   /**
    * How much obstacles stand out: edge hyperspace, chevrons and a rim in the palette's hazard colour,
    * brighter bodies, and drawn taller and a little wider (the rules' sizes do not change).
@@ -1433,7 +1435,7 @@ export class View {
     // (A new palette rebuilds nothing: everything follows the live colours.)
     if (!this.world || this.world.laneCount !== lanes) {
       this.world?.dispose();
-      this.world = new World(lanes, this.t, this.glowTex);
+      this.world = new World(lanes, this.t, this.glowTex, look.asphaltGradient);
       this.scene.add(this.world.group);
       // Marked from the start, so the void's variant of every shader is compiled with the rest while loading.
       sinkIntoVoid(this.world.group);
