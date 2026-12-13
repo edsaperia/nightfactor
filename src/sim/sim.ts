@@ -3897,7 +3897,7 @@ function snakePoles(s: SimState, t: Tuning): void {
         const x = mid + reach * Math.sin(k.phase);
         const half = split ? (i === 0 ? 'left' : 'right') : undefined;
         // (a tree off the ribbon: its trunk as wide as one on it would be, archTreeTrunk)
-        const trunk = Math.max(1, t.archTreeTrunk[0] + (t.archTreeTrunk[1] - t.archTreeTrunk[0]) * Math.min(1, p));
+        const trunk = trunkLanes(t, p, d, i);
         if (p >= 0 && (x < road.left - 0.5 || x > road.right + 0.5)) {
           // Beside the road: scenery, unless it would stand on another road here (the other half of a split).
           if (!roads.some((r) => x >= r.left - 0.5 && x <= r.right + 0.5) && !onJoiningRoad(s, x - 0.5, x + 0.5, d)) plantBeside(s, roads, { id: s.nextId++, d, x, p, half, lanes: trunk }, x < mid ? -1 : 1);
@@ -3929,6 +3929,9 @@ function snakePoles(s: SimState, t: Tuning): void {
         // (a trunk about a lane wide stands in the middle of its lane, so it covers one lane, never the line between two:
         // Ed, 2026-12-12, "Post transition trunks don't always seem to be one lane wide")
         if (trunk < 1.5 && cx >= L && cx <= R) cx = Math.max(road.left, Math.min(road.right, Math.round(cx)));
+        // (a trunk of whole lanes stands on whole lanes: an odd width centred on a lane, an even one on the line between
+        // two, so it covers just its width: Ed, 2026-12-13, "Quantise trunk widths to 1-4 lanes")
+        else if (t.archTreeWhole && cx + hw > L && cx - hw < R) cx = trunk % 2 ? Math.round(cx) : Math.floor(cx) + 0.5;
         // (the lanes it covers: each more than a fifth under it)
         const lanes: number[] = [];
         for (let lane = road.left; lane <= road.right; lane++) if (lane + 0.5 > cx - hw + 0.2 && lane - 0.5 < cx + hw - 0.2) lanes.push(lane);
@@ -3957,6 +3960,25 @@ function snakePoles(s: SimState, t: Tuning): void {
     k.phase = (k.phase + TAU * hz * (gap / v)) % TAU;
     k.d += gap;
   }
+}
+
+/**
+ * A tree's trunk, in lanes: from archTreeTrunk's entry width to its transition width as the number climbs (`p`, 0 to 1),
+ * and from the transition on its transition width. With tuning.archTreeWhole (rules 24), a whole number of lanes, 1 to 4
+ * (Ed, 2026-12-13: "Quantise trunk widths to 1-4 lanes, getting narrower smoothly up to the starfield transition where
+ * they become 1 lane"): of the two whole widths either side of the eased width, the wider as often as the eased width
+ * is past the narrower (so at 3.4 lanes, 4 four times in ten, 3 otherwise), picked by a hash of where the tree stands
+ * (no draw from the run's random numbers), so the shares slide from one width to the next with no jump.
+ */
+export function trunkLanes(t: Tuning, p: number, d: number, road: number): number {
+  const w = Math.max(1, t.archTreeTrunk[0] + (t.archTreeTrunk[1] - t.archTreeTrunk[0]) * Math.min(1, Math.max(0, p)));
+  if (!t.archTreeWhole) return w;
+  if (p >= 1) return Math.max(1, Math.min(4, Math.round(t.archTreeTrunk[1])));
+  const lo = Math.floor(w);
+  let h = (Math.round(d * 16) * 2654435761 + road * 40503) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
+  h = (h ^ (h >>> 13)) >>> 0;
+  return Math.max(1, Math.min(4, lo + (h / 4294967296 < w - lo ? 1 : 0)));
 }
 
 /** How far a trunk off the ribbon keeps from every lane the ribbon has there, in lanes past its edge (TREE_CLEAR). */

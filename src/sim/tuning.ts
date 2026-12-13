@@ -675,6 +675,12 @@ export const tuning = {
    * lane it covers is a pole to the rules.
    */
   archTreeTrunk: [4, 1] as [number, number],
+  /**
+   * every trunk a whole number of lanes, 1 to 4, the shares of each width sliding with the number (sim.ts trunkLanes;
+   * Ed, 2026-12-13: "Quantise trunk widths to 1-4 lanes, getting narrower smoothly up to the starfield transition where
+   * they become 1 lane"); rules 24, off for older replay codes (the eased, in-between widths)
+   */
+  archTreeWhole: true,
   archTreeEdge: 2,
   archTreeBeats: 1,
   archTreeBpm: 167.5,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createState, roadAt, step, STEP, TREE_CLEAR } from '../src/sim/sim';
+import { createState, roadAt, step, STEP, TREE_CLEAR, trunkLanes } from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
 import { factorise, nextPrime } from '../src/sim/primes';
 
@@ -39,5 +39,40 @@ describe('trees off the ribbon', () => {
     }
     expect(checked).toBeGreaterThan(200);
     expect(bad.slice(0, 8)).toEqual([]);
+  });
+
+  it('stand on trunks of whole lanes, 1 to 4, the shares stepping down smoothly to all 1 lane at the transition (rules 24)', () => {
+    // (Ed, 2026-12-13: "Quantise trunk widths to 1-4 lanes, getting narrower smoothly up to the starfield transition where
+    // they become 1 lane")
+    const shares = (p: number) => {
+      const n = [0, 0, 0, 0, 0];
+      for (let i = 0; i < 4000; i++) n[trunkLanes(tuning, p, 1000 + i * 37.3, i & 1)]++;
+      return n.slice(1).map((c) => c / 4000);
+    };
+    for (let p = 0; p < 1; p += 0.05) for (let i = 0; i < 200; i++) expect([1, 2, 3, 4]).toContain(trunkLanes(tuning, p, 500 + i * 11.7, 0));
+    expect(shares(0)[3]).toBe(1);
+    expect(shares(1)[0]).toBe(1);
+    expect(shares(1.6)[0]).toBe(1);
+    // (the mean width eases evenly: no jump between neighbouring numbers)
+    const mean = (p: number) => shares(p).reduce((a, c, k) => a + c * (k + 1), 0);
+    for (let p = 0; p < 0.99; p += 0.05) {
+      expect(Math.abs(mean(p) - (4 - 3 * p))).toBeLessThan(0.06);
+      expect(Math.abs(mean(p + 0.05) - mean(p))).toBeLessThan(0.25);
+    }
+    // older codes: the eased, in-between widths
+    expect(trunkLanes({ ...tuning, archTreeWhole: false }, 0.5, 1000, 0)).toBe(2.5);
+    // and in play every trunk is whole lanes, on the ribbon or off it
+    const t = { ...tuning, hyperspaceArches: true, hyperspacePuzzle: true, startScore: 10000000019, noHits: true };
+    const s = createState(5, t);
+    const seen = new Map<number, number>();
+    for (let i = 0; i < Math.round(40 / STEP); i++) {
+      const n = nextPrime(Math.round(10 ** (10 + 3 * ((i * STEP) / 40))));
+      s.score = n;
+      s.factors = factorise(n);
+      step(s, [], t);
+      for (const pl of s.plantings ?? []) seen.set(pl.id, pl.lanes ?? 0);
+    }
+    expect(seen.size).toBeGreaterThan(40);
+    for (const w of seen.values()) expect([1, 2, 3, 4]).toContain(w);
   });
 });

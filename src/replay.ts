@@ -68,9 +68,11 @@ const VERSION_PUZZLE = 2;
  * branch taken is the side whose bikes leave the larger number, not the majority of riders' (tuning.forkLarger; Ed,
  * 2026-12-11, question 604; LARGER_RULES). 22: every mech spans two to five lanes, none in one; a three-lane mech is an
  * arch, its middle lane open; lone war machines and colossi stand over two lanes as mechs too (tuning.mechLanes,
- * mechArches; Ed, 2026-12-12, questions 607 and 608; MECH_LANES_RULES).
+ * mechArches; Ed, 2026-12-12, questions 607 and 608; MECH_LANES_RULES). 23: hyperspace the strip of splits and arches
+ * (ARCHES_RULES). 24: every crystal tree's trunk a whole number of lanes, 1 to 4, narrowing in steps to 1 at the
+ * transition (tuning.archTreeWhole; Ed, 2026-12-13: "Quantise trunk widths to 1-4 lanes"; TRUNK_RULES).
  */
-export const RULES = 23;
+export const RULES = 24;
 /**
  * the first rules on which hyperspace is the strip of splits and arches (tuning.hyperspaceArches; Ed, 2026-12-13: "Works
  * well on my phone, please put arches live"), wherever the puzzle field is on, ridden at hyperspace's own speed
@@ -79,6 +81,8 @@ export const RULES = 23;
 export const ARCHES_RULES = 23;
 /** Whether a run on these rules, with the puzzle field on or off, has hyperspace as splits and arches, at its own speed. */
 export const archesOn = (rules: number, puzzle: boolean): boolean => rules >= ARCHES_RULES && puzzle;
+/** Rules 24: every crystal tree's trunk a whole number of lanes, 1 to 4 (tuning.archTreeWhole; Ed, 2026-12-13). */
+export const TRUNK_RULES = 24;
 /** The rules from which the branch taken at a fork is the side leaving the larger number (older codes: the majority's). */
 export const LARGER_RULES = 21;
 /** Rules 22: every mech spans two to five lanes, the three-lane ones arches (tuning.mechLanes, mechArches; Ed, 2026-12-12, questions 607 and 608). */
@@ -104,6 +108,8 @@ export function olderRules(rules: number): Partial<Tuning> {
   const noDiagonals: Partial<Tuning> = { ...(rules < 7 ? { diagonalPairs: 0, wideVehicles: 0 } : {}), ...(rules < 9 ? { duelPairs: 0 } : {}), ...(rules < 10 ? { mechGiants: 0, liftOpens: false } : {}), ...(rules < 11 ? { mergeFair: false } : {}), ...(rules < 13 ? { mechStandFoot: 1 } : rules < STOMPER_RULES ? { mechStandFoot: 0.2 } : {}), ...(rules < 12 ? { mechWalk: 0 } : {}), ...(rules < 14 ? { riderKeepsWay: false } : {}), ...(rules < CONE_RULES ? { coneEvery: 0 } : {}), ...(rules < 16 ? { mechPairs: 0 } : {}), ...(rules < MARKET_RULES ? { marketEvery: 0 } : {}), ...(rules < 18 ? { wayFeet: false } : {}), ...(rules < PASS_RULES ? { passable: false, wideKeepsOpen: false } : {}), ...(rules < LARGER_RULES ? { forkLarger: false } : {}), ...(rules < MECH_LANES_RULES ? { mechLanes: false, mechArches: 0 } : {}) };
   // (before rules 23: hyperspace without its splits and arches, at the speed of the number)
   if (rules < ARCHES_RULES) Object.assign(noFeet, { hyperspaceArches: false, hyperspaceSpeed: false });
+  // (before rules 24: the trees' trunks eased through in-between widths)
+  if (rules < TRUNK_RULES) Object.assign(noFeet, { archTreeWhole: false });
   const was = rules < 2 ? BILLION_RULES : rules < 4 ? TRILLION_RULES : null;
   return was ? { ...was, twoLaneByNumber: was.twoLaneByNumber.map((p) => [...p] as [number, number]), ...noFeet, ...noDiagonals } : { ...noFeet, ...noDiagonals };
 }
@@ -130,7 +136,8 @@ export function olderRulesText(rules: number): string {
   if (rules < PASS_RULES) return 'made on an older build (before the one fairness check)';
   if (rules < LARGER_RULES) return 'made on an older build (the branch at a fork the majority of riders\' side)';
   if (rules < MECH_LANES_RULES) return 'made on an older build (mechs in one lane, three-lane mechs solid across)';
-  return rules < ARCHES_RULES ? 'made on an older build (hyperspace before its splits and arches)' : '';
+  if (rules < ARCHES_RULES) return 'made on an older build (hyperspace before its splits and arches)';
+  return rules < TRUNK_RULES ? 'made on an older build (crystal trees\' trunks of in-between widths)' : '';
 }
 /** Whether runs recorded now have the puzzle field on (main.ts sets it from the tuning), and the rules they are made on. */
 export const replayFlags = { puzzle: false, rules: RULES };
