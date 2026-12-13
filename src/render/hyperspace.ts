@@ -36,6 +36,10 @@ import { gramBetween, zerosBetween } from './stripMath';
 import { STRIP_METRES_PER_T, STRIP_T0 } from '../sim/shapeRows';
 import { zetaRowComplex } from './zeta';
 
+
+/** The ribbon cooled (Ed, 2026-12-13): how far (0 the palette's ramp, 1 black, blues, purple), its blue and purple, and how bright its zeros. */
+export const ribbonCool = { amount: 1, blue: '#1f3fd8', purple: '#6a2fd0', peak: 1.35 };
+
 /** t at the start of every strip (the night sky's Dirichlet galaxy is drawn at the same t), and metres of road per unit of t */
 export const T0 = STRIP_T0;
 // (Ed, 2026-12-08, question 503: zeros "about 8 seconds apart" at a billion: about 1,180 m between zeros near t = 1,000,
@@ -1765,6 +1769,9 @@ export class Hyperspace {
   /** the puzzle field's near pole colour (the same red as a jump's chevrons in a lane the bikes are not in) */
   /** the puzzle field's hottest surface colour (uHeat) */
   private readonly hotPink = new THREE.Color(PUZZLE_HOT);
+  private readonly coolCol = new THREE.Color();
+  private readonly coolTmp = new THREE.Color();
+  private readonly coolBlue = new THREE.Color();
   /** poles the bikes have passed (the rules forget them 14 m behind), for their skirts to ease away */
   private skirtsBehind: { x: number; d: number; fade: number }[] = [];
   private readonly aheads = new Float32Array(ALONG);
@@ -2355,6 +2362,21 @@ export class Hyperspace {
     if (p.flat) u.uHeat.value.copy(this.hotPink);
     else u.uHeat.value.copy(u.uHot.value);
     u.uHazard.value.copy(live.hazard.color);
+    // The ribbon cooled: its heat from black to one purple, not up through the palette's blues, purples and pinks
+    // (Ed, 2026-12-13: "we should cool the ribbon; at the moment it goes from black to blue purple pink; it should go
+    // from black to purple"; then "there should be shades of blue between black and purple!"): black, the blue, the purple;
+    // ζ's direction still tints it, in shades between them. The poles' feet follow (heatAt).
+    const cool = ribbonCool.amount;
+    if (cool > 0) {
+      const pur = this.coolCol.set(ribbonCool.purple);
+      u.uNight.value.lerp(this.coolTmp.setRGB(0, 0, 0), cool);
+      const blue = this.coolBlue.set(ribbonCool.blue);
+      u.uC0.value.lerp(blue, cool);
+      u.uC1.value.lerp(this.coolTmp.copy(blue).lerp(pur, 0.5), cool);
+      u.uC2.value.lerp(pur, cool);
+      u.uC3.value.lerp(this.coolTmp.copy(pur).multiplyScalar(1.15), cool);
+      u.uHeat.value.lerp(this.coolTmp.copy(pur).multiplyScalar(ribbonCool.peak), cool);
+    }
 
     // the zeros and Gram points ahead
     this.markZeros(tNow);

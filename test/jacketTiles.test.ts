@@ -64,3 +64,14 @@ describe('jacket numbers tiled (Ed, 2026-12-08, question 514)', () => {
     expect(jacketFrameAt(0.1, pages, 4711).page).toBe(0);
   });
 });
+
+describe('an overloaded jacket whatever its clock', () => {
+  it('always shows one of its pages, even with the clock below zero (a page of -1 stopped the game: "reading \'cols\'")', async () => {
+    const { jacketFrameAt } = await import('../src/render/jacket');
+    for (const t of [-5, -0.01, 0, 1, 7.3, NaN]) {
+      const f = jacketFrameAt(t, 3, 11);
+      expect(f.page).toBeGreaterThanOrEqual(0);
+      expect(f.page).toBeLessThan(3);
+    }
+  });
+});

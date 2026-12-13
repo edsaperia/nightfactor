@@ -102,7 +102,7 @@ function drawJacket(c: HTMLCanvasElement, text: string, color: THREE.Color, stro
   g.lineJoin = 'round';
   const edge = `#${color.getHexString()}`;
   const pages = jacketPages(text);
-  const page = pages[Math.min(pageIndex, pages.length - 1)];
+  const page = pages[Math.max(0, Math.min(Math.floor(pageIndex) || 0, pages.length - 1))];
   if (page.cols === 0) {
     // One line, as large as will fit; a number too long even at the smallest size is narrowed to fit.
     const room = W - 26;
@@ -181,9 +181,11 @@ export const STEP_GLITCH = 0.42;
 /** What an overloaded jacket shows at time `t` (seconds since it was put on): which page, plain or scrambled, how
  * brightly (opacity) and how far it is nudged sideways (metres). Pure: tested in test/jacketTiles.test.ts. */
 export function jacketFrameAt(t: number, pages: number, seed: number): { page: number; frame: JacketFrame; opacity: number; jitter: number } {
-  const step = Math.floor(t / PAGE_TIME);
-  const page = step % pages;
-  const into = t - step * PAGE_TIME;
+  // (never a negative page, nor one past the last, whatever the clock: a clock gone below zero gave a page of -1, and
+  // nothing to draw: "Cannot read properties of undefined (reading 'cols')")
+  const step = Math.floor(Math.max(0, t) / PAGE_TIME) || 0;
+  const page = ((step % pages) + pages) % pages;
+  const into = Math.max(0, t) - step * PAGE_TIME;
   // Stepping on: for the first moments of each page, frames flicker between the old page, the new and
   // scrambled ones, jumping about and blinking, settling on the new page.
   if (step > 0 && into < STEP_GLITCH) {

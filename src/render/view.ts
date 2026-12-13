@@ -38,7 +38,7 @@ import { ringScale, RingRows, rowMid, sidesOf } from './rings';
 import { RowLanes } from './rowLanes';
 import { PUZZLE_BLUE } from './puzzleColours';
 import { bend, BEND_START, installBend, keepUntwisted, nearFade, setOnRoad, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP, updateBend, voidCam, voidFade, voidZone } from './bend';
-import { edgesAt, followRoll, Hyperspace, THIN_IN, THIN_OUT } from './hyperspace';
+import { followRoll, Hyperspace, THIN_IN, THIN_OUT } from './hyperspace';
 import { Grove } from './grove';
 import { SURFACES } from './surfaces';
 import { makeLabel } from './labels';
@@ -1918,10 +1918,14 @@ export class View {
    * GLOSSARY): none at hyperspace's entry speed, all of it at its last (Ed, 2026-12-12: "start with the horizon
    * and no dirichlet backdrop and fade from one to the other as the speed increases").
    */
-  private backdropMix(speed: number): number {
-    const u = Math.max(0, Math.min(1, (speed - this.t.hyperspaceSpeedEntry) / Math.max(1, this.t.hyperspaceSpeedFinal - this.t.hyperspaceSpeedEntry)));
+  private backdropMix(_speed?: number): number {
+    // (no longer the speed: the transition, at tuning.starfieldAt, eased in `starfield`; Ed, 2026-12-12, "a more defined
+    // transition between mountains and starfield")
+    const u = this.starfield;
     return u * u * (3 - 2 * u);
   }
+  /** with arches: 0 the mountains, 1 the starfield, easing across the transition (tuning.starfieldAt) */
+  private starfield = 0;
   /** the bikes' distance along as drawn this frame (splitBend) */
   private bendDist = 0;
   /**
@@ -3780,26 +3784,50 @@ export class View {
     this.drawStrip(state, roads, dist, dt);
     // (only with arches, where the strip is one flat floor to stand them on: without, the ribbon twists and rolls with
     // nothing beside it, and a tree would hang in space)
+    // (with arches: the trees the rules planted, beside the road and in its lanes, never on a side road)
     this.grove?.update({
-      dist, speed: state.speed, here: this.t.hyperspaceArches ? this.hyperspace.here : 0,
-      onStrip: state.hyperspace.some((x) => dist >= x.from && dist < x.to),
-      // (beside the road and any split's or merge's lanes there, never on them: Ed, 2026-12-12, "we will want to avoid
-      // putting trees on merge and split lanes", "The trees can be by the side of a road, just not on top of it")
-      rails: (d) => {
-        const e = edgesAt(roads.road, d);
-        const bend = this.splitBend(d);
-        let left = this.laneToX(e.left - 0.5) + bend;
-        let right = this.laneToX(e.right + 0.5) + bend;
-        for (const a of roads.aux) {
-          const shift = this.world.awayShift(a, d);
-          if (shift === null || (a.kind === 'split' && d < a.d)) continue;
-          left = Math.min(left, this.laneToX(a.left - 0.5) + shift + bend);
-          right = Math.max(right, this.laneToX(a.right + 0.5) + shift + bend);
+      dist, here: this.t.hyperspaceArches ? this.hyperspace.here : 0,
+      plantings: state.plantings ?? [],
+      lane: this.lane,
+      hazard: live.hazard.color,
+      // (a tree in a lane a bike is in: lit in the hazard colour, as a pole is; Ed, 2026-12-12)
+      threats: new Set(state.obstacles.filter((o) => o.tree !== undefined && state.factors.some((_, i) => Math.abs(o.lane - (state.lead + state.facing * i)) < 0.5)).map((o) => o.id)),
+      // (placed as the poles are, by lane: the strip's swing at a split comes with the twist, for everything alike; once
+      // placed a tree stays put, those beside a branch not taken going up it as it bends away, as its poles do)
+      toX: (pl) => {
+        // (beside a half of a split: drawn with it, bending away with it whenever it is the half not headed for, before
+        // the fork as its poles are (that swaps as you change lanes), and after it, up the branch not taken)
+        const forkD = state.fork ? state.fork.d : null;
+        if (pl.away !== undefined || (pl.half !== undefined && forkD !== null)) {
+          const a = roads.aux.find((r) => r.kind === 'split' && (pl.away !== undefined ? r.d === pl.away : r.d === forkD && (r.side < 0 ? 'left' : 'right') === pl.half));
+          if (a) {
+            const shift = this.world.awayShift(a, pl.d);
+            return shift === null ? null : this.laneToX(pl.x) + shift;
+          }
+          if (pl.away !== undefined) return null;
         }
-        return { left, right };
+        // (never on a side road: a split's other half for a way past its start, a joining road for a way before it joins)
+        for (const a of roads.aux) {
+          const near = a.kind === 'split' ? pl.d >= a.d && pl.d < a.d + 700 : pl.d <= a.d && pl.d > a.d - 700;
+          if (!near) continue;
+          const shift = this.world.awayShift(a, pl.d);
+          if (shift === null) continue;
+          const xa = this.laneToX(pl.x);
+          if (xa >= this.laneToX(a.left - 0.5) + shift && xa <= this.laneToX(a.right + 0.5) + shift) return null;
+        }
+        // (with the road's lanes, as the poles are, on the ribbon and beside it alike: when a split taken moves the corridor
+        // the road, the bikes and the camera are eased across the floor together (laneShift), and a tree fixed to the floor
+        // slid across the screen with it; Ed, 2026-12-12, "I still see trees move, I think mostly after taking the smaller
+        // side lane")
+        return this.laneToX(pl.x);
       },
-      clearOf: (d, margin) => !roads.aux.some((a) => Math.abs(a.d - d) < margin || (a.joined && Math.abs(a.joined.d - d) < margin)),
     }, dt);
+    // (the transition: below tuning.starfieldAt the mountains alone, from it the Dirichlet dots, eased over a couple of
+    // seconds: Ed, 2026-12-12, "Before the transition there's no starfield at all. When the transition happens, the
+    // mountains fade away and the sky fills with dirichlet dots")
+    const toStarfield = state.score >= this.t.starfieldAt ? 1 : 0;
+    this.starfield += (toStarfield - this.starfield) * Math.min(1, dt * 0.7);
+    if (Math.abs(toStarfield - this.starfield) < 1e-3) this.starfield = toStarfield;
     // (the horizon: the void at the bikes with the lead-in, which starts the moment a strip's start or end is placed)
     const strip = this.hyperspace.horizon;
     pt = perfSlow(pt, 'hyperspace update');
@@ -4565,7 +4593,8 @@ export class View {
         return shift === null ? null : { shift, y: sideRoadElevation(a, d, this.drops) - this.elevation };
       },
       // (a pole can't be smashed: it would harm any bike in its lane if you don't steer, and then glows in the hazard colour)
-      poles: [...state.obstacles, ...state.offRoad].filter((o) => o.kind === 'pole').map((o) => ({
+      // (a pole planted as a crystal tree is drawn as the tree, grove.ts)
+      poles: [...state.obstacles, ...state.offRoad].filter((o) => o.kind === 'pole' && o.tree === undefined).map((o) => ({
         ...this.placeObstacle(o), d: o.d, id: o.id,
         threat: state.factors.some((_, i) => Math.abs(o.lane - (state.lead + state.facing * i)) < 0.5),
       })),
