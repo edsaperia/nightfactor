@@ -32,19 +32,18 @@ export const groveKnobs = {
   /** height before its own size (×1.65 to 1.8) */
   heightFrom: 30,
   heightTo: 130,
-  heightEnd: 200,
+  heightEnd: 130,
   /** levels of branching */
   levelsFrom: 5,
   levelsTo: 4,
-  levelsEnd: 3,
+  levelsEnd: 4,
   /** a tree beside the road: its trunk's thickness at its foot as a share of its height (on the ribbon its trunk is its lanes wide) */
   girthFrom: 0.16,
   girthTo: 0.03,
-  girthEnd: 0.03,
   /** three-way forks (many branches), and each level's thickness as a share of its parent's (thick branches) */
   bushyFrom: 0.75,
   bushyTo: 0.2,
-  bushyEnd: 0.1,
+  bushyEnd: 0.2,
   thinFrom: 0.6,
   thinTo: 0.6,
   thinEnd: 0.6,
@@ -201,7 +200,11 @@ export class Grove {
     o.bushy = at3(k.bushyFrom, k.bushyTo, k.bushyEnd, u);
     o.thin = at3(k.thinFrom, k.thinTo, k.thinEnd, u);
     // (on the ribbon its trunk is its lanes wide: the trunk is what hits; beside it, as thick as its look)
-    o.girth = pl.lanes ? (k.trunkFill * pl.lanes * lane * 0.5) / Math.max(1, o.height) : at3(k.girthFrom, k.girthTo, k.girthEnd, u);
+    // From the transition every trunk is a lane wide, beside the road too, eased in over the last stretch before it (Ed,
+    // 2026-12-13: "From the transition to the end the trunks should all be the width of a lane")
+    const oneLane = (k.trunkFill * lane * 0.5) / Math.max(1, o.height);
+    const near = Math.min(1, Math.max(0, (u - 0.8) / 0.2));
+    o.girth = pl.lanes ? (k.trunkFill * pl.lanes * lane * 0.5) / Math.max(1, o.height) : lerp(lerp(k.girthFrom, k.girthTo, Math.min(1, u)), oneLane, near * near * (3 - 2 * near));
     const tree = new CrystalTree(this.material, o, pick.roots ? { ...pick.roots, mute: 0.47, lead: 0.15 } : undefined);
     tree.filmShift = pick.film - (this.material.uniforms.uFilm.value as number);
     tree.mesh.rotation.y = ((pl.id * 2654435761) % 6283) / 1000;
