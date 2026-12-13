@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MODE_SECTIONS, type Mode } from '../src/audio/harmony';
-import { fitNotes, GEN_RHYTHM, generatedPhrase, STAR_MELODY_NAMES, starNotes, starPhrase, starPlace } from '../src/audio/starLead';
+import { fitNotes, GEN_RHYTHM, generatedPhrase, offbeatSet, STAR_MELODY_NAMES, starNotes, starPhrase, starPlace } from '../src/audio/starLead';
 
 describe('the starfield lead (src/audio/starLead.ts)', () => {
   it('follows hyperspace\'s chords: four bars a chord, each 32-bar section twice through its four', () => {
@@ -120,16 +120,20 @@ describe('the starfield lead (src/audio/starLead.ts)', () => {
           expect(notes.map(([s, l]) => [s, l])).toEqual(GEN_RHYTHM);
           expect(notes[0][2]).toBeGreaterThan(lastStart);
           lastStart = notes[0][2];
+          // (every climb in steps of one or two scale notes: Ed, "the rising phrases have jumps that are too large")
+          const climbs = slot < 3 ? 3 : 2;
+          for (let i = 1; i <= climbs; i++) {
+            expect(notes[i][2] - notes[i - 1][2]).toBeGreaterThanOrEqual(1);
+            expect(notes[i][2] - notes[i - 1][2]).toBeLessThanOrEqual(2);
+          }
           if (slot < 3) {
-            for (let i = 1; i < notes.length; i++) expect(notes[i][2]).toBeGreaterThan(notes[i - 1][2]);
             // (each rising phrase ends higher than the last ended)
             expect(notes[3][2]).toBeGreaterThan(lastEnd);
             lastEnd = notes[3][2];
           } else {
-            // (the fourth hovers within a step of its first note, then resolves onto its chord's root, below the third's end)
-            for (const n of notes.slice(0, 3)) expect(Math.abs(n[2] - notes[0][2])).toBeLessThanOrEqual(1);
+            // (the fourth rises, then its last note drops onto its chord's root)
+            expect(notes[3][2]).toBeLessThan(notes[2][2]);
             expect(pcs[notes[3][2] % 7]).toBe(chord.root % 12);
-            expect(notes[3][2]).toBeLessThan(lastEnd);
           }
           const tones = chord.tones.map((t) => (chord.root + t) % 12);
           for (const [s, l, d] of notes) {
@@ -146,6 +150,32 @@ describe('the starfield lead (src/audio/starLead.ts)', () => {
     // (always within the written range, A4 to E6, so the limits never fold a note out of its rise)
     expect(over / phrases).toBe(0);
     expect(generatedPhrase(1, 0, 0, 0, 0, 'minor')).not.toEqual(generatedPhrase(2, 0, 0, 0, 0, 'minor'));
+  });
+
+  it('plays offbeat A\'s at the start and now and then, never two groups running (Ed, 2026-12-12)', () => {
+    const take = { offbeats: 0.6, offbeatStart: 1 };
+    let sets = 0;
+    let off = 0;
+    for (let seed = 1; seed <= 400; seed++) {
+      // (from the landing to the end of its set, and the next too when fewer than four bars of it were left)
+      expect(offbeatSet(seed, 5, 5, 3, take)).toBe(true);
+      expect(offbeatSet(seed, 6, 5, 13, take)).toBe(true);
+      expect(offbeatSet(seed, 6, 5, 8, { ...take, offbeats: 0 })).toBe(false);
+      expect(offbeatSet(seed, 6, 5, 3, { ...take, offbeats: 0 })).toBe(false);
+      let last = false;
+      for (let set = 8; set < 40; set++) {
+        const now = offbeatSet(seed, set, 0, 0, take);
+        expect(now && last).toBe(false);
+        if (now) expect(set % 4).not.toBe(0);
+        last = now;
+        sets++;
+        if (now) off++;
+      }
+    }
+    // (about 0.6 of each four has one: 15% of groups)
+    expect(off / sets).toBeGreaterThan(0.1);
+    expect(off / sets).toBeLessThan(0.2);
+    expect(offbeatSet(3, 12, 0, 0, { offbeats: 0, offbeatStart: 0 })).toBe(false);
   });
 });
 

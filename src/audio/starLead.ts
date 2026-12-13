@@ -66,6 +66,10 @@ export interface StarTake {
   high: number;
   /** which melody (STAR_MELODY_NAMES; 0 the current one) */
   melody: number;
+  /** the offbeat A's (offbeatSet): the chance a four of sets has an offbeat one, at the start or not (0 or 1), doubles (0) or quavers (1) */
+  offbeats: number;
+  offbeatStart: number;
+  offbeatStyle: number;
 }
 
 /** Each slider's [least, most, step] and its name, for the lead lab. */
@@ -91,25 +95,28 @@ export const STAR_TAKE_RANGES: Record<keyof StarTake, [number, number, number, s
   low: [33, 84, 1, 'Lowest note'],
   high: [45, 96, 1, 'Highest note'],
   melody: [0, 5, 1, 'Melody'],
+  offbeats: [0, 1, 0.05, 'Offbeat groups (chance in each four)'],
+  offbeatStart: [0, 1, 1, 'Offbeat A\'s at the start'],
+  offbeatStyle: [0, 1, 1, 'Offbeat notes'],
 };
 
 /** The takes (the lead lab changes them in place, to hear a change from the next bar). */
 export const STAR_TAKES: Record<Exclude<StarLeadSound, 'off'>, StarTake> = {
   bright: {
     voices: 7, spread: 22, octave: 0.35, square: 0, sync: 0, ceiling: 9000, q: 2.5, snap: 0.3, drive: 1.6, lean: 0, presence: 4,
-    cut: 220, tame: 11000, scoop: 0, level: 0.095, post: 1, echo: 0.5, verb: 0.45, low: 69, high: 88, melody: 0,
+    cut: 220, tame: 11000, scoop: 0, level: 0.095, post: 1, echo: 0.5, verb: 0.45, low: 69, high: 88, melody: 0, offbeats: 0, offbeatStart: 0, offbeatStyle: 0,
   },
   // Ed's own, from the lead lab (2026-12-12), started from the first harsh take; then "The lead melody goes too high, and
   // the volume is a bit high": the melody an octave down and the level after the drive 0.4 → 0.32 (about 2 dB). Then "C:
   // rising" (melody 2), between A3 and E5; then generated (melody 5), sets of four rising phrases.
   harsh: {
     voices: 4, spread: 40, octave: 0.1, square: 0, sync: 0, ceiling: 16000, q: 1.5, snap: 0.84, drive: 13, lean: 0.1,
-    presence: 6, cut: 400, tame: 13500, scoop: 0, level: 0.14, post: 0.32, echo: 1.2, verb: 0.2, low: 57, high: 76, melody: 5,
+    presence: 6, cut: 400, tame: 13500, scoop: 0, level: 0.14, post: 0.32, echo: 1.2, verb: 0.2, low: 57, high: 76, melody: 5, offbeats: 0.6, offbeatStart: 1, offbeatStyle: 0,
   },
   // (Ed, 2026-12-12: "Raw is not raw enough"; then, of this: "raw is bad in the wrong direction")
   raw: {
     voices: 13, spread: 55, octave: 0.35, square: 0.65, sync: 0.8, ceiling: 18000, q: 10, snap: 0.3, drive: 18, lean: 0.4,
-    presence: 10, cut: 320, tame: 15000, scoop: 70, level: 0.05, post: 0.62, echo: 0.5, verb: 0.45, low: 69, high: 88, melody: 0,
+    presence: 10, cut: 320, tame: 15000, scoop: 70, level: 0.05, post: 0.62, echo: 0.5, verb: 0.45, low: 69, high: 88, melody: 0, offbeats: 0, offbeatStart: 0, offbeatStyle: 0,
   },
 };
 type Take = StarTake;
@@ -245,53 +252,85 @@ export function generatedPhrase(seed: number, set: number, section: number, slot
     const ok = all.filter((d) => k === 3 || tonesIn(k + 1, d + 1, reach(k + 1, d)).length > 0);
     starts.push(pick(ok.length ? ok : all) ?? tonesIn(k, lo, lo + 3)[0] ?? lo);
   }
-  // The first three rise from their starts, and each ends higher than the last ended (Ed, 2026-12-12: "the last note of
-  // each rising phrase should be higher than the last note of the previous rising phrase"); made in turn, so each knows
-  // where the last ended, a few tries for one within the written range.
+  // Each phrase climbs in steps of one or two scale notes, never more (Ed, 2026-12-12: "the rising phrases have jumps that
+  // are too large"). The first three: from its start to a last note on the chord, three to six steps up and higher than
+  // the last one ended (Ed: "the last note of each rising phrase should be higher than the last note of the previous"),
+  // the climb spread over the three steps. Made in turn, so each knows where the last ended.
   const rhythm = GEN_RHYTHM;
   void pass;
-  const rise = (k: number, minimal: boolean): Note[] => {
-    let prev = starts[k] - 1;
-    return rhythm.map(([s, l], i) => {
-      let d: number;
-      if (i === 0) d = starts[k];
-      else if (s % 16 === 0 && l >= 8) {
-        const up = tonesIn(k, prev + 1, prev + 4);
-        d = minimal ? up[0] ?? prev + 1 : pick(up.slice(0, 2)) ?? prev + 1;
-      } else d = prev + (minimal ? 1 : pick([1, 1, 2]));
-      prev = d;
-      return [s, l, d] as Note;
-    });
+  const climb = (from: number, total: number): number[] => {
+    // three steps of 1 or 2 adding up to total (3 to 6), the 2s placed at random
+    const twos = Math.max(0, Math.min(3, total - 3));
+    const steps = [1, 1, 1];
+    const order = [0, 1, 2].sort(() => rnd() - 0.5);
+    for (let i = 0; i < twos; i++) steps[order[i]] = 2;
+    const out = [from];
+    for (const st of steps) out.push(out[out.length - 1] + st);
+    return out;
   };
-  const phrases: Note[][] = [];
+  const lastsFor = (k: number, ended: number) => tonesIn(k, Math.max(starts[k] + 3, ended + 1), Math.min(starts[k] + 6, 11));
+  // (whether the phrases from k on can each still end higher, taking the lowest end each time)
+  const room = (k: number, ended: number): boolean => {
+    for (let j = k; j < 3; j++) {
+      const c = lastsFor(j, ended)[0];
+      if (c === undefined) return false;
+      ended = c;
+    }
+    return true;
+  };
   let ended = -Infinity;
+  let made: Note[] = [];
   for (let k = 0; k < Math.min(3, slot + 1); k++) {
-    let got: Note[] | null = null;
-    for (let attempt = 0; attempt < 16 && !got; attempt++) {
-      const notes = rise(k, false);
-      if (notes.every((n) => n[2] <= 11) && notes[3][2] > ended) got = notes;
-    }
-    if (!got) {
-      got = rise(k, true);
-      // (still not past the last one's end: its last note moved up to the chord's next note above that)
-      if (got[3][2] <= ended) got[3][2] = tonesIn(k, Math.max(got[2][2], ended) + 1, Math.max(got[2][2], ended) + 4)[0] ?? ended + 1;
-    }
-    phrases.push(got);
-    ended = got[3][2];
+    const s0 = starts[k];
+    const all = lastsFor(k, ended);
+    const lasts = all.filter((c) => room(k + 1, c));
+    // (the nearest first, mostly: small climbs; leaving room for the phrases after it to end higher still)
+    const last = lasts.length ? (rnd() < 0.7 ? lasts[0] : pick(lasts)) : all[0] ?? tonesIn(k, Math.max(s0 + 3, ended + 1), 14)[0] ?? s0 + 3;
+    const degs = climb(s0, Math.min(6, last - s0));
+    degs[3] = last;
+    made = rhythm.map(([s, l], i) => [s, l, degs[i]] as Note);
+    ended = last;
   }
-  if (slot < 3) return phrases[slot];
-  // The fourth hovers round its start, a step away (never a semitone: in A minor, from E or B not up, from F or C not
-  // down) and back, then resolves (Ed: "the final phrase should resolve it"): its last note the chord's root at or below
-  // its start, below where the third ended.
-  const s0 = starts[3];
-  const sc = ((s0 % 7) + 7) % 7;
-  const away = sc === 4 || sc === 1 ? -1 : sc === 5 || sc === 2 ? 1 : pick([1, -1, 1]);
-  const shape = pick([[0, away, 0], [0, away, away], [0, 0, away]]);
+  if (slot < 3) return made;
+  // The fourth rises like the others for three notes, then its last note drops and resolves onto its chord's root,
+  // the nearest below its third note (Ed: "the fourth of the four rising phrases should also rise until the last note,
+  // which drops and resolves").
+  const s3 = starts[3];
+  const three = [s3, s3 + pick([1, 1, 2]), 0];
+  three[2] = three[1] + pick([1, 1, 2]);
   const rootPc = chords[3].root % 12;
-  let root = s0;
+  let root = three[2] - 1;
   while (root > 0 && pcs[((root % 7) + 7) % 7] !== rootPc) root--;
-  if (pcs[((root % 7) + 7) % 7] !== rootPc) root = s0;
-  return rhythm.map(([s, l], i) => [s, l, i < 3 ? Math.max(0, s0 + shape[i]) : root] as Note);
+  if (pcs[((root % 7) + 7) % 7] !== rootPc) root = s3;
+  return rhythm.map(([s, l], i) => [s, l, i < 3 ? three[i] : root] as Note);
+}
+
+/**
+ * The offbeat A's (Ed, 2026-12-12: "Repeated tonic notes: 1/ they should be doubles (quavers maybe?) 2/ whole groups now
+ * and then 3/ at the start"): the lead's envelope, sixteenth by sixteenth: 1 a sixteenth's stab, 2 an eighth's, 0 shut.
+ * Doubles: two sixteenths on each offbeat; quavers: an eighth on each.
+ */
+export const OFFBEATS = {
+  doubles: [0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1],
+  quavers: [0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2, 0],
+};
+
+/**
+ * Whether set `set` (16 bars) plays the offbeat A's rather than melody: from the landing (set `landSet`, bar `landBar`
+ * of it) to the end of that set, and the next as well if fewer than four bars of it were left (take.offbeatStart); and, now and
+ * then, one set of each four (take.offbeats: the chance that a four has one), never the first of the four, so never two
+ * running. From the seed, so a bar drawn again agrees.
+ */
+export function offbeatSet(seed: number, set: number, landSet: number, landBar: number, take: Pick<StarTake, 'offbeats' | 'offbeatStart'>): boolean {
+  if (take.offbeatStart >= 0.5 && (set === landSet || (set === landSet + 1 && landBar > 12))) return true;
+  const block = Math.floor(set / 4);
+  let x = (Math.imul(seed | 0, 0x27d4eb2d) ^ Math.imul(block + 7, 0x165667b1)) >>> 0;
+  x = Math.imul(x ^ (x >>> 15), x | 1);
+  x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+  const u = ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  if (u >= take.offbeats) return false;
+  const which = 1 + Math.floor(((u / Math.max(1e-6, take.offbeats)) * 3) % 3);
+  return set % 4 === which;
 }
 
 /** The trance gate, sixteenth by sixteenth: 1 open, 0 shut. */
@@ -324,7 +363,7 @@ export function starPlace(bar: number, sixteenBarSections: boolean): StarPlace {
 
 /** The notes that start in one bar: [sixteenth in the bar, length in sixteenths, MIDI note]. */
 export function starNotes(
-  place: StarPlace, chord: Chord, mode: Mode, melody = 0, gen: { seed: number; set: number } = { seed: 0, set: 0 },
+  place: StarPlace, chord: Chord, mode: Mode, melody = 0, gen: { seed: number; set: number; offbeat?: boolean } = { seed: 0, set: 0 },
 ): [number, number, number][] {
   const scale = modeScale(mode, 45, 100);
   const a4 = scale.indexOf(69);
@@ -400,13 +439,15 @@ export class StarLead {
    */
   bar(
     p: BarPlan, place: StarPlace, chord: Chord, mode: Mode, sound: StarLeadSound, sinceIn: number, leaving: boolean,
-    gen: { seed: number; set: number } = { seed: 0, set: 0 },
+    gen: { seed: number; set: number; offbeat?: boolean } = { seed: 0, set: 0 },
   ): void {
     if (sound === 'off') return;
     const lead = this.k.mix().lead;
     if (lead <= 0) return;
     const take = TAKES[sound];
-    const notes = fitNotes(starNotes(place, chord, mode, Math.round(take.melody), gen), take, mode);
+    // (an offbeat set: the key's A, as the melody would place it, held through the bar in the offbeat rhythm)
+    const offbeat = !!gen.offbeat && Math.round(take.melody) === GENERATED;
+    const notes = offbeat ? fitNotes([[0, 16, 81]], take, mode) : fitNotes(starNotes(place, chord, mode, Math.round(take.melody), gen), take, mode);
     if (!notes.length) return;
     const open = Math.min(1, Math.max(0, sinceIn) / 4);
     const ceiling = take.ceiling * (0.45 + 0.55 * open);
@@ -414,8 +455,8 @@ export class StarLead {
     for (const [s, len, midi] of notes) {
       const t = stepTime(p, s);
       // (a note may ring past the bar, but not past what a bar drawn ahead keeps: about a bar and a half)
-      const end = Math.min(stepTime(p, s + len), p.end + (p.end - p.beats[0]) * 0.6);
-      this.note(p, take, midi, t, end, ceiling, lead, out);
+      const end = offbeat ? p.end : Math.min(stepTime(p, s + len), p.end + (p.end - p.beats[0]) * 0.6);
+      this.note(p, take, midi, t, end, ceiling, lead, out, offbeat ? (take.offbeatStyle >= 0.5 ? OFFBEATS.quavers : OFFBEATS.doubles) : GATE);
     }
   }
 
@@ -504,7 +545,7 @@ export class StarLead {
   /**
    * One note: the stack through a resonant low-pass, gated in sixteenths (GATE), the filter snapping open on each pulse.
    */
-  private note(p: BarPlan, take: Take, midi: number, t: number, end: number, ceiling: number, lead: number, out: AudioNode): void {
+  private note(p: BarPlan, take: Take, midi: number, t: number, end: number, ceiling: number, lead: number, out: AudioNode, pattern: number[] = GATE): void {
     const ctx = this.k.ctx;
     const f = hz(midi);
     const dur = Math.max(0.08, end - t);
@@ -523,8 +564,9 @@ export class StarLead {
     for (let s = this.stepOf(p, t); ; s++) {
       const a = stepTime(p, s);
       if (a >= end - 0.01) break;
-      if (!GATE[((s % 16) + 16) % 16]) continue;
-      const span = Math.min(end, stepTime(p, s + 1)) - a;
+      const open = pattern[((s % 16) + 16) % 16];
+      if (!open) continue;
+      const span = Math.min(end, stepTime(p, s + open)) - a;
       g.setValueAtTime(0.0001, a);
       g.linearRampToValueAtTime(level, a + 0.004);
       g.setValueAtTime(level, a + span * 0.72);
