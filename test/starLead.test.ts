@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MODE_SECTIONS, type Mode } from '../src/audio/harmony';
-import { breakdownSet, fitNotes, GEN_RHYTHM, generatedPhrase, ROLL, STAR_MELODY_NAMES, starNotes, starPhrase, starPlace } from '../src/audio/starLead';
+import { fitNotes, GEN_RHYTHM, generatedPhrase, STAR_MELODY_NAMES, starNotes, starPhrase, starPlace } from '../src/audio/starLead';
 
 describe('the starfield lead (src/audio/starLead.ts)', () => {
   it('follows hyperspace\'s chords: four bars a chord, each 32-bar section twice through its four', () => {
@@ -152,42 +152,5 @@ describe('the starfield lead (src/audio/starLead.ts)', () => {
     expect(generatedPhrase(1, 0, 0, 0, 0, 'minor')).not.toEqual(generatedPhrase(2, 0, 0, 0, 0, 'minor'));
   });
 
-  it('breaks down now and then: never two running, never as the lead comes in (Ed, 2026-12-13)', () => {
-    const take = { breakdowns: 0.6 };
-    let sets = 0;
-    let breaks = 0;
-    for (let seed = 1; seed <= 400; seed++) {
-      expect(breakdownSet(seed, 5, 5, take)).toBe(false);
-      expect(breakdownSet(seed, 6, 5, take)).toBe(false);
-      let last = false;
-      for (let set = 8; set < 40; set++) {
-        const now = breakdownSet(seed, set, 0, take);
-        expect(now && last).toBe(false);
-        if (now) expect(set % 4).not.toBe(0);
-        last = now;
-        sets++;
-        if (now) breaks++;
-      }
-    }
-    // (about 0.6 of each four has one: 15% of groups)
-    expect(breaks / sets).toBeGreaterThan(0.1);
-    expect(breaks / sets).toBeLessThan(0.2);
-    expect(breakdownSet(3, 13, 0, { breakdowns: 0 })).toBe(false);
-  });
-
-  it('builds back over eight bars: two each of crotchets, quavers, semiquavers, demisemiquavers (Ed, 2026-12-13)', () => {
-    // (his "cc qqqq sq... dsq..." four times as long, the usual eight-bar build: "Maybe it should be 2 or 4 times as long?")
-    const lengths = ROLL.map((bar) => [...new Set(bar.map(([, l]) => l))]);
-    expect(lengths).toEqual([[4], [4], [2], [2], [1], [1], [0.5], [0.5]]);
-    expect(ROLL.map((bar) => bar.length)).toEqual([4, 4, 8, 8, 16, 16, 32, 32]);
-    for (const bar of ROLL) {
-      let at = 0;
-      for (const [s, l] of bar) {
-        expect(s).toBeCloseTo(at, 9);
-        at += l;
-      }
-      expect(at).toBe(16);
-    }
-  });
 });
 

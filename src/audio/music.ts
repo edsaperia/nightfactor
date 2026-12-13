@@ -16,7 +16,7 @@
 
 import { DnbGear } from './dnb';
 import { HyperGear } from './hyper';
-import { breakdownSet, STAR_TAKES, StarLead, starPlace } from './starLead';
+import { StarLead, starPlace } from './starLead';
 import { MusicAhead } from './ahead';
 import { Lookahead } from './scheduler';
 import { A, Am, B, type Chord, hz, type Section, SCALE } from './harmony';
@@ -192,11 +192,6 @@ export class Music {
   private starBar = 0;
   /** the starfield lead's generated melody's seed: one tune a run (the lead lab rolls a new one) */
   leadSeed = (Math.random() * 0xffffffff) >>> 0;
-  /** a set made a breakdown whatever the chance (the lead lab's "Hear a breakdown"): the next one after it was asked for */
-  private breakdownForced = -1;
-  breakdownSoon(): void {
-    this.breakdownForced = Math.floor(this.hyperBar / 16) + 1;
-  }
   private dnbDrive!: WaveShaperNode;
   /** the bass's overdrives, one for each gear, and the growl their curve was made for */
   private drives: WaveShaperNode[] = [];
@@ -869,16 +864,8 @@ export class Music {
       this.star.impact(plan.beats[0]);
     }
     if (this.starPhase === 'on' || this.starPhase === 'fall') {
-      // (the generated melody: a new set of four phrases every 16 bars, from this run's seed; now and then a breakdown set,
-      // and the crash on the downbeat the melody returns on)
-      const set = Math.floor(hb / 16);
-      const landSet = Math.floor((hb - this.starBar) / 16);
-      const take = st.starLead === 'off' ? null : STAR_TAKES[st.starLead];
-      const isBreak = (n: number) => !!take && (n === this.breakdownForced || breakdownSet(this.leadSeed, n, landSet, take));
-      const breakdown = isBreak(set);
-      const returning = hb % 16 === 0 && this.starBar > 0 && isBreak(set - 1) && !breakdown;
-      const beforeBreak = !breakdown && isBreak(set + 1);
-      this.star.bar(plan, place, chord, st.hyperMode, st.starLead, this.starBar++, this.starPhase === 'fall', { seed: this.leadSeed, set, breakdown, returning, beforeBreak });
+      // (the generated melody: a new set of four phrases every 16 bars, from this run's seed)
+      this.star.bar(plan, place, chord, st.hyperMode, st.starLead, this.starBar++, this.starPhase === 'fall', { seed: this.leadSeed, set: Math.floor(hb / 16) });
     }
   }
 

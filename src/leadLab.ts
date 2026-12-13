@@ -20,8 +20,8 @@ const PRESETS: Record<Preset, StarTake> = {
   harsh: { ...STAR_TAKES.harsh },
   raw: { ...STAR_TAKES.raw },
 };
-// (v8: the harsh take is Ed's own, generated, with breakdowns, so it starts there rather than from what was saved)
-const STORE = 'nightfactor.leadlab.v8';
+// (v9: the harsh take is Ed's own, generated, so it starts there rather than from what was saved)
+const STORE = 'nightfactor.leadlab.v9';
 
 /** The take being tuned: written into the harsh take in place, which the music plays (it lays each bar 0.35 s ahead). */
 const take = STAR_TAKES.harsh;
@@ -55,11 +55,9 @@ const GROUPS: [string, (keyof StarTake)[]][] = [
   ['Notes and filter', ['low', 'high', 'ceiling', 'q', 'snap']],
   ['Drive and tone', ['drive', 'lean', 'presence', 'cut', 'tame']],
   ['Level and space', ['level', 'post', 'echo', 'verb']],
-  ['Breakdowns', ['breakdowns', 'rollWet']],
 ];
 const fmt = (k: keyof StarTake, v: number) => {
   if (k === 'low' || k === 'high') return noteName(v);
-  if (k === 'breakdowns') return `${Math.round(v * 100)}%`;
   const step = STAR_TAKE_RANGES[k][2];
   return step >= 1 ? String(Math.round(v)) : v.toFixed(step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3);
 };
@@ -197,13 +195,6 @@ $('star').addEventListener('click', () => {
   music?.setStarfield(starOn);
   $('star').setAttribute('aria-pressed', String(starOn));
   $('star').textContent = starOn ? 'Lead on' : 'Lead off';
-});
-// A breakdown from the next set (16 bars) on, whatever the chance: its fourteen bars' rest, then the roll back in.
-$('breakdown').addEventListener('click', () => {
-  if (!music) start();
-  music?.breakdownSoon();
-  $('breakdown').textContent = 'Breakdown coming';
-  setTimeout(() => ($('breakdown').textContent = 'Hear a breakdown'), 4000);
 });
 $('again').addEventListener('click', () => {
   // Out for two bars, then in again: its exit, then its landing.

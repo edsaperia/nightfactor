@@ -66,9 +66,6 @@ export interface StarTake {
   high: number;
   /** which melody (STAR_MELODY_NAMES; 0 the current one) */
   melody: number;
-  /** breakdowns (breakdownSet): the chance a four of sets has one, and how much of the echo and reverb its roll gets */
-  breakdowns: number;
-  rollWet: number;
 }
 
 /** Each slider's [least, most, step] and its name, for the lead lab. */
@@ -94,27 +91,25 @@ export const STAR_TAKE_RANGES: Record<keyof StarTake, [number, number, number, s
   low: [33, 84, 1, 'Lowest note'],
   high: [45, 96, 1, 'Highest note'],
   melody: [0, 5, 1, 'Melody'],
-  breakdowns: [0, 1, 0.05, 'Chance of one in each four'],
-  rollWet: [0, 1, 0.05, 'The roll\'s echo and reverb (share)'],
 };
 
 /** The takes (the lead lab changes them in place, to hear a change from the next bar). */
 export const STAR_TAKES: Record<Exclude<StarLeadSound, 'off'>, StarTake> = {
   bright: {
     voices: 7, spread: 22, octave: 0.35, square: 0, sync: 0, ceiling: 9000, q: 2.5, snap: 0.3, drive: 1.6, lean: 0, presence: 4,
-    cut: 220, tame: 11000, scoop: 0, level: 0.095, post: 1, echo: 0.5, verb: 0.45, low: 69, high: 88, melody: 0, breakdowns: 0, rollWet: 1,
+    cut: 220, tame: 11000, scoop: 0, level: 0.095, post: 1, echo: 0.5, verb: 0.45, low: 69, high: 88, melody: 0,
   },
   // Ed's own, from the lead lab (2026-12-12), started from the first harsh take; then "The lead melody goes too high, and
   // the volume is a bit high": the melody an octave down and the level after the drive 0.4 → 0.32 (about 2 dB). Then "C:
   // rising" (melody 2), between A3 and E5; then generated (melody 5), sets of four rising phrases.
   harsh: {
     voices: 4, spread: 40, octave: 0.1, square: 0, sync: 0, ceiling: 16000, q: 1.5, snap: 0.84, drive: 13, lean: 0.1,
-    presence: 6, cut: 400, tame: 13500, scoop: 0, level: 0.14, post: 0.32, echo: 1.2, verb: 0.2, low: 57, high: 76, melody: 5, breakdowns: 0.6, rollWet: 0.25,
+    presence: 6, cut: 400, tame: 13500, scoop: 0, level: 0.14, post: 0.32, echo: 1.2, verb: 0.2, low: 57, high: 76, melody: 5,
   },
   // (Ed, 2026-12-12: "Raw is not raw enough"; then, of this: "raw is bad in the wrong direction")
   raw: {
     voices: 13, spread: 55, octave: 0.35, square: 0.65, sync: 0.8, ceiling: 18000, q: 10, snap: 0.3, drive: 18, lean: 0.4,
-    presence: 10, cut: 320, tame: 15000, scoop: 70, level: 0.05, post: 0.62, echo: 0.5, verb: 0.45, low: 69, high: 88, melody: 0, breakdowns: 0, rollWet: 1,
+    presence: 10, cut: 320, tame: 15000, scoop: 70, level: 0.05, post: 0.62, echo: 0.5, verb: 0.45, low: 69, high: 88, melody: 0,
   },
 };
 type Take = StarTake;
@@ -303,35 +298,6 @@ export function generatedPhrase(seed: number, set: number, section: number, slot
   return rhythm.map(([s, l], i) => [s, l, i < 3 ? three[i] : root] as Note);
 }
 
-/**
- * The breakdown (Ed, 2026-12-13, after the offbeat and slow-melody groups didn't work: "Maybe we should have a breakdown;
- * a rest, which comes back with the classic speeding up cc qqqq sqsqsqsqsqsqsqsq dsqdsqdsq... pattern? Something like
- * that?"): a group (16 bars) in which the lead rests, then rolls back in on the key's A, speeding up, the filter opening;
- * the melody returns on the next downbeat with the crash. Then (Ed: "breakdown ending seems too short ... Maybe it should
- * be 2 or 4 times as long? Whatever is usual in this kind of music"): the usual eight-bar build, his pattern four times
- * as long: two bars of crotchets, two of quavers, two of semiquavers, two of demisemiquavers, after eight bars' rest, the
- * level swelling as it goes. ROLL: each of the eight bars' stabs, [sixteenth, length in sixteenths].
- */
-const rollBar = (len: number): [number, number][] => Array.from({ length: 16 / len }, (_, i) => [i * len, len] as [number, number]);
-export const ROLL: [number, number][][] = [4, 4, 2, 2, 1, 1, 0.5, 0.5].map(rollBar);
-
-/**
- * Whether set `set` (16 bars) is a breakdown: now and then one set of each four (take.breakdowns: the chance a four has
- * one), never the first of the four, so never two running, and never the set the lead came in on (`landSet`) or the
- * next. From the seed, so a bar drawn again agrees.
- */
-export function breakdownSet(seed: number, set: number, landSet: number, take: Pick<StarTake, 'breakdowns'>): boolean {
-  if (set <= landSet + 1) return false;
-  const block = Math.floor(set / 4);
-  let x = (Math.imul(seed | 0, 0x27d4eb2d) ^ Math.imul(block + 7, 0x165667b1)) >>> 0;
-  x = Math.imul(x ^ (x >>> 15), x | 1);
-  x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
-  const u = ((x ^ (x >>> 14)) >>> 0) / 4294967296;
-  if (u >= take.breakdowns) return false;
-  const which = 1 + Math.floor(((u / Math.max(1e-6, take.breakdowns)) * 3) % 3);
-  return set % 4 === which;
-}
-
 /** The trance gate, sixteenth by sixteenth: 1 open, 0 shut. */
 const GATE = [1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1, 1];
 
@@ -438,40 +404,14 @@ export class StarLead {
    */
   bar(
     p: BarPlan, place: StarPlace, chord: Chord, mode: Mode, sound: StarLeadSound, sinceIn: number, leaving: boolean,
-    gen: { seed: number; set: number; breakdown?: boolean; returning?: boolean; beforeBreak?: boolean } = { seed: 0, set: 0 },
+    gen: { seed: number; set: number } = { seed: 0, set: 0 },
   ): void {
     if (sound === 'off') return;
     const lead = this.k.mix().lead;
     if (lead <= 0) return;
     const take = TAKES[sound];
-    // (back from a breakdown: the crash on the downbeat the melody returns on)
-    if (gen.returning) this.impact(p.beats[0]);
     const open = Math.min(1, Math.max(0, sinceIn) / 4);
     const ceiling = take.ceiling * (0.45 + 0.55 * open);
-    if (gen.breakdown) {
-      // A breakdown: the crash on its first downbeat; silent, but for its last eight bars, the roll on the key's A as the
-      // melody would place it.
-      const bar = place.slot * 4 + place.barInChord;
-      if (bar === 0) this.impact(p.beats[0]);
-      const first = 16 - ROLL.length;
-      if (bar < first) return;
-      const scale = modeScale(mode, 45, 100);
-      const [[, , midi]] = fitNotes([[0, 16, scale[scale.indexOf(69) + 7]]], take, mode);
-      const out = this.shaped(take, p.beats[0], leaving ? p.end : null, p.beats[0], take.rollWet);
-      this.note(p, take, midi, p.beats[0], p.end, take.ceiling, lead, out, GATE, ROLL[bar - first], bar - first);
-      return;
-    }
-    if (gen.beforeBreak && place.slot === 3 && place.barInChord >= 2) {
-      // Before a breakdown, the resolution held (Ed: "before a breakdown, the resolution needs to be stronger somehow"):
-      // the last phrase's last note, its chord's root, held ungated through its bar and the chord's last bar (which is
-      // otherwise a rest), then let go, with three times the reverb.
-      const [[, , midi]] = fitNotes(starNotes({ ...place, barInChord: 2 }, chord, mode, Math.round(take.melody), gen), take, mode).filter((n) => n[0] === 0);
-      if (midi === undefined) return;
-      const out = this.shaped(take, p.beats[0], leaving ? p.end : null, p.beats[0], 1, 3);
-      const ringing = place.barInChord === 3;
-      this.note(p, take, midi, p.beats[0], ringing ? p.end : p.end + 0.08, ceiling, lead, out, GATE, undefined, 0, ringing ? 'ringout' : 'hold');
-      return;
-    }
     const notes = fitNotes(starNotes(place, chord, mode, Math.round(take.melody), gen), take, mode);
     if (!notes.length) return;
     const out = this.shaped(take, p.beats[0], leaving ? p.end : null, p.beats[0]);
@@ -516,7 +456,7 @@ export class StarLead {
    * The bar's shared tone after the notes: a mud cut, the drive, a presence boost at 3 kHz and a top-end tame, then the
    * sends. `fadeBy`: the last bar, its level dying away from `from` to then. Returns its input.
    */
-  private shaped(take: Take, t: number, fadeBy: number | null, from: number, wet = 1, verbBoost = 1): AudioNode {
+  private shaped(take: Take, t: number, fadeBy: number | null, from: number): AudioNode {
     const ctx = this.k.ctx;
     const hp = ctx.createBiquadFilter();
     hp.type = 'highpass';
@@ -555,11 +495,11 @@ export class StarLead {
     tame.connect(level);
     level.connect(this.k.out);
     const delaySend = ctx.createGain();
-    delaySend.gain.value = take.echo * wet;
+    delaySend.gain.value = take.echo;
     level.connect(delaySend);
     delaySend.connect(this.k.delay);
     const verbSend = ctx.createGain();
-    verbSend.gain.value = take.verb * wet * verbBoost;
+    verbSend.gain.value = take.verb;
     level.connect(verbSend);
     verbSend.connect(this.k.reverb);
     return hp;
@@ -570,7 +510,6 @@ export class StarLead {
    */
   private note(
     p: BarPlan, take: Take, midi: number, t: number, end: number, ceiling: number, lead: number, out: AudioNode,
-    pattern: number[] = GATE, stabs?: [number, number][], rollBar = 0, env: 'gate' | 'hold' | 'ringout' = 'gate',
   ): void {
     const ctx = this.k.ctx;
     const f = hz(midi);
@@ -587,43 +526,17 @@ export class StarLead {
     // The gate: on each open sixteenth the level jumps up and the filter snaps open from a third of its ceiling.
     fc.setValueAtTime(ceiling * take.snap, t);
     g.setValueAtTime(0.0001, t);
-    if (env !== 'gate') {
-      // Held, ungated, the filter open: 'hold' in quickly and on to its end (it crosses into the next bar's 'ringout');
-      // 'ringout' in over 80 ms (taking over from the last) and dying away to its end.
-      fc.setValueAtTime(ceiling, t);
-      g.setValueAtTime(0.0001, t);
-      if (env === 'hold') {
-        g.linearRampToValueAtTime(level, t + 0.012);
-        g.setValueAtTime(level, end - 0.08);
-        g.linearRampToValueAtTime(0.0001, end);
-      } else {
-        g.linearRampToValueAtTime(level, t + 0.08);
-        g.exponentialRampToValueAtTime(0.0005, end);
-      }
-    }
-    // (the stabs: the gate's open sixteenths, or a breakdown's roll, given)
-    const list: [number, number][] = env !== 'gate' ? [] : stabs ?? [];
-    if (!stabs && env === 'gate') {
-      for (let s = this.stepOf(p, t); stepTime(p, s) < end - 0.01; s++) {
-        const open = pattern[((s % 16) + 16) % 16];
-        if (open) list.push([s, open]);
-      }
-    }
-    for (const [s, len] of list) {
+    for (let s = this.stepOf(p, t); ; s++) {
       const a = stepTime(p, s);
       if (a >= end - 0.01) break;
-      const span = Math.min(end, stepTime(p, s + len)) - a;
-      // (a roll opens the filter and swells as it speeds up: an eighth of the ceiling and half the level at its first
-      // stab, all of both at its last)
-      const k = stabs ? Math.min(1, (rollBar * 16 + s) / (ROLL.length * 16 - 0.5)) : 1;
-      const top = ceiling * (stabs ? 0.12 + 0.88 * k : 1);
-      const lv = level * (stabs ? 0.5 + 0.5 * k : 1);
+      if (!GATE[((s % 16) + 16) % 16]) continue;
+      const span = Math.min(end, stepTime(p, s + 1)) - a;
       g.setValueAtTime(0.0001, a);
-      g.linearRampToValueAtTime(lv, a + Math.min(0.004, span * 0.2));
-      g.setValueAtTime(lv, a + span * 0.72);
+      g.linearRampToValueAtTime(level, a + 0.004);
+      g.setValueAtTime(level, a + span * 0.72);
       g.linearRampToValueAtTime(0.0001, a + span * 0.92);
-      fc.setValueAtTime(top, a);
-      if (take.snap < 1) fc.exponentialRampToValueAtTime(Math.max(200, top * take.snap), a + span * 0.9);
+      fc.setValueAtTime(ceiling, a);
+      if (take.snap < 1) fc.exponentialRampToValueAtTime(Math.max(200, ceiling * take.snap), a + span * 0.9);
     }
 
     const left = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
