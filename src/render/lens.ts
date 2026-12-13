@@ -52,7 +52,7 @@ export const CA_GLSL = /* glsl */ `
   }
 `;
 
-export function makeLensPass(): ShaderPass {
+export function makeLensPass(adaptiveStreak = false): ShaderPass {
   const pass = new ShaderPass({
     uniforms: {
       tDiffuse: { value: null },
@@ -141,6 +141,13 @@ export function makeLensPass(): ShaderPass {
         return vec2(0.0);
       }
 
+      #ifdef ADAPTIVE_STREAK
+      // Each channel keeps its own fringe offset, even where the streak vanishes.
+      vec3 fringeAt(vec2 uv, vec2 offset, float green) {
+        return vec3(texture2D(tDiffuse, uv - offset).r, green, texture2D(tDiffuse, uv + offset).b);
+      }
+      #endif
+
       void main() {
         vec2 fromCentre = vUv - uCentre;
         float r2 = dot(fromCentre, fromCentre);
@@ -189,6 +196,19 @@ export function makeLensPass(): ShaderPass {
             total += w;
           }
           col /= total;
+        #ifdef ADAPTIVE_STREAK
+        } else if (streak == 0.0) {
+          col = fringeAt(vUv, fromCentre * fringe, here.g);
+        } else if (length(fromCentre * vec2(uAspect, 1.0) * streak) * uHeight <= 3.0) {
+          // Up to three render pixels, sample the ends and twice the midpoint. This
+          // preserves the five taps' mean and variance. Keep all five for long neon trails.
+          vec2 mid = vUv - fromCentre * (0.5 * streak);
+          vec2 endUV = vUv - fromCentre * streak;
+          vec2 offset = fromCentre * fringe;
+          col = 0.25 * (fringeAt(vUv, offset, here.g)
+                      + 2.0 * fringeAt(mid, offset, texture2D(tDiffuse, mid).g)
+                      + fringeAt(endUV, offset, texture2D(tDiffuse, endUV).g));
+        #endif
         } else {
           for (int i = 0; i < 5; i++) {
             float k = float(i) / 4.0;
@@ -232,6 +252,7 @@ export function makeLensPass(): ShaderPass {
   });
   // The output step is written into the shader above, so Three.js must not add its own.
   pass.material.toneMapped = false;
+  if (adaptiveStreak) pass.material.defines.ADAPTIVE_STREAK = 1;
   // The depth comes from whichever buffer the pass reads this frame (the composer swaps them).
   const render = pass.render.bind(pass);
   pass.render = (renderer, writeBuffer, readBuffer, deltaTime, maskActive) => {
