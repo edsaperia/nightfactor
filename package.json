@@ -10,6 +10,7 @@
     "build:lab": "vite build --mode lab",
     "build:whisperlab": "vite build --mode whisperlab",
     "build:leadlab": "vite build --mode leadlab",
+    "build:repriselab": "vite build --mode repriselab",
     "preview": "vite preview --host",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",

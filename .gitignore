@@ -7,6 +7,7 @@ bench-out/
 dist-lab
 dist-whisperlab
 dist-leadlab
+dist-repriselab
 zfight-out/
 
 # Screenshots and frames never go on main: scripts/push-frames.sh puts a
