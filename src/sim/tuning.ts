@@ -646,13 +646,13 @@ export const tuning = {
    * wave pattern across the whole strip (including outside the lanes). At the start, hardly any of them fall within the
    * lanes. As you go faster, the pattern tightens and more fall in the lanes"). A tree in a lane is a pole to the rules.
    */
-  archTreeSwing: [40, 6] as [number, number],
+  archTreeSwing: [40, 10] as [number, number],
   /**
    * The trees' wave's frequency: turns across and back a second, at hyperspace's entry and at the transition, eased
    * between on the number's scale (Ed, 2026-12-12: "The key parameter is the sine frequency - how often it crosses the
    * ribbon"); past the transition, the transition's.
    */
-  archTreeHz: [0.0875, 0.0875] as [number, number],
+  archTreeHz: [0.0875, 0.5] as [number, number],
   /**
    * Below the transition the snake plants on the beat (Ed, 2026-12-12: "I think we should have trees spawn on the beat,
    * or every other beat. This still gives us control over where they land because we control the curve"): one every

@@ -3918,6 +3918,9 @@ function snakePoles(s: SimState, t: Tuning): void {
         const hw = trunk / 2;
         let cx = x;
         if (cx < mid ? cx + hw - L > band : R - (cx - hw) > band) cx = cx < mid ? L + band - hw : R - band + hw;
+        // (a trunk about a lane wide stands in the middle of its lane, so it covers one lane, never the line between two:
+        // Ed, 2026-12-12, "Post transition trunks don't always seem to be one lane wide")
+        if (trunk < 1.5 && cx >= L && cx <= R) cx = Math.max(road.left, Math.min(road.right, Math.round(cx)));
         // (the lanes it covers: each more than a fifth under it)
         const lanes: number[] = [];
         for (let lane = road.left; lane <= road.right; lane++) if (lane + 0.5 > cx - hw + 0.2 && lane - 0.5 < cx + hw - 0.2) lanes.push(lane);

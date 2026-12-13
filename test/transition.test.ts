@@ -158,4 +158,22 @@ describe('the transition', () => {
     expect(ps.length).toBeGreaterThan(80);
     expect(ps[ps.length - 1]).toBeGreaterThan(0.8);
   });
+
+  it('stands a one-lane trunk in the middle of one lane past the transition, never across two', () => {
+    const t = { ...tuning, hyperspaceArches: true, hyperspacePuzzle: true, startScore: 20000000000021, noHits: true };
+    const s = createState(3, t);
+    const seen = new Set<number>();
+    let n = 0;
+    for (let i = 0; i < Math.round(90 / STEP); i++) {
+      step(s, [], t);
+      for (const p of s.plantings ?? []) {
+        if (!p.poles || seen.has(p.id)) continue;
+        seen.add(p.id);
+        n++;
+        expect(p.poles.length, `tree ${p.id} at lane ${p.x}`).toBe(1);
+        expect(Number.isInteger(p.x)).toBe(true);
+      }
+    }
+    expect(n).toBeGreaterThan(10);
+  });
 });
