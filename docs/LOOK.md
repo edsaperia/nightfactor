@@ -4,7 +4,7 @@ Lighting, the city, the road, the lens, the bikes, flyovers, river crossings, pa
 
 ## Lighting, the city, the road and the lens
 
-Lighting is deliberately cheap. Most light is faked with bright materials, soft additive patches on the road, and bloom. Only a few real lights exist (tail light, three streetlights, three for obstacles, and, while the sky is on, one from the horizon that rims the riders) and they move to whatever is nearest the bikes.
+Lighting is deliberately cheap. Most light is faked with bright materials, soft additive patches on the road, and bloom. Only a few real lights exist (tail light, three streetlights, three for obstacles, and, while the sky is on, one from the horizon that rims the riders) and they move to whatever is nearest the bikes. An obstacle's own light hangs 2.6 m up and 1.5 m on from its middle, over a car; on anything taller than that (a mech, a walker, a giant, a truck) it hangs over the model's middle across and 4 m clear of its near end, so it never sits against a shin and burns a white patch into the paint (Ed, 2026-12-13: "I have seen very bright shins on mechs"; `placeOwnLight` in `src/render/obstacles.ts`).
 
 ### Headlights
 
