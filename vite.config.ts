@@ -18,6 +18,7 @@ try {
 // a tool to tune the music in the coordinator's session, not a page on the site).
 // `vite build --mode whisperlab` makes the whisper lab (whisper.html) as one file in dist-whisperlab/, to send to Ed;
 // the first 20 lines are built in (src/whisperLabLines.ts).
+// `vite build --mode leadlab` makes the starfield lead lab (lead.html) as one file in dist-leadlab/, the same 20 lines built in.
 export default defineConfig(({ mode }) => ({
   base: './',
   // The rules tests ride long seeded runs; CI's machines are slower than ours (several sat just past 5 s).
@@ -26,12 +27,12 @@ export default defineConfig(({ mode }) => ({
   // page for Ed, e.g. NF_QUERY='lights&harness' npx vite build --mode single (the tuning page for seeing the obstacles).
   // @ts-ignore: no Node types in this project
   define: { __BUILD__: JSON.stringify(build), ...(process.env.NF_QUERY ? { __QUERY__: JSON.stringify(process.env.NF_QUERY) } : {}) },
-  plugins: mode === 'single' || mode === 'lab' || mode === 'whisperlab' ? [viteSingleFile()] : [],
+  plugins: mode === 'single' || mode === 'lab' || mode === 'whisperlab' || mode === 'leadlab' ? [viteSingleFile()] : [],
   build: {
-    outDir: mode === 'single' ? 'dist-single' : mode === 'lab' ? 'dist-lab' : mode === 'whisperlab' ? 'dist-whisperlab' : 'dist',
+    outDir: mode === 'single' ? 'dist-single' : mode === 'lab' ? 'dist-lab' : mode === 'whisperlab' ? 'dist-whisperlab' : mode === 'leadlab' ? 'dist-leadlab' : 'dist',
     chunkSizeWarningLimit: 1500,
     // The single-file build is just the game; the site also gets the garage and the workshop (workshop/index.html, served at
     // /workshop: Ed, 2026-12-11, question 602).
-    rollupOptions: mode === 'single' ? {} : mode === 'lab' ? { input: 'music.html' } : mode === 'whisperlab' ? { input: 'whisper.html' } : { input: ['index.html', 'garage.html', 'rhythm.html', 'crystals.html', 'whisper.html', 'workshop/index.html'] },
+    rollupOptions: mode === 'single' ? {} : mode === 'lab' ? { input: 'music.html' } : mode === 'whisperlab' ? { input: 'whisper.html' } : mode === 'leadlab' ? { input: 'lead.html' } : { input: ['index.html', 'garage.html', 'rhythm.html', 'crystals.html', 'whisper.html', 'lead.html', 'workshop/index.html'] },
   },
 }));

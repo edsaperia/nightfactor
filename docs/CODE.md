@@ -156,8 +156,9 @@ src/audio/     Sound, driven by the same events.
                  layer over the gears with a two-bar way in and out at the same tempo; in the music lab only, not yet
                  wired to the game (Ed, 2026-12-07)
   starLead.ts    the starfield lead (Ed, 2026-12-12): a gated hard trance lead over hyperspace's music past
-                 tuning.starfieldAt, its riser and landing, its melody (our own), its three takes (bright, harsh, raw),
-                 ducking under the whisper's lines
+                 tuning.starfieldAt, its riser and landing, its melody (our own), its three takes (bright, harsh, raw)
+  (src/leadLab.ts, lead.html: the starfield lead lab, every number of the lead on a slider over the hyperspace music and
+                 the whisper, Copy settings to paste back; on the site at /lead.html, and one file by npm run build:leadlab)
   masterLimiter.ts  the limiter before the speakers (audio.ts), on its own so the music lab can mix the whisper as in play
   harmony.ts     the key, chords and scale both gears share
   sfx.ts         smashes, hits, score blips, thunder (the smash and wall sounds rendered into buffers ahead of time)
@@ -212,8 +213,9 @@ src/render/crystalTree.ts  The crystal trees' shape, growth plan, planting (from
                (`TREE_RANGES`, `pickTree`): plain numbers, tested in test/crystals.test.ts ([HYPERSPACE](HYPERSPACE.md#crystal-trees)).
 src/render/crystals.ts  The crystal trees drawn: the one dichroic-glass material (growth in its vertex shader), a tree's mesh and its roots.
                Used by the test page, the workshop and hyperspace (grove.ts).
-src/render/grove.ts  The crystal trees in hyperspace: planted beside the road (and any split's or merge's lanes) once the bikes are on
-               the strip past its start, in road space so the bend and the twist carry them; groveKnobs and groveGlass, the
+src/render/grove.ts  The crystal trees in hyperspace: draws the rules' plantings (SimState.plantings, from the snake in sim.ts
+               snakePoles; a tree in a lane is pole obstacles), each tree built from its p (entry 0, the transition 1, the
+               ceiling 2), lit in the hazard colour when a bike would hit it, in road space so the bend and the twist carry them; groveKnobs and groveGlass, the
                ?crystals panel's knobs (main.ts openGrovePanel).
 src/crystals/, crystals.html  The crystal trees' test page (/crystals.html): Ride and One tree, the knobs (a least and a most for each
                per-tree knob), Copy settings. Not used by the game.

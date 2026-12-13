@@ -57,9 +57,9 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?hyperspace=near` | hyperspace 450 m ahead; `=below` starts just below where it begins (*run*) | `main.ts` | [GLOSSARY](GLOSSARY.md), [HYPERSPACE](HYPERSPACE.md) |
 | `?ca=0` | no chromatic aberration on your riders as they reform in hyperspace; `=2` twice as strong (`look.ca`, the debug panel's *reform split*) | `main.ts` | [HYPERSPACE](HYPERSPACE.md#the-riders-are-figures-of-light) |
 | `?hop=0` | in hyperspace the riders of light cross lanes as the bikes do (trailing, drift, arc, lean); as it is they move with the rules' line (`look.hop`, the debug panel's *light riders cross with the rules*). `?hopsplit=0.5`: the reform split's strength on each lane crossed, a share of `?ca`'s (`look.hopSplit`) | `main.ts` | [HYPERSPACE](HYPERSPACE.md) |
-| `?crystals` | the crystal trees' panel in play (trees grow with `&arches=1`): autopilot, where and how big, planting, glass and colours, Copy settings; `?crystals=0` no trees | `main.ts`, `render/grove.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees) |
+| `?crystals` | the crystal trees' panel in play (trees grow with `&arches=1`): restart, autopilot, the transition (its number, the wave, the trunks, the beat), the transition viewer (a speed slider and Sweep), the trees' look at entry, transition and end, the ribbon's colours, the glass, Copy settings; `?crystals=0` no trees | `main.ts`, `render/grove.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees) |
 | `?autopilot` | nothing harms the bikes: every obstacle smashed (`tuning.noHits`), no replay code kept (*run*) | `main.ts`, `sim/sim.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees) |
-| `&grove.scale=0.5` | any of the crystal trees' knobs (`groveKnobs`), with `?crystals` | `main.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees) |
+| `&grove.heightTo=100` | any of the crystal trees' knobs (`groveKnobs`), with `?crystals` | `main.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees) |
 | `?puzzle=0` | hyperspace as before the puzzle field (*run*) | `main.ts` | [below](#useful-addresses) |
 | `?ending=now` | plays the ending; `=exact` ends only on reaching the ceiling exactly (*run*) | `main.ts` | [below](#useful-addresses), [RULES](RULES.md#hence-the-refused-rise) |
 | `?trick=backflip` | every lone jumper does that trick | `main.ts` | [below](#useful-addresses) |
@@ -182,6 +182,10 @@ The debug panel itself opens with `/#debug` (a hash, not a switch).
 | `&b=4` | that build (from 0) | `workshop.ts` | [The workshop](#the-workshop) |
 | `&v=7` | that roll of its dice (its variation, 0 to 127) | `workshop.ts` | [The workshop](#the-workshop) |
 | `&palette=steel` | another palette | `workshop.ts` | [The workshop](#the-workshop) |
+
+### The starfield lead lab (`/lead.html`)
+
+The hyperspace music with the starfield lead over it and the whisper reading as in play; every number of the lead's take (`StarTake` in `src/audio/starLead.ts`) on a slider, heard from the next bar; presets for the bright, harsh and raw takes; the melodies as buttons, and *New tune* for a new seed for the generated one; *Copy settings* gives the take as one line of JSON (Ed, 2026-12-12: "Maybe you can give me a tool with a few sliders?"). `npm run build:leadlab` makes it one self-contained file (`dist-leadlab/lead.html`, the first twenty whisper lines built in). The sliders are saved on the device (`nightfactor.leadlab.v9`).
 
 ### The rhythm test page (`/rhythm.html`)
 
