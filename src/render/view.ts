@@ -1375,7 +1375,7 @@ export class View {
     this.zeta = new ZetaRange();
     this.scene.add(this.zeta.mesh);
     if (look.crystals) {
-      this.grove = new Grove(currentPalette());
+      this.grove = new Grove(currentPalette(), this.renderer.getContext());
       this.scene.add(this.grove.group);
     }
     this.sky = new SkyDome();
@@ -1477,6 +1477,7 @@ export class View {
     this.drops = NO_DROPS;
     this.riverPlanner.reset();
     this.hyperspace.reset();
+    this.grove?.clear();
     voidFade.value = 0;
     this.crossings = NO_CROSSINGS;
     this.fallen = 0;

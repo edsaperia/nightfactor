@@ -1833,7 +1833,6 @@ async function openGrovePanel(): Promise<void> {
   pair('spreadFrom', 'spreadTo', 0.05, 1.5, 0.01, 'fork angle (rad)');
   pair('widthFrom', 'widthTo', 0.1, 4, 0.05, 'how wide branches grow');
   shape.add(groveKnobs, 'trunkFill', 0.1, 1, 0.01).name('trunk on the ribbon (× its lanes)').onFinishChange(replant);
-  shape.add(groveKnobs, 'roots').onFinishChange(replant);
   shape.add(groveKnobs, 'grownAt', 0, 600, 5).name('grown at (m ahead)').onFinishChange(save);
   shape.add(groveKnobs, 'fogNear', 100, 2000, 10).name('fade from (m)').onFinishChange(save);
   shape.add(groveKnobs, 'fogFar', 100, 3000, 10).name('gone at (m)').onFinishChange(save);

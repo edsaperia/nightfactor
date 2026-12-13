@@ -18,6 +18,7 @@
  *   --warm N          frames before measuring starts (default 60)
  *   --shots 12,120,360   save PNG frames at these frame numbers into --out
  *   --out DIR         where shots and the JSON report go (default ./bench-out)
+ *   --grove          count submitted trees and triangles, time builds and uploads (use with arches=1)
  *   --profile         take a CPU profile and attribute JavaScript time to source files (needs source maps)
  *   --passes          time each render pass on its own (scene, reflection, bloom, flare, lens, output)
  *   --restart         time a restart (View.reset and the next frames)
@@ -80,6 +81,7 @@ function args() {
     else if (k === '--ablate') o.ablate = true;
     else if (k === '--fps') o.fps = Number(v());
     else if (k === '--auto') o.auto = true;
+    else if (k === '--grove') o.grove = true;
     else if (k === '--hitches') o.hitches = true;
     else if (k === '--alloc') o.alloc = true;
     else if (k === '--eval') o.eval = v();
@@ -196,6 +198,7 @@ function harness() {
           if (l.what) rec.what = l.what;
           if (bb.state) { rec.dist = Math.round(bb.state.dist); rec.score = bb.state.score; }
         }
+        if (H.c.trees) rec.trees = H.c.trees;
         out.push(rec);
       }
       return out;
@@ -253,6 +256,52 @@ function harness() {
   };
   if (window.WebGL2RenderingContext) wrap(WebGL2RenderingContext.prototype);
   wrap(WebGLRenderingContext.prototype);
+}
+
+/** Measure actual tree submissions (including child meshes) and construction on the real clock. */
+function trackGrove() {
+  const { view } = window.battlebike, H = window.__bench;
+  const g = view.grove;
+  if (!g) throw Error('No grove');
+  const tracked = new WeakSet();
+  H.grove = { builds: [], uploads: [] };
+  const update = g.update.bind(g);
+  g.update = (...args) => {
+    update(...args);
+    H.c.trees = { count: 0, calls: 0, triangles: 0 };
+    for (const entry of g.shown.values()) {
+      const tree = entry.tree || entry;
+      if (tracked.has(tree)) continue;
+      tracked.add(tree);
+      tree.mesh.traverse(m => {
+        m.onAfterRender = () => {
+          if (!H.c.trees) return;
+          if (m === tree.mesh) H.c.trees.count++;
+          H.c.trees.calls++;
+          const geo = m.geometry;
+          H.c.trees.triangles += Math.min(geo.drawRange.count, geo.attributes.position.count) / 3;
+        };
+      });
+    }
+  };
+  // Also run against an unmodified production build for the comparison.
+  if (g.build) {
+    const build = g.build.bind(g);
+    g.build = (...args) => {
+      const t = H.realNow();
+      const tree = build(...args);
+      H.grove.builds.push(H.realNow() - t);
+      return tree;
+    };
+  } else {
+    const receive = g.receive.bind(g);
+    g.receive = (reply) => {
+      const t = H.realNow();
+      receive(reply);
+      H.grove.builds.push(reply.ms);
+      H.grove.uploads.push(H.realNow() - t);
+    };
+  }
 }
 
 /** In the page, after load: time View.render and, on request, each pass between waits for the GPU. */
@@ -535,6 +584,7 @@ async function main() {
   // Fonts settle before the first frame, so text is drawn the same every time.
   await page.evaluate(() => document.fonts.ready);
   await page.evaluate(instrument, o.passes);
+  if (o.grove) await page.evaluate(trackGrove);
   if (o.eval) await page.evaluate(o.eval);
   // The overlay itself stays out of the frames (only its notes are wanted).
   if (o.hitches) await page.evaluate(() => { const p = document.getElementById('perf'); if (p) p.style.display = 'none'; });
@@ -548,7 +598,18 @@ async function main() {
   const until = async (target, during) => {
     while (frames.length < target) {
       const next = Math.min(target, ...[...shots].filter((s) => s > frames.length));
-      await step(next - frames.length);
+      if (o.grove) {
+        // Do not starve the worker by stepping a whole ride in a single JS task.
+        // Let all pending replies through between frames, outside frame timing.
+        while (frames.length < next) {
+          await step(1);
+          const deadline = Date.now() + 30000;
+          while (await page.evaluate(() => window.battlebike.view.grove.building)) {
+            if (Date.now() > deadline) throw Error("Timed out waiting for trees");
+            await new Promise(resolve => setTimeout(resolve, 5));
+          }
+        }
+      } else await step(next - frames.length);
       if (shots.has(frames.length)) {
         const name = `${o.label ? `${o.label}-` : ''}${size.name}-f${frames.length}.png`;
         // Straight from the compositor: Playwright's own screenshot waits on requestAnimationFrame, which the harness holds.
@@ -650,6 +711,11 @@ async function main() {
     jsOver100: frames.filter((f) => f.frame > 1 && f.js > 100).length,
     jsWorst: Math.max(...frames.filter((f) => f.frame > 1).map((f) => f.js)),
     problems,
+  };
+  if (o.grove) rep.grove = {
+    ...await page.evaluate(() => window.__bench.grove),
+    stateHash: require('node:crypto').createHash('sha256').update(await page.evaluate(() => JSON.stringify(window.battlebike.state))).digest('hex'),
+    samples: measured.map(f => f.trees),
   };
   if (o.hitches) rep.hitches = frames.filter((f) => f.frame > 1 && f.js > 50).map((f) => ({ frame: f.frame, js: +f.js.toFixed(1), dist: f.dist, score: f.score, what: f.what || '' }));
   if (profile) {
