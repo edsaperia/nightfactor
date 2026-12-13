@@ -172,9 +172,10 @@ if (params.get('market') === 'often') tuning.marketEvery = 40;
 // an arch), &archpoles=0.5 (the strip's pole density, a share of its even density), &archmax=11 (most lanes). Not carried in a replay code yet.
 // ?ca=0: no chromatic aberration on your riders as they reform in hyperspace (look.ca; Ed, 2026-12-12); ?ca=2 twice as strong
 if (params.has('ca')) look.ca = Math.max(0, Number(params.get('ca')) || 0);
-// ?hop=0.08: seconds the riders of light take to hop to the next lane in hyperspace (look.hopTime; Ed, 2026-12-13); ?hop=0
-// they slide across as the bikes do. ?hopsplit=0.5: how strong the reform split is on each hop (a share of ?ca's).
-if (params.has('hop')) look.hopTime = Math.max(0, Math.min(1, Number(params.get('hop')) || 0));
+// ?hop=0: in hyperspace the riders of light cross lanes as the bikes do (trailing, drift, arc, lean); as it is they move
+// with the rules' line and arrive with it (look.hop; Ed, 2026-12-13). ?hopsplit=0.5: how strong the reform split is on
+// each lane crossed (a share of ?ca's; 0 none).
+if (params.has('hop')) look.hop = Number(params.get('hop')) === 0 ? 0 : 1;
 if (params.has('hopsplit')) look.hopSplit = Math.max(0, Number(params.get('hopsplit')) || 0);
 if (params.has('arches')) tuning.hyperspaceArches = params.get('arches') !== '0';
 // (arches are the puzzle field's: its quiet start is their calm entry)
@@ -1930,8 +1931,8 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'rush', 0, 3, 0.1);
   looks.add(look, 'fringe', 0, 4, 0.1);
   looks.add(look, 'ca', 0, 4, 0.1).name('reform split (hyperspace riders, 0 = off)');
-  looks.add(look, 'hopTime', 0, 0.4, 0.01).name('lane hop seconds (hyperspace riders, 0 = slide)');
-  looks.add(look, 'hopSplit', 0, 2, 0.05).name('split on each hop (share of reform split)');
+  looks.add(look, 'hop', 0, 1, 1).name('light riders cross with the rules (0 = as the bikes)');
+  looks.add(look, 'hopSplit', 0, 2, 0.05).name('split on each lane crossed (share of reform split)');
   looks.add(look, 'vignette', 0, 2, 0.05);
   looks.add(look, 'grain', 0, 3, 0.1);
   looks.add(look, 'dof', 0, 3, 0.05).name('depth of field');
