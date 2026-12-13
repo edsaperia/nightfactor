@@ -1123,6 +1123,13 @@ if (uWhiteCap > 0.0) {
   private lastFightDist = 0;
 
   /** The live mechs and tanks on the road this frame (duels.ts: roadside.ts gives some an opponent beside the road). */
+  /** Where an obstacle's model stands now (world), if it is drawn: for a roadside opponent of one that cannot fight (roadside.ts). */
+  standing(id: number): { x: number; y: number; z: number; sx: number } | null {
+    const v = this.live.get(id);
+    if (!v || !v.group.visible) return null;
+    return { x: v.group.position.x, y: v.group.position.y, z: v.group.position.z, sx: v.group.scale.x };
+  }
+
   roadFighters(out: Fighter[] = []): Fighter[] {
     out.length = 0;
     for (const [id, v] of this.live) {
