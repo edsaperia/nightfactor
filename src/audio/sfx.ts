@@ -36,6 +36,18 @@ const PACK_GAIN = 0.63;
 /** takes of a market stall smashed, and how long the market's air is (one take, played in a loop) */
 export const MARKET_TAKES = 3;
 export const MARKET_AIR_SECONDS = 8;
+/** The mechs' footfalls rendered (Sfx.footfallNow), by size, and how many takes of each; each played up to FOOTFALL_PITCH cents higher or lower. */
+export const FOOTFALL_SIZES: readonly number[] = [0.25, 0.45, 0.75, 1];
+export const FOOTFALL_TAKES = 3;
+export const FOOTFALL_PITCH = 80;
+/** The footfall size rendered nearest `size`. */
+export function footSizeIndex(size: number): number {
+  let best = 0;
+  FOOTFALL_SIZES.forEach((f, i) => {
+    if (Math.abs(f - size) < Math.abs(FOOTFALL_SIZES[best] - size)) best = i;
+  });
+  return best;
+}
 /** the takes' sample rate (an iPhone's own; played at another rate, a buffer is resampled) */
 const TAKE_RATE = 48000;
 
@@ -56,7 +68,7 @@ function dice(seed: number): () => number {
   };
 }
 
-/** The rendered takes: `smash:<size index>`, `wall:<parts>` and `pole:<crash>`. */
+/** The rendered takes: `smash:<size index>`, `wall:<parts>`, `pole:<crash>` and `foot:<size index>`. */
 const takes = new Map<string, AudioBuffer[]>();
 let preparing: Promise<void> | null = null;
 
@@ -88,6 +100,9 @@ export function prepareSfxTakes(pause = 30): Promise<void> {
     const size = 0.6 + 0.17 * i;
     jobs.push({ key: `smash:${i}`, seconds: 1 + 0.2 * size, play: (s) => s.smashNow(size) });
   }
+  // The mechs' footfalls (Ed, 2026-12-13), every size once, before the second takes.
+  const foot = (i: number) => ({ key: `foot:${i}`, seconds: 1.2 + 1.4 * FOOTFALL_SIZES[i], play: (s: Sfx) => s.footfallNow(FOOTFALL_SIZES[i]) });
+  FOOTFALL_SIZES.forEach((_, i) => jobs.push(foot(i)));
   // A market's stalls going over, and its air (Ed, 2026-12-10, question 597), each once, before the second takes.
   jobs.push({ key: 'market', seconds: 1, play: (s) => s.marketSmashNow() });
   jobs.push({ key: 'market-air', seconds: MARKET_AIR_SECONDS, play: (s) => s.marketAirNow(MARKET_AIR_SECONDS) });
@@ -96,6 +111,7 @@ export function prepareSfxTakes(pause = 30): Promise<void> {
     jobs.push({ key: `smash:${i}`, seconds: 1 + 0.2 * size, play: (s) => s.smashNow(size) });
   }
   for (let take = 1; take < MARKET_TAKES; take++) jobs.push({ key: 'market', seconds: 1, play: (s) => s.marketSmashNow() });
+  for (let take = 1; take < FOOTFALL_TAKES; take++) FOOTFALL_SIZES.forEach((_, i) => jobs.push(foot(i)));
   for (let parts = 1; parts <= WALL_PARTS; parts++) jobs.push({ key: `wall:${parts}`, seconds: 1.6, play: (s) => s.wallDownNow(parts) });
   // The pole crashes, in stereo (their shards are spread left and right).
   for (let take = 0; take < POLE_TAKES; take++) {
@@ -123,6 +139,7 @@ export function prepareSfxTakes(pause = 30): Promise<void> {
       await wait(pause);
     }
     for (const crash of POLE_CRASHES) levelTakes(takes.get(`pole:${crash}`));
+    FOOTFALL_SIZES.forEach((_, i) => levelTakes(takes.get(`foot:${i}`)));
   };
   preparing = run();
   return preparing;
@@ -178,6 +195,9 @@ function levelTakes(list: AudioBuffer[] | undefined): void {
 export const LANE_SOUND_LENGTH = 0.13;
 export const LANE_SOUND_LEVEL = 0.3;
 
+/** At most this many mech footfalls sound at once (the quietest dropped for a louder one). */
+export const FOOTFALL_VOICES = 4;
+
 export class Sfx {
   readonly out: GainNode;
   private noise: AudioBuffer;
@@ -189,6 +209,7 @@ export class Sfx {
     this.out = ctx.createGain();
     this.out.gain.value = 0.7;
     this.out.connect(destination);
+    this.home = this.out;
     if (noise) this.noise = noise;
     else {
       this.noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
@@ -209,7 +230,7 @@ export class Sfx {
    * Play a rendered take of `key`, if there is one, never the one played last time; false if not (then synthesise it).
    * `cents` pitches it up or down (and so a little shorter or longer); `gain`, below 1, plays it softer.
    */
-  private playTake(key: string, cents = 0, gain = 1): boolean {
+  private playTake(key: string, cents = 0, gain = 1, to: AudioNode = this.out): boolean {
     const list = takes.get(key);
     if (!list || !list.length) return false;
     const last = this.lastTake.get(key) ?? -1;
@@ -224,8 +245,8 @@ export class Sfx {
       const g = this.ctx.createGain();
       g.gain.value = gain;
       src.connect(g);
-      g.connect(this.out);
-    } else src.connect(this.out);
+      g.connect(to);
+    } else src.connect(to);
     src.start(this.ctx.currentTime);
     return true;
   }
@@ -893,16 +914,133 @@ export class Sfx {
     }
   }
 
+  /** footfalls still sounding: when each ends and how loud it is (the voicing: at most FOOTFALL_VOICES at once) */
+  private footfalls: { start: number; end: number; level: number }[] = [];
+  /** the output itself, while `out` is a quieter path (quietly) */
+  private home: GainNode;
+  /** the shared far-off space the footfalls send to: a soft dark reverb and a slapback off the buildings */
+  private footSpace: AudioNode | null = null;
+
+  private space(): AudioNode {
+    if (this.footSpace) return this.footSpace;
+    const ctx = this.ctx;
+    const input = ctx.createGain();
+    // (two feedback delays, cheap enough to leave running, rather than a convolver: a dark smear of a street's walls,
+    // and a slapback off the buildings a quarter second on, darker each time round)
+    for (const [time, feedback, cutoff, level] of [[0.067, 0.5, 900, 0.5], [0.23, 0.32, 1200, 0.8]]) {
+      const delay = ctx.createDelay(1);
+      delay.delayTime.value = time;
+      const fb = ctx.createGain();
+      fb.gain.value = feedback;
+      const dark = ctx.createBiquadFilter();
+      dark.type = 'lowpass';
+      dark.frequency.value = cutoff;
+      const out = ctx.createGain();
+      out.gain.value = level;
+      input.connect(delay);
+      delay.connect(dark);
+      dark.connect(fb);
+      fb.connect(delay);
+      dark.connect(out);
+      out.connect(this.home);
+    }
+    this.footSpace = input;
+    return input;
+  }
+
   /**
-   * A mech's foot stomped down on the road ahead (Ed, 2026-12-10, question 564): a deep body blow, the ground's
-   * thump and a crunch of concrete, quieter the further off it lands (`near`, 0 to 1).
+   * A mech's foot coming down on the road (Ed, 2026-12-13: "A stomp sound, like metal crushing asphalt"; "at usual speeds
+   * we'll only see a few steps at most", so each one is whole on its own): a deep sub thud as the weight lands, a crunch
+   * of metal grinding into tarmac, then grit and small debris scattering. `size` 0 to 1 (a two-lane walker about 0.25, a
+   * titan 0.45, a giant of three to five lanes 0.75 to 1): heavier, lower and longer the bigger. `distance` in metres from
+   * the camera: quieter, duller (low-passed) and wetter (a dark room and a slapback) the further, so a giant is heard
+   * stepping before it is seen. Each one a little different; at most FOOTFALL_VOICES at once, the quietest dropped.
    */
+  footfall(size = 0.25, distance = 60): void {
+    const ctx = this.ctx;
+    const s = Math.max(0, Math.min(1, size));
+    const d = Math.max(5, distance);
+    const t = ctx.currentTime;
+    // How loud here: the bigger the louder, falling off with distance (never quite to nothing: a giant far off is heard)
+    const level = (0.55 + 0.6 * s) * Math.max(0.08 + 0.1 * s, Math.min(1, Math.pow(40 / d, 0.85)));
+    const length = 0.9 + 1.4 * s;
+    this.footfalls = this.footfalls.filter((f) => f.end > t);
+    if (this.footfalls.length >= FOOTFALL_VOICES) {
+      const quietest = this.footfalls.reduce((a, b) => (b.level < a.level ? b : a));
+      if (quietest.level >= level) return;
+      this.footfalls.splice(this.footfalls.indexOf(quietest), 1);
+    }
+    // (two landing within a few hundredths: the second softer, so they do not stack into one huge blow)
+    const crowd = this.footfalls.filter((f) => f.start > t - 0.08).length;
+    this.footfalls.push({ start: t, end: t + length, level });
+    const g = level / (1 + crowd * 0.6);
+
+    // The footfall's own path: through a low-pass that closes with distance, then dry and to the far-off space.
+    const dull = ctx.createBiquadFilter();
+    dull.type = 'lowpass';
+    dull.frequency.value = 500 + 15000 * Math.exp(-d / 110);
+    dull.Q.value = 0.5;
+    const dry = ctx.createGain();
+    const far = Math.min(1, Math.max(0, (d - 40) / 260));
+    dry.gain.value = g * (1 - 0.45 * far);
+    const wet = ctx.createGain();
+    // (the space is shared, on the output itself: the send as quiet as the path this footfall is played through)
+    const fade = this.out === this.home ? 1 : (this.out as GainNode).gain.value;
+    wet.gain.value = g * fade * (0.08 + 0.55 * far);
+    dull.connect(dry);
+    dry.connect(this.out);
+    dull.connect(wet);
+    wet.connect(this.space());
+    const take = `foot:${footSizeIndex(s)}`;
+    // (each a little higher or lower, up to FOOTFALL_PITCH cents)
+    if (this.playTake(take, (this.rand() * 2 - 1) * FOOTFALL_PITCH, 1, dull)) return;
+    perfNote('footfall synthesised (takes not ready)');
+    const real = this.out;
+    (this as unknown as { out: AudioNode }).out = dull;
+    try {
+      this.footfallNow(s);
+    } finally {
+      (this as unknown as { out: AudioNode }).out = real;
+    }
+  }
+
+  /** A footfall's body synthesised on the spot (about 180 nodes), as heard close by: for the takes, and until they are ready. */
+  footfallNow(size: number): void {
+    const s = Math.max(0, Math.min(1, size));
+    const length = 0.9 + 1.4 * s;
+    const r = () => this.rand();
+    const pitch = 0.92 + r() * 0.16;
+    // 1. The weight landing: a sub thud dropping in pitch, its body an octave up, a low thump of air and earth.
+    const sub = (58 - 22 * s) * pitch;
+    this.tone('sine', sub * 1.6, sub * 0.55, 0.45 + 0.7 * s, 1.0);
+    this.tone('sine', sub * 3.1, sub * 1.2, 0.18 + 0.2 * s, 0.45, 0.004);
+    this.burst(0.25 + 0.35 * s, 700 - 250 * s, 70, 'lowpass', 0.9, 0.9);
+    // 2. Metal crushing asphalt: a grinding crackle (many short, rough bursts) and the foot's own steel groaning.
+    const grind = 0.12 + 0.25 * s + r() * 0.05;
+    const grains = 14 + Math.round(16 * s + r() * 6);
+    for (let i = 0; i < grains; i++) {
+      const when = 0.006 + Math.pow(r(), 1.4) * grind;
+      const f = 700 + r() * (3200 - 1400 * s);
+      this.burst(0.012 + r() * 0.035, f, f * (0.6 + r() * 0.3), 'bandpass', (0.3 + r() * 0.35) * (1 - (when / grind) * 0.6), 2.2, when);
+    }
+    this.burst(grind + 0.08, 2400 - 900 * s, 500, 'bandpass', 0.32, 1.1, 0.01);
+    this.tone('sawtooth', (120 - 40 * s) * pitch, (70 - 25 * s) * pitch, grind + 0.1, 0.07, 0.012);
+    this.clang((150 - 60 * s) * pitch, 0.22 + 0.2 * s, 0.05, 0.01);
+    // 3. Grit and small debris: a spray of tiny ticks, most early, a few stragglers, over a short hiss.
+    const bits = 10 + Math.round(18 * s + r() * 8);
+    const spread = 0.35 + 0.45 * s;
+    this.burst(spread * 0.6, 6500, 3000, 'highpass', 0.08, 0.7, 0.04);
+    for (let i = 0; i < bits; i++) {
+      const f = 1800 + r() * 5200;
+      this.tone(r() < 0.5 ? 'triangle' : 'sine', f, f * (0.75 + r() * 0.2), 0.01 + r() * 0.025, 0.04 + r() * 0.08, 0.05 + Math.pow(r(), 1.8) * spread);
+    }
+    // 4. The bigger ones: the ground rumbling on after.
+    if (s > 0.3) this.burst(length * 0.8, 220, 45, 'lowpass', 0.35 * s, 0.7, 0.05);
+  }
+
+  /** Today's stomp, as a footfall: `near` 0 to 1 over the 250 m ahead (the old call; GameAudio uses footfall). */
   stomp(near = 1): void {
-    const g = 0.35 + 0.65 * Math.max(0, Math.min(1, near));
-    this.tone('sine', 70, 26, 0.55, 0.9 * g);
-    this.tone('sine', 140, 45, 0.25, 0.4 * g, 0.01);
-    this.burst(0.35, 900, 120, 'lowpass', 0.7 * g, 1.0, 0.01);
-    this.burst(0.2, 2600, 500, 'bandpass', 0.25 * g, 1.6, 0.03);
+    this.footfall(0.25, 20 + (1 - Math.max(0, Math.min(1, near))) * 230);
   }
 
   /** A mech's foot lifting off the road ahead: a hiss of hydraulics and a low groan of the joint. */
