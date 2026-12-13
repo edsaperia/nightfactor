@@ -17,7 +17,7 @@ import { defaultMusicSettings, type StarLeadSound } from './audio/tempo';
 import { gapFor, Whisper } from './audio/whisper';
 
 const $ = (id: string) => document.getElementById(id)!;
-const STORE = 'nightfactor.reprise.v1';
+const STORE = 'nightfactor.reprise.v2';
 
 /** The choices (each a row of buttons). */
 interface Choices {
@@ -40,7 +40,7 @@ const ROWS: [keyof Choices, string, string[]][] = [
   ['sound', 'Sound', SOUNDS.map((s) => s[1])],
   ['cityBars', 'City bars first', CITY_BARS.map(String)],
 ];
-const choices: Choices = { reprise: 1, from: 0, colour: 1, fit: 1, place: 3, sound: 0, cityBars: 1 };
+const choices: Choices = { reprise: 1, from: 0, colour: 1, fit: 0, place: 3, sound: 0, cityBars: 1 };
 try {
   Object.assign(choices, JSON.parse(localStorage.getItem(STORE) || '{}'));
 } catch {
