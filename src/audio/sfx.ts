@@ -858,7 +858,8 @@ export class Sfx {
   }
 
   /** Run a sound through a gain of `level` on its way out (the sound's own nodes are built inside `make`). */
-  private quietly(level: number, make: () => void): void {
+  quietly(level: number, make: () => void): void {
+    if (level <= 0.001) return;
     const real = this.out;
     const g = this.ctx.createGain();
     g.gain.value = level;
@@ -937,5 +938,70 @@ export class Sfx {
 
   nearMiss(): void {
     this.burst(0.3, 600, 3200, 'bandpass', 0.22, 3);
+  }
+
+  // --- The light riders' own sounds (Ed, 2026-12-13: "light riders sounds need to all be hyperspace sounds instead of
+  // city sounds"): while the riders are figures of light every sound they make is of energy, light and glass, never of
+  // engines, tyres or metal, in the voice of the hyperspace sounds before them (the data burst of a swipe, warpData; the
+  // glittering obliteration on a pole; the ring row's chime). src/audio/audio.ts plays these in place of the city's,
+  // cross-fading over half a second at the crossings.
+
+  /**
+   * A lane change as light (the city's: a blip of throttle): one short high square blip sliding a few semitones the way
+   * the riders go, over a flick of high hiss. `dir` -1 left (down), 1 right (up).
+   */
+  laneLight(dir: -1 | 1 = 1): void {
+    this.quietly(LANE_SOUND_LEVEL, () => {
+      const f = 1900 + this.rand() * 300;
+      this.tone('square', f, Sfx.semi(f, 3 * dir), 0.045, 0.32);
+      this.burst(0.05, 6000, 10000, 'highpass', 0.05, 0.7);
+    });
+  }
+
+  /**
+   * Steering where the riders can't go, as light (the city's: a touch of the brakes): two quick low square blips, the
+   * second a step lower, like a refusal in data; no friction.
+   */
+  blockedLight(): void {
+    this.quietly(LANE_SOUND_LEVEL, () => {
+      const f = 520 + this.rand() * 40;
+      this.tone('square', f, f, 0.035, 0.34);
+      this.tone('square', Sfx.semi(f, -2), Sfx.semi(f, -2), 0.05, 0.3, 0.05);
+    });
+  }
+
+  /**
+   * A +1 as light (the city's jump: a rush of air and two notes): two short bright blips a fifth apart, climbing, and a
+   * thin shimmer above; no air. Through an arch (a ring row) the ring's chime plays with it.
+   */
+  jumpLight(): void {
+    const f = 1320 + this.rand() * 80;
+    this.tone('square', f, f, 0.04, 0.22);
+    this.tone('square', f * 1.5, f * 1.5, 0.06, 0.2, 0.06);
+    this.burst(0.25, 7000, 12000, 'bandpass', 0.07, 2);
+  }
+
+  /** A touchdown as light (the city's: a thump): a soft low swell of a sine, and a few glittering pings settling; no mass. */
+  landLight(weight = 0): void {
+    const w = Math.max(0, Math.min(1.5, weight));
+    this.tone('sine', 440, 330, 0.25 + 0.1 * w, 0.14 + 0.06 * w);
+    for (let i = 0; i < 4 + Math.round(3 * w); i++) {
+      const f = 3500 + this.rand() * 5000;
+      this.tone('sine', f, f * 0.95, 0.05 + this.rand() * 0.06, 0.05 + 0.03 * w, this.rand() * 0.15);
+    }
+  }
+
+  /** A trick in the air as light (the city's: a rush of air): a high glassy sweep rising and falling, and a sine sighing up. */
+  whooshLight(length = 0.5): void {
+    const L = Math.max(0.3, length);
+    this.burst(L, 3000, 9000, 'bandpass', 0.16, 3);
+    this.tone('sine', 900, 1800, L * 0.8, 0.08);
+  }
+
+  /** A near miss as light (the city's: a rush of air past): a quick glassy zing upward, and a flick of high hiss. */
+  nearMissLight(): void {
+    this.tone('sine', 2200, 3400, 0.12, 0.05);
+    this.tone('triangle', 3300, 5100, 0.09, 0.02, 0.01);
+    this.burst(0.1, 7000, 11000, 'highpass', 0.03, 0.7);
   }
 }

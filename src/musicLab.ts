@@ -9,6 +9,7 @@ import '@fontsource/zen-dots/400.css';
 import { HYPER_STYLE_NOTES } from './audio/hyper';
 import { masterLimiter } from './audio/masterLimiter';
 import { Music } from './audio/music';
+import { Sfx } from './audio/sfx';
 import { gapFor, lineIds, Whisper, type WhisperEntry } from './audio/whisper';
 import {
   defaultMusicSettings,
@@ -582,6 +583,11 @@ export interface RenderOptions {
    * through the game's own voice chain at its level, the music and the voice summed into the game's master limiter.
    */
   voice?: { from: number; seed: number; first?: number };
+  /**
+   * Sound effects over it, through the game's own Sfx as in play: each at `at` seconds, a method of Sfx by name with its
+   * arguments, at `level` (default 1; the light riders' cross-fade, src/audio/audio.ts, played by hand)
+   */
+  sfx?: { at: number; call: string; args?: unknown[]; level?: number }[];
   /** ease the speed like the throttle (default true) */
   ease?: boolean;
   rate?: number;
@@ -597,7 +603,30 @@ export async function render(o: RenderOptions): Promise<{ rate: number; left: Fl
   }
   const m = new Music(off, dest);
   m.settings = o.settings ?? settings;
-  if (o.voice) await scheduleVoice(off, dest, o.voice, o.seconds, !!o.hyper);
+  // (the voice's lines and the effects start on the render's clock by suspending it there: one suspension a moment, as
+  // the browser allows only one at a time, each running every cue due then)
+  const cues = new Map<number, (() => void)[]>();
+  const cue = (time: number, run: () => void) => {
+    const frame = Math.round((time * off.sampleRate) / 128);
+    cues.set(frame, [...(cues.get(frame) ?? []), run]);
+    return (frame * 128) / off.sampleRate;
+  };
+  if (o.voice) await scheduleVoice(off, dest, o.voice, o.seconds, !!o.hyper, cue);
+  if (o.sfx?.length) {
+    const sfx = new Sfx(off, dest);
+    for (const ev of o.sfx) {
+      cue(ev.at, () => {
+        const f = (sfx as unknown as Record<string, (...a: unknown[]) => void>)[ev.call];
+        if (typeof f === 'function') sfx.quietly(ev.level ?? 1, () => f.apply(sfx, ev.args ?? []));
+      });
+    }
+  }
+  for (const [frame, runs] of cues) {
+    void off.suspend((frame * 128) / off.sampleRate).then(() => {
+      for (const run of runs) run();
+      void off.resume();
+    });
+  }
   m.dnbEnabled = true;
   const at = (t: number) => {
     const p = o.speeds;
@@ -626,7 +655,7 @@ export async function render(o: RenderOptions): Promise<{ rate: number; left: Fl
 }
 
 /** The whisper's lines on an offline render, each started on the render's clock by suspending it there. */
-async function scheduleVoice(off: OfflineAudioContext, dest: AudioNode, v: { from: number; seed: number; first?: number }, seconds: number, hyper: boolean): Promise<void> {
+async function scheduleVoice(off: OfflineAudioContext, dest: AudioNode, v: { from: number; seed: number; first?: number }, seconds: number, hyper: boolean, cue: (time: number, run: () => void) => number): Promise<void> {
   const w = new Whisper(off, dest);
   w.setHyperspace(hyper);
   const doc = (await import('./audio/reading/lines.json')) as unknown as { entries: WhisperEntry[] };
@@ -636,11 +665,7 @@ async function scheduleVoice(off: OfflineAudioContext, dest: AudioNode, v: { fro
     const id = ids[i];
     const bytes = await (await fetch(`whisper/${id}.m4a`)).arrayBuffer();
     const buf = await off.decodeAudioData(bytes);
-    const at = Math.round((t * off.sampleRate) / 128) * (128 / off.sampleRate);
-    void off.suspend(at).then(() => {
-      w.playNow(id, buf);
-      void off.resume();
-    });
+    const at = cue(t, () => w.playNow(id, buf));
     // (the line's lead-in, the line at its pitch, then the gap the game would leave)
     t = at + 0.6 + buf.duration / 2 ** (w.pitch / 1200) + gapFor(v.seed, i + 1);
   }
