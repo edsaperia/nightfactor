@@ -69,7 +69,7 @@ describe('standing two-lane mechs (tuning.mechPairs)', () => {
     const minutes = 3;
     let lanes = 0;
     // (measured on rules 16 to 21, heavy industry and titans only; since rules 22 the colossi stand over two lanes too)
-    const R21 = { ...tuning, mechLanes: false, mechArches: 0 };
+    const R21 = { ...tuning, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 };
     for (let seed = 1; seed <= seeds; seed++) {
       made += run(seed, 211, minutes, R21).placed.filter((o) => o.stands && o.pairLane! > o.lane).length;
       lanes += run(seed, 211, minutes).placed.filter((o) => o.stands && o.pairLane! > o.lane).length;

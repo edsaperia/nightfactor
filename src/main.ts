@@ -361,7 +361,8 @@ if (params.get('bodies') === '0') look.riderBodies = false;
     const road = roadAt(state, state.dist + 300);
     const n = Math.max(3, Math.min(5, road.right - road.left + 1, Number(params.get('giantlanes')) || 5)) as 3 | 4 | 5;
     const left = Math.max(road.left, Math.min(road.right - n + 1, Math.round(state.lead) - Math.floor(n / 2)));
-    placeGiant(state, n, left, state.dist + 300, Math.max(0, Math.min(8, Number(params.get('gait') ?? 7))));
+    // (&giantlevel=167: a titan's, below 211, as from rules 24; tuning.mechGiantsLow)
+    placeGiant(state, n, left, state.dist + 300, Math.max(0, Math.min(8, Number(params.get('gait') ?? 7))), Number(params.get('giantlevel')) || undefined);
   }
   // ?mecharch=near: a three-lane mech (tuning.mechArches) 300 m ahead, its open middle in the lead bike's lane.
   if (params.get('mecharch') === 'near') {
