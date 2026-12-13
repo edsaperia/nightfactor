@@ -148,10 +148,17 @@ if (params.has('runupclear')) tuning.rampRunupClear = Number(params.get('runupcl
 if (params.has('plain') || params.has('noenv')) bikeDetail.reflections = false;
 if (params.has('plain') || params.has('notex')) bikeDetail.texture = false;
 
-// Opt-in phone trial. Leave the main scene, HUD and quality ladder alone.
-if (params.get('mirror') === 'third') look.mirrorScale = 1 / 3;
-if (params.get('streak') === 'adaptive') look.adaptiveStreak = true;
-if (params.get('asphalt') === 'gradient') look.asphaltGradient = true;
+// The phone trials, on for everyone (Ed, 2026-12-13: "Merge and activate #415, #417 and #419 (not opt in)";
+// docs/PHONE-PERFORMANCE.md). For comparison, the old behaviour: ?mirror=half (the wet-road target at half, not a third),
+// ?streak=full (five lens reads along every streak), ?asphalt=texture (asphalt relief from three more texture reads).
+// The trials' own values still work (?mirror=third, ?streak=adaptive, ?asphalt=gradient), as the defaults. Each is chosen
+// before the shaders are warmed up.
+if (params.get('mirror') === 'half') look.mirrorScale = 0.5;
+else if (params.get('mirror') === 'third') look.mirrorScale = 1 / 3;
+if (params.get('streak') === 'full') look.adaptiveStreak = false;
+else if (params.get('streak') === 'adaptive') look.adaptiveStreak = true;
+if (params.get('asphalt') === 'texture') look.asphaltGradient = false;
+else if (params.get('asphalt') === 'gradient') look.asphaltGradient = true;
 
 if (params.has('quality')) {
   look.quality = Number(params.get('quality'));

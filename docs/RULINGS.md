@@ -302,5 +302,6 @@ Ed's name for it (Ed, 2026-12-07, questions 449 to 456; mock-ups in draft PR #11
 
 ## Performance
 
+- **The three phone trials on for everyone** (Ed, 2026-12-13, through the coordinator: "Merge and activate #415, #417 and #419 (not opt in)"): the wet-road reflection at a third of each scene dimension (`look.mirrorScale`), fewer lens reads on short speed streaks (`look.adaptiveStreak`) and the asphalt's relief from one texture sample (`look.asphaltGradient`) are the defaults; `?mirror=half`, `?streak=full` and `?asphalt=texture` bring back the old behaviour for comparison. Look only; no rules change.
 - **Merge the near-duplicate shader programs** (Ed, 2026-12-09, question 559, after the shader audit: "yes, merge the 35"). The audit had counted 35 programs that differ from a sibling only by switches that change nothing drawn. Built, three of those switches turned out not to be free (`OPAQUE` follows transparency and blending; `FLIP_SIDED` and `DOUBLE_SIDED` flip a lit surface's normals), so 16 merged with the picture unchanged pixel for pixel: 129 programs to 113 (`src/render/programShare.ts`; [PERFORMANCE](PERFORMANCE.md)). The 15 merges that would change the look are for later, to show Ed side by side.
 
