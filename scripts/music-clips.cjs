@@ -10,7 +10,7 @@
  * the synthwave alone with the tempo following 28 to 65 m/s (normal play); and the same sweep with a
  * crossfade instead of the drop. --starfield renders only the starfield lead's clips (src/audio/starLead.ts; Ed,
  * 2026-12-12), one for each of its three takes: hyperspace from the start at its tempo, into the starfield at 10 s, out
- * again at 72 s (long enough for its offbeat start and then the melody), with the whisper reading over it as in play, to frames/starfield-lead/ unless --out says otherwise.
+ * again at 72 s, a breakdown asked for at 20 s (its rest from about 23 s, its roll back in to about 46 s), with the whisper reading over it as in play, to frames/starfield-lead/ unless --out says otherwise.
  */
 'use strict';
 const { chromium } = require('playwright');
@@ -60,7 +60,7 @@ async function main() {
   // (the whisper over them, as in play: Ed, 2026-12-12, "when you're making samples, please put the voiceover over them")
   const starClips = ['bright', 'harsh', 'raw'].map((lead) => ({
     name: `starfield-${lead}`, seconds: 80, speeds: [[0, hyperspace]], set: { starLead: lead }, hyper: [0, 999], star: [10, 72],
-    voice: { from: 2, seed: 20261212, first: 4 },
+    voice: { from: 2, seed: 20261212, first: 4 }, breakdown: 20,
   }));
   const clips = starfield ? starClips : [
     ...['liquid', 'neuro', 'jumpup', 'amen'].map((style) => ({ name: `dnb-${style}`, seconds: style === 'liquid' ? 30 : 15, speeds: [[0, million]], set: { style } })),
@@ -74,7 +74,7 @@ async function main() {
     const t0 = Date.now();
     const r = await page.evaluate(async (c) => {
       const settings = { ...window.musicLab.defaultMusicSettings(), ...c.set };
-      const got = await window.musicLab.render({ seconds: c.seconds, speeds: c.speeds, settings, hyper: c.hyper, star: c.star, voice: c.voice });
+      const got = await window.musicLab.render({ seconds: c.seconds, speeds: c.speeds, settings, hyper: c.hyper, star: c.star, voice: c.voice, breakdown: c.breakdown });
       return { rate: got.rate, left: Array.from(got.left), right: Array.from(got.right), bpm: got.bpm };
     }, c);
     const ms = Date.now() - t0;
