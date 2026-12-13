@@ -3,7 +3,7 @@
  * minor and sped up, and in the lead synth sound. Do you think that might work?", then "Make a few variations of all these
  * ideas in a new music lab"): each variation played as a pair, a few bars of the city's synthwave with the hook it makes
  * (music.ts makeHook), then hyperspace and the starfield lead reprising that hook (starLead.ts reprisePhrase), with the
- * whisper over it as in play. Choices for which hook, its colour, how it fits the lead's phrases, where it plays and the
+ * whisper over it as in play. Choices for which hook, its colour, how it repeats, climbs and resolves in the lead's phrases, where it plays and the
  * sound; "Copy settings" gives them as one line. Lab only: the game plays no reprise until Ed picks.
  *
  * Built two ways: on the site (reprise.html, the whisper's lines fetched from whisper/), and as one self-contained file
@@ -12,19 +12,21 @@
 import { Am } from './audio/harmony';
 import { masterLimiter } from './audio/masterLimiter';
 import { Music } from './audio/music';
-import { noteName, REPRISE_COLOURS, REPRISE_FITS, REPRISE_PLACES, reprisePhrase, STAR_TAKES } from './audio/starLead';
+import { noteName, REPRISE_COLOURS, REPRISE_REPEATS, REPRISE_CLIMBS, REPRISE_RESOLVES, REPRISE_PLACES, reprisePhrase, STAR_TAKES } from './audio/starLead';
 import { defaultMusicSettings, type StarLeadSound } from './audio/tempo';
 import { gapFor, Whisper } from './audio/whisper';
 
 const $ = (id: string) => document.getElementById(id)!;
-const STORE = 'nightfactor.reprise.v2';
+const STORE = 'nightfactor.reprise.v3';
 
 /** The choices (each a row of buttons). */
 interface Choices {
   reprise: number;
   from: number;
   colour: number;
-  fit: number;
+  repeat: number;
+  climb: number;
+  resolve: number;
   place: number;
   sound: number;
   cityBars: number;
@@ -35,12 +37,14 @@ const ROWS: [keyof Choices, string, string[]][] = [
   ['reprise', 'Starfield plays', ['The generated melody (as now)', 'The reprise']],
   ['from', 'Which hook', ['The one the city just played', 'A fresh one from the same generator']],
   ['colour', 'Colour', REPRISE_COLOURS],
-  ['fit', 'How it fits', REPRISE_FITS],
+  ['repeat', 'How it repeats', REPRISE_REPEATS],
+  ['climb', 'How it climbs', REPRISE_CLIMBS],
+  ['resolve', 'How it resolves', REPRISE_RESOLVES],
   ['place', 'Where', REPRISE_PLACES],
   ['sound', 'Sound', SOUNDS.map((s) => s[1])],
   ['cityBars', 'City bars first', CITY_BARS.map(String)],
 ];
-const choices: Choices = { reprise: 1, from: 0, colour: 1, fit: 0, place: 3, sound: 0, cityBars: 1 };
+const choices: Choices = { reprise: 1, from: 0, colour: 1, repeat: 0, climb: 0, resolve: 0, place: 3, sound: 0, cityBars: 1 };
 try {
   Object.assign(choices, JSON.parse(localStorage.getItem(STORE) || '{}'));
 } catch {
@@ -66,7 +70,9 @@ function sync(): void {
       reprise: choices.reprise,
       repriseFrom: choices.from,
       repriseColour: choices.colour,
-      repriseFit: choices.fit,
+      repriseRepeat: choices.repeat,
+      repriseClimb: choices.climb,
+      repriseResolve: choices.resolve,
       reprisePlace: choices.place,
     });
   }
@@ -76,10 +82,12 @@ function sync(): void {
       on: !!choices.reprise,
       hook: ROWS[1][2][choices.from],
       colour: REPRISE_COLOURS[choices.colour],
-      fit: REPRISE_FITS[choices.fit],
+      repeat: REPRISE_REPEATS[choices.repeat],
+      climb: REPRISE_CLIMBS[choices.climb],
+      resolve: REPRISE_RESOLVES[choices.resolve],
       where: REPRISE_PLACES[choices.place],
       sound: SOUNDS[choices.sound][0],
-      settings: { reprise: choices.reprise, repriseFrom: choices.from, repriseColour: choices.colour, repriseFit: choices.fit, reprisePlace: choices.place },
+      settings: { reprise: choices.reprise, repriseFrom: choices.from, repriseColour: choices.colour, repriseRepeat: choices.repeat, repriseClimb: choices.climb, repriseResolve: choices.resolve, reprisePlace: choices.place },
     },
   });
   try {
@@ -187,7 +195,7 @@ $('voice').addEventListener('click', () => {
 function showHook(): void {
   const hook = music?.hooksHeard[music.hooksHeard.length - 1];
   if (!hook) return;
-  const notes = reprisePhrase(hook, Am, 0, 0, 2).slice(0, hook.rhythm.length).map((n) => noteName(n[2]));
+  const notes = reprisePhrase(hook, Am, 0, 0).slice(0, hook.rhythm.length).map((n) => noteName(n[2]));
   $('hook').innerHTML = `The city's hook: <b>${notes.join(' · ')}</b> on sixteenths ${hook.rhythm.join(', ')} of the bar${choices.from === 1 ? ' (the reprise plays a fresh one instead)' : ''}.`;
 }
 
