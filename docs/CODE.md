@@ -186,6 +186,7 @@ src/hud.ts     The score (the peak), banners, the best score (saved in the brows
 src/scoreDots.ts  The High Score drawn as a dot matrix on a small canvas, its "HI SCORE" label in a 5-dot font, and the digits burning at your peak (fire bands; a block glitch in hyperspace). The flame simulation, the bands, the glitch and the label font are pure and tested.
 src/qr.ts         The pause screen's QR code for nightf.actor (qrcode-generator, level H): which modules are fixed patterns, each frame's glitch colours (scoreDots' blocks, bright colours only) and the cells to draw; drawn by hud.ts. Pure; decoded in test/qr.test.ts.
 src/dial.ts    The dial: ticks counting the number you are on, and the number in segment digits (in the accent colour, with its glow and a slight bloom); the pop, roll and sweep on each change.
+src/liquidCrystal.ts  The dial's liquid-crystal colouring in hyperspace: seamless tiles of angular domains in banded interference colour, a polariser period of them, made a few rows a frame.
 src/ending.ts  The ending (Ed, 2026-12-08): its clock (the world's fade, the vortex's glow, the white wash, the music and riser, the
                hand-over to the PROVED loading screen), its words (RIEMANN HYPOTHESIS: PROVED!, QED) and the browser's record of its
                proofs (localStorage nightfactor.proved), and VoiceCue: when the voice over the PROVED curve speaks and when the
