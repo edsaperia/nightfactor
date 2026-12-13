@@ -41,7 +41,7 @@ describe('trees off the ribbon', () => {
     expect(bad.slice(0, 8)).toEqual([]);
   });
 
-  it('stand on trunks of whole lanes, 1 to 4, the shares stepping down smoothly to all 1 lane at the transition (rules 24)', () => {
+  it('stand on trunks of whole lanes, 1 to 4, the shares stepping down smoothly to all 1 lane at the transition (rules 26)', () => {
     // (Ed, 2026-12-13: "Quantise trunk widths to 1-4 lanes, getting narrower smoothly up to the starfield transition where
     // they become 1 lane")
     const shares = (p: number) => {

@@ -4,7 +4,7 @@
  * questions 490 and 491), under the deterministic harness of bench.cjs (a fixed 60 Hz clock, seeded
  * Math.random, SwiftShader), from the riding camera.
  *
- *   node scripts/solid-frames.cjs [--dist DIR] [--out DIR] [--ids FILE] [--only name,name] [--size desktop|phone|both]
+ *   node scripts/solid-frames.cjs [--dist DIR] [--out DIR] [--ids FILE] [--only name,name] [--size desktop|phone|both] [--query a=b]
  *
  * `--ids` is a JSON map from a catalogue variant's id to an obstacle id that wears it (build 0), so a
  * scene can stand a chosen model: `IDS_OUT=ids.json npx vitest run scripts/solidFrameIds.test.ts` writes one.
@@ -100,6 +100,7 @@ function args() {
     if (k === '--dist') o.dist = v();
     else if (k === '--out') o.out = v();
     else if (k === '--ids') o.ids = v();
+    else if (k === '--query') o.query = v();
     else if (k === '--only') o.only = v().split(',');
     else if (k === '--size') o.size = v();
     else throw new Error(`unknown option ${k}`);
@@ -129,7 +130,7 @@ async function main() {
       page.on('pageerror', (e) => console.error(`${scene.name}: ${e}`));
       await page.addInitScript(harness);
       await page.addInitScript(() => { window.__noLoader = true; });
-      await page.goto(`http://127.0.0.1:${port}/index.html?seed=3&skip=600&quality=3&forks=0&${scene.query}`);
+      await page.goto(`http://127.0.0.1:${port}/index.html?seed=3&skip=600&quality=3&forks=0&${scene.query}${o.query ? `&${o.query}` : ''}`);
       await page.waitForFunction(() => window.battlebike && window.battlebike.view);
       await page.evaluate(() => document.fonts.ready);
       await page.addStyleTag({ content: '#banner { display: none !important; }' });

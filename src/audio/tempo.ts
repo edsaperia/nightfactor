@@ -1,7 +1,7 @@
 /**
  * The music's tempo and gear (Ed, 2026-12-06): pure helpers, no Web Audio, so they can be tested.
  *
- * - Speed and number: the game's law, speed = 28 + k ln(n / 2), and its inverse, so the lab can show
+ * - Speed and number: the game's law (src/sim/citySpeed.ts: 28 + k ln(n / 2), flattened ~10% above 1,000), and its inverse, so the lab can show
  *   the number for a speed.
  * - The tempo curve: beats a minute against speed, one curve for each gear (the synthwave track and
  *   the drum & bass), straight lines between points, flat beyond the ends.
@@ -11,29 +11,28 @@
  *   bar is ever laid twice or overlapping.
  */
 import { tuning } from '../sim/tuning';
+import { citySpeed, cityNumberOfSpeed, type CitySpeedLaw } from '../sim/citySpeed';
 
-export interface SpeedLaw {
-  startSpeed: number;
-  fullSpeed: number;
-  fullSpeedAt: number;
-}
+/** The game's speed law (src/sim/citySpeed.ts). */
+export type SpeedLaw = CitySpeedLaw;
 /** The game's own values (src/sim/tuning.ts). */
 export const GAME_SPEED_LAW: SpeedLaw = {
   startSpeed: tuning.startSpeed,
   fullSpeed: tuning.fullSpeed,
   fullSpeedAt: tuning.fullSpeedAt,
+  speedTopFactor: tuning.speedTopFactor,
+  speedEaseFrom: tuning.speedEaseFrom,
+  speedEaseWidth: tuning.speedEaseWidth,
 };
-
-const slope = (law: SpeedLaw) => (law.fullSpeed - law.startSpeed) / Math.log(Math.max(2.0001, law.fullSpeedAt) / 2);
 
 /** The speed (m/s) the bikes ride at on the number n. */
 export function speedOfNumber(n: number, law: SpeedLaw = GAME_SPEED_LAW): number {
-  return law.startSpeed + slope(law) * Math.log(Math.max(2, n) / 2);
+  return citySpeed(n, law);
 }
 
 /** The number that rides at a speed (never below 2). */
 export function numberOfSpeed(v: number, law: SpeedLaw = GAME_SPEED_LAW): number {
-  return Math.max(2, 2 * Math.exp((v - law.startSpeed) / slope(law)));
+  return cityNumberOfSpeed(v, law);
 }
 
 export interface TempoPoint {

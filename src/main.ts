@@ -11,6 +11,7 @@ import { Hud } from './hud';
 import { attachKeyboard, attachSwipe, IntentQueue } from './input/input';
 import { bikeDetail } from './render/bike';
 import { cityLook } from './render/city';
+import { SMEAR } from './render/lightSmear';
 import { graffitiPreview } from './render/graffiti';
 import { farMist } from './render/bend';
 import { drift, forceBlend, paletteBlend, quietly, setPalette } from './render/colors';
@@ -133,7 +134,13 @@ replayFlags.puzzle = tuning.hyperspacePuzzle;
 // ?runupclear=0 keeps only the old 40 m before each jump ramp, not its whole run-up (tuning.rampRunupClear), to compare.
 // ?speed=150 rides at that speed whatever the number (startSpeed and fullSpeed both set to it): for looking at the
 // drawing at speed with a small formation (the flock lane change at 150 m/s on a 30). Changes the run: not for play.
-if (Number(params.get('speed')) > 0) tuning.startSpeed = tuning.fullSpeed = Number(params.get('speed'));
+if (Number(params.get('speed')) > 0) {
+  tuning.startSpeed = tuning.fullSpeed = Number(params.get('speed'));
+  tuning.speedTopFactor = 1;
+}
+// ?topspeed=0.85 flattens the city's top speed by that factor instead (tuning.speedTopFactor, 0.9; 1 the curve before
+// rules 25: Ed, 2026-12-13, question 626). It changes the rules, so the run keeps no replay code.
+if (params.has('topspeed') && Number(params.get('topspeed')) > 0) tuning.speedTopFactor = Number(params.get('topspeed'));
 if (params.has('runupclear')) tuning.rampRunupClear = Number(params.get('runupclear')) || 0;
 
 // ?plain turns off the reflections and surface texture on the bikes; ?noenv or ?notex just one of them.
@@ -173,6 +180,11 @@ if (params.get('market') === 'often') tuning.marketEvery = 40;
 // ?ca=0: no chromatic aberration on your riders as they reform in hyperspace (look.ca; Ed, 2026-12-12); ?ca=2 twice as strong
 // ?hyperdrift=1: the palette drifts at the city's pace in hyperspace too (look.hyperDrift, 3 by default; Ed, 2026-12-13, question 620)
 if (params.has('hyperdrift')) look.hyperDrift = Math.max(0, Number(params.get('hyperdrift')) || 0);
+// ?smear=0: no light smear behind the riders of light crossing lanes (lightSmear.ts SMEAR.strength; Ed, 2026-12-13);
+// &smearlen= its seconds of path (0.25), &smearca= its own colour split (0.22)
+if (params.has('smear')) SMEAR.strength = Math.max(0, Number(params.get('smear')) || 0);
+if (params.has('smearlen')) SMEAR.time = Math.max(0.02, Number(params.get('smearlen')) || SMEAR.time);
+if (params.has('smearca')) SMEAR.ca = Math.max(0, Number(params.get('smearca')) || 0);
 if (params.has('ca')) look.ca = Math.max(0, Number(params.get('ca')) || 0);
 // ?hop=0: in hyperspace the riders of light cross lanes as the bikes do (trailing, drift, arc, lean); as it is they move
 // with the rules' line and arrive with it (look.hop; Ed, 2026-12-13). ?hopsplit=0.5: how strong the reform split is on
@@ -355,7 +367,8 @@ if (params.get('bodies') === '0') look.riderBodies = false;
     const road = roadAt(state, state.dist + 300);
     const n = Math.max(3, Math.min(5, road.right - road.left + 1, Number(params.get('giantlanes')) || 5)) as 3 | 4 | 5;
     const left = Math.max(road.left, Math.min(road.right - n + 1, Math.round(state.lead) - Math.floor(n / 2)));
-    placeGiant(state, n, left, state.dist + 300, Math.max(0, Math.min(8, Number(params.get('gait') ?? 7))));
+    // (&giantlevel=167: a titan's, below 211, as from rules 24; tuning.mechGiantsLow)
+    placeGiant(state, n, left, state.dist + 300, Math.max(0, Math.min(8, Number(params.get('gait') ?? 7))), Number(params.get('giantlevel')) || undefined);
   }
   // ?mecharch=near: a three-lane mech (tuning.mechArches) 300 m ahead, its open middle in the lead bike's lane.
   if (params.get('mecharch') === 'near') {
@@ -386,6 +399,8 @@ if (params.has('hzcalm')) look.hazardCalm = Number(params.get('hzcalm')) || 0;
 for (const [k, key] of [['hzlight', 'obstacleHighlight'], ['wash', 'obstacleWash'], ['rim', 'obstacleRim'], ['fill', 'obstacleFill'], ['selflit', 'obstacleSelfLit']] as const) {
   if (params.has(k)) look[key] = Math.max(0, Math.min(2, Number(params.get(k)) || 0));
 }
+// ?whitecap=1.2: how bright a white light on an obstacle may go before the bloom (look.obstacleWhiteCap; 0 holds nothing).
+if (params.has('whitecap')) look.obstacleWhiteCap = Math.max(0, Number(params.get('whitecap')) || 0);
 if (params.has('drops')) look.drops = Number(params.get('drops')) || 0;
 // ?zeta=0 (or any strength) sets look.zetaRange, the mountain range in the sky.
 // ?follow=0.5 sets how far the camera follows the bikes across the road; ?nearfade=0 turns the near fade off.
@@ -1946,6 +1961,9 @@ async function openPanel(): Promise<void> {
   rules.add(tuning, 'startSpeed', 5, 60, 1).name('startSpeed (on 2)');
   rules.add(tuning, 'fullSpeed', 20, 200, 1).name('fullSpeed (on fullSpeedAt)');
   rules.add(tuning, 'fullSpeedAt', 10, 100000, 10);
+  rules.add(tuning, 'speedTopFactor', 0.5, 1.2, 0.01).name('speedTopFactor (top speed ×)');
+  rules.add(tuning, 'speedEaseFrom', 100, 1e6, 100);
+  rules.add(tuning, 'speedEaseWidth', 0.5, 12, 0.1).name('speedEaseWidth (e-folds)');
   rules.add(tuning, 'speedRiseTime', 0, 3, 0.05);
   rules.add(tuning, 'speedFallTime', 0, 3, 0.05);
   rules.add(tuning, 'respawnDelay', 0.2, 4, 0.05);
@@ -1983,6 +2001,7 @@ async function openPanel(): Promise<void> {
   looks.add({ hits: () => audio.demoPoleHits('wipeout') }, 'hits').name('play 6 random pole hits (wipeout)');
   looks.add(look, 'bloomRadius', 0, 1, 0.05);
   looks.add(look, 'bloomThreshold', 0, 1.5, 0.05);
+  looks.add(look, 'obstacleWhiteCap', 0, 3, 0.05).name('white light cap (obstacles)');
   looks.add(look, 'exposure', 0.3, 2.5, 0.05);
   looks.add(look, 'trailLength', 0, 30, 0.5);
   looks.add(look, 'shake', 0, 3, 0.1);
@@ -2062,6 +2081,9 @@ async function openPanel(): Promise<void> {
   looks.add({ get on() { return perf.on; }, set on(v: boolean) { setPerf(v); } }, 'on').name('perf overlay (?perf)');
   looks.add(look, 'paletteDrift', 0, 1, 0.05).name('paletteDrift (0 = never during a run)');
   looks.add(look, 'paletteStep', 15, 600, 5).name('palette step (s): hold a third, blend the rest');
+  looks.add(SMEAR, 'strength', 0, 3, 0.05).name('light smear (riders of light crossing lanes)');
+  looks.add(SMEAR, 'time', 0.05, 1, 0.01).name('light smear: seconds of path');
+  looks.add(SMEAR, 'ca', 0, 0.5, 0.01).name('light smear: its own colour split');
   looks.add(look, 'hyperDrift', 0, 10, 0.5).name('palette drift in hyperspace (x the city\'s pace)');
   // Choosing a palette pins it (as ?palette= does) and starts a fresh run in it.
   looks

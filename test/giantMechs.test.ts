@@ -29,7 +29,9 @@ function ride(seed: number, t: Tuning, steps: number, watch?: (s: SimState, ev: 
 }
 
 // Colossi from 211: numbers where the rows are full of them. Giants every time they can, for the shapes and the rules.
-const OFTEN = { ...base, mechGiants: 1, hyperspace: false };
+// (the colossi's giants: from rules 24 the titans and war machines have their own, tuning.mechGiantsLow, test/mechsLower.test.ts)
+// (recorded before the city's top speed was flattened, rules 25: with the curve as it was)
+const OFTEN = { ...base, speedTopFactor: 1, mechGiants: 1, hyperspace: false, mechGiantsLow: 0 };
 const NUMBERS = [1e4, 1e6, 3e9];
 
 function giants(seen: Map<number, Obstacle>): Map<string, Obstacle[]> {

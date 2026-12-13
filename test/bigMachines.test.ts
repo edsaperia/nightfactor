@@ -18,7 +18,10 @@ import {
   roadAt, sizeForLevel, step, STEP, type Intent, type Obstacle, type SimEvent, type SimState,
 } from '../src/sim/sim';
 import { classForLevel, TITAN_PRIMES, titanFlanks } from '../src/sim/sizeClasses';
-import { BILLION_LADDERS, TRILLION_RULES, tuning } from '../src/sim/tuning';
+import { BILLION_LADDERS, TRILLION_RULES, tuning as gameTuning } from '../src/sim/tuning';
+
+// (every recording here is from before rules 25 flattened the city's top speed: they hold with the curve as it was)
+const tuning = { ...gameTuning, speedTopFactor: 1 };
 
 const LEFT: Intent = { type: 'lane', dir: -1 };
 const RIGHT: Intent = { type: 'lane', dir: 1 };
@@ -36,7 +39,7 @@ const NO_GIANTS = { mechGiants: 0, liftOpens: false };
 // (and before the walking mechs, 2026-12-10, rules 11: they hold with them off)
 const NO_WALK = { mechWalk: 0, mechStandFoot: 1 };
 // (and before riders and cars kept the last lane through open, 2026-12-10, rules 14: they hold with that off)
-const NO_WAY = { riderKeepsWay: false, mechPairs: 0, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 }; // (and no lone mechs standing over two lanes, rules 16; nor the one fairness check, rules 20)
+const NO_WAY = { riderKeepsWay: false, mechPairs: 0, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 }; // (and no lone mechs standing over two lanes, rules 16; nor the one fairness check, rules 20)
 // (and before moving traffic, tuning.carTraffic, 2026-12-10: off in every recording but the last)
 const NO_TRAFFIC = { carTraffic: 0 };
 // (and from before long vehicles on a diagonal across two to four lanes, 2026-12-10, question 566: they hold with those off)
@@ -479,19 +482,22 @@ describe('switched off, and below 67', () => {
     expect([fingerprint(1, 200, STAND), fingerprint(3, 600, STAND), fingerprint(5, 1500, STAND)]).toEqual(GOLDEN_ON_FOOT_WALK);
     // Riders and cars never shut the last lane through (Ed, 2026-12-10, rules 14), the game's tuning then: recorded then
     // (before lone mechs stood over two lanes, rules 16).
-    const WAY = { ...tuning, mechPairs: 0, mechStandFoot: 0.2, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 };
+    const WAY = { ...tuning, mechPairs: 0, mechStandFoot: 0.2, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 };
     expect([fingerprint(1, 200, WAY), fingerprint(3, 600, WAY), fingerprint(5, 1500, WAY)]).toEqual(GOLDEN_ON_WAY);
     // The standing stomping machine off the roster (Ed, 2026-12-10, rules 19): recorded then.
-    const NO_STOMPER = { ...tuning, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0 };
+    const NO_STOMPER = { ...tuning, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 };
     expect([fingerprint(1, 200, NO_STOMPER), fingerprint(3, 600, NO_STOMPER), fingerprint(5, 1500, NO_STOMPER)]).toEqual(GOLDEN_NO_STOMPER);
     // The one fairness check (Ed, 2026-12-10, question 598, rules 20), the game's tuning: recorded then.
-    const PASS = { ...tuning, forkLarger: false, mechLanes: false, mechArches: 0 };
+    const PASS = { ...tuning, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 };
     expect([fingerprint(1, 200, PASS), fingerprint(3, 600, PASS), fingerprint(5, 1500, PASS)]).toEqual(GOLDEN_PASS);
     // The larger number takes the branch at a fork (Ed, 2026-12-11, question 604, rules 21): recorded then.
-    const LARGER = { ...tuning, mechLanes: false, mechArches: 0 };
+    const LARGER = { ...tuning, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 };
     expect([fingerprint(1, 200, LARGER), fingerprint(3, 600, LARGER), fingerprint(5, 1500, LARGER)]).toEqual(GOLDEN_LARGER);
-    // Every mech two to five lanes (Ed, 2026-12-12, questions 607 and 608, rules 22), the game's tuning: recorded then.
-    expect([fingerprint(1, 200, tuning), fingerprint(3, 600, tuning), fingerprint(5, 1500, tuning)]).toEqual(GOLDEN_MECH_LANES);
+    // Every mech two to five lanes (Ed, 2026-12-12, questions 607 and 608, rules 22): recorded then.
+    const LANES = { ...tuning, mechGiantsLow: 0, mechLiftShare: 0 };
+    expect([fingerprint(1, 200, LANES), fingerprint(3, 600, LANES), fingerprint(5, 1500, LANES)]).toEqual(GOLDEN_MECH_LANES);
+    // Bigger mechs lower, and more lifts (Ed, 2026-12-13, questions 628 and 629, rules 24), the game's tuning: recorded then.
+    expect([fingerprint(1, 200, tuning), fingerprint(3, 600, tuning), fingerprint(5, 1500, tuning)]).toEqual(GOLDEN_LOWER);
   });
 
   it('switches with the size classes', () => {
@@ -545,6 +551,7 @@ const GOLDEN_ON_GIANTS = ['292:3563610047:9975.216', '259:2795834319:11152.564',
 /** The walking mechs (Ed, 2026-12-10, rules 11). */
 const GOLDEN_ON_WALK = ['292:901151697:9975.216', '259:3163867983:11152.564', '296:525626419:12134.524'];
 const GOLDEN_LARGER = ['270:3694906359:9975.216', '258:2230847008:11152.564', '296:3636952425:12134.524'];
+const GOLDEN_LOWER = ['290:840312775:9975.216', '289:4134744:11152.564', '316:1268362492:12134.524'];
 const GOLDEN_MECH_LANES = ['287:1073355245:9975.216', '288:3527845203:11152.564', '317:647596299:12134.524'];
 const GOLDEN_PASS = ['292:1113862901:9975.216', '258:2230847008:11152.564', '296:3636952425:12134.524'];
 const GOLDEN_ON_FOOT_WALK = ['288:3966135389:9975.216', '257:4125156290:11152.564', '293:3940733167:12134.524'];
