@@ -32,6 +32,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { bikeEnvironment, type Bike } from './bike';
+import { guardedEnvironment } from './graphicsHealth';
 import { aside, live, quietly } from './colors';
 import { bikeForPrime, recolourBike } from './view';
 import { eraOf, type Era } from './bikeLadder';
@@ -528,9 +529,19 @@ export class PauseScene {
     strip(0xff2bd6, 3, 12, 2.5, 0, 0.4, 3, 30);
     strip(0xff5a8a, 1.6, 0, 4, -30, 50, 9, 0.5);
     strip(0x6a4a8a, 0.6, 0, 6, 30, 50, 12, 0.5);
-    const pmrem = new THREE.PMREMGenerator(this.riders);
-    const rt = pmrem.fromScene(scene, 0.03);
-    pmrem.dispose();
+    // (should its shaders not link in this context, the riders go without reflections: graphicsHealth.ts)
+    const riders = this.riders;
+    const rt = guardedEnvironment(
+      riders,
+      'pause env map failed: fallback',
+      () => {
+        const pmrem = new THREE.PMREMGenerator(riders);
+        const made = pmrem.fromScene(scene, 0.03);
+        pmrem.dispose();
+        return made;
+      },
+      (made) => made.dispose(),
+    );
     scene.traverse((o) => {
       const m = o as THREE.Mesh;
       if (m.isMesh) {
@@ -541,7 +552,7 @@ export class PauseScene {
     tex.dispose();
     this.envRT?.dispose();
     this.envRT = rt;
-    this.env = rt.texture;
+    this.env = rt ? rt.texture : null;
     for (const e of this.cache.values()) e.adopted = false;
   }
 

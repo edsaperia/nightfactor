@@ -37,6 +37,7 @@ import { loadAgain, loadFrameDrawn, loadHold, loadingShowing, loadReady } from '
 import { Ending, HANDOVER_AT, PROVED_SHOW_S, PROVED_WORD, rememberProved, SHRINK_S, VOICE_MUSIC, VoiceCue } from './ending';
 import { MAX_SCORE } from './sim/primes';
 import { PauseScene } from './render/pauseScene';
+import { graphicsNotes, rendererLabel } from './render/graphicsHealth';
 import { BUILD, buildDefaults, changedSettings, debugLines, MIX_KEYS, replayBlockers, snapshotSettings } from './debugLine';
 import { deviceNow, appleWebKit, musicDrawnAhead } from './deviceInfo';
 import { installProgramShare } from './render/programShare';
@@ -1085,6 +1086,30 @@ function startAgain(): void {
 // ?slow=0.1 runs everything at a tenth of the speed, for looking closely at animations.
 const timeScale = Number(params.get('slow')) || 1;
 let last = performance.now();
+/**
+ * The graphics context lost in play (src/render/view.ts): the game holds still and says so calmly, instead of riding on
+ * unseen behind a frozen picture; when the browser gives the context back, three.js builds its side again and the ride
+ * carries on. Textures whose canvases were let go once uploaded (src/render/freeCanvas.ts) cannot be made again, so the
+ * note says a reload puts them right.
+ */
+let graphicsLost = false;
+const notice = document.getElementById('notice');
+let noticeTimer = 0;
+window.addEventListener('battlebike-graphics', (e) => {
+  const lost = (e as CustomEvent).detail === 'lost';
+  graphicsLost = lost;
+  clearTimeout(noticeTimer);
+  if (!paused) audio.setPaused(lost);
+  input.drain();
+  last = performance.now();
+  acc = 0;
+  if (!notice) return;
+  notice.textContent = lost
+    ? 'The graphics were interrupted. Holding your ride until they come back…'
+    : 'The graphics are back. If any signs or paint look blank, reload the page.';
+  notice.style.display = 'block';
+  if (!lost) noticeTimer = window.setTimeout(() => (notice.style.display = 'none'), 8000);
+});
 let acc = 0;
 /** seconds of hit-stop left: the game holds still for an instant on impact */
 let freeze = 0;
@@ -1108,6 +1133,14 @@ function slow(seconds: number, floor: number): void {
 function frame(now: number): void {
   perfFrameStart();
   hud.setPausable(canPause());
+  if (graphicsLost) {
+    // Nothing can be drawn: the game holds still (no time passes, as when paused) until the graphics come back.
+    last = now;
+    input.drain();
+    perfFrameEnd();
+    requestAnimationFrame(frame);
+    return;
+  }
   if (paused) {
     // The pause screen: the posed riders over the frozen game (or the last picture, dimmed by the card).
     // (Its riders have their own lighting: the game's headlights are left off them.)
@@ -1441,9 +1474,10 @@ function gpu(): string {
     const gl = view.renderer.getContext();
     const info = gl.getExtension('WEBGL_debug_renderer_info');
     const name = String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
-    gpuName = name.replace(/^ANGLE \((.*)\)$/, '$1').replace(/\s*\(0x[0-9a-f]+\)/gi, '').replace(/Direct3D11.*$/, '').replace(/^Google, /, '').slice(0, 44);
+    // (named, and said to be hardware or software, so a pasted debug text answers that by itself: graphicsHealth.ts)
+    gpuName = rendererLabel(name.replace(/^ANGLE \((.*)\)$/, '$1').replace(/\s*\(0x[0-9a-f]+\)/gi, '').replace(/Direct3D11.*$/, '').replace(/^Google, /, '').slice(0, 44).replace(/[\s,]+$/, ''));
   } catch {
-    gpuName = '?';
+    gpuName = rendererLabel('?');
   }
   return gpuName;
 }
@@ -1485,7 +1519,7 @@ function whereText(): string {
 function debugLinesNow(camera: ReturnType<typeof view.cameraReport> | undefined, near: string): string {
   return debugLines(state, {
     mode, tutorialStage: tutorial?.stage ?? null, camera, follow: cinematic.follow, quality: look.quality,
-    pixelRatio: view.renderer.getPixelRatio(), gpu: gpu(), device: deviceNow(), ...frames.read(), crossings: view.riverCrossings,
+    pixelRatio: view.renderer.getPixelRatio(), gpu: [gpu(), ...graphicsNotes()].join(' · '), device: deviceNow(), ...frames.read(), crossings: view.riverCrossings,
     changed: [
       ...changedSettings('look', defaults.look, look, ['quality', 'palette']),
       ...changedSettings('cinematic', defaults.cinematic, cinematic),

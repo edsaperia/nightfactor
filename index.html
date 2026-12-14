@@ -274,6 +274,12 @@
         font: 11px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-word;
         color: #ffd0d0; background: rgba(60, 0, 10, 0.85); border: 1px solid #ff5a6a; border-radius: 4px; z-index: 5;
       }
+      /* A calm note (the graphics interrupted and back again: src/main.ts), not a problem report. */
+      #notice {
+        display: none; position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); max-width: min(86%, 460px); margin: 0;
+        padding: 12px 16px; font: 14px/1.45 system-ui, sans-serif; text-align: center; color: #d8f6ff;
+        background: rgba(6, 10, 22, 0.88); border: 1px solid rgba(1, 205, 254, 0.55); border-radius: 8px; z-index: 6;
+      }
       /* Readouts stay hidden until the title card has gone. */
       #hud.titled .readout { opacity: 0; }
       .readout { transition: opacity 0.6s; }
@@ -868,6 +874,7 @@
         <div class="dots"></div>
       </div>
       <pre id="problem"></pre>
+      <p id="notice" role="status"></p>
       <div id="title">
         <div class="card">
           <p class="kana">ナイトファクター</p>
