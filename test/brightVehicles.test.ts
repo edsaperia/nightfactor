@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { PALETTES } from '../src/render/palettes';
 import { chroma, deltaEHex, hueGap } from '../src/render/colorMath';
 import { BRIGHT_PAINTS, BRIGHT_SHARE, brightFinish, CAR_PAINTS, POLICE, POLICE_DARK, TAXI } from '../src/render/obstacleKit';
-import { clearOfHazard, HAZARD_CLEAR, hazardDistance, LIVERY_COLOURS, LIVERY_STYLES, packCamo, packLivery, unpackCamo, unpackLivery } from '../src/render/camo';
+import { clearOfHazard, HAZARD_CLEAR, LIVERY_COLOURS, LIVERY_STYLES, packCamo, packLivery, unpackCamo, unpackLivery } from '../src/render/camo';
 import { CATALOGUE, RUNNING_CARS, variantModel } from '../src/render/obstacleCatalogue';
 import type { SizeClass } from '../src/sim/sizeClasses';
 
@@ -41,35 +41,13 @@ describe('bright vehicles (question 605)', () => {
     return null;
   };
 
-  it('under each palette, every vehicle\'s paint as worn stands well clear of that palette\'s hazard colour (Ed: "only when that particular palette is active")', () => {
-    const bad: string[] = [];
-    for (const [name, p] of Object.entries(PALETTES)) {
-      const hz = parseInt(p.hazard.slice(1), 16);
-      BRIGHT_PAINTS.forEach((c, i) => {
-        const worn = BRIGHT_PAINTS[clearOfHazard(i, hz)];
-        const why = near(worn, p.hazard);
-        if (why) bad.push(`${hex(c)} worn as ${hex(worn)} under ${name} (hazard ${p.hazard}): ${why}`);
-        // (the shader measures the same way in single precision: no paint sits on the edge)
-        expect(Math.abs(hazardDistance(c, hz) - HAZARD_CLEAR.t), `${hex(c)} under ${name}`).toBeGreaterThan(0.005);
-      });
-      for (const c of LIVERY_COLOURS) {
-        const why = near(c, p.hazard);
-        if (why) bad.push(`livery colour ${hex(c)} under ${name}: ${why}`);
-      }
-    }
-    expect(bad).toEqual([]);
-  });
-
-  it('a palette changes only the paints near its own hazard colour: most keep theirs, and those near it wear another', () => {
-    for (const [name, p] of Object.entries(PALETTES)) {
-      const hz = parseInt(p.hazard.slice(1), 16);
-      const kept = BRIGHT_PAINTS.filter((_, i) => clearOfHazard(i, hz) === i).length;
-      expect(kept, name).toBeGreaterThanOrEqual(BRIGHT_PAINTS.length - 5);
-      BRIGHT_PAINTS.forEach((c, i) => {
-        if (near(c, p.hazard)) expect(clearOfHazard(i, hz), `${hex(c)} under ${name}`).not.toBe(i);
-      });
-    }
-    // Red, pink, green and sky blue are among them, kept wherever no palette's hazard is near.
+  // Until 2026-12-14 a paint near a palette's own hazard colour was swapped for another while that palette was on. Ed made
+  // the hazard one pure red in every palette (question 641) and wants red paint allowed: no paint is swapped now.
+  it('red paint allowed: under the pure red hazard every vehicle wears its own paint (Ed, 2026-12-14, question 641)', () => {
+    const red = 0xff0000;
+    BRIGHT_PAINTS.forEach((_, i) => expect(clearOfHazard(i, red)).toBe(i));
+    expect(HAZARD_CLEAR.t).toBe(0);
+    // Red, pink, green and sky blue are among them.
     expect(BRIGHT_PAINTS).toEqual(expect.arrayContaining([0xc8161c, 0xe0368a, 0x9ac81c, 0x3a9ad8]));
   });
 
