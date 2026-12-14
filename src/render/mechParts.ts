@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { pick, range, type Rng } from '../sim/rng';
 import { C, cylGeo, dim, Kit, L, PLASMA, type Colour, type V3 } from './obstacleModels';
 import { chevrons, FADED, fire, lamp, LX, OLIVE } from './obstacleKit';
+import { missileLook, ownColours } from './missiles';
 import { MACHINE } from './bigMachines';
 import { type At, type Frame, MECH_DESIGNS, MECH_NAMES, type MechDesign, type Side, arm, bell, block, head, mid, part, slab } from './mechKit';
 
@@ -333,9 +334,13 @@ export const SHOULDERS: Record<MechDesign, Shoulder> = {
       arm(f, 'mechElevate', o(3.0, 4.0, 1.7), side, () => {
         block(k, dim(paint, 0.9), o(3.0, 5.0, 0.2), [2.4 * s, 2.0 * s, 3.0 * s], 0.15);
         k.tint = 0;
+        // The missiles' noses in their tubes, in two bright colours in a checker (Ed, 2026-12-13: "Can the missiles be
+        // more colourful?"; missiles.ts), the launcher's own from its dice.
+        const look = missileLook(k, side > 0 ? 1 : 2);
         for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
           const c = o(3.0, 5.0 + (j - 1) * 0.55, 0);
           k.cyl('metal', C.dark, [c[0] + (i - 1) * 0.65 * s, c[1], -1.31 * s], 0.22 * s, 0.03, 'z', 8);
+          ownColours(k, () => k.cyl('paint', (i + j) % 2 ? look.tip : look.band, [c[0] + (i - 1) * 0.65 * s, c[1], -1.36 * s], 0.15 * s, 0.1 * s, 'z', 8));
           if ((i + j + (side > 0 ? 1 : 0)) % 2 === 0) lamp(k, L.red, [c[0] + (i - 1) * 0.65 * s, c[1], -1.33 * s], [0.18 * s, 0.18 * s, 0.01]);
         }
         k.box('glow', LX.reflect, o(3.0 + 1.21, 5.0, 0.2), [0.01, 0.2 * s, 2.6 * s]);

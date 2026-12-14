@@ -3,7 +3,7 @@
  * minor and sped up, and in the lead synth sound. Do you think that might work?", then "Make a few variations of all these
  * ideas in a new music lab"): each variation played as a pair, a few bars of the city's synthwave with the hook it makes
  * (music.ts makeHook), then hyperspace and the starfield lead reprising that hook (starLead.ts reprisePhrase), with the
- * whisper over it as in play. Choices for which hook, its colour, how it fits the lead's phrases, where it plays and the
+ * whisper over it as in play. Choices for which hook, its colour, how it repeats, climbs and resolves in the lead's phrases, where it plays and the
  * sound; "Copy settings" gives them as one line. Lab only: the game plays no reprise until Ed picks.
  *
  * Built two ways: on the site (reprise.html, the whisper's lines fetched from whisper/), and as one self-contained file
@@ -12,19 +12,21 @@
 import { Am } from './audio/harmony';
 import { masterLimiter } from './audio/masterLimiter';
 import { Music } from './audio/music';
-import { noteName, REPRISE_COLOURS, REPRISE_FITS, REPRISE_PLACES, reprisePhrase, STAR_TAKES } from './audio/starLead';
+import { noteName, REPRISE_COLOURS, REPRISE_REPEATS, REPRISE_CLIMBS, REPRISE_RESOLVES, REPRISE_PLACES, hookNotes, STAR_TAKES } from './audio/starLead';
 import { defaultMusicSettings, type StarLeadSound } from './audio/tempo';
 import { gapFor, Whisper } from './audio/whisper';
 
 const $ = (id: string) => document.getElementById(id)!;
-const STORE = 'nightfactor.reprise.v1';
+const STORE = 'nightfactor.reprise.v5';
 
 /** The choices (each a row of buttons). */
 interface Choices {
   reprise: number;
   from: number;
   colour: number;
-  fit: number;
+  repeat: number;
+  climb: number;
+  resolve: number;
   place: number;
   sound: number;
   cityBars: number;
@@ -35,14 +37,26 @@ const ROWS: [keyof Choices, string, string[]][] = [
   ['reprise', 'Starfield plays', ['The generated melody (as now)', 'The reprise']],
   ['from', 'Which hook', ['The one the city just played', 'A fresh one from the same generator']],
   ['colour', 'Colour', REPRISE_COLOURS],
-  ['fit', 'How it fits', REPRISE_FITS],
+  ['repeat', 'How it repeats', REPRISE_REPEATS],
+  ['climb', 'How it climbs', REPRISE_CLIMBS],
+  ['resolve', 'How it resolves', REPRISE_RESOLVES],
   ['place', 'Where', REPRISE_PLACES],
   ['sound', 'Sound', SOUNDS.map((s) => s[1])],
   ['cityBars', 'City bars first', CITY_BARS.map(String)],
 ];
-const choices: Choices = { reprise: 1, from: 0, colour: 1, fit: 1, place: 3, sound: 0, cityBars: 1 };
+/** A variation the lab auditions: how the note repeats, climbs and resolves. */
+interface Variation {
+  repeat: number;
+  climb: number;
+  resolve: number;
+}
+const kept: Variation[] = [];
+const choices: Choices = { reprise: 1, from: 0, colour: 1, repeat: 0, climb: 0, resolve: 0, place: 3, sound: 0, cityBars: 0 };
 try {
-  Object.assign(choices, JSON.parse(localStorage.getItem(STORE) || '{}'));
+  const saved = JSON.parse(localStorage.getItem(STORE) || '{}');
+  if (Array.isArray(saved.kept)) kept.push(...saved.kept);
+  delete saved.kept;
+  Object.assign(choices, saved);
 } catch {
   /* private window: the defaults */
 }
@@ -66,24 +80,29 @@ function sync(): void {
       reprise: choices.reprise,
       repriseFrom: choices.from,
       repriseColour: choices.colour,
-      repriseFit: choices.fit,
+      repriseRepeat: choices.repeat,
+      repriseClimb: choices.climb,
+      repriseResolve: choices.resolve,
       reprisePlace: choices.place,
     });
   }
   if (music) music.settings = { ...music.settings, starLead: SOUNDS[choices.sound][0] };
   ($('json') as HTMLTextAreaElement).value = JSON.stringify({
+    kept: kept.map((v) => ({ ...v, name: nameOf(v) })),
     reprise: {
       on: !!choices.reprise,
       hook: ROWS[1][2][choices.from],
       colour: REPRISE_COLOURS[choices.colour],
-      fit: REPRISE_FITS[choices.fit],
+      repeat: REPRISE_REPEATS[choices.repeat],
+      climb: REPRISE_CLIMBS[choices.climb],
+      resolve: REPRISE_RESOLVES[choices.resolve],
       where: REPRISE_PLACES[choices.place],
       sound: SOUNDS[choices.sound][0],
-      settings: { reprise: choices.reprise, repriseFrom: choices.from, repriseColour: choices.colour, repriseFit: choices.fit, reprisePlace: choices.place },
+      settings: { reprise: choices.reprise, repriseFrom: choices.from, repriseColour: choices.colour, repriseRepeat: choices.repeat, repriseClimb: choices.climb, repriseResolve: choices.resolve, reprisePlace: choices.place },
     },
   });
   try {
-    localStorage.setItem(STORE, JSON.stringify(choices));
+    localStorage.setItem(STORE, JSON.stringify({ ...choices, kept }));
   } catch {
     /* fine */
   }
@@ -187,7 +206,7 @@ $('voice').addEventListener('click', () => {
 function showHook(): void {
   const hook = music?.hooksHeard[music.hooksHeard.length - 1];
   if (!hook) return;
-  const notes = reprisePhrase(hook, Am, 0, 0, 2).slice(0, hook.rhythm.length).map((n) => noteName(n[2]));
+  const notes = hookNotes(hook, Am).map(noteName);
   $('hook').innerHTML = `The city's hook: <b>${notes.join(' · ')}</b> on sixteenths ${hook.rhythm.join(', ')} of the bar${choices.from === 1 ? ' (the reprise plays a fresh one instead)' : ''}.`;
 }
 
@@ -226,6 +245,7 @@ function draw(): void {
   requestAnimationFrame(draw);
   if (!analyser || !ctx) return;
   showHook();
+  tickVariations();
   if (music && ctx.currentTime > crossAt + 4 && music.playingAt(ctx.currentTime).hyper === 'on') $('where').textContent = 'Starfield · 167.5 beats a minute';
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const W = canvas.clientWidth;
@@ -265,3 +285,169 @@ function draw(): void {
 }
 
 sync();
+
+// --- Variations: one a set, Keep or Drop, more like the keeps --------------------------------------
+
+function keyOf(v: Variation): string {
+  return `${v.repeat}.${v.climb}.${v.resolve}`;
+}
+function nameOf(v: Variation): string {
+  return `${REPRISE_REPEATS[v.repeat]} · ${REPRISE_CLIMBS[v.climb]} · ${REPRISE_RESOLVES[v.resolve]}`;
+}
+const heard = new Set<string>();
+const dropped = new Set<string>();
+let queue: Variation[] = [];
+let at = 0;
+let hold = false;
+let setSwitched = -1;
+const rand = (n: number) => Math.floor(Math.random() * n);
+
+/** A mix: every pattern of repeats once, in a random order, each with a random climb and resolve not heard yet. */
+function mix(): Variation[] {
+  const order = REPRISE_REPEATS.map((_, i) => i).sort(() => Math.random() - 0.5);
+  return order.map((repeat) => {
+    for (let tries = 0; ; tries++) {
+      const v = { repeat, climb: tries < 20 ? rand(REPRISE_CLIMBS.length) : 0, resolve: rand(REPRISE_RESOLVES.length) };
+      if (tries > 40 || (!heard.has(keyOf(v)) && !queue.some((q) => keyOf(q) === keyOf(v)))) return v;
+    }
+  });
+}
+
+/** Like the keeps: each a kept one with one of its three parts changed, not heard yet. */
+function moreLike(): Variation[] {
+  const out: Variation[] = [];
+  for (let tries = 0; out.length < 6 && tries < 300; tries++) {
+    const base = kept[rand(kept.length)];
+    const v = { ...base };
+    const part = rand(3);
+    if (part === 0) v.repeat = rand(REPRISE_REPEATS.length);
+    else if (part === 1) v.climb = rand(REPRISE_CLIMBS.length);
+    else v.resolve = rand(REPRISE_RESOLVES.length);
+    const k = keyOf(v);
+    if (!heard.has(k) && !dropped.has(k) && !out.some((o) => keyOf(o) === k) && !queue.slice(at + 1).some((q) => keyOf(q) === k)) out.push(v);
+  }
+  return out;
+}
+
+function current(): Variation {
+  return queue[at];
+}
+
+/** Play `v` from the next bar: into the choices and the takes. */
+function apply(v: Variation): void {
+  choices.repeat = v.repeat;
+  choices.climb = v.climb;
+  choices.resolve = v.resolve;
+  choices.reprise = 1;
+  choices.place = 3;
+  heard.add(keyOf(v));
+  sync();
+  showVariation();
+}
+
+function advance(): void {
+  if (hold) {
+    hold = false;
+    $('again').setAttribute('aria-pressed', 'false');
+    return;
+  }
+  at++;
+  if (at >= queue.length) queue.push(...(kept.length ? moreLike() : []), ...mix());
+  apply(current());
+}
+
+function showVariation(): void {
+  const v = current();
+  $('vnum').textContent = `Variation ${at + 1}${kept.some((k) => keyOf(k) === keyOf(v)) ? ' · kept' : dropped.has(keyOf(v)) ? ' · dropped' : ''}`;
+  $('vname').textContent = nameOf(v);
+  const left = queue.length - at - 1;
+  $('left').textContent = left ? `${left} more queued` : 'The next is made when this one ends';
+  $('keptN').textContent = kept.length ? `(${kept.length})` : '';
+  $('kept').innerHTML = kept.length
+    ? kept.map((k, i) => `<li>${nameOf(k)}<button data-play="${i}">Play next</button><button data-unkeep="${i}">Remove</button></li>`).join('')
+    : '<li class="dim">Nothing yet: press Keep while one you like is playing.</li>';
+}
+
+$('setbar').innerHTML = Array.from({ length: 16 }, (_, i) => `<i class="${i % 4 === 3 ? 'rest' : i === 14 ? 'res' : ''}"></i>`).join('');
+const cells = [...$('setbar').children] as HTMLElement[];
+
+/** Where the lead is in its set (each frame): the bar now; a new variation as the set's last bar sounds. */
+function tickVariations(): void {
+  if (!music || !ctx) return;
+  const t = ctx.currentTime;
+  let hb = -1;
+  let next = 0;
+  for (const [start, bar] of music.starBarsLaid) {
+    if (start <= t) hb = bar;
+    else if (!next) next = start;
+  }
+  const inStar = hb >= 0 && music.playingAt(t).hyper === 'on';
+  const pos = inStar ? hb % 16 : -1;
+  cells.forEach((c, i) => {
+    c.classList.toggle('now', i === pos);
+    c.classList.toggle('past', pos >= 0 && i < pos);
+  });
+  if (!inStar) {
+    $('vnext').textContent = 'Starts in the starfield';
+    return;
+  }
+  const barLen = (4 * 60) / 167.5;
+  const toEnd = (15 - pos) * barLen + Math.max(0, (next || t + barLen) - t);
+  $('vnext').textContent = hold ? `Again from the next set, in ${Math.round(toEnd)} s` : `Next variation in ${Math.round(toEnd)} s`;
+  const set = Math.floor(hb / 16);
+  if (pos === 15 && setSwitched !== set) {
+    setSwitched = set;
+    advance();
+  }
+}
+
+$('keep').addEventListener('click', () => {
+  const v = current();
+  if (!kept.some((k) => keyOf(k) === keyOf(v))) kept.push({ ...v });
+  dropped.delete(keyOf(v));
+  sync();
+  showVariation();
+});
+$('drop').addEventListener('click', () => {
+  const v = current();
+  dropped.add(keyOf(v));
+  const i = kept.findIndex((k) => keyOf(k) === keyOf(v));
+  if (i >= 0) kept.splice(i, 1);
+  sync();
+  advance();
+});
+$('again').addEventListener('click', () => {
+  hold = !hold;
+  $('again').setAttribute('aria-pressed', String(hold));
+});
+$('skip').addEventListener('click', () => {
+  hold = false;
+  $('again').setAttribute('aria-pressed', 'false');
+  advance();
+});
+$('more').addEventListener('click', () => {
+  const more = kept.length ? moreLike() : mix();
+  queue.splice(at + 1, 0, ...more);
+  showVariation();
+  $('left').textContent = kept.length ? `${more.length} like your keeps next` : 'Keep one first: a new mix queued meanwhile';
+});
+$('mix').addEventListener('click', () => {
+  queue.splice(at + 1, queue.length, ...mix());
+  showVariation();
+});
+$('kept').addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
+  if (!b) return;
+  if (b.dataset.play) {
+    queue.splice(at + 1, 0, { ...kept[Number(b.dataset.play)] });
+    showVariation();
+    $('left').textContent = 'That one next';
+  } else if (b.dataset.unkeep) {
+    kept.splice(Number(b.dataset.unkeep), 1);
+    sync();
+    showVariation();
+  }
+});
+
+queue = mix();
+apply(current());

@@ -21,7 +21,7 @@ import { ribbonLaneScale } from './ribbonWidth';
 import { factorise, MAX_SCORE } from '../sim/primes';
 import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
 import { Bursts } from './bursts';
-import type { DuelSound } from './duels';
+import type { DuelSound, FightEvent } from './duels';
 import { hugeColours } from './hugeColours';
 import { PALETTES } from './palettes';
 import { aside, currentPalette, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
@@ -39,7 +39,7 @@ import { RowLanes } from './rowLanes';
 import { PUZZLE_BLUE } from './puzzleColours';
 import { bend, BEND_START, installBend, keepUntwisted, nearFade, setOnRoad, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP, updateBend, voidCam, voidFade, voidZone } from './bend';
 import { followRoll, Hyperspace, starStage, THIN_IN, THIN_OUT } from './hyperspace';
-import { Grove } from './grove';
+import { Grove, groveDim } from './grove';
 import { SURFACES } from './surfaces';
 import { makeLabel } from './labels';
 import { Trail } from './trail';
@@ -50,7 +50,7 @@ import { BrokenDecks, type DropPlace } from './brokenDeck';
 import { ZetaRange } from './zetaRange';
 import { cityOpen, NO_CROSSINGS, RiverPlanner, type Crossing } from './rivers';
 import { bascule } from '../sim/crossings';
-import { bridgeLift, drawbridgeAt, humpY } from './drawbridge';
+import { bridgeLift, drawbridgeAt, humpY, landing, setLeapSpeed } from './drawbridge';
 import { SkyDome } from './sky';
 import { HEADLIGHT_WHITE, Headlights } from './headlights';
 import { eraAhead, eraOf, isEnergy, nextEra, type Era } from './bikeLadder';
@@ -94,6 +94,12 @@ export const look = {
   wet: 0.6,
   /** edge streaking at speed, colour fringing, corner darkening, film grain */
   rush: 1,
+  /**
+   * Fewer lens reads where the speed streak is short (Ed, 2026-12-13: "Merge and activate #415, #417 and #419 (not opt
+   * in)"; docs/PHONE-PERFORMANCE.md). Chosen when the lens pass is made, before shader warm-up. `?streak=full` for the
+   * five reads everywhere, as before.
+   */
+  adaptiveStreak: true,
   fringe: 1,
   /**
    * Your riders' chromatic aberration as they reform in hyperspace (Ed, 2026-12-12; `?ca=0` off): how strong (1 the
@@ -107,6 +113,13 @@ export const look = {
    */
   hop: 1,
   hopSplit: 0.5,
+  /**
+   * A count-in of polygons before each arch, as many shapes as the arch has lanes, the arch its last (Ed, 2026-12-13;
+   * rings.ts archPolySides; `?polys=1`). Off until Ed has ridden it.
+   */
+  polys: 0,
+  /** trees off the road: their light, times this, and below 1 their points unlit (grove.ts groveDim; `?treedim=0.35`) */
+  treeDim: 1,
   vignette: 1,
   grain: 1,
   /**
@@ -131,6 +144,11 @@ export const look = {
    */
   quality: 3,
   autoQuality: true,
+  /**
+   * Wet-road target as a fraction of each scene dimension: a third (Ed, 2026-12-13, activating #415 for everyone).
+   * `?mirror=half` for half, as before.
+   */
+  mirrorScale: 1 / 3,
   /** how strongly the road curves and rolls in the distance; 0 = dead straight */
   bend: 1,
   /**
@@ -138,6 +156,11 @@ export const look = {
    * dead lamp. 0 = perfectly regular, as the road used to be.
    */
   uneven: 1,
+  /**
+   * Asphalt relief from the colour sample's screen-space derivatives instead of three more reads (Ed, 2026-12-13,
+   * activating #419 for everyone). Chosen when the world is built, before warm-up. `?asphalt=texture` for the old reads.
+   */
+  asphaltGradient: true,
   /**
    * How much obstacles stand out: edge hyperspace, chevrons and a rim in the palette's hazard colour,
    * brighter bodies, and drawn taller and a little wider (the rules' sizes do not change).
@@ -430,6 +453,14 @@ export const look = {
    * default, 0 none (`?duel=0`), 1 every pair that can (`?duel=often`).
    */
   duels: 0.35,
+  /**
+   * Crossfire (src/render/duels.ts; Ed, 2026-12-13: "I'd also like to see tanks and mechs shoot from their guns
+   * occasionally ... Crossfire between machines only, not at you ... Machines can hit each other but not other scenery"),
+   * drawing only: the share of the neighbouring pairs of armed machines not already fighting (on the road, the road and
+   * beside it, or across the road beside it) that trade a shot every few seconds; below the military stage (100,000)
+   * three fifths of it. 0 none (`?crossfire=0`), 1 every pair that can (`?crossfire=often`).
+   */
+  crossfire: 0.7,
   /**
    * Mechs beside the road (src/render/roadside.ts; Ed, 2026-12-10, question 571: "mechs can also be placed off to the
    * side of the road, towering over it"), drawing only: how many scenes there are, as a share of the usual (1); 0 none
@@ -1217,6 +1248,8 @@ export class View {
   onBridgeLeap: ((phase: 'off' | 'land') => void) | null = null;
   /** a fight near the riders (duels.ts): a shot, a blow on armour or a blow blocked, as loud as \`level\` (0 to 0.3) */
   onDuel: ((kind: DuelSound, level: number) => void) | null = null;
+  /** every step of the fights (render/duels.ts FightEvent), for their sounds (main.ts: audio.fight) */
+  onFight: ((e: FightEvent) => void) | null = null;
   private pivotScratch = { x: 0, y: 0, z: 0 };
   /** from a wipeout until the new 2 has landed: the base rig's swing holds, and the side shot plays */
   private wipeShot = false;
@@ -1358,7 +1391,8 @@ export class View {
     this.bursts = new Bursts(this.glowTex);
     // The fights' flashes are the impact effects' own, small (duels.ts); their sounds go to the audio (main.ts).
     this.obstacles.duels.flash = (x, y, d, color, size, life) => this.bursts.spawn(x, y, d, color, size, life, { core: 1.1 });
-    this.obstacles.duels.onSound = (kind, level) => this.onDuel?.(kind, level);
+    // (every step of a fight to the audio: Duels.onEvent; the old three sounds, onSound, no longer wired)
+    this.obstacles.duels.onEvent = (e) => this.onFight?.(e);
     this.brokenDecks = new BrokenDecks(this.t.laneWidth);
     this.scene.add(this.obstacles.group, this.ramps.group, this.walls.group, this.runups.group, this.rings.group, this.rowLanes.group, this.bursts.group, this.wrecks.group);
     this.scene.add(this.brokenDecks.group);
@@ -1376,7 +1410,7 @@ export class View {
     this.composer.addPass(this.bloom);
     this.flare.source = this.bloom.renderTargetBright.texture;
     this.composer.addPass(this.flare);
-    this.lens = makeLensPass();
+    this.lens = makeLensPass(look.adaptiveStreak);
     this.lens.uniforms.tBloom.value = this.bloom.renderTargetsHorizontal[0].texture;
     this.lens.uniforms.tFlare.value = this.flare.texture;
     this.composer.addPass(this.lens);
@@ -1451,7 +1485,7 @@ export class View {
     // (A new palette rebuilds nothing: everything follows the live colours.)
     if (!this.world || this.world.laneCount !== lanes) {
       this.world?.dispose();
-      this.world = new World(lanes, this.t, this.glowTex);
+      this.world = new World(lanes, this.t, this.glowTex, look.asphaltGradient);
       this.scene.add(this.world.group);
       // Marked from the start, so the void's variant of every shader is compiled with the rest while loading.
       sinkIntoVoid(this.world.group);
@@ -1866,7 +1900,7 @@ export class View {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     const ratio = this.renderer.getPixelRatio();
-    this.mirrorTarget.setSize(Math.max(4, Math.floor(w * ratio * 0.5)), Math.max(4, Math.floor(h * ratio * 0.5)));
+    this.mirrorTarget.setSize(Math.max(4, Math.floor(w * ratio * look.mirrorScale)), Math.max(4, Math.floor(h * ratio * look.mirrorScale)));
   }
 
   /** Render the scene as the road would mirror it, for the wet-road reflection. */
@@ -3692,12 +3726,15 @@ export class View {
   private bridgeLeap(state: SimState, dist: number, crossings: readonly Crossing[]): void {
     const c = crossings.length ? drawbridgeAt(dist, crossings) : null;
     const b = c ? bascule(c) : null;
-    const inAir = !!b && dist > b.nearTip && dist < b.farTip;
+    // (the flight is drawn for the speed the bikes leave the near tip at: drawbridge.ts flight)
+    if (c && b && dist <= b.nearTip) setLeapSpeed(c, state.speed);
+    const down = c ? landing(c) : 0;
+    const inAir = !!b && dist > b.nearTip && dist < down;
     if (state.alive && !this.wipeShot) {
       if (inAir && !this.bridgeAir) {
         this.fovKick = Math.max(this.fovKick, 3);
         this.onBridgeLeap?.('off');
-      } else if (!inAir && this.bridgeAir && b && dist >= b.farTip) {
+      } else if (!inAir && this.bridgeAir && b && dist >= down) {
         this.shake = Math.max(this.shake, 0.75);
         this.fovKick = Math.max(this.fovKick, 3.5);
         for (const slot of this.slots) {
@@ -3722,6 +3759,8 @@ export class View {
     this.lane = this.t.laneWidth * ribbonLaneScale(this.hyperspace.here, look.ribbonWidth);
     this.rings.laneWidth = this.lane;
     this.rings.sunk = this.t.hyperspacePuzzle;
+    this.rings.archPolys = look.polys > 0;
+    groveDim.offRoad = look.treeDim;
     const dist = state.prevDist + (state.dist - state.prevDist) * alpha;
     const leadLane = state.prevLeadX + (state.leadX - state.prevLeadX) * alpha;
 
@@ -3816,6 +3855,8 @@ export class View {
     this.obstacles.mechMotion.value = look.mechMotion;
     this.obstacles.mechTrack.value = look.mechTrack;
     this.obstacles.duels.share = look.duels;
+    // (crossfire: more from the military stage up; at 1, ?crossfire=often, every pair that can)
+    this.obstacles.duels.cross = look.crossfire >= 1 ? 1 : look.crossfire * (state.score >= 1e5 ? 1 : 0.6);
     this.obstacles.idleRate = look.obstacleMotion;
     this.paintScene();
     let pt = perfStart();

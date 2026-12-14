@@ -7,10 +7,11 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { clearSfxTakes, POLE_CRASHES, POLE_PITCH, POLE_TAKES, prepareSfxTakes, preparedTakes, Sfx, SMASH_SIZES, SMASH_TAKES, WALL_PARTS, smashSizeIndex, MARKET_TAKES } from '../src/audio/sfx';
+import { clearSfxTakes, FIGHT_HEAVY, FIGHT_SIZES, FIGHT_TAKES, FIGHT_VOICES, type FightSound, FOOTFALL_SIZES, FOOTFALL_TAKES, FOOTFALL_VOICES, footSizeIndex, POLE_CRASHES, POLE_PITCH, POLE_TAKES, prepareSfxTakes, preparedTakes, Sfx, SMASH_SIZES, SMASH_TAKES, WALL_PARTS, smashSizeIndex, MARKET_TAKES } from '../src/audio/sfx';
 import { Bursts, SPARE_BURSTS, SPARE_RINGS } from '../src/render/bursts';
 import { sizeForLevel, type Market } from '../src/sim/sim';
-import { marketLevel, MARKET_AIR } from '../src/audio/audio';
+import { fightDistance, fightSize, marketLevel, MARKET_AIR, mechSize } from '../src/audio/audio';
+import type { Obstacle } from '../src/sim/sim';
 import { POLE_VARIANT_RANGES, POLE_VOICINGS, randomVariant } from '../src/audio/poleSounds';
 
 // --- A stand-in for Web Audio that counts the nodes made ------------------------------------------
@@ -28,6 +29,7 @@ class Node {
   Q = new Param();
   playbackRate = new Param();
   pan = new Param();
+  delayTime = new Param();
   type = '';
   buffer: unknown = null;
   curve: unknown = null;
@@ -53,6 +55,7 @@ class FakeContext {
   createBufferSource(): Node { return this.node(); }
   createWaveShaper(): Node { return this.node(); }
   createStereoPanner(): Node { return this.node(); }
+  createDelay(): Node { return this.node(); }
   createBuffer(_c: number, length: number): FakeBuffer { return new FakeBuffer(length); }
 }
 class FakeOffline extends FakeContext {
@@ -99,7 +102,7 @@ describe('the smash sound', () => {
     const { ctx, sfx } = make();
     await prepareSfxTakes(0);
     // (and a market's stalls going over, and its air: question 597)
-    expect(preparedTakes()).toBe(SMASH_SIZES * SMASH_TAKES + WALL_PARTS + POLE_CRASHES.length * POLE_TAKES + MARKET_TAKES + 1);
+    expect(preparedTakes()).toBe(SMASH_SIZES * SMASH_TAKES + WALL_PARTS + POLE_CRASHES.length * POLE_TAKES + MARKET_TAKES + 1 + FOOTFALL_SIZES.length * FOOTFALL_TAKES + FIGHT_HEAVY.length * FIGHT_SIZES.length * FIGHT_TAKES);
     for (const level of [2, 3, 7, 13, 37, 41, 9973]) {
       const before = ctx.nodes;
       sfx.smash(sizeForLevel(level));
@@ -278,5 +281,98 @@ describe('a market\'s sound (Ed, 2026-12-10, question 597: "appropriate sound")'
     expect(at(1100)).toBeGreaterThan(0);
     expect(at(1146)).toBe(0);
     expect(marketLevel({ market: null, dist: 1000 })).toBe(0);
+  });
+});
+
+describe('the mechs\' footfall (Ed, 2026-12-13: "A stomp sound, like metal crushing asphalt")', () => {
+  it('is a take and a few nodes for its distance once the takes are rendered (synthesised until then)', async () => {
+    const { ctx, sfx } = make();
+    let before = ctx.nodes;
+    sfx.footfall(1, 30);
+    expect(ctx.nodes - before).toBeGreaterThan(100);
+    ctx.currentTime = 10;
+    await prepareSfxTakes(0);
+    before = ctx.nodes;
+    sfx.footfall(1, 30);
+    expect(ctx.nodes - before).toBeLessThanOrEqual(5);
+  });
+
+  it('has takes of every size, the nearest chosen', () => {
+    expect(footSizeIndex(0)).toBe(0);
+    expect(footSizeIndex(0.45)).toBe(1);
+    expect(footSizeIndex(0.8)).toBe(2);
+    expect(footSizeIndex(1)).toBe(FOOTFALL_SIZES.length - 1);
+  });
+
+  it('plays at most FOOTFALL_VOICES at once, a quieter one dropped for a louder', async () => {
+    const { ctx, sfx } = make();
+    await prepareSfxTakes(0);
+    const count = () => {
+      const before = ctx.nodes;
+      return () => ctx.nodes - before;
+    };
+    for (let i = 0; i < FOOTFALL_VOICES; i++) sfx.footfall(0.5, 100);
+    // a fifth, as far off: nothing
+    let made = count();
+    sfx.footfall(0.5, 100);
+    expect(made()).toBe(0);
+    // a fifth, nearer and louder: played
+    made = count();
+    sfx.footfall(0.5, 20);
+    expect(made()).toBeGreaterThan(0);
+    // once they have rung out, room again
+    ctx.currentTime = 30;
+    made = count();
+    sfx.footfall(0.5, 100);
+    expect(made()).toBeGreaterThan(0);
+  });
+
+  it('is sized by the mech: a giant by its lanes, a titan, else a two-lane walker', () => {
+    const o = (x: Partial<Obstacle>) => x as Obstacle;
+    expect(mechSize(o({ level: 71 }))).toBe(0.25);
+    expect(mechSize(o({ level: 71, cls: 'titan' }))).toBe(0.45);
+    expect(mechSize(o({ level: 151 }))).toBe(0.45);
+    expect(mechSize(o({ giant: 3 }))).toBe(0.75);
+    expect(mechSize(o({ giant: 5 }))).toBe(1);
+  });
+});
+
+describe('the fights\' sounds (Ed, 2026-12-13, the crossfire: "This will all needs sounds")', () => {
+  const ALL: FightSound[] = ['aim', 'shell', 'shellHit', 'laser', 'laserHit', 'burst', 'bolt', 'boltHit', 'rocket', 'rocketHit', 'jolt', 'blow', 'block'];
+
+  it('every step of a fight is a few nodes once the takes are rendered: the heavy ones a take, the light ones synthesised small', async () => {
+    const { ctx, sfx } = make();
+    await prepareSfxTakes(0);
+    for (const kind of ALL) {
+      ctx.currentTime += 10;
+      const before = ctx.nodes;
+      sfx.fight(kind, 0.5, 40, 'mech');
+      expect(ctx.nodes - before, kind).toBeLessThanOrEqual(FIGHT_HEAVY.includes(kind) ? 5 : 40);
+      expect(ctx.nodes - before, kind).toBeGreaterThan(0);
+    }
+  });
+
+  it('plays at most FIGHT_VOICES at once, so a busy fight does not pile up', async () => {
+    const { ctx, sfx } = make();
+    await prepareSfxTakes(0);
+    let played = 0;
+    for (let i = 0; i < 30; i++) {
+      const before = ctx.nodes;
+      sfx.fight('bolt', 0.4, 80, 'mech');
+      if (ctx.nodes > before) played++;
+    }
+    expect(played).toBe(FIGHT_VOICES);
+    // a louder one, nearer, takes a quiet one's place
+    const before = ctx.nodes;
+    sfx.fight('shell', 0.5, 20, 'tank');
+    expect(ctx.nodes).toBeGreaterThan(before);
+  });
+
+  it('is sized by the chest (a tank about 2 m, the mechs 8 to 21) and placed from the camera', () => {
+    expect(fightSize(2)).toBe(0);
+    expect(fightSize(20)).toBe(1);
+    expect(fightSize(2, 'tank', 'shell')).toBe(0.4);
+    expect(fightDistance({ ahead: 94, x: 0 })).toBe(100);
+    expect(fightDistance({ ahead: -6, x: 30 })).toBe(30);
   });
 });

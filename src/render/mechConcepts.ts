@@ -28,6 +28,7 @@ import { C, cylGeo, dim, Kit, L, SPHERE, type Colour, type V3 } from './obstacle
 import type { MachineBuilt } from './bigMachines';
 import { MACHINE } from './bigMachines';
 import { FADED, fire, lamp, LX, OLIVE } from './obstacleKit';
+import { missileLook, ownColours } from './missiles';
 import { arm, bell, block, FACTIONS, gaitOf, head, laneTracks, legKind, livery, MECH_CLEAR, outer, part, sidewaysBy, sole, standAmong, warningBeacon, type Faction, type Frame, type LanesSpec, type MechFoot } from './mechs';
 import type { MotionKind } from './motion';
 
@@ -463,9 +464,13 @@ export function hunchMech(k: Kit, rng: Rng, spec: LanesSpec): MachineBuilt {
       for (let i = 0; i < 4; i++) k.box('glow', PLASMA_BLUE, [0, railY - 0.26 * s, (-1.5 - i * 1.0) * s], [0.35 * s, 0.03, 0.3 * s]);
       k.tint = f.tint;
       // Missile tubes jutting from each side, red-capped.
+      // (each side's tubes in a bright colour of their own: Ed, 2026-12-13, "Can the missiles be more colourful?")
       for (const side of [-1, 1]) for (let i = 0; i < 3; i++) {
         const at: V3 = [side * (halfHull + 0.1 * s), hipY + (2.2 + 0.5 * (i % 2)) * s, (0.4 + i * 0.7) * s];
-        k.cyl('metal', C.gunmetal, at, 0.25 * s, 1.2 * s, 'x', 10);
+        const look = missileLook(k, side > 0 ? 1 : 2);
+        k.tint = 0;
+        ownColours(k, () => k.cyl('paint', i % 2 ? look.tip : look.band, at, 0.25 * s, 1.2 * s, 'x', 10));
+        k.tint = f.tint;
         k.tint = 0;
         k.cyl('glow', L.red, [at[0] + side * 0.61 * s, at[1], at[2]], 0.17 * s, 0.03, 'x', 10);
         k.tint = f.tint;

@@ -19,6 +19,7 @@ import { edgeDistances } from './hazardEdges';
 import { gaitPart, MECH_A, MOTIONS, packA, packB, packGait, type MotionKind } from './motion';
 import { packTint } from './camo';
 import { comboCode, grafHash, GRAF_COLS, GRAF_ROWS, pickPiece, pieceUV } from './graffiti';
+import { missileLook } from './missiles';
 
 /** What a part is made of. Each is one material, so one draw call per model. */
 export type Slot = 'paint' | 'metal' | 'glow' | 'accent' | 'sign' | 'decal';
@@ -116,6 +117,8 @@ export interface Model {
 export interface Fight {
   kind: 'mech' | 'tank';
   gun: boolean;
+  /** it carries rocket launchers (Hailstorm's shoulders): it fires salvoes of rockets (duels.ts; Ed, 2026-12-13) */
+  rockets?: boolean;
   pivot: V3;
   front: number;
   muzzle: V3;
@@ -198,7 +201,10 @@ export class Kit {
   liveryFrame(paint: number, code: number, hw: number, h: number): void {
     this.livery = { inv: this.frames[this.frames.length - 1].clone().invert(), paint, code, hw, h };
   }
+  /** the seed it was made with (the obstacle's id): for dice of a part's own that leave the model's other dice as they were */
+  readonly seed: number;
   constructor(seed = 77) {
+    this.seed = seed;
     this.seeds = makeRng(seed);
     // The phase of its idle motion, from its seed (so from the obstacle's id), never from the dice.
     this.phase = ((seed >>> 0) * 0.6180339887) % 1;
@@ -210,10 +216,10 @@ export class Kit {
   private moved = 0;
   moves = false;
   /** a live mech or tank being built (duels.ts): its marks, the first of each in the current frame */
-  private fighter: { kind: Fight['kind']; gun: boolean; pivot?: V3; front?: number; muzzle?: V3; chest?: V3 } | null = null;
+  private fighter: { kind: Fight['kind']; gun: boolean; rockets?: boolean; pivot?: V3; front?: number; muzzle?: V3; chest?: V3 } | null = null;
   /** Mark this model as one that can fight (a live mech or tank); `mark` and `markFront` then record its places. */
-  fightAs(kind: Fight['kind'], gun: boolean): this {
-    this.fighter = { kind, gun };
+  fightAs(kind: Fight['kind'], gun: boolean, rockets = false): this {
+    this.fighter = { kind, gun, ...(rockets ? { rockets } : {}) };
     return this;
   }
   /** Where a fighter's pivot, muzzle or chest is (in the current frame); the first mark of each counts. */
@@ -715,7 +721,7 @@ export class Kit {
       this.flames.forEach((p) => p.dispose());
     }
     const f = this.fighter;
-    const fight = f && f.pivot && f.front !== undefined && f.muzzle && f.chest ? { kind: f.kind, gun: f.gun, pivot: f.pivot, front: f.front, muzzle: f.muzzle, chest: f.chest } : undefined;
+    const fight = f && f.pivot && f.front !== undefined && f.muzzle && f.chest ? { kind: f.kind, gun: f.gun, ...(f.rockets ? { rockets: true } : {}), pivot: f.pivot, front: f.front, muzzle: f.muzzle, chest: f.chest } : undefined;
     return { geos, flames, moves: this.moves || undefined, fight, beacons: this.beaconMarks.length ? this.beaconMarks : undefined };
   }
 }
@@ -1313,12 +1319,18 @@ export const BUILDERS: Record<LadderKind, Builder> = {
     k.cyl('paint', C.rubber, [0.95, 0.42, -3.0], 0.5, 0.32, 'x', 14);
     k.box('paint', C.gunmetal, [0, 1.75, 2.6], [2.0, 0.5, 2.4]);
     k.tag([1.06, 1.1, 0.0], 2.6, 0.8, 'x', 3);
-    const white = 0xa4a6ac;
+    // In bright colours of its own (Ed, 2026-12-13: "Can the missiles be more colourful?"): a gloss body (swapped off the
+    // live hazard colour as the vehicles' paint is), bands and a nose in two contrasting colours.
+    const look = missileLook(k);
+    const white = look.body;
+    const before = k.livery;
+    k.liveryFrame(look.body, look.code, 0.92, 15);
     k.cyl('paint', white, [0, 7.0, 2.6], 0.92, 10.5, 'y', 18);
     k.cyl('paint', white, [0, 13.3, 2.6], 0.78, 2.1, 'y', 18);
     k.put('paint', white, cylGeo(18, 0.78 / 0.92 * 0.5, 0.5), [0, 12.1, 2.6], [1.84, 0.3, 1.84]);
-    k.put('paint', C.graphite, cylGeo(18, 0.02, 0.5), [0, 15.15, 2.6], [1.56, 1.6, 1.56]);
-    for (const y of [3.4, 6.8, 9.6, 11.9]) k.cyl('paint', C.dark, [0, y, 2.6], 0.935, 0.12, 'y', 18);
+    k.livery = before;
+    k.put('paint', look.tip, cylGeo(18, 0.02, 0.5), [0, 15.15, 2.6], [1.56, 1.6, 1.56]);
+    for (const y of [3.4, 6.8, 9.6, 11.9]) k.cyl('paint', look.band, [0, y, 2.6], 0.935, 0.12, 'y', 18);
     // Panels stripped from the skin, frame showing; tags as high as a ladder reaches.
     for (const [y, a] of [[5.6, 0.4], [8.4, -0.5], [10.6, 0.9]]) {
       k.box('paint', 0x0a0a0c, [Math.sin(a) * 0.93, y, 2.6 + Math.cos(a) * 0.93], [0.7, 1.0, 0.02], [0, a, 0]);

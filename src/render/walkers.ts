@@ -38,6 +38,7 @@ import { makeRng, pick, range, type Rng } from '../sim/rng';
 import { C, cylGeo, dim, Kit, L, type Model, type V3 } from './obstacleModels';
 import { laneReads, readsBlocked } from './laneReads';
 import { chevrons, FADED, fire, lamp, LX, OLIVE } from './obstacleKit';
+import { missileLook, ownColours } from './missiles';
 import { ARCH_CLEAR, MACHINE, type MachineBuilt } from './bigMachines';
 import { arm, bell, block, FACTIONS, gaitOf, head, laneTracks, legKind, livery, outer, part, sole, warningBeacon, type Faction, type Frame } from './mechs';
 import type { MotionKind } from './motion';
@@ -88,11 +89,15 @@ function launcher(f: Frame, at: V3, w: number, h: number, d: number, live: boole
   const rows = Math.max(2, Math.round(h / (0.55 * s)));
   const t = k.tint;
   k.tint = 0;
+  // The missiles' noses in their tubes, two bright colours in a checker (Ed, 2026-12-13: "Can the missiles be more
+  // colourful?"; missiles.ts), from the launcher's own dice (its place tells the two launchers apart).
+  const look = missileLook(k, at[0] > 0 ? 1 : 2);
   for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
     const x = at[0] - w / 2 + (i + 0.5) * (w / cols);
     const y = at[1] - h / 2 + (j + 0.5) * (h / rows);
     const r = Math.min(w / cols, h / rows) * 0.32;
     k.cyl('metal', C.dark, [x, y, at[2] - d / 2 - 0.02], r, 0.04, 'z', 8);
+    ownColours(k, () => k.cyl('paint', (i + j) % 2 ? look.tip : look.band, [x, y, at[2] - d / 2 - 0.07], r * 0.7, r * 0.5, 'z', 8));
     if (live && (i + j) % 2 === 0) lamp(k, L.red, [x, y, at[2] - d / 2 - 0.05], [r * 1.2, r * 1.2, 0.01]);
   }
   // Hazard stripes along its top and bottom front edges.

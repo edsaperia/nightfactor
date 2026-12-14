@@ -34,7 +34,11 @@ import { paintSignAtlas } from './billboards';
 import { cjkWorks } from './signs';
 import { addMotion, gaitBeat, gaitSteps } from './motion';
 import { BRIGHT_PAINTS, CAMO_GLSL, camoPaletteTexture, camoPatternTexture, clearOfHazard } from './camo';
-import { Duels, type Fighter } from './duels';
+import { Duels, targetFight, type Fighter } from './duels';
+import type { Fight } from './obstacleModels';
+/** The kinds of big machine crossfire may shoot at (duels.ts `Fighter.target`), and the tallest a target's hit is kept apart by. */
+const MACHINE_KINDS = new Set(['industry', 'war', 'titan', 'colossus']);
+const TARGET_TOPS = 64;
 import { makeGroundGlow } from './world';
 
 const REAL_LIGHTS = 3;
@@ -660,6 +664,46 @@ export interface SceneryHolder {
 
 /** A struck lane's cut has no glowing rim (`BurnCut.lane`). */
 const STRUCK = new THREE.Color(0, 0, 0);
+
+/** Where an obstacle's own light hangs (`OWN_LIGHT_Y` up, `OWN_LIGHT_AHEAD` in front of its middle), metres. */
+const OWN_LIGHT_Y = 2.6;
+const OWN_LIGHT_AHEAD = 1.5;
+/** how far clear of a tall model's near end its own light hangs, metres (`placeOwnLight`) */
+const OWN_LIGHT_CLEAR = 4;
+
+/** a model's middle across and how far it reaches toward you (or away), its own units: measured once each */
+const ownLightReach = new WeakMap<Model, { mid: number; reach: number }>();
+
+/**
+ * Hang a lit obstacle's own light. On a low thing (a car, a bike) the light is over it, 1.5 m on from its middle, as it
+ * always was. On a thing taller than the light (a mech, a walker, a giant, a truck), that place is inside its height,
+ * a hand's width from a leg or a track unit: a light of 45 to 70 there burnt a white patch on the paint (Ed, 2026-12-13:
+ * "I have seen very bright shins on mechs"). There it hangs over the model's middle across, `OWN_LIGHT_CLEAR` (4 m)
+ * clear of its near end instead, lighting the road before it and its front from where the riders come (a light of 70
+ * gives a face 4 m off what a car's 20 gives its roof from 1.2 m).
+ */
+export function placeOwnLight(light: THREE.Object3D, group: THREE.Object3D, model: Model): void {
+  const p = group.position;
+  const sy = Math.abs(group.scale.y) || 1;
+  if (drawnTop(model) * sy <= OWN_LIGHT_Y) {
+    light.position.set(p.x, OWN_LIGHT_Y, p.z + OWN_LIGHT_AHEAD);
+    return;
+  }
+  let m = ownLightReach.get(model);
+  if (!m) {
+    const box = new THREE.Box3();
+    for (const geo of Object.values(model.geos)) {
+      if (!geo) continue;
+      if (!geo.boundingBox) geo.computeBoundingBox();
+      box.union(geo.boundingBox!);
+    }
+    m = box.isEmpty() ? { mid: 0, reach: 0 } : { mid: (box.min.x + box.max.x) / 2, reach: Math.max(-box.min.z, box.max.z) };
+    ownLightReach.set(model, m);
+  }
+  const turned = Math.cos(group.rotation.y) < 0 ? -1 : 1;
+  light.position.set(p.x + m.mid * group.scale.x * turned, OWN_LIGHT_Y, p.z + m.reach * (Math.abs(group.scale.z) || 1) + OWN_LIGHT_CLEAR);
+}
+
 /**
  * How high a struck lane is broken away, model units: a little over `CLEAR` (2.0, the lowest anything outside the lane
  * reaches down to), so the cut takes what stands in the lane at the riders' height and nothing above it.
@@ -1108,6 +1152,13 @@ if (uWhiteCap > 0.0) {
   private lastFightDist = 0;
 
   /** The live mechs and tanks on the road this frame (duels.ts: roadside.ts gives some an opponent beside the road). */
+  /** Where an obstacle's model stands now (world), if it is drawn: for a roadside opponent of one that cannot fight (roadside.ts). */
+  standing(id: number): { x: number; y: number; z: number; sx: number } | null {
+    const v = this.live.get(id);
+    if (!v || !v.group.visible) return null;
+    return { x: v.group.position.x, y: v.group.position.y, z: v.group.position.z, sx: v.group.scale.x };
+  }
+
   roadFighters(out: Fighter[] = []): Fighter[] {
     out.length = 0;
     for (const [id, v] of this.live) {
@@ -1124,9 +1175,11 @@ if (uWhiteCap > 0.0) {
    * Live mechs and tanks fight (duels.ts): drawing only. The road's own, and scenery holders given a fighter id, where
    * they stand now: called each frame once everything that places scenery has (View.update, after the roadside).
    */
+  /** crossfire's targets' fights, by their model's height (whole model units): shared, never made each frame */
+  private targetFights: Fight[] = [];
   fight(partners: ReadonlyMap<number, number> = NO_PARTNERS): void {
     const fighters = this.roadFighters(this.fighters);
-    if (this.duels.share <= 0) fighters.length = 0;
+    if (this.duels.share <= 0 && this.duels.cross <= 0) fighters.length = 0;
     else {
       for (const f of fighters) {
         const p = partners.get(f.id);
@@ -1137,6 +1190,14 @@ if (uWhiteCap > 0.0) {
         if (h.fid === undefined || !fight || !h.group.visible) continue;
         const { x, y, z } = h.group.position;
         fighters.push({ id: h.fid, x, y, z, sx: h.group.scale.x, sy: h.group.scale.y, sz: h.group.scale.z, fight, turn: h.group.rotation.y, beside: true, partner: h.partner });
+      }
+      // Crossfire's targets (duels.ts): the big machines on the road that cannot fight, shot at and never firing.
+      if (this.duels.cross > 0) for (const [id, v] of this.live) {
+        const m = v.model;
+        if (!m || m.fight || !v.group.visible || !(v.group.position.z < 30) || !MACHINE_KINDS.has(v.kind)) continue;
+        const { x, y, z } = v.group.position;
+        const sc = v.group.scale;
+        fighters.push({ id, x, y, z, sx: sc.x, sy: sc.y, sz: sc.z, fight: (this.targetFights[Math.min(TARGET_TOPS - 1, Math.round(m.top))] ??= targetFight(Math.min(m.top * 0.6, m.top - 0.5))), target: true });
       }
     }
     this.duels.update(fighters, this.time.value, this.lastDt, this.lastFightDist);
@@ -1985,8 +2046,8 @@ if (uWhiteCap > 0.0) {
         continue;
       }
       const z = v.group.position.z;
-      light.position.set(v.group.position.x, 2.6, z + 1.5);
       const model = v.model!;
+      placeOwnLight(light, v.group, model);
       light.color.copy(model.light);
       const near = 1 - THREE.MathUtils.smoothstep(Math.abs(z), 45, 90);
       const flicker = model.flickers ? 0.8 + 0.2 * Math.sin(t * 17 + v.phase) * Math.sin(t * 9.1 + v.phase) : 0.9;
