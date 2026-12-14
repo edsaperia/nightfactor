@@ -14,3 +14,4 @@ zfight-out/
 # folder on the frames-store branch (see CLAUDE.md).
 frames/
 __pycache__/
+dist-losslab

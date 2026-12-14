@@ -19,8 +19,9 @@
  * Cheap: each page, and two scrambled frames per page, is a texture of its own drawn once (in the cache with
  * the rest); stepping and glitching only swap which texture the back shows and nudge it, never redraw.
  */
+import { freeCanvasOnceUploaded } from './freeCanvas';
 import * as THREE from 'three';
-import { numberFont, onNumberFontReady } from './font';
+import { numberFont, onNumberFontReady, numberFontSettled } from './font';
 import { TextureCache } from './textureCache';
 
 /**
@@ -77,9 +78,13 @@ export function jacketBackTexture(text: string, color: THREE.Color, stroke = 1, 
   cache.set(key, tex);
   const draw = () => drawJacket(c, text, color, stroke, page, frame);
   draw();
+  // (its canvas goes once the painting in the number font is on the card)
+  const painted = freeCanvasOnceUploaded(tex, true);
+  if (numberFontSettled()) painted();
   onNumberFontReady(() => {
     draw();
     tex.needsUpdate = true;
+    painted();
   });
   return tex;
 }

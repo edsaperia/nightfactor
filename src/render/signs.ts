@@ -6,6 +6,7 @@
  * device has no Chinese font, made-up glyphs stand in; a formula whose symbols
  * the device can't draw is left out.
  */
+import { freeCanvasOnceUploaded } from './freeCanvas';
 import * as THREE from 'three';
 import { makeRng, range, type Rng } from '../sim/rng';
 import { basePalette, live } from './colors';
@@ -268,6 +269,7 @@ export interface Sign {
 
 function finish(c: HTMLCanvasElement, bright: number, ink?: Ink): Sign {
   const tex = new THREE.CanvasTexture(c);
+  freeCanvasOnceUploaded(tex);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   const material = new THREE.MeshBasicMaterial({
@@ -347,6 +349,7 @@ function screenText(text: string, r: Rng): THREE.Texture {
   const size = Math.min(210, 440 / chars.length);
   chars.forEach((ch, i) => drawGlyph(g, ch, 128, 256 + (i - (chars.length - 1) / 2) * size * 1.05, size, r));
   const tex = new THREE.CanvasTexture(c);
+  freeCanvasOnceUploaded(tex);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -441,6 +444,7 @@ function mathScreenText(lines: string[], r: Rng): THREE.Texture {
     paintMath(g, layout, (256 - layout.width) / 2, y - sizes[i] * 0.27, r);
   });
   const tex = new THREE.CanvasTexture(c);
+  freeCanvasOnceUploaded(tex);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }

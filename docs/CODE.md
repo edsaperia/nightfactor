@@ -106,6 +106,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   packLoose.ts     loose packs: each rider's own offset from its grid place and slow wander, and keeping a pack's riders apart (pure, tested)
   lightSmear.ts    the light smear behind the riders of light crossing lanes (Ed, 2026-12-13): one batched mesh of glowing bands, each from where its rider was a quarter of a second ago to where it is, with its own colour split (red trailing, blue leading); `SMEAR`, `?smear=`
   laneHop.ts       the riders of light cross lanes with the rules' line in hyperspace: brought onto the line, and the cue for the split on each lane crossed (pure, tested)
+  freeCanvas.ts    lets go of a painted texture's canvas once the card has it: the sign atlas, the graffiti atlas, the city's signs, the jackets (tested)
   flock.ts         the flock: much looser packs within the lane, and each rider's fall back and catch-up in a lane change, the same at any speed (pure, tested)
   unroll.ts        each rider leans about its own wheels: its place in its lane's rolled root, so it never sinks into the road (pure, tested)
   walls.ts       smash walls: the striped panels, light strip, lamp posts and road light behind each lane's part
@@ -161,6 +162,7 @@ src/audio/     Sound, driven by the same events.
   starLead.ts    the starfield lead (Ed, 2026-12-12): a gated hard trance lead over hyperspace's music past
                  tuning.starfieldAt, its riser and landing, its melody (our own), its three takes (bright, harsh, raw)
   houseBeat.ts   house beats to try under the starfield (the reprise lab only): a small kit and Ed's pattern with variations
+  (src/lossLab.ts, losses.html: the loss lab, three takes each of the sounds of bikes lost at a split and at a fork, over the music)
   (src/repriseLab.ts, reprise.html: the city reprise lab, the city's hook then the starfield lead reprising it, its colour,
                  fit and place to choose, lab only; npm run build:repriselab for one file)
   (src/leadLab.ts, lead.html: the starfield lead lab, every number of the lead on a slider over the hyperspace music and

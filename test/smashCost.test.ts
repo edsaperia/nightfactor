@@ -7,10 +7,10 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { clearSfxTakes, FIGHT_HEAVY, FIGHT_SIZES, FIGHT_TAKES, FIGHT_VOICES, type FightSound, FOOTFALL_SIZES, FOOTFALL_TAKES, FOOTFALL_VOICES, footSizeIndex, POLE_CRASHES, POLE_PITCH, POLE_TAKES, prepareSfxTakes, preparedTakes, Sfx, SMASH_SIZES, SMASH_TAKES, WALL_PARTS, smashSizeIndex, MARKET_TAKES } from '../src/audio/sfx';
+import { clearSfxTakes, FORK_TAKES, SPLIT_TAKES, FIGHT_HEAVY, FIGHT_SIZES, FIGHT_TAKES, FIGHT_VOICES, type FightSound, FOOTFALL_SIZES, FOOTFALL_TAKES, FOOTFALL_VOICES, footSizeIndex, POLE_CRASHES, POLE_PITCH, POLE_TAKES, prepareSfxTakes, preparedTakes, Sfx, SMASH_SIZES, SMASH_TAKES, WALL_PARTS, smashSizeIndex, MARKET_TAKES } from '../src/audio/sfx';
 import { Bursts, SPARE_BURSTS, SPARE_RINGS } from '../src/render/bursts';
 import { sizeForLevel, type Market } from '../src/sim/sim';
-import { fightDistance, fightSize, marketLevel, MARKET_AIR, mechSize } from '../src/audio/audio';
+import { fightDistance, fightSize, lostAtFork, marketLevel, MARKET_AIR, mechSize } from '../src/audio/audio';
 import type { Obstacle } from '../src/sim/sim';
 import { POLE_VARIANT_RANGES, POLE_VOICINGS, randomVariant } from '../src/audio/poleSounds';
 
@@ -56,6 +56,7 @@ class FakeContext {
   createWaveShaper(): Node { return this.node(); }
   createStereoPanner(): Node { return this.node(); }
   createDelay(): Node { return this.node(); }
+  createConvolver(): Node { return this.node(); }
   createBuffer(_c: number, length: number): FakeBuffer { return new FakeBuffer(length); }
 }
 class FakeOffline extends FakeContext {
@@ -374,5 +375,32 @@ describe('the fights\' sounds (Ed, 2026-12-13, the crossfire: "This will all nee
     expect(fightSize(2, 'tank', 'shell')).toBe(0.4);
     expect(fightDistance({ ahead: 94, x: 0 })).toBe(100);
     expect(fightDistance({ ahead: -6, x: 30 })).toBe(30);
+  });
+});
+
+describe('bikes lost at a split or a fork (Ed, 2026-12-14, question 639: "Both, each its own")', () => {
+  it('is one sound for all lost at once, on the side not taken', () => {
+    expect(lostAtFork([{ type: 'laneChange', dir: 1 } as never])).toBeNull();
+    // took the right branch: the lost ones went left
+    expect(lostAtFork([{ type: 'fork', side: 1 }, { type: 'forcedOff', prime: 3, fork: true }, { type: 'forcedOff', prime: 5, fork: true }])).toEqual({ side: -1, count: 2 });
+    expect(lostAtFork([{ type: 'fork', side: -1 }, { type: 'forcedOff', prime: 7, fork: true }])).toEqual({ side: 1, count: 1 });
+    // a bike squeezed off the road's edge is not a fork's
+    expect(lostAtFork([{ type: 'forcedOff', prime: 7 }])).toBeNull();
+  });
+
+  it('every take of each plays, a modest handful of nodes (no takes rendered: a rare moment)', () => {
+    const { ctx, sfx } = make();
+    for (let take = 0; take < SPLIT_TAKES.length; take++) {
+      const before = ctx.nodes;
+      sfx.splitLoss(-1, 3, take);
+      expect(ctx.nodes - before).toBeGreaterThan(5);
+      expect(ctx.nodes - before).toBeLessThan(80);
+    }
+    for (let take = 0; take < FORK_TAKES.length; take++) {
+      const before = ctx.nodes;
+      sfx.forkLoss(1, 3, take);
+      expect(ctx.nodes - before).toBeGreaterThan(5);
+      expect(ctx.nodes - before).toBeLessThan(40);
+    }
   });
 });

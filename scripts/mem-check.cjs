@@ -20,7 +20,11 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
-const BUDGET = { gpuMB: 160, heapMB: 220, canvas2dMB: 64, programs: 140, contexts: 1 };
+// (2D canvases: 44 since 2026-12-14, when freeing the painted textures' canvases brought the peak to about 30 from the
+// start and 32 starting in hyperspace; it was 64, which let the figure creep from 32 to 61 unremarked)
+const BUDGET = { gpuMB: 160, heapMB: 220, canvas2dMB: 44, programs: 140, contexts: 1 };
+// A figure within this share of its budget is called out (not a failure): creep shows before it breaks the budget.
+const NEAR = 0.85;
 
 const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
 const dir = path.resolve(arg('dist', 'dist'));
@@ -76,7 +80,8 @@ srv.listen(0, async () => {
   for (const k of Object.keys(BUDGET)) {
     const over = got[k] > BUDGET[k];
     if (over) fail = true;
-    console.log(`${over ? 'OVER' : 'ok  '} ${k.padEnd(11)} ${String(got[k]).padStart(5)}  (budget ${BUDGET[k]})`);
+    const near = !over && k !== 'contexts' && got[k] > BUDGET[k] * NEAR;
+    console.log(`${over ? 'OVER' : near ? 'NEAR' : 'ok  '} ${k.padEnd(11)} ${String(got[k]).padStart(5)}  (budget ${BUDGET[k]})${near ? '  <- within 15% of its budget: find what grew before it fails' : ''}`);
   }
   if (loadedAt < 0) { fail = true; console.log('FAIL the loading screen never went'); }
   if (errors.length) { fail = true; console.log('FAIL page errors:', errors.slice(0, 3).join(' | ')); }
