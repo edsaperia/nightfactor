@@ -14,7 +14,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { CA_GLSL, FlarePass, makeLensPass } from './lens';
 import { APPROACH_TIME } from '../approach';
-import { inHyperspace, OBSTACLE_SCALE, roadView, speedFeel, STEP, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState, type Stretch } from '../sim/sim';
+import { headingFor, inHyperspace, OBSTACLE_SCALE, roadView, speedFeel, STEP, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState, type Stretch } from '../sim/sim';
 import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
 import { ribbonLaneScale } from './ribbonWidth';
@@ -34,7 +34,7 @@ import { roadFloor, type Floor } from './sparkFloor';
 import { carryOldMachine, chooseTrick, isLoneJump, JUMP, jumpArc, landingBounce, packJump, packJumpDone, trickFrame, trickPivot, type PackJumpPoint, type Trick, type TrickFrame, type TrickKind } from './jumpMotion';
 import { Walls } from './walls';
 import { RunUps } from './runup';
-import { ringScale, RingRows, rowMid, sidesOf } from './rings';
+import { ARCH_POLY_SECONDS, ringScale, RingRows, rowMid, sidesOf } from './rings';
 import { RowLanes } from './rowLanes';
 import { PUZZLE_BLUE } from './puzzleColours';
 import { bend, BEND_START, installBend, keepUntwisted, nearFade, setOnRoad, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP, updateBend, voidCam, voidFade, voidZone } from './bend';
@@ -600,6 +600,18 @@ export const LAMP_EASE = 0.8;
 
 export const CA = { start: 1, settle: 0.35, flicker: 0.3 };
 /**
+ * Your riders lost at a split in hyperspace, made unmissable (Ed, 2026-12-14: "the riders that are going to be lost start
+ * getting chromatic aberration once you're in the polygon tunnel, which increases rapidly once they get sliced off, making
+ * them disintegrate"). Drawing only: what is lost, and when, is the rules' (headingFor, takeFork).
+ * - `on`: 0 none of it, the lost riding off whole up the other branch as before (`?splitloss=0`).
+ * - `warn`: the split at the divide, in riders' widths (as CA.start), from nothing where the count-in's first polygon
+ *   stands (ARCH_POLY_SECONDS of riding before the arch, whether the polygons are drawn or not), building as its square.
+ * - `peak`: the split as they are cut away, rising to this many riders' widths over `time` seconds as they come apart
+ *   into motes of red, green and blue light.
+ */
+export const LOSS = { on: 1, warn: 0.6, peak: 3, time: 0.5 };
+const LOSS_TINTS = [new THREE.Color(2.2, 0.25, 0.15), new THREE.Color(0.2, 2, 0.3), new THREE.Color(0.2, 0.35, 2.4)];
+/**
  * how much of the formation's own speed a following bike matches outright: below 1, so it is still
  * a little behind when the line stops and eases in rather than running past its lane
  */
@@ -1102,6 +1114,116 @@ export class View {
       u.uCARect.value.set(x0 * 0.5 + 0.5, y0 * 0.5 + 0.5, x1 * 0.5 + 0.5, y1 * 0.5 + 0.5);
     }
   }
+  /**
+   * A rider of light cut away at a split comes apart (LOSS; Ed, 2026-12-14): over LOSS.time seconds the figure thins
+   * away (its gathering run backwards) while motes of red, green and blue light and of its own colour tear off it, carried
+   * on up the lost branch as they fade; its split on the screen rises meanwhile (lossSplit). True once it is gone.
+   */
+  private disintegrate(g: { slot: Slot; d: number; v: number; cut?: number; motes?: number }, away: number, y: number, dt: number): boolean {
+    const t = (g.cut = (g.cut ?? 0) + dt);
+    const k = Math.min(1, t / Math.max(0.05, LOSS.time));
+    const slot = g.slot;
+    slot.under.visible = k < 0.5;
+    for (const r of slot.pack) r.bike.setAssembly(Math.max(0, 1 - k * k));
+    // the motes: a burst as it is cut, then more torn off it as it goes (every 0.08 s)
+    const due = Math.floor(t / 0.08) + 1;
+    const col = livePrime(slot.number).color;
+    while ((g.motes ?? 0) < due && k < 1) {
+      const first = !g.motes;
+      g.motes = (g.motes ?? 0) + 1;
+      for (const r of slot.pack) {
+        const x = slot.x + away + r.ox;
+        const h = (r.bike.height || 1.8) * (0.3 + 0.6 * Math.random());
+        const at = g.d - r.oz;
+        for (const tint of LOSS_TINTS) this.bursts.debris(x, y + h, at, tint, first ? 14 : 4, g.v * 1.02, 0.05, true);
+        this.bursts.debris(x, y + h, at, col, first ? 16 : 4, g.v * 1.02, 0.06, true);
+      }
+    }
+    return k >= 1;
+  }
+
+  /** the screen box and the rider width lossSplit found (scratch) */
+  private lossBox = new THREE.Vector4();
+
+  /**
+   * The split over your riders about to be lost at a split, and torn apart as they are (LOSS; lens.ts CA_GLSL, its
+   * second box). Warning: from where the count-in's first polygon stands before the split's arch, each rider that would
+   * be lost if the split came now, read as the rules read it (headingFor: the lanes the bikes are steering for and the
+   * larger number), so a rider crossing to the safe side, or the formation changing which side wins, settles at once.
+   */
+  private lossSplit(state: SimState): void {
+    const outputs = [this.lens.uniforms, this.output.uniforms] as { uCA2: { value: number }; uCA2Rect: { value: THREE.Vector4 } }[];
+    let amount = 0;
+    const riders: Rider[] = [];
+    if (LOSS.on > 0 && this.era === 'figure') {
+      const f = state.fork;
+      if (f && f.free && state.alive) {
+        const divide = f.d;
+        const from = divide - this.t.archBefore - Math.max(1, state.speed) * ARCH_POLY_SECONDS;
+        const w = Math.max(0, Math.min(1, (state.dist - from) / Math.max(1, divide - from)));
+        if (w > 0) {
+          const heading = headingFor(state);
+          state.factors.forEach((fa, i) => {
+            const lane = state.lead + state.facing * i;
+            const right = lane > f.boundary;
+            if ((heading === 'right') === right) return;
+            const slot = this.slots.find((sl) => sl.number === fa.p);
+            if (slot) for (const r of slot.pack) if (r.leave < 0) riders.push(r);
+          });
+          if (riders.length) amount = LOSS.warn * w * w * (0.85 + 0.15 * Math.sin(state.dist * 0.9));
+        }
+      }
+      for (const g of this.departing) {
+        if (g.cut === undefined) continue;
+        const k = Math.min(1, g.cut / Math.max(0.05, LOSS.time));
+        amount = Math.max(amount, LOSS.warn + (LOSS.peak - LOSS.warn) * Math.sqrt(k)) * (Math.floor(g.cut * 30) % 3 === 1 ? 0.75 : 1);
+        for (const r of g.slot.pack) riders.push(r);
+      }
+    }
+    const width = amount > 0 ? this.screenBox(riders, this.lossBox) : 0;
+    for (const u of outputs) {
+      u.uCA2.value = width > 0 ? amount * CA.start * width : 0;
+      if (width > 0) u.uCA2Rect.value.copy(this.lossBox);
+    }
+  }
+
+  /** The riders' box on the screen (0 to 1 each way) into `out`, as reformSplit finds it; their average width on the screen, 0 if none shows. */
+  private screenBox(riders: readonly Rider[], out: THREE.Vector4): number {
+    let widths = 0;
+    let n = 0;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const box = this.caBox;
+    const c = this.caCorner;
+    for (const r of riders) {
+      const g = r.bike.group;
+      if (!g.visible) continue;
+      g.updateWorldMatrix(true, false);
+      box.setFromObject(g);
+      if (box.isEmpty()) continue;
+      // (as tall as the rider stands whole, so the box does not shrink with it as it comes apart)
+      const k = g.getWorldScale(c).y / Math.max(1e-6, g.scale.y);
+      const tall = r.bike.height * k;
+      const half = Math.max((box.max.x - box.min.x) / 2, tall * 0.2);
+      const mid = (box.min.x + box.max.x) / 2;
+      box.max.y = Math.max(box.max.y, box.min.y + tall);
+      box.min.x = Math.min(box.min.x, mid - half);
+      box.max.x = Math.max(box.max.x, mid + half);
+      let rx0 = Infinity, rx1 = -Infinity;
+      for (let j = 0; j < 8; j++) {
+        c.set(j & 1 ? box.max.x : box.min.x, j & 2 ? box.max.y : box.min.y, j & 4 ? box.max.z : box.min.z).project(this.camera);
+        if (c.z > 1) continue;
+        x0 = Math.min(x0, c.x); x1 = Math.max(x1, c.x); y0 = Math.min(y0, c.y); y1 = Math.max(y1, c.y);
+        rx0 = Math.min(rx0, c.x); rx1 = Math.max(rx1, c.x);
+      }
+      if (rx1 > rx0) {
+        widths += (rx1 - rx0) / 2;
+        n++;
+      }
+    }
+    if (!(x1 > x0) || !n) return 0;
+    out.set(x0 * 0.5 + 0.5, y0 * 0.5 + 0.5, x1 * 0.5 + 0.5, y1 * 0.5 + 0.5);
+    return widths / n;
+  }
   private spareRoots: { root: THREE.Group; label: THREE.Sprite; under: THREE.Mesh }[] = [];
   private spareTrails: Trail[] = [];
   private formationKey = '';
@@ -1114,7 +1236,7 @@ export class View {
    * by prime, with the branch not taken: when their lane goes, they ride on up that branch, out of sight with it.
    */
   private forkLost = new Map<number, AuxRoad>();
-  private departing: { slot: Slot; d: number; v: number; branch: AuxRoad }[] = [];
+  private departing: { slot: Slot; d: number; v: number; branch: AuxRoad; cut?: number; motes?: number }[] = [];
   private wrecks = new Wrecks();
   private sideRoads: readonly AuxRoad[] = [];
   /** the state being drawn this frame, for where its obstacles stand (placeObstacle) */
@@ -1415,10 +1537,10 @@ export class View {
     this.lens.uniforms.tFlare.value = this.flare.texture;
     this.composer.addPass(this.lens);
     // The riders' chromatic aberration (CA_GLSL) in the plain output pass too, so it is there below the lens level.
-    Object.assign(this.output.uniforms, { uCA: { value: 0 }, uCARect: { value: new THREE.Vector4() } });
+    Object.assign(this.output.uniforms, { uCA: { value: 0 }, uCARect: { value: new THREE.Vector4() }, uCA2: { value: 0 }, uCA2Rect: { value: new THREE.Vector4() } });
     this.output.material.fragmentShader = this.output.material.fragmentShader
       .replace('uniform sampler2D tDiffuse;', `uniform sampler2D tDiffuse;\n${CA_GLSL}`)
-      .replace('gl_FragColor = texture2D( tDiffuse, vUv );', 'gl_FragColor = texture2D( tDiffuse, vUv );\n\t\t\tif ( uCA > 0.0 ) gl_FragColor.rgb += caSplit( tDiffuse, vUv, gl_FragColor.rgb );');
+      .replace('gl_FragColor = texture2D( tDiffuse, vUv );', 'gl_FragColor = texture2D( tDiffuse, vUv );\n\t\t\tif ( uCA > 0.0 || uCA2 > 0.0 ) gl_FragColor.rgb += caSplit( tDiffuse, vUv, gl_FragColor.rgb );');
     this.composer.addPass(this.output);
     this.camera.layers.enable(NO_REFLECT);
     this.mirrorCam.matrixAutoUpdate = false;
@@ -2940,7 +3062,8 @@ export class View {
     let n = 0;
     for (const gone of free) {
       const branch = this.forkLost.get(gone.number);
-      if (branch && state.alive) this.departing.push({ slot: gone, d: state.dist, v: state.speed, branch });
+      // (a figure of light comes apart as it is cut away: LOSS; Ed, 2026-12-14)
+      if (branch && state.alive) this.departing.push({ slot: gone, d: state.dist, v: state.speed, branch, ...(LOSS.on > 0 && this.era === 'figure' ? { cut: 0, motes: 0 } : {}) });
       else if (this.lostPrimes.has(gone.number) || !state.alive) this.wipeOutSlot(gone, state, n++ % 2 ? -1 : 1);
       else this.leavers.push({ slot: gone, t: 0 });
     }
@@ -4469,6 +4592,10 @@ export class View {
       // On the branch not taken, not on your road: left flat, as the road's samples it lies on are your road's.
       setOnRoad(slot.under.material as THREE.Material, false);
       this.ridePack(slot, g.v, dt, dist, back, streak, true);
+      if (g.cut !== undefined && this.disintegrate(g, away, y, dt)) {
+        this.releaseSlot(g.slot);
+        this.departing.splice(i, 1);
+      }
     }
 
     // On the wider ribbon (ribbonWidth.ts) a lane change's trailing riders and the spread packs reach further out in
@@ -4690,6 +4817,7 @@ export class View {
     lens.uVignette.value = look.vignette;
     lens.uGrain.value = look.grain;
     this.reformSplit(state, dt);
+    this.lossSplit(state);
 
     this.placeTimes(alive);
 
