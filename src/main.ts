@@ -14,6 +14,7 @@ import { bikeDetail } from './render/bike';
 import { cityLook } from './render/city';
 import { SMEAR } from './render/lightSmear';
 import { STARS } from './render/hyperspace';
+import { RECRYSTAL } from './dial';
 import { graffitiPreview } from './render/graffiti';
 import { farMist } from './render/bend';
 import { drift, forceBlend, paletteBlend, quietly, setPalette } from './render/colors';
@@ -209,6 +210,9 @@ if (params.has('starlen')) STARS.maxLen = Math.max(0, Number(params.get('starlen
 const winkLoop = Number(params.get('winkloop')) || 0;
 // ?splitloss=0: your riders lost at a split in hyperspace ride off whole up the other branch, as before (no split on them
 // in the polygon tunnel, no coming apart at the divide; view.ts LOSS; Ed, 2026-12-14)
+// ?recrystal=0.6: seconds the dial's liquid crystals take to recrystallise at each change of the number in hyperspace
+// (dial.ts RECRYSTAL; Ed, 2026-12-14); 0 none
+if (params.has('recrystal')) RECRYSTAL.time = Math.max(0, Number(params.get('recrystal')) || 0);
 if (params.has('splitloss')) LOSS.on = params.get('splitloss') === '0' ? 0 : 1;
 let winkLoopT = 0;
 // ?hop=0: in hyperspace the riders of light cross lanes as the bikes do (trailing, drift, arc, lean); as it is they move
@@ -2171,6 +2175,7 @@ async function openPanel(): Promise<void> {
   looks.add(SMEAR, 'strength', 0, 3, 0.05).name('light smear (riders of light crossing lanes)');
   looks.add(SMEAR, 'time', 0.05, 1, 0.01).name('light smear: seconds of path');
   looks.add(SMEAR, 'ca', 0, 0.5, 0.01).name('light smear: its own colour split');
+  looks.add(RECRYSTAL, 'time', 0, 2, 0.05).name('dial crystals: seconds to recrystallise (0 none)');
   looks.add(LOSS, 'on', 0, 1, 1).name('split loss: warn and disintegrate (?splitloss)');
   looks.add(LOSS, 'warn', 0, 2, 0.05).name('split loss: warning split at the divide (riders)');
   looks.add(LOSS, 'peak', 0, 8, 0.1).name('split loss: split as they come apart (riders)');
