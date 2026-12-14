@@ -13,6 +13,7 @@
  * the current palette, and many of their lights are failing or dying. Visuals are pooled and reused, and a handful of real
  * lights follow whatever is nearest.
  */
+import { freeCanvasOnceUploaded } from './freeCanvas';
 import * as THREE from 'three';
 import { calmShare, HAZARD_CALM } from './hazardCalm';
 import { footDistance, kindForLevel, OBSTACLE_SCALE, OBSTACLE_SHAPE, stackHeight, trioParts, type LadderKind, type Obstacle, type ObstacleKind, type Wall } from '../sim/sim';
@@ -387,6 +388,8 @@ function makeSignTexture(): THREE.Texture {
   paintSignAtlas(g, basePalette().neon, cjkWorks(), SIGN_FONT);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  // (painted once: its 15.5 MB canvas goes as soon as the card has it)
+  freeCanvasOnceUploaded(tex);
   return tex;
 }
 
@@ -830,6 +833,8 @@ export class Obstacles {
   /** the same, as a list (walked without allocating) */
   private accentList: { level: number; m: THREE.MeshBasicMaterial }[] = [];
   private sign: THREE.MeshBasicMaterial;
+  /** textures to put on the card in the warm-up, before play (the sign atlas: its canvas is freed once it is there) */
+  warmUpTextures: () => THREE.Texture[] = () => [];
   private tags: THREE.MeshStandardMaterial;
 
   /**
@@ -902,6 +907,7 @@ if (uWhiteCap > 0.0) {
     const glow = new THREE.MeshBasicMaterial({ vertexColors: true });
     glow.onBeforeCompile = withBend(this.lightsShader);
     this.sign = new THREE.MeshBasicMaterial({ map: makeSignTexture(), color: new THREE.Color(1.5, 1.5, 1.5) });
+    this.warmUpTextures = () => (this.sign.map ? [this.sign.map] : []);
     this.sign.onBeforeCompile = withBend(this.lightsShader);
     addRemap(this.sign, { value: live.neon[0].remap });
     // Graffiti (graffiti.ts): the atlas painted in inks, coloured by each piece's combination in the live palette's inks.
