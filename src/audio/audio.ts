@@ -70,6 +70,17 @@ export function fightDistance(e: { ahead: number; x: number }): number {
   return Math.hypot(e.ahead + 6, e.x);
 }
 
+/**
+ * The bikes lost at a fork or a split in these events (Ed, 2026-12-14, question 639): how many, and on which side (-1
+ * left, 1 right): the side not taken (the 'fork' event, sent in the same step, says the side taken). Null for none.
+ */
+export function lostAtFork(events: readonly SimEvent[]): { side: -1 | 1; count: number } | null {
+  const count = events.filter((e) => e.type === 'forcedOff' && e.fork).length;
+  if (!count) return null;
+  const taken = events.find((e): e is Extract<SimEvent, { type: 'fork' }> => e.type === 'fork');
+  return { side: taken && taken.side > 0 ? -1 : 1, count };
+}
+
 /** How big a mech is, for its footfall (0 to 1): a giant by its lanes, else by its class, else a two-lane walker. */
 export function mechSize(o: Obstacle): number {
   if (o.giant) return 0.75 + (o.giant - 3) * 0.125;
@@ -361,6 +372,10 @@ export class GameAudio {
     // (an event in the same frame as the crossing: the riders' state as it is now)
     if (events.length) this.followLight(state);
     const lightCrash = (c: PoleCrash) => this.poleCrash(sfx, c);
+    // Bikes lost at a fork (the city) or a split (hyperspace) (Ed, 2026-12-14, question 639: "Both, each its own"): one
+    // sound for all lost at once, on the side not taken (the 'fork' event, sent with them, says the side taken).
+    const lost = lostAtFork(events);
+    if (lost) this.either(sfx, () => sfx.forkLoss(lost.side, lost.count), () => sfx.splitLoss(lost.side, lost.count));
     for (const e of events) {
       if (e.type === 'smash') {
         // (nothing in the strip can be smashed; were a figure of light to smash something, it glitters as on a pole)

@@ -80,6 +80,8 @@ export interface StarTake {
   repriseRepeat: number;
   repriseClimb: number;
   repriseResolve: number;
+  repriseShape: number;
+  repriseSpace: number;
   reprisePlace: number;
 }
 
@@ -112,6 +114,8 @@ export const STAR_TAKE_RANGES: Record<keyof StarTake, [number, number, number, s
   repriseRepeat: [0, 8, 1, 'How it repeats'],
   repriseClimb: [0, 2, 1, 'How it climbs'],
   repriseResolve: [0, 4, 1, 'How it resolves'],
+  repriseShape: [0, 8, 1, 'Its shape'],
+  repriseSpace: [0, 4, 1, 'How much space'],
   reprisePlace: [0, 3, 1, 'Where'],
 };
 
@@ -120,7 +124,7 @@ export const STAR_TAKES: Record<Exclude<StarLeadSound, 'off'>, StarTake> = {
   bright: {
     voices: 7, spread: 22, octave: 0.35, square: 0, sync: 0, ceiling: 9000, q: 2.5, snap: 0.3, drive: 1.6, lean: 0, presence: 4,
     cut: 220, tame: 11000, scoop: 0, level: 0.095, post: 1, echo: 0.5, verb: 0.45, low: 69, high: 88, melody: 0,
-    reprise: 0, repriseFrom: 0, repriseColour: 1, repriseRepeat: 0, repriseClimb: 0, repriseResolve: 0, reprisePlace: 0,
+    reprise: 0, repriseFrom: 0, repriseColour: 1, repriseRepeat: 0, repriseClimb: 0, repriseResolve: 0, repriseShape: 0, repriseSpace: 0, reprisePlace: 0,
   },
   // Ed's own, from the lead lab (2026-12-12), started from the first harsh take; then "The lead melody goes too high, and
   // the volume is a bit high": the melody an octave down and the level after the drive 0.4 → 0.32 (about 2 dB). Then "C:
@@ -128,13 +132,13 @@ export const STAR_TAKES: Record<Exclude<StarLeadSound, 'off'>, StarTake> = {
   harsh: {
     voices: 4, spread: 40, octave: 0.1, square: 0, sync: 0, ceiling: 16000, q: 1.5, snap: 0.84, drive: 13, lean: 0.1,
     presence: 6, cut: 400, tame: 13500, scoop: 0, level: 0.14, post: 0.32, echo: 1.2, verb: 0.2, low: 57, high: 76, melody: 5,
-    reprise: 0, repriseFrom: 0, repriseColour: 1, repriseRepeat: 0, repriseClimb: 0, repriseResolve: 0, reprisePlace: 0,
+    reprise: 0, repriseFrom: 0, repriseColour: 1, repriseRepeat: 0, repriseClimb: 0, repriseResolve: 0, repriseShape: 0, repriseSpace: 0, reprisePlace: 0,
   },
   // (Ed, 2026-12-12: "Raw is not raw enough"; then, of this: "raw is bad in the wrong direction")
   raw: {
     voices: 13, spread: 55, octave: 0.35, square: 0.65, sync: 0.8, ceiling: 18000, q: 10, snap: 0.3, drive: 18, lean: 0.4,
     presence: 10, cut: 320, tame: 15000, scoop: 70, level: 0.05, post: 0.62, echo: 0.5, verb: 0.45, low: 69, high: 88, melody: 0,
-    reprise: 0, repriseFrom: 0, repriseColour: 1, repriseRepeat: 0, repriseClimb: 0, repriseResolve: 0, reprisePlace: 0,
+    reprise: 0, repriseFrom: 0, repriseColour: 1, repriseRepeat: 0, repriseClimb: 0, repriseResolve: 0, repriseShape: 0, repriseSpace: 0, reprisePlace: 0,
   },
 };
 type Take = StarTake;
@@ -336,6 +340,26 @@ export const REPRISE_REPEATS = [
   'Three, three, two, each group\'s last a step up',
   'Straight eighths, stepping up and back at the end of each bar',
 ];
+/** The hook recast (StarTake.repriseShape; Ed, 2026-12-14: "Make variations more varied"): 0 the repeated note's patterns (How it repeats). */
+export const REPRISE_SHAPES = [
+  'A repeated note (the patterns above)',
+  'The hook at half speed, a bar\'s rest between',
+  'The hook an eighth late',
+  'The hook on the offbeats (syncopated)',
+  'The hook upside down',
+  'Just its first two notes, over and over',
+  'The hook leaping octaves',
+  'Call and answer: long and low, then short and high',
+  'Only a hint: two long notes of it',
+];
+/** How much space (StarTake.repriseSpace; Ed, 2026-12-14: "more rests and entirely quiet phrases"). */
+export const REPRISE_SPACES = [
+  'Full',
+  'Rests inside each phrase',
+  'Sparse: rests, and the second phrase silent',
+  'Very sparse: rests, and only the first and last phrases',
+  'Barest: only the last phrase, with rests, the resolve',
+];
 export const REPRISE_CLIMBS = ['A step each phrase', 'Two steps each phrase', 'A step each bar as well'];
 export const REPRISE_RESOLVES = [
   'Down to the root',
@@ -385,7 +409,9 @@ export function hookNotes(hook: Hook, chord: Chord, colour = 0, mode: Mode = 'mi
  * higher each phrase of the set (REPRISE_CLIMBS), the fourth resolving onto its chord's root (REPRISE_RESOLVES).
  * The last bar a rest.
  */
-export function reprisePhrase(hook: Hook, chord: Chord, slot: number, colour: number, repeat = 0, climb = 0, resolve = 0, mode: Mode = 'minor'): [number, number, number, boolean][] {
+export function reprisePhrase(hook: Hook, chord: Chord, slot: number, colour: number, repeat = 0, climb = 0, resolve = 0, mode: Mode = 'minor', shape = 0, space = 0): [number, number, number, boolean][] {
+  // (space: whole phrases left silent, the bed carrying on)
+  if ((space === 2 && slot === 1) || (space === 3 && (slot === 1 || slot === 2)) || (space === 4 && slot < 3)) return [];
   const { at, anchor } = repriseScale(hook, chord, colour, mode);
   const colourOf = (midi: number, last: boolean): number => {
     if (colour === 3 && chord.root % 12 === 4 && midi % 12 === 7) return midi + 1;
@@ -441,7 +467,36 @@ export function reprisePhrase(hook: Hook, chord: Chord, slot: number, colour: nu
   const s = Math.min(slot, 2);
   const step = climb === 1 ? 2 : 1;
   const shiftAt = (b: number) => (climb === 2 ? slot + b : s * step);
-  if (slot < 3) {
+  if (shape > 0) {
+    // The hook itself, recast (REPRISE_SHAPES): its notes as steps of the scale from the anchor, `shift` up the climb.
+    const n = hook.rhythm.length;
+    const deg = (i: number) => (shape === 4 ? -hook.shape[i % n] : hook.shape[i % n]);
+    const pitch = (i: number, shift: number, oct = 0) => at(anchor + deg(i) + shift) + 12 * oct;
+    // each bar's notes: [sixteenth in the bar, length, which note, octave up, struck]
+    const bars: [number, number, number, number, boolean][][] = [];
+    const plain = (f: (r: number, i: number) => [number, number, number, number, boolean]) => hook.rhythm.map((r, i) => f(r, i));
+    const gap = (i: number) => (i + 1 < n ? hook.rhythm[i + 1] : hook.rhythm[i] + 4) - hook.rhythm[i];
+    for (let b = 0; b < 3; b++) {
+      if (shape === 1) bars.push(b === 1 ? [] : plain((r, i) => [r * 2, Math.min(8, gap(i) * 2), i, 0, false]));
+      else if (shape === 2) bars.push(plain((r, i) => [r + 2, Math.max(1, Math.min(4, gap(i))), i, 0, true]));
+      else if (shape === 3) bars.push(plain((r, i) => [r % 2 ? r : r + 1, Math.max(1, Math.min(3, gap(i) - 1)), i, 0, true]));
+      else if (shape === 4) bars.push(plain((r, i) => [r, Math.max(1, Math.min(4, gap(i))), i, 0, true]));
+      else if (shape === 5) bars.push([0, 8].flatMap((o) => [[o, 2, 0, 0, true], [o + Math.min(3, Math.max(2, gap(0))), 2, 1 % n, 0, true]] as [number, number, number, number, boolean][]));
+      else if (shape === 6) bars.push(plain((r, i) => [r, Math.max(1, Math.min(4, gap(i))), i, (i + b) % 2, true]));
+      else if (shape === 7) bars.push(b === 1 ? plain((r, i) => [8 + Math.floor(r / 2), 1, i, 1, true]) : plain((r, i) => [r * 2, Math.max(2, gap(i) * 2 - 1), i, 0, false]));
+      else bars.push(b === 0 ? [[0, 12, 0, 0, false]] : b === 2 ? [[0, 8, n - 1, 0, false]] : []);
+    }
+    const lastBar = bars.reduce((k, bar, i) => (bar.length ? i : k), 0);
+    bars.forEach((bar, b) => {
+      bar.forEach(([st, len, i, oct, struck], k) => {
+        const m = pitch(i, shiftAt(b), oct);
+        const end = b === lastBar && k === bar.length - 1;
+        if (!end) push(b * 16 + st, len, m, struck);
+        else if (slot < 3) push(b * 16 + st, Math.max(len, Math.max(4, 12 - st)), m, false, true);
+        else push(b * 16 + st, 16 - st, rootFrom(m, resolve === 1 ? 1 : -1), false, true);
+      });
+    });
+  } else if (slot < 3) {
     for (let b = 0; b < 3; b++) hookBar(b, shiftAt(b), b < 2 ? 'struck' : 'hold');
   } else if (resolve <= 1) {
     // the fourth: as the third, its last note the chord's root below (or above), held
@@ -461,6 +516,8 @@ export function reprisePhrase(hook: Hook, chord: Chord, slot: number, colour: nu
     push(32, 4, root, false);
     for (const q of [6, 8, 12, 14]) push(32 + q, 2, root, true, q === 14);
   }
+  // (space: rests inside the phrase, every other note left out, its last note kept: it holds or resolves)
+  if (space >= 1 && out.length > 2) return out.filter((_, i) => i % 2 === 0 || i === out.length - 1);
   return out;
 }
 
@@ -593,7 +650,7 @@ export class StarLead {
     const hook = gen.hook && Math.round(take.reprise) >= 1 && reprisePlays(Math.round(take.reprisePlace), gen.hb ?? 0, gen.land ?? 0) ? gen.hook : null;
     let notes: [number, number, number, boolean][];
     if (hook) {
-      const phrase = reprisePhrase(hook, chord, place.slot, Math.round(take.repriseColour), Math.round(take.repriseRepeat), Math.round(take.repriseClimb), Math.round(take.repriseResolve), mode)
+      const phrase = reprisePhrase(hook, chord, place.slot, Math.round(take.repriseColour), Math.round(take.repriseRepeat), Math.round(take.repriseClimb), Math.round(take.repriseResolve), mode, Math.round(take.repriseShape), Math.round(take.repriseSpace))
         .filter((n) => Math.floor(n[0] / 16) === place.barInChord);
       const fitted = fitNotes(phrase.map(([s, l, m]) => [s % 16, l, m] as [number, number, number]), take, mode);
       notes = fitted.map((n, i) => [n[0], n[1], n[2], phrase[i][3]]);
