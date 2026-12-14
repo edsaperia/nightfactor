@@ -187,6 +187,13 @@ const AHEAD = 3;
 
 const STORE_ON = 'battlebike.whisper';
 const STORE_AT = 'battlebike.whisperAt';
+/** when the whisper last played (ms since 1970): a break of RESTART_AFTER or more and the reading starts from the top */
+const STORE_WHEN = 'battlebike.whisperWhen';
+/**
+ * A break this long (ms) and the reading starts again from the top (Ed, 2026-12-14, questions 634 and 638: "Restart
+ * after a break" of "4 hours"); a shorter one, a reload in the same sitting, carries on from where it was.
+ */
+export const RESTART_AFTER = 4 * 60 * 60 * 1000;
 
 /** The gap before line `index` (seconds), the same for the same run seed: GAP_MIN to GAP_MAX. */
 export function gapFor(seed: number, index: number, min = GAP_MIN, max = GAP_MAX): number {
@@ -212,17 +219,26 @@ export function whisperSaved(): boolean {
   }
 }
 
-function loadAt(): number {
+/**
+ * Where the reading picks up: the saved place, or the top after a break of RESTART_AFTER or more since it last played.
+ * (A place saved before the time was kept carries on.)
+ */
+export function loadAt(now = Date.now()): number {
   try {
-    return Math.max(0, Math.floor(Number(localStorage.getItem(STORE_AT)) || 0));
+    const at = Math.max(0, Math.floor(Number(localStorage.getItem(STORE_AT)) || 0));
+    const when = Number(localStorage.getItem(STORE_WHEN));
+    if (when > 0 && now - when >= RESTART_AFTER) return 0;
+    return at;
   } catch {
     return 0;
   }
 }
 
-function saveAt(i: number): void {
+/** Save the place in the reading and when it last played (as each line plays, and on a jump). */
+export function saveAt(i: number, now = Date.now()): void {
   try {
     localStorage.setItem(STORE_AT, String(i));
+    localStorage.setItem(STORE_WHEN, String(now));
   } catch {
     /* no storage: the next visit starts from the title */
   }
@@ -625,6 +641,8 @@ export class Whisper {
     this.source = src;
     this.playingId = id;
     this.played.push(id);
+    // (when it last played: a reload within RESTART_AFTER carries on, a longer break starts from the top)
+    saveAt(this.at);
     // A little lead-in; at the start of a section, the cassette's
     // play key and the answering machine's beep first.
     const lead = mark?.start ? 0.25 + this.tapeIn(now + 0.25) : 0.35;

@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { gapFor, GAP_MAX, GAP_MIN, lineIds, type WhisperEntry } from '../src/audio/whisper';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { gapFor, GAP_MAX, GAP_MIN, lineIds, loadAt, RESTART_AFTER, saveAt, type WhisperEntry } from '../src/audio/whisper';
 import doc from '../src/audio/reading/lines.json';
 import { DEFAULT_VOICE, parseVoiceSettings, VOICE_RANGES } from '../src/audio/whisper';
 import { bufferHint, nextBuffer, BUMP_AT, MAX_BUFFER } from '../src/audio/buffer';
@@ -139,5 +139,47 @@ describe("the audio check's measures", () => {
     const out = Array.from({ length: 120 }, (_, i) => -20 - 10 * (Math.floor(i / 6) % 2));
     const mic = out.map((_, i) => (i < 4 ? -70 : out[i - 4] - 15));
     expect(envelopeLag(out, mic, 14).lag).toBe(4);
+  });
+});
+
+describe('the whisper after a break (Ed, 2026-12-14, questions 634 and 638: "Restart after a break" of "4 hours")', () => {
+  const store = new Map<string, string>();
+  const fake = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+  };
+  const g = globalThis as Record<string, unknown>;
+  let saved: unknown;
+  beforeEach(() => {
+    saved = g.localStorage;
+    g.localStorage = fake;
+    store.clear();
+  });
+  afterEach(() => {
+    g.localStorage = saved;
+  });
+  const t0 = Date.UTC(2026, 11, 14, 9);
+  const hour = 60 * 60 * 1000;
+
+  it('carries on from where it was within a sitting (a reload under four hours on)', () => {
+    saveAt(57, t0);
+    expect(loadAt(t0 + 1000)).toBe(57);
+    expect(loadAt(t0 + 3.9 * hour)).toBe(57);
+  });
+
+  it('starts from the top after four hours or more since it last played', () => {
+    saveAt(57, t0);
+    expect(loadAt(t0 + RESTART_AFTER)).toBe(0);
+    expect(loadAt(t0 + 30 * hour)).toBe(0);
+    expect(RESTART_AFTER).toBe(4 * hour);
+  });
+
+  it('carries on from a place saved before the time was kept, and starts from the top with no storage at all', () => {
+    store.set('battlebike.whisperAt', '12');
+    expect(loadAt(t0)).toBe(12);
+    g.localStorage = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
+    expect(loadAt(t0)).toBe(0);
+    expect(() => saveAt(3, t0)).not.toThrow();
   });
 });
