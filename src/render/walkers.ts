@@ -243,9 +243,12 @@ export function walkerMech(k: Kit, rng: Rng, spec: WalkerSpec): MachineBuilt & {
         k.beam('paint', paint, knee, shinBot, shinW, Math.min(1.6 * s, 2.6));
         block(k, dim(paint, 0.85), [fx, (knee[1] + shinBot[1]) / 2, -0.95 * s], [shinW * 0.8, Math.max(0.3, knee[1] - shinBot[1]) * 0.8, 0.25 * s], 0.2);
         for (const dx of [-0.3, 0.3]) k.beam('metal', C.chrome, [fx + dx * shinW, knee[1] - 0.2 * s, 0.6 * s], [fx + dx * shinW, CLEAR + 0.1, 0.55 * s], 0.15 * s);
-        k.tint = 0;
-        k.box('glow', L.amber, [fx, knee[1] - 0.6 * s, 0.81 * s], [shinW * 0.6, 0.08, 0.02]);
-        k.tint = f.tint;
+        // (an amber lamp down the back of the shin; none on a walking or stepping leg: Ed, 2026-12-14, "Remove leg lamps")
+        if (!k.gait) {
+          k.tint = 0;
+          k.box('glow', L.amber, [fx, knee[1] - 0.6 * s, 0.81 * s], [shinW * 0.6, 0.08, 0.02]);
+          k.tint = f.tint;
+        }
         {
           // The ankle boot and joint, and the wide flat foot across its lanes: a sole plate, toe pads (claws on the
           // lancer), a heel block, its sole lit.

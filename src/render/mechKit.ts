@@ -212,8 +212,12 @@ export function warningBeacon(f: Frame, at: V3, r: number): void {
 /** A warning beacon's glass, yellow, lit from inside. */
 export const BEACON_GLASS = new THREE.Color(2.2, 1.6, 0.08);
 
-/** A foot's lit sole: a glowing plate under it, seen when the foot is raised (and as a thin lit rim when planted). */
+/**
+ * A foot's lit sole: a glowing plate under it, seen when the foot is raised (and as a thin lit rim when planted). Not on
+ * a mech in its walking gait (Ed, 2026-12-14, question 635: "Remove leg lamps"): its feet lift at every step.
+ */
 export function sole(k: Kit, at: V3, size: [number, number]): void {
+  if (k.gait) return;
   const t = k.tint;
   k.tint = 0;
   k.box('glow', L.amber, at, [size[0], 0.03, size[1]]);
