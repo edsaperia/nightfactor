@@ -4,11 +4,11 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  chroma, deltaE2000, deltaEHex, deuteranopiaHex, hexToLab, hexToRgb, hueGap, linearToOklab, srgbToLinear,
+  chroma, deltaE2000, deltaEHex, hexToLab, hexToRgb, linearToOklab, srgbToLinear,
 } from '../src/render/colorMath';
 import { driftPairAllowed, mixHex } from '../src/render/drift';
 import {
-  HUGE_FROM, HUGE_HAZARD_MIN_DELTA_E, HUGE_HAZARD_MIN_DELTA_E_DEUTERANOPIA, HUGE_HAZARD_MIN_HUE_GAP, HUGE_SLOTS,
+  HUGE_FROM, HUGE_SLOTS,
   hugeColours, hugeHex, hugeSlot, makeHugeColours,
 } from '../src/render/hugeColours';
 import { cityLights, PALETTES, primeHex } from '../src/render/palettes';
@@ -117,13 +117,8 @@ describe('a huge prime\'s colour stays within its palette\'s family', () => {
         }
       });
 
-      it(`is never the hazard colour: ΔE ${HUGE_HAZARD_MIN_DELTA_E} from it (${HUGE_HAZARD_MIN_DELTA_E_DEUTERANOPIA} under deuteranopia), ${HUGE_HAZARD_MIN_HUE_GAP}° round the hue circle`, () => {
-        for (const c of cs) {
-          expect(deltaEHex(c, pal.hazard), c).toBeGreaterThanOrEqual(HUGE_HAZARD_MIN_DELTA_E);
-          expect(deltaEHex(deuteranopiaHex(c), deuteranopiaHex(pal.hazard)), c).toBeGreaterThanOrEqual(HUGE_HAZARD_MIN_DELTA_E_DEUTERANOPIA);
-          if (chroma(c) >= 20) expect(hueGap(c, pal.hazard), c).toBeGreaterThanOrEqual(HUGE_HAZARD_MIN_HUE_GAP);
-        }
-      });
+      // (Until 2026-12-14 kept ΔE 28 and 50° of hue from the palette's own hazard colour; Ed made the hazard one pure red
+      // in every palette, question 641, and red is allowed: that rule went.)
 
       it('is not one of the city\'s light colours', () => {
         const lights = new Set(cityLights(pal));
@@ -135,20 +130,6 @@ describe('a huge prime\'s colour stays within its palette\'s family', () => {
 
 describe('huge colours follow the palette drift', () => {
   const pairs = PALETTES.flatMap((a) => PALETTES.filter((b) => b !== a && driftPairAllowed(a.id, b.id)).map((b) => [a, b] as const));
-
-  it('mid-blend, every huge colour stays ΔE 10 from the blended hazard colour, on every pair the drift blends', () => {
-    for (const [a, b] of pairs) {
-      const A = hugeColours(a);
-      const B = hugeColours(b);
-      for (let k = 1; k < 20; k++) {
-        const w = k / 20;
-        const hz = mixHex(a.hazard, b.hazard, w);
-        for (let i = 0; i < HUGE_SLOTS; i++) {
-          expect(deltaEHex(hz, mixHex(A[i], B[i], w)), `${a.id}-${b.id} w ${w} slot ${i}`).toBeGreaterThanOrEqual(10);
-        }
-      }
-    }
-  });
 
   it('a huge prime blends smoothly: no step of 5% moves it more than ΔE 8', () => {
     for (const [a, b] of pairs) {

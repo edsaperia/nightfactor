@@ -131,9 +131,12 @@ export function applyRemap(m: readonly number[], c: RGB): RGB {
 
 /**
  * Pairs the drift never blends between, either way round: part way across, the
- * hazard colour comes within ΔE 10 of a prime or a city light, or two
- * neighbouring primes come within ΔE 2 of each other (test/drift.test.ts checks
- * every 5% of every blend, both that these fail and that all other pairs pass).
+ * hazard colour came within ΔE 10 of a prime or a city light, or two
+ * neighbouring primes come within ΔE 2 of each other. Since 2026-12-14 the hazard
+ * is one pure red in every palette (Ed, question 641) and no longer blends, so the
+ * hazard's half of that no longer holds; the list is kept as it was, so the drift
+ * blends between the same pairs as before (test/drift.test.ts checks the allowed
+ * pairs' neighbouring primes every 5% of every blend).
  */
 export const DRIFT_AVOID: readonly (readonly [string, string])[] = [
   ['ink', 'steel'], ['ink', 'moon'], ['ink', 'acid'],

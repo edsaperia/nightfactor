@@ -4,7 +4,6 @@ import {
   RAMP_STOPS, rampHexes, SIGMA_MIN, SIGMA_MAX,
 } from '../src/render/zeta';
 import { PALETTES } from '../src/render/palettes';
-import { deltaEHex } from '../src/render/colorMath';
 import { hexToOklab } from '../src/render/drift';
 
 /** The first zeros of zeta on the critical line (imaginary parts). */
@@ -263,11 +262,8 @@ describe('the colour ramp, from the live palette', () => {
       }
     }
   });
-  it('never comes near the hazard colour (that is for obstacles only)', () => {
-    for (const p of PALETTES) {
-      for (const h of rampHexes(p)) expect(deltaEHex(h, p.hazard), `${p.id} ${h}`).toBeGreaterThan(20);
-    }
-  });
+  // (Until 2026-12-14 the ramp kept ΔE 20 from each palette's own hazard colour; Ed made the hazard one pure red in
+  // every palette, question 641, and Ink's ramp runs through red: that rule went with it.)
   it('spans the whole height, in order', () => {
     expect(RAMP_STOPS[0].at).toBe(0);
     expect(RAMP_STOPS[RAMP_STOPS.length - 1].at).toBe(1);
