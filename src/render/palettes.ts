@@ -68,7 +68,7 @@ export const PALETTES: readonly Palette[] = [
     sodium: '#ffb050',
     hemi: ['#4a3a78', '#1a0e14'],
     road: '#f4eef0',
-    hazard: '#00ffe0', // cold acid aqua against ink and vermilion
+    hazard: '#ff0000', // pure red, every palette (Ed, 2026-12-14, question 641)
   },
   {
     id: 'steel',
@@ -87,7 +87,7 @@ export const PALETTES: readonly Palette[] = [
     sodium: '#ff9a3a',
     hemi: ['#3a5a90', '#10141c'],
     road: '#e8eef8',
-    hazard: '#40ff60', // acid green between steel blue and ember
+    hazard: '#ff0000', // pure red, every palette (Ed, 2026-12-14, question 641)
   },
   {
     id: 'jade',
@@ -106,7 +106,7 @@ export const PALETTES: readonly Palette[] = [
     sodium: '#ffa838',
     hemi: ['#3a6a5a', '#141a10'],
     road: '#f0eee0',
-    hazard: '#ff6ab8', // hot pink against jade and sodium
+    hazard: '#ff0000', // pure red, every palette (Ed, 2026-12-14, question 641)
   },
   {
     id: 'dusk',
@@ -125,7 +125,7 @@ export const PALETTES: readonly Palette[] = [
     sodium: '#ffb0a0',
     hemi: ['#6a3a8a', '#1a0a18'],
     road: '#f4e8f0',
-    hazard: '#39e639', // acid green against dusk violet and pink
+    hazard: '#ff0000', // pure red, every palette (Ed, 2026-12-14, question 641)
     accent: '#5fe8ff',
   },
   {
@@ -145,7 +145,7 @@ export const PALETTES: readonly Palette[] = [
     sodium: '#e8f0c0',
     hemi: ['#4a5450', '#121410'],
     road: '#e8ece8',
-    hazard: '#ff44ba', // hot magenta against acid green
+    hazard: '#ff0000', // pure red, every palette (Ed, 2026-12-14, question 641)
   },
   {
     id: 'moon',
@@ -164,7 +164,7 @@ export const PALETTES: readonly Palette[] = [
     sodium: '#d8e8ff',
     hemi: ['#4a5a90', '#0a0e18'],
     road: '#e0e8f4',
-    hazard: '#ff5c71', // hot coral against moonlight and ice
+    hazard: '#ff0000', // pure red, every palette (Ed, 2026-12-14, question 641)
   },
   {
     id: 'lantern',
@@ -183,7 +183,7 @@ export const PALETTES: readonly Palette[] = [
     sodium: '#ffc070',
     hemi: ['#6a4030', '#1a0c08'],
     road: '#f8eee4',
-    hazard: '#20a8ff', // electric blue against lantern red and gold
+    hazard: '#ff0000', // pure red, every palette (Ed, 2026-12-14, question 641)
   },
 ];
 

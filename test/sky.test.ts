@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   BOLT_SEGMENTS, blendSky, dirichletSums, galaxyDensity, GALAXY_N, GALAXY_T, Lightning, makeBolt, makeSkyNow,
-  PALETTE_SKY, SKIES, skyColours, skyFor, skyRandom,
+  PALETTE_SKY, SKIES, skyFor, skyRandom,
 } from '../src/render/skyLook';
 import { PALETTES } from '../src/render/palettes';
-import { chroma, deltaEHex, hueGap } from '../src/render/colorMath';
 
 const DEG = Math.PI / 180;
 
@@ -86,14 +85,8 @@ describe('the skies', () => {
     }
   });
 
-  it("never uses its palette's hazard colour (at least ΔE 25 from it, and 45° round the hue circle from every hued colour)", () => {
-    for (const p of PALETTES) {
-      for (const c of skyColours(skyFor(p.id))) {
-        expect(deltaEHex(p.hazard, c), `${p.id} ${c}`).toBeGreaterThanOrEqual(25);
-        if (chroma(c) >= 20) expect(hueGap(p.hazard, c), `${p.id} ${c}`).toBeGreaterThanOrEqual(45);
-      }
-    }
-  });
+  // (Until 2026-12-14 the skies kept ΔE 25 and 45° of hue from each palette's own hazard colour. Ed made the hazard
+  // one pure red in every palette, question 641, and some skies have red in them: that rule went with it.)
 
   it('blends from one sky into the next: exactly each at the ends, part way between', () => {
     const a = SKIES.sunset;
