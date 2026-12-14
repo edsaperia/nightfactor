@@ -26,6 +26,7 @@ import { LEVEL_HEIGHT } from './elevation';
 import { Rivers } from './river';
 import { buildDeck, DeckLook, structureGeometry, type Deck } from './deck';
 import { bridgeSpan, NO_CROSSINGS, openStops, RIVER, type Crossing } from './rivers';
+import { paintEdgesGlsl } from './paintEdges';
 import { EDGE_BEHIND, ROAD_BEHIND } from './reach';
 import { newLampPlace, STAND_SLACK, updateHeight, updateLamp, type HeightPlace, type LampPlace } from './standStill';
 import { itemHash, itemSigned, lampGlow, lampLook, MARKING_GLSL, NEON_GLSL, placeRecycled } from './uneven';
@@ -58,7 +59,7 @@ const LAMP_DIM = 0.2;
 const LAMP_NEAR_REACH = 3;
 const STREET_LIGHTS = 3;
 /** The road's edges are baked into a strip of samples that shaders read. */
-const EDGE_SAMPLES = 293;
+export const EDGE_SAMPLES = 293;
 /** What a road is doing D metres along (one sample of a ribbon), reused for every sample: `edgeSample` fills it. */
 interface EdgeSample { left: number; right: number; rise: number; drift: number; open?: number }
 const SAMPLE: EdgeSample = { left: 0, right: 0, rise: 0, drift: 0, open: 0 };
@@ -73,9 +74,11 @@ function edgeSample(left: number, right: number, rise: number, drift: number, op
 /** 1 = road with both barriers; 0.9 = none on the left; 0.8 = none on the right; 0.7 = neither. */
 const OPEN_CODE = [1, 0.9, 0.8, 0.7];
 /** the edges reach 400 m ahead, as ever, and a sample every 1.72 m, as ever */
-const EDGE_SPAN = EDGE_BEHIND + 400;
+export const EDGE_SPAN = EDGE_BEHIND + 400;
 /** metres between two edge samples (they are blended between, so a sudden change shows over this far) */
 const EDGE_STEP = EDGE_SPAN / (EDGE_SAMPLES - 1);
+/** The road paint's own read of the edges: a step where the width jumps (paintEdges.ts). */
+const PAINT_EDGES_GLSL = paintEdgesGlsl(EDGE_SAMPLES, EDGE_BEHIND, EDGE_SPAN);
 
 const EDGE_GLSL = /* glsl */ `
   uniform sampler2D tEdges;
@@ -722,7 +725,7 @@ export class World {
             mirrorMv.xy += uBend * mirrorDepth * mirrorDepth;
             vMirror = projectionMatrix * mirrorMv;`);
         shader.fragmentShader = shader.fragmentShader
-          .replace('void main() {', `${EDGE_GLSL}${MARKING_GLSL}
+          .replace('void main() {', `${EDGE_GLSL}${PAINT_EDGES_GLSL}${MARKING_GLSL}
             uniform sampler2D tMirror;
             uniform float uWet;
             uniform vec4 uSkyStreak;
@@ -751,7 +754,8 @@ export class World {
               // Paint the road: where it is, its lane lines, and the chevrons leading up to a fork.
               float D = uRoadDist - vRoadWorld.z;
               float x = vRoadWorld.x;
-              vec4 edge = roadEdges(D);
+              // (stepping, not sweeping, where the width jumps: paintEdges.ts, Ed's question 643)
+              vec4 edge = paintEdges(D);
               float inside = min(x - edge.x, edge.y - x);
               float soft = max(0.03, fwidth(x) * 1.2);
               onRoad = smoothstep(-soft, soft, inside) * step(0.5, edge.a);
