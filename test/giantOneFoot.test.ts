@@ -5,7 +5,7 @@ import { decodeReplay, olderRules, replayFlags, Replayer } from '../src/replay';
 
 /**
  * A giant always keeps one foot down (Ed, 2026-12-14, question 642, after "I just passed the top of a big mech floating
- * in the air, no legs": a three-lane giant whose dice gave both feet lifting stood on nothing; rules 30,
+ * in the air, no legs": a three-lane giant whose dice gave both feet lifting stood on nothing; rules 29,
  * tuning.giantOneFootDown). Where the dice give both feet lifting, one lifts and the other stands, its lanes shut.
  */
 function giants(t: Tuning, seeds: number[]): { gait: number; feet: (string | undefined)[] }[] {
@@ -40,14 +40,14 @@ describe('a giant always keeps one foot down', () => {
     expect(met.filter((g) => g.gait % 3 === 2 || Math.floor(g.gait / 3) === 2).length).toBeGreaterThan(5);
   });
 
-  it('under the older rules (29 and before) a giant could still lift both', () => {
-    const met = giants({ ...base, ...olderRules(29) }, seeds);
+  it('under the older rules (28 and before) a giant could still lift both', () => {
+    const met = giants({ ...base, ...olderRules(28) }, seeds);
     expect(met.some((g) => g.gait === 8)).toBe(true);
   });
 
   it('Ed\'s seed 55882: the giant at 1969 m now keeps a foot planted, its lane shut', () => {
     const replay = decodeReplay('WE63N4M00000080000009KN6RNRJP2Y0WJ8Y170S52DZ');
-    // (played on today's rules: the code says rules 29, which keep the old gait, so it is played as new)
+    // (played on today's rules: the code says rules 28, which keep the old gait, so it is played as new)
     const t = { ...base, startScore: replay.startScore, laneCount: replay.laneCount, hyperspacePuzzle: !!replay.puzzle };
     replayFlags.puzzle = t.hyperspacePuzzle;
     const r = new Replayer({ ...replay, rules: undefined }, t);

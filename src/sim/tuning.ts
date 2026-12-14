@@ -446,9 +446,9 @@ export const tuning = {
    */
   mechGiantsLow: 0.15,
   /**
-   * A giant always keeps one foot down (Ed, 2026-12-14, question 642: a giant never lifts both feet; rules 30): where its
+   * A giant always keeps one foot down (Ed, 2026-12-14, question 642: a giant never lifts both feet; rules 29): where its
    * dice give both feet lifting, one lifts and the other stands, which one by the same dice (no random number drawn), its
-   * lane shut as a standing foot's. False: both may lift, nothing of it on the road (rules 29 and older).
+   * lane shut as a standing foot's. False: both may lift, nothing of it on the road (rules 28 and older).
    */
   giantOneFootDown: true,
   /**

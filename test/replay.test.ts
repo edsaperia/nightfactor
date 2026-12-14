@@ -203,7 +203,7 @@ describe('codes made on an older build (hyperspace at a billion, before 2026-12-
   });
 
   it('writes this build\'s rules into every new code, and an older build refuses one rather than playing it wrongly', () => {
-    expect(RULES).toBe(30);
+    expect(RULES).toBe(29);
     const run = playRun(4243, 300, 60 * 20);
     const code = encodeReplay(run.rec.replay(run.s), '');
     // the first character's top three bits are the version's: an escape (7, so W to Z) where 1 to 4 were
@@ -262,8 +262,7 @@ describe('codes made before moving traffic (rules 4 and older, before 2026-12-10
     expect(olderRules(26)).toEqual({ bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false });
     expect(olderRules(27)).toEqual({ duelDown: 0, duelBeside: 0, giantOneFootDown: false });
     expect(olderRules(28)).toEqual({ giantOneFootDown: false });
-    expect(olderRules(29)).toEqual({ giantOneFootDown: false });
-    expect(olderRules(30)).toEqual({});
+    expect(olderRules(29)).toEqual({});
     expect(olderRules(6)).toEqual({ diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 , hyperspaceArches: false, hyperspaceSpeed: false, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false });
     expect(olderRules(7)).toEqual({ duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 , hyperspaceArches: false, hyperspaceSpeed: false, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false });
     for (const [code, rules] of [[RULES_FOUR, 4], [RULES_TWO, 2]] as const) {

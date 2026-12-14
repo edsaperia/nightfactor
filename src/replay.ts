@@ -76,7 +76,7 @@ const VERSION_PUZZLE = 2;
  * (BRIDGE_LEAP_RULES). 28: fighting pairs down the road from each other or with one at the roadside, far fewer side by
  * side (tuning.duelDown, duelBeside; Ed, 2026-12-13; DUEL_PLACE_RULES).
  */
-export const RULES = 30;
+export const RULES = 29;
 /**
  * the first rules on which an open drawbridge is sized to the bikes' speed when it is placed, its leap a true parabola
  * (tuning.bridgeLeap; Ed, 2026-12-13: "Is it possible to make raising bridge jumps wider based on the speed you're going
@@ -86,7 +86,7 @@ export const BRIDGE_LEAP_RULES = 27;
 /** The rules from which a fighting pair stands down the road or with one at the roadside (tuning.duelDown, duelBeside; Ed, 2026-12-13). */
 export const DUEL_PLACE_RULES = 28;
 /** The rules from which a giant always keeps one foot down (tuning.giantOneFootDown; Ed, 2026-12-14, question 642). */
-export const GIANT_FOOT_RULES = 30;
+export const GIANT_FOOT_RULES = 29;
 /**
  * the first rules on which titans and war machines become giant mechs across three and four lanes (tuning.mechGiantsLow;
  * Ed, 2026-12-13, question 628: "Bring them lower") and half the walkers' moving feet lift instead of stomping
@@ -139,7 +139,7 @@ export function olderRules(rules: number): Partial<Tuning> {
   if (rules < BRIDGE_LEAP_RULES) Object.assign(noFeet, { bridgeLeap: false });
   // (before rules 28: every fighting pair side by side in its row)
   if (rules < DUEL_PLACE_RULES) Object.assign(noFeet, { duelDown: 0, duelBeside: 0 });
-  // (before rules 30: a giant could lift both feet, nothing of it on the road)
+  // (before rules 29: a giant could lift both feet, nothing of it on the road)
   if (rules < GIANT_FOOT_RULES) Object.assign(noFeet, { giantOneFootDown: false });
   const was = rules < 2 ? BILLION_RULES : rules < 4 ? TRILLION_RULES : null;
   return was ? { ...was, twoLaneByNumber: was.twoLaneByNumber.map((p) => [...p] as [number, number]), ...noFeet, ...noDiagonals } : { ...noFeet, ...noDiagonals };
