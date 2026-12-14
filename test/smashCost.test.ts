@@ -7,7 +7,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { clearSfxTakes, FORK_TAKES, SPLIT_TAKES, FIGHT_HEAVY, FIGHT_SIZES, FIGHT_TAKES, FIGHT_VOICES, type FightSound, FOOTFALL_SIZES, FOOTFALL_TAKES, FOOTFALL_VOICES, footSizeIndex, POLE_CRASHES, POLE_PITCH, POLE_TAKES, prepareSfxTakes, preparedTakes, Sfx, SMASH_SIZES, SMASH_TAKES, WALL_PARTS, smashSizeIndex, MARKET_TAKES } from '../src/audio/sfx';
+import { clearSfxTakes, FORK_TAKE, FORK_TAKES, SPLIT_TAKE, SPLIT_TAKES, FIGHT_HEAVY, FIGHT_SIZES, FIGHT_TAKES, FIGHT_VOICES, type FightSound, FOOTFALL_SIZES, FOOTFALL_TAKES, FOOTFALL_VOICES, footSizeIndex, POLE_CRASHES, POLE_PITCH, POLE_TAKES, prepareSfxTakes, preparedTakes, Sfx, SMASH_SIZES, SMASH_TAKES, WALL_PARTS, smashSizeIndex, MARKET_TAKES } from '../src/audio/sfx';
 import { Bursts, SPARE_BURSTS, SPARE_RINGS } from '../src/render/bursts';
 import { sizeForLevel, type Market } from '../src/sim/sim';
 import { fightDistance, fightSize, lostAtFork, marketLevel, MARKET_AIR, mechSize } from '../src/audio/audio';
@@ -386,6 +386,13 @@ describe('bikes lost at a split or a fork (Ed, 2026-12-14, question 639: "Both, 
     expect(lostAtFork([{ type: 'fork', side: -1 }, { type: 'forcedOff', prime: 7, fork: true }])).toEqual({ side: 1, count: 1 });
     // a bike squeezed off the road's edge is not a fork's
     expect(lostAtFork([{ type: 'forcedOff', prime: 7 }])).toBeNull();
+  });
+
+  it('plays Ed\'s picks in the game (2026-12-14: "Split: low shimmer. Fork: distant"), the others kept for the lab', () => {
+    expect(SPLIT_TAKES[SPLIT_TAKE]).toBe('Low shimmer');
+    expect(FORK_TAKES[FORK_TAKE]).toBe('Distant');
+    expect(SPLIT_TAKES.length).toBe(3);
+    expect(FORK_TAKES.length).toBe(3);
   });
 
   it('every take of each plays, a modest handful of nodes (no takes rendered: a rare moment)', () => {
