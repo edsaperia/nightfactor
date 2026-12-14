@@ -5109,7 +5109,12 @@ function giantUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[
     const width = Math.max(1, Math.min(road.right - road.left, s.alive ? s.factors.length : 1));
     const before = longestOpenRun(road, row, []);
     // Each foot: 0 stays, 1 stomps, 2 lifts.
-    const does = [(h >> 10) % 3, (h >> 12) % 3];
+    const dice = [(h >> 10) % 3, (h >> 12) % 3];
+    // A giant always keeps one foot down (tuning.giantOneFootDown; Ed, 2026-12-14, question 642): where its dice give both
+    // feet lifting, one stands, the one its dice say first (no random number drawn), the other if that leaves a lane out of
+    // reach of the opening (below).
+    const bothLift = t.giantOneFootDown && dice[0] === 2 && dice[1] === 2;
+    let does = dice;
     if (!t.liftOpens && does.includes(2) && t.mechLift <= 0) continue;
     // The shape: five, four or three lanes a third of the time each (Ed, 2026-12-10: "three lane ones are fine, I just
     // want a variety between the different kinds"), narrower where the wanted one does not fit.
@@ -5141,6 +5146,13 @@ function giantUp(s: SimState, t: Tuning, row: Obstacle[], branches: RoadSegment[
         // The road when the bikes meet it: every foot lane shut but a lifted one's (when lifts count open), the middle
         // open, the rest of the row as it is.
         const others = row.filter((o) => !lanes.includes(o.lane));
+        if (bothLift) {
+          // (the foot left lifting is the only way through its side: every lane within reach of an opening, as liftFair)
+          const first = (h >> 20) & 1;
+          const fits = [first, 1 - first].map((stand) => dice.map((d, i) => (i === stand ? 0 : d))).find((g) => liftFair(road, others, feet.flatMap((f, i) => (g[i] === 2 && t.liftOpens ? [] : f)), footLanes));
+          if (!fits) continue;
+          does = fits;
+        }
         const shut = feet.flatMap((f, i) => (does[i] === 2 && t.liftOpens ? [] : f));
         const run = longestOpenRun(road, others, shut);
         if (run < 1 || run < Math.min(width, before)) continue;

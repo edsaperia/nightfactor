@@ -446,6 +446,12 @@ export const tuning = {
    */
   mechGiantsLow: 0.15,
   /**
+   * A giant always keeps one foot down (Ed, 2026-12-14, question 642: a giant never lifts both feet; rules 30): where its
+   * dice give both feet lifting, one lifts and the other stands, which one by the same dice (no random number drawn), its
+   * lane shut as a standing foot's. False: both may lift, nothing of it on the road (rules 29 and older).
+   */
+  giantOneFootDown: true,
+  /**
    * More lifts (Ed, 2026-12-13, question 629: "More lifts only"; rules 24): this share (by hash) of the walkers' moving
    * feet (footUp) plant the foot in the lane beside them and lift it as you come (that lane solid until then, open when
    * you meet it) instead of holding it over the lane and stomping, where the road can be got through so; the rest
