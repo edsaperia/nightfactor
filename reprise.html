@@ -84,6 +84,11 @@ button.keep{background:var(--sig);border-color:var(--sig);color:#04121a;font-wei
 .kept{margin:0;padding-left:1.4em;display:grid;gap:6px}
 .kept li{font-size:15px}
 .kept li button{min-height:36px;font-size:13px;padding:0 10px;margin-left:6px}
+.beat{display:grid;grid-template-columns:4em minmax(0,1fr);gap:8px;align-items:center;margin-top:12px}
+.beat>span{color:var(--dim);font-size:15px}
+.beat .opts{display:flex;flex-wrap:wrap;gap:6px}
+.beat .opts button{min-height:40px;font-size:14px;padding:0 12px}
+@media(max-width:640px){.beat{grid-template-columns:minmax(0,1fr)}}
 .yourself{margin-top:14px}
 .yourself summary{cursor:pointer;color:var(--dim);font-size:15px;min-height:44px;display:flex;align-items:center}
 </style>
@@ -118,6 +123,10 @@ button.keep{background:var(--sig);border-color:var(--sig);color:#04121a;font-wei
       <button id="drop">Drop</button>
       <button id="again" aria-pressed="false">Hear it again</button>
       <button id="skip">Skip now</button>
+    </div>
+    <div class="beat">
+      <span>Beat</span>
+      <div class="opts" id="beatRow" role="group" aria-label="Beat under the starfield"></div>
     </div>
     <div class="gen">
       <button id="more">More like my keeps</button>
