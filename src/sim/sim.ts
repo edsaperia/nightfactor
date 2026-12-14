@@ -4024,7 +4024,13 @@ function plantBeside(s: SimState, roads: RoadSegment[], pl: Planting, side: numb
   for (let push = 0; push <= most; push += 0.25) {
     const x = pl.x + side * push;
     if (treeClear(s, roads, x - hw, x + hw, pl.d)) {
-      (s.plantings ??= []).push(push ? { ...pl, x } : pl);
+      // (beside a split, a tree belongs to the half on whose side of the split it stands, whichever half's wave planted it:
+      // one beside the half not taken goes off with that branch, so it must stand on that branch's side, or the branch
+      // bending away would carry it across the road ridden. Ed, 2026-12-14: "a trunk in a lane you ride, with no hazard
+      // colour, that you pass through without crashing. I just passed one on the left": the right half's wave had planted
+      // it far out on the left, and when the left branch was taken it went right with the other, across the riders.)
+      const half = roads.length === 2 ? (x < (roads[0].right + roads[1].left) / 2 ? 'left' : 'right') : pl.half;
+      (s.plantings ??= []).push(push || half !== pl.half ? { ...pl, x, half } : pl);
       return;
     }
   }
