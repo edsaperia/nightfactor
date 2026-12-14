@@ -11,6 +11,7 @@
     "build:whisperlab": "vite build --mode whisperlab",
     "build:leadlab": "vite build --mode leadlab",
     "build:repriselab": "vite build --mode repriselab",
+    "build:losslab": "vite build --mode losslab",
     "preview": "vite preview --host",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",

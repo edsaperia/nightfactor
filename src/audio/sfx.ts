@@ -73,6 +73,14 @@ const FIGHT_BUS = 0.8;
 export function fightSizeIndex(size: number): number {
   return size < 0.55 ? 0 : 1;
 }
+/**
+ * The bikes lost at a split (hyperspace) or a fork (the city) (Ed, 2026-12-14, question 639: "Both, each its own"):
+ * three takes of each to pick from in the loss lab (losses.html); the one played in the game. A pick is this one line.
+ */
+export const SPLIT_TAKES = ['Glass tear', 'Prism', 'Low shimmer'] as const;
+export const FORK_TAKES = ['Doppler fade', 'Rev and away', 'Distant'] as const;
+export const SPLIT_TAKE = 0;
+export const FORK_TAKE = 0;
 /** the takes' sample rate (an iPhone's own; played at another rate, a buffer is resampled) */
 const TAKE_RATE = 48000;
 
@@ -1227,6 +1235,152 @@ export class Sfx {
         this.burst(0.06, 3200, 1400, 'bandpass', 0.4, 1.2);
         break;
     }
+  }
+
+  /** A sound panned (`pan` -1 left to 1 right, moving to `panTo` over `glide` s if given), built inside `make`. */
+  private panned(pan: number, make: () => void, panTo?: number, glide = 0): void {
+    const ctx = this.ctx;
+    if (!('createStereoPanner' in ctx)) {
+      make();
+      return;
+    }
+    const p = ctx.createStereoPanner();
+    const t = ctx.currentTime;
+    p.pan.setValueAtTime(Math.max(-1, Math.min(1, pan)), t);
+    if (panTo !== undefined) p.pan.linearRampToValueAtTime(Math.max(-1, Math.min(1, panTo)), t + glide);
+    p.connect(this.out);
+    const real = this.out;
+    (this as unknown as { out: AudioNode }).out = p;
+    try {
+      make();
+    } finally {
+      (this as unknown as { out: AudioNode }).out = real;
+    }
+  }
+
+  /** A tone that swells in (over `attack` s) and dies, gliding from `from` to `to` Hz. */
+  private swell(type: OscillatorType, from: number, to: number, length: number, level: number, attack: number, delay = 0): void {
+    const t = this.ctx.currentTime + this.lag + delay;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(from, t);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + length);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(level, t + attack);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + length);
+    osc.connect(gain);
+    gain.connect(this.out);
+    osc.start(t);
+    osc.stop(t + length + 0.02);
+  }
+
+  /**
+   * Riders lost at a split in hyperspace (Ed, 2026-12-14, question 639; the picture: #453, they break apart in colour over
+   * about half a second): a soft glassy tear, three slightly detuned glassy tones sliding apart in pitch over the half
+   * second as the colours come apart, panned to the lost side, dying into a crackle of tiny sparkles as the motes fade.
+   * Softer than a pole's explosive glass. `side` -1 left, 1 right; `count` riders lost at once (a little fuller).
+   */
+  splitLoss(side: -1 | 1 = 1, count = 1, take: number = SPLIT_TAKE): void {
+    const n = Math.max(1, Math.min(3, count));
+    const full = 1 + 0.15 * (n - 1);
+    const r = () => this.rand();
+    // [base Hz, how far apart they slide (semitones), the tones' spacing (cents), wave, level, sparkles, their pitch]
+    const looks: [number, number, number, OscillatorType, number, number, number][] = [
+      // (levels: a split peaks about a third of a pole crash's, measured with the music muted)
+      [1760, 3, 9, 'triangle', 0.16, 16, 4200],
+      [1320, 5, 14, 'sine', 0.17, 22, 5200],
+      [660, 2, 7, 'triangle', 0.19, 10, 3000],
+    ];
+    const [base, apart, cents, wave, level, sparkles, high] = looks[Math.max(0, Math.min(looks.length - 1, take))];
+    this.panned(0.55 * side, () => {
+      const L = 0.5;
+      [-1, 0, 1].forEach((k) => {
+        const f = base * Math.pow(2, (k * cents) / 1200) * (take === 1 ? [1, 1.5, 2][k + 1] : 1);
+        const to = f * Math.pow(2, (k * apart) / 12);
+        this.swell(wave, f, to, L + 0.12, level * full, 0.04 + 0.03 * (k + 1));
+        // (a glassy partial over each, fainter)
+        this.swell('sine', f * 2.76, to * 2.76, L * 0.8, level * 0.25 * full, 0.03);
+      });
+      // a soft shimmer of air as the colours part
+      this.burst(L, 9000, 5000, 'bandpass', 0.05 * full, 1.5, 0.02);
+      // the motes: tiny sparkles, thinning out as they fade
+      // (a few more for more riders, not n times as many: under 80 nodes in all, the iPhone smash lesson, question 479)
+      const motes = sparkles + 4 * (n - 1);
+      for (let i = 0; i < motes; i++) {
+        const f = high * (0.8 + r() * 1.2);
+        this.tone('sine', f, f * (0.92 + r() * 0.06), 0.015 + r() * 0.03, (0.025 + r() * 0.04) * (1 - i / (motes + 4)), 0.3 + Math.pow(r(), 1.3) * 0.55);
+      }
+    }, 0.85 * side, 0.6);
+  }
+
+  /**
+   * Bikes lost at a fork in the city (Ed, 2026-12-14, question 639): they ride off up the other branch, out of sight
+   * behind the towers; their engine note peeling away, panned to the lost side, dropping in pitch and level like a
+   * Doppler fade, about 0.8 s. Several lost at once share one sound, a little fuller. `side` -1 left, 1 right.
+   */
+  forkLoss(side: -1 | 1 = 1, count = 1, take: number = FORK_TAKE): void {
+    const n = Math.max(1, Math.min(4, count));
+    const ctx = this.ctx;
+    const L = take === 2 ? 1.0 : 0.8;
+    this.panned(0.3 * side, () => {
+      const t = ctx.currentTime;
+      // the engine: a buzzing saw through a low-pass that closes as it goes, its level pulsing with the firing
+      const tone = ctx.createBiquadFilter();
+      tone.type = 'lowpass';
+      tone.frequency.setValueAtTime(take === 2 ? 1100 : 2200, t);
+      tone.frequency.exponentialRampToValueAtTime(take === 2 ? 260 : 380, t + L);
+      tone.Q.value = 1.2;
+      const amp = ctx.createGain();
+      // (a little fuller for more bikes, not n times as loud: the saws share one level; a fork peaks about a third of a
+      // pole crash's, measured with the music muted)
+      const level = ((take === 2 ? 0.3 : 0.38) * (1 + 0.25 * (n - 1))) / n;
+      amp.gain.setValueAtTime(0.0001, t);
+      if (take === 1) {
+        // a blip of throttle first, then away
+        amp.gain.linearRampToValueAtTime(level * 1.15, t + 0.06);
+        amp.gain.setValueAtTime(level * 1.15, t + 0.14);
+      } else amp.gain.linearRampToValueAtTime(level, t + 0.03);
+      // (fading through the whole of it, not gone in the first half)
+      amp.gain.linearRampToValueAtTime(level * 0.45, t + L * 0.6);
+      amp.gain.exponentialRampToValueAtTime(0.001, t + L);
+      const firing = ctx.createGain();
+      firing.gain.value = 0.7;
+      const lfo = ctx.createOscillator();
+      lfo.frequency.setValueAtTime(34, t);
+      lfo.frequency.exponentialRampToValueAtTime(24, t + L);
+      const depth = ctx.createGain();
+      depth.gain.value = 0.3;
+      lfo.connect(depth);
+      depth.connect(firing.gain);
+      tone.connect(firing);
+      firing.connect(amp);
+      amp.connect(this.out);
+      for (let i = 0; i < n; i++) {
+        const osc = ctx.createOscillator();
+        osc.type = 'sawtooth';
+        const f = (take === 2 ? 92 : 118) * (1 + (i - (n - 1) / 2) * 0.018);
+        const peak = take === 1 ? f * 1.12 : f;
+        osc.frequency.setValueAtTime(f, t);
+        if (take === 1) osc.frequency.linearRampToValueAtTime(peak, t + 0.12);
+        // the Doppler drop: about a fifth of its pitch, most of it early as it turns away
+        osc.frequency.setTargetAtTime(f * 0.78, t + (take === 1 ? 0.14 : 0.02), L * 0.35);
+        osc.connect(tone);
+        osc.start(t);
+        osc.stop(t + L + 0.05);
+      }
+      lfo.start(t);
+      lfo.stop(t + L + 0.05);
+      // tyres and air going with it
+      this.burst(L * 0.7, 1500, 500, 'bandpass', 0.09 * (1 + 0.2 * (n - 1)), 0.9);
+      // the far one: the street's echo after it (the footfalls' space)
+      if (take === 2) {
+        const send = ctx.createGain();
+        send.gain.value = 0.6;
+        amp.connect(send);
+        send.connect(this.space());
+      }
+    }, 0.95 * side, L);
   }
 
   /** Today's stomp, as a footfall: `near` 0 to 1 over the 250 m ahead (the old call; GameAudio uses footfall). */
