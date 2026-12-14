@@ -454,6 +454,14 @@ export const look = {
    */
   duels: 0.35,
   /**
+   * How pronounced the fights are (src/render/duels.ts `PRONOUNCED`, `RECOIL`; Ed, 2026-12-14, question 644: "Fights
+   * need to be much more pronounced; brighter flash and recoil, heavier impact"): bigger, white-hot muzzle flashes with a
+   * pool of light and hanging smoke, recoil and jolts of the whole machine, white-orange-smoke hits with sparks, chunks,
+   * an ember and a ring of dust, a small camera shake on a hit near the riders, faster shells, bolts and rockets. 1 by
+   * default, 0 the look before it (`?fights=`), up to 2.
+   */
+  fights: 1,
+  /**
    * Crossfire (src/render/duels.ts; Ed, 2026-12-13: "I'd also like to see tanks and mechs shoot from their guns
    * occasionally ... Crossfire between machines only, not at you ... Machines can hit each other but not other scenery"),
    * drawing only: the share of the neighbouring pairs of armed machines not already fighting (on the road, the road and
@@ -593,6 +601,9 @@ const DOF_MAX = 0.0025;
  */
 /** how far from the camera a mech's footfall jolts it half as hard (metres) */
 const FOOT_JOLT_REACH = 28;
+/** A fight's hit: the camera's jolt for the heaviest at the riders, and how far ahead (m) it is down to half (fightJolt). */
+const FIGHT_JOLT = 0.45;
+const FIGHT_JOLT_REACH = 45;
 /** the dust a mech's foot throws up as it lands */
 const FOOT_DUST = new THREE.Color(0x6d665c);
 /** seconds over which the riders' headlights go out as they turn to light in hyperspace, and come back after (placeHeadlights) */
@@ -1515,9 +1526,15 @@ export class View {
     this.rings.gateColor = this.hyperspace.gateColor();
     this.bursts = new Bursts(this.glowTex);
     // The fights' flashes are the impact effects' own, small (duels.ts); their sounds go to the audio (main.ts).
-    this.obstacles.duels.flash = (x, y, d, color, size, life) => this.bursts.spawn(x, y, d, color, size, life, { core: 1.1 });
+    this.obstacles.duels.flash = (x, y, d, color, size, life, opts) => this.bursts.spawn(x, y, d, color, size, life, { core: opts?.core ?? 1.1, tall: opts?.tall });
+    // (the pronounced fights' sparks and chunks, and their rings of dust: look.fights, 2026-12-14)
+    this.obstacles.duels.shards = (x, y, d, color, count, size, glow, spread) => this.bursts.debris(x, y, d, color, count, 3, size, glow, spread);
+    this.obstacles.duels.ring = (x, d, color, size, life) => this.bursts.ring(x, d, color, size, life);
     // (every step of a fight to the audio: Duels.onEvent; the old three sounds, onSound, no longer wired)
-    this.obstacles.duels.onEvent = (e) => this.onFight?.(e);
+    this.obstacles.duels.onEvent = (e) => {
+      this.fightJolt(e);
+      this.onFight?.(e);
+    };
     this.brokenDecks = new BrokenDecks(this.t.laneWidth);
     this.scene.add(this.obstacles.group, this.ramps.group, this.walls.group, this.runups.group, this.rings.group, this.rowLanes.group, this.bursts.group, this.wrecks.group);
     this.scene.add(this.brokenDecks.group);
@@ -4015,6 +4032,7 @@ export class View {
     this.obstacles.mechMotion.value = look.mechMotion;
     this.obstacles.mechTrack.value = look.mechTrack;
     this.obstacles.duels.share = look.duels;
+    this.obstacles.duels.strength = look.fights;
     // (crossfire: more from the military stage up; at 1, ?crossfire=often, every pair that can)
     this.obstacles.duels.cross = look.crossfire >= 1 ? 1 : look.crossfire * (state.score >= 1e5 ? 1 : 0.6);
     this.obstacles.idleRate = look.obstacleMotion;
@@ -5060,6 +5078,22 @@ export class View {
    * camera; several at once never add up (the hardest wins). A little dust thrown up where it landed (the rules' stomp
    * has its own, bigger: `handle`). Each is handed on to `onFootfall` (the sound).
    */
+  /**
+   * A hit in a fight near the riders shakes the camera a little (2026-12-14, question 644; look.fights): as the
+   * footfalls' jolt, as hard as the hit is heavy (`FightEvent.impact`) and falling off fast with how far ahead it
+   * landed; `?shake=` (look.footShake) turns it down or off with them.
+   */
+  private fightJolt(e: FightEvent): void {
+    if (look.fights <= 0 || !e.type.endsWith('Hit')) return;
+    const near = 1 / (1 + (Math.max(0, e.ahead) / FIGHT_JOLT_REACH) ** 2);
+    const hard = FIGHT_JOLT * (e.impact ?? 0.5) * near * Math.min(1, look.fights);
+    const now = this.jolt * Math.exp(-this.joltT / 0.07);
+    if (hard > now && hard > 0.02) {
+      this.jolt = Math.min(1, hard);
+      this.joltT = 0;
+    }
+  }
+
   private footfalls(): void {
     for (const f of this.obstacles.footfalls) {
       const near = 1 / (1 + (f.distance / FOOT_JOLT_REACH) ** 2);

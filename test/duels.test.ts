@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { catalogueModel, ROADSIDE_MECH, variantModel } from '../src/render/obstacleCatalogue';
 import { FOES, foeFor, ROADSIDE } from '../src/render/roadside';
 import type { Model } from '../src/render/obstacleModels';
-import { canDuel, Duels, fighterPoint, pairHash, TRACER_FLOOR, yawToward, type Fighter } from '../src/render/duels';
+import { canDuel, Duels, FIGHT_FLASHES, fighterPoint, pairHash, PRONOUNCED, TRACER_FLOOR, yawToward, type FightEvent, type Fighter, type Pose } from '../src/render/duels';
 import { DUEL_SLOTS, DUEL_TANK_REACH, motionAngle, tankDuel, type Duel } from '../src/render/motion';
 import { OBSTACLE_SCALE } from '../src/sim/sim';
 
@@ -166,11 +166,17 @@ describe('fighting', () => {
       [stand(1, model(163, 60000, 'titan'), 1, 62), stand(2, model(163, 60045, 'titan'), 3, 62), stand(3, model(163, 60013, 'titan'), -3, 70), stand(4, model(163, 60024, 'titan'), -2, 82)],
       [stand(5, model(79, 60019, 'industry'), -2, 36), stand(6, model(79, 60045, 'industry'), -3, 56), stand(7, model(79, 60013, 'industry'), 2, 44), stand(8, model(79, 60078, 'industry'), 1, 60)],
     ];
-    for (const fighters of scenes) {
+    // (as before 2026-12-14, and as pronounced: look.fights, question 644; its pools of light, backblasts, rings of dust
+    // and shards may reach across other lanes: Ed, 2026-12-14, "they can go outside the lane")
+    for (const strength of [0, 1, 2]) for (const fighters of scenes) {
       const d = new Duels();
       d.share = 1;
+      d.strength = strength;
       const flashes: { x: number; y: number; who: Fighter | undefined }[] = [];
-      d.flash = (x, y) => flashes.push({ x, y, who: fighters.find((f) => Math.abs(f.x - x) < 1.6) });
+      // (a pool of light or a backblast, the only flashes flattened or stretched, may go outside the lane)
+      d.flash = (x, y, _d, _c, _s, _l, opts) => {
+        if (opts?.tall === undefined) flashes.push({ x, y, who: fighters.find((f) => Math.abs(f.x - x) < 1.6) });
+      };
       let streaks = 0;
       const m = new THREE.Matrix4();
       const p = new THREE.Vector3();
@@ -249,5 +255,120 @@ describe('fighting a mech beside the road', () => {
     expect(d.fighting).toEqual([]);
     // Two hand-to-hand fighters never fight across the roadside.
     expect(canDuel(stand(1, model(163, 60045, 'titan'), 1, 60), { ...s, fight: { ...s.fight, gun: false } })).toBe(false);
+  });
+});
+
+/**
+ * The fights made more pronounced (Ed, 2026-12-14: "Fights need to be much more pronounced; brighter flash and recoil,
+ * heavier impact", question 644: "projectile velocity must be high"): look.fights, `Duels.strength`, 0 as before.
+ */
+describe('pronounced fights', () => {
+  /** A live tank of the war machines, its turret built pointing up the road (-1) or down it (1), as crossfire.test.ts. */
+  const tank = (facing: -1 | 1): Model => {
+    for (let id = 1; id < 6000; id++) {
+      const m = catalogueModel(113, id, 1, 'war' as never);
+      if (m.fight?.kind !== 'tank' || !m.fight.gun) continue;
+      if (Math.abs(Math.atan2(Math.sin(m.fight.front - (facing * Math.PI) / 2), Math.cos(m.fight.front - (facing * Math.PI) / 2))) < 0.2) return m;
+    }
+    throw new Error('no tank');
+  };
+  /** Two tanks trading shells in crossfire, rows apart and lanes apart, turrets toward each other. */
+  const tanks = (): Fighter[] => [stand(1, tank(-1), 0, 60), stand(2, tank(1), 2, 160)];
+  /** A fight over 20 s at `strength`: every flash, shard, ring and event, and each fighter's poses. */
+  function run(strength: number, fighters: Fighter[] = tanks(), duel = false) {
+    const d = new Duels();
+    d.share = duel ? 1 : 0;
+    d.cross = duel ? 0 : 1;
+    d.strength = strength;
+    const flashes: { size: number; life: number; core: number; color: THREE.Color; t: number }[] = [];
+    let t = 0;
+    d.flash = (_x, _y, _d, color, size, life, opts) => flashes.push({ size, life, core: opts?.core ?? 1.1, color: color.clone(), t });
+    let shards = 0;
+    let rings = 0;
+    d.shards = (_x, _y, _d, _c, n) => (shards += n);
+    d.ring = () => rings++;
+    const events: (FightEvent & { t: number })[] = [];
+    d.onEvent = (e) => events.push({ ...e, t });
+    const poses: { id: number; t: number; p: Pose }[] = [];
+    let alive = 0;
+    for (let i = 0; i < 60 * 20; i++) {
+      t = i / 60;
+      d.update(fighters, t, 1 / 60, 0);
+      for (const f of fighters) {
+        const p = d.pose(f.id, { x: 0, z: 0, tilt: 0, slide: 0 });
+        if (p) poses.push({ id: f.id, t, p: { ...p } });
+      }
+      alive = Math.max(alive, flashes.filter((f) => f.t + f.life > t).length);
+    }
+    return { d, flashes, shards, rings, events, poses, alive, kick: d.table.kick.value };
+  }
+
+  it('at 0 the fights look as before: no shards, rings, recoil of the whole machine or flight; a shell lands as it is fired', () => {
+    const r = run(0);
+    expect(r.events.some((e) => e.type === 'shellHit')).toBe(true);
+    expect(r.shards + r.rings + r.poses.length + r.kick).toBe(0);
+    for (const e of r.events.filter((e) => e.type === 'shell')) expect(r.events.some((h) => h.type === 'shellHit' && h.t === e.t)).toBe(true);
+    // (the flashes as they were: the white-hot core the view's own, nothing bigger than a hit's 6.5 m)
+    for (const f of r.flashes) expect(f.core).toBe(1.1);
+    expect(Math.max(...r.flashes.map((f) => f.size))).toBeLessThanOrEqual(7);
+  });
+
+  it('at 1: muzzle flashes over twice as big with a white-hot core past the bloom, sparks, chunks, rings, recoil, the shader kicked', () => {
+    const before = run(0);
+    const r = run(1);
+    const muzzle = (x: ReturnType<typeof run>) => Math.max(...x.flashes.filter((f) => f.life === 0.2).map((f) => f.size));
+    expect(muzzle(r)).toBeGreaterThanOrEqual(2 * muzzle(before));
+    expect(Math.max(...r.flashes.map((f) => f.core))).toBeGreaterThan(2.5);
+    expect(r.shards).toBeGreaterThan(0);
+    expect(r.rings).toBeGreaterThan(0);
+    expect(r.kick).toBe(1);
+    // The brightest part brief: every white-hot flash (core past 1.6) gone within about a tenth of a second at its core.
+    for (const f of r.flashes) if (f.core > 1.6) expect(f.life / 2.2).toBeLessThanOrEqual(PRONOUNCED.bright + 0.01);
+  });
+
+  it('fire and fire only in white, yellow and orange: no bright red glow (the hazard is red); red only as a dim ember', () => {
+    for (const f of run(1).flashes) {
+      const { r, g, b } = f.color;
+      const bright = Math.max(r, g, b);
+      if (g < 0.45 * r) expect(bright, 'a red flash is only a dim ember').toBeLessThan(0.5);
+    }
+  });
+
+  it('shells cross in a few frames, rockets fast, lasers at once (the events keep their order: the shot, then its hit)', () => {
+    const r = run(1);
+    const shots = r.events.filter((e) => e.type === 'shell');
+    expect(shots.length).toBeGreaterThan(0);
+    for (const e of shots) {
+      const hit = r.events.find((h) => h.type === 'shellHit' && h.t >= e.t && h.index === e.index);
+      expect(hit).toBeTruthy();
+      expect(hit!.t - e.t).toBeGreaterThan(0);
+      expect(hit!.t - e.t).toBeLessThanOrEqual(PRONOUNCED.fly + 1 / 60 + 1e-9);
+      expect(hit!.impact).toBe(1);
+    }
+  });
+
+  it('a gun rocks its machine back, away from its target, and a hit jolts the target away from the shot; both come back', () => {
+    const fighters = tanks();
+    const r = run(1, fighters);
+    expect(r.poses.length).toBeGreaterThan(0);
+    for (const { id, p } of r.poses) {
+      expect(p.slide).toBeLessThanOrEqual(0.6);
+      expect(Math.abs(p.tilt)).toBeLessThan(0.2);
+      const me = fighters.find((f) => f.id === id)!;
+      const them = fighters.find((f) => f.id !== id)!;
+      // shoved away from the other (fired at it, or hit by it)
+      expect(p.x * (me.x - them.x) + p.z * (me.z - them.z)).toBeGreaterThan(0);
+    }
+    // ...and back: each at rest much of the time (it fires or is hit every two to three seconds).
+    for (const f of fighters) expect(r.poses.filter((q) => q.id === f.id).length).toBeLessThan(60 * 20 * 0.7);
+  });
+
+  it("the fights' flashes alive at once stay within their cap", () => {
+    const fighters = [
+      stand(1, model(163, 60000, 'titan'), 1, 62), stand(2, model(163, 60045, 'titan'), 3, 62), stand(3, model(163, 60013, 'titan'), -3, 70), stand(4, model(163, 60024, 'titan'), -2, 82),
+    ];
+    const r = run(2, fighters, true);
+    expect(r.flashes.length).toBeGreaterThan(10);
+    expect(r.alive).toBeLessThanOrEqual(FIGHT_FLASHES);
   });
 });

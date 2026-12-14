@@ -44,8 +44,9 @@ const SHARDS = 220;
  * Flashes and rings made up front (more are made if ever needed). A smash uses three flashes and two rings
  * for up to half a second, so this covers several smashes at once, a pack through a smash wall included.
  * Made in play they were new materials in the frame of a smash, a cost no smash should carry (Ed, 2026-12-07).
+ * 40 since the fights were made more pronounced (2026-12-14): their flashes, at most 28 at once (duels.ts), and a smash.
  */
-export const SPARE_BURSTS = 24;
+export const SPARE_BURSTS = 40;
 export const SPARE_RINGS = 32;
 /** points along a ring's diameter checked against the road under it */
 const RING_SAMPLES = 6;
@@ -260,8 +261,9 @@ export class Bursts {
    * Fragments thrown forward and up.
    * @param speed how fast the thing that hit it was going
    * @param glow  glowing sparks (true) or chunks of the thing itself, lit only by the flash (false)
+   * @param spread how fast across (m/s, either way at most twice this): 8 unless given (a fight's hit keeps them close)
    */
-  debris(x: number, y: number, d: number, color: THREE.Color, count: number, speed: number, size = 0.22, glow = true): void {
+  debris(x: number, y: number, d: number, color: THREE.Color, count: number, speed: number, size = 0.22, glow = true, spread = 8): void {
     let hid = false;
     for (let i = 0; i < count; i++) {
       const s = this.shard[this.nextShard];
@@ -278,7 +280,7 @@ export class Bursts {
       s.h = y + Math.random() * 0.8 + this.lift(d) + this.base;
       s.d = d;
       s.fresh = true;
-      s.vx = (Math.random() - 0.5) * 16;
+      s.vx = (Math.random() - 0.5) * 2 * spread;
       s.vy = 3 + Math.random() * 9;
       // Knocked forward at a good part of your speed, then left behind.
       s.vd = speed * (0.35 + Math.random() * 0.55);

@@ -727,22 +727,37 @@ Below 2.5 m drawn nothing leaves the mech's lanes at any moment (legs move only 
 
 - **More to fight** (Ed, 2026-12-13, question 630, "Both of those"): more armed machines beside the road (the roadside scenes more often, and parked tanks among them: *Mechs beside the road*), and road tanks built with their turrets along the road more often (`tanks.ts` `aim`: over the nose or the tail three times in four of a full traverse's turns, from one in two), so more of them can turn onto a machine up or down the road. Look only. Measured with `node scripts/duel-census.cjs` (seeds 3, 5, 11, 3 km each), before → after, per minute: armed machines in view 1.38 → 1.68 at 71, 1.55 → 1.96 at 113, 1.15 → 1.26 at 167, 0.91 → 1.11 at 400, 0.69 → 0.90 at 900; pairs fighting 2.3 → 3.3 at 71, 2.1 → 3.1 at 113, 0.66 → 0.99 at 400, 3.5 → 4.4 at a million; flashes 42 → 58 at 71, 21 → 30 at 113, 28 → 32 at a million (at 167 and 400 23 → 16 and 18 → 16: fewer of three seeds' few fights fell in sight); none below 37, where no machines stand beside the road.
 
+#### Fights made pronounced
+
+**Fights made pronounced** (Ed, 2026-12-14: "Fights need to be much more pronounced; brighter flash and recoil, heavier impact, deeper and more intense sound", then, choosing the coordinator's whole list, question 644: "let's try it. Remember that these will only be on screen very briefly so the sound can't delay that much and projectile velocity must be high"; `src/render/duels.ts` `PRONOUNCED`, `RECOIL`, `look.fights`). Drawing only; the duels and crossfire alike. The sound is the music builder's, off the same events (*Sounds of the fights*).
+
+- **Flash.** A muzzle flash two and a half times as big (a tank's 13.75 m, a mech's 11.25) with a white-hot core past the bloom's threshold (3.0, from 1.1), its brightest part about a tenth of a second, drawn 2.5 m nearer the riders than the muzzle (a gun firing up the road hid its own flash behind its machine); a brief pool of warm light on the ground under it (a flattened glow, no real light; walls are not lit apart); the smoke bigger, hanging about a second and a third, with no white middle (smoke is not fire).
+- **Recoil.** A tank's gun kicks back into its turret (half a model unit along the barrel) and up (0.2 radians, from 0.12) and returns; a gun arm kicks up as it fires; the whole machine rocks back from its target and slides (a tank's shell: 0.06 radians and 0.28 m, back in about a fifth of a second; a mech's first shot braces it a foot back). A rocket salvo throws a backblast of dust behind the launcher.
+- **Impact.** On the target: a white flash first (a tenth of a second), then the orange one, bigger, kept below white so it reads orange as the white fades (its sparks' glow warm too), then the smoke, longer; a shower of sparks and, for a shell, a rocket or a laser, a few dark chunks of armour (the impact effects' own shards: no new mesh or shader); an ember where it struck (the scorch, dim red, about 1.6 s: the only red); a ring of dust on the ground. The target jolts away from the shot (a shell or a rocket staggers it, rocking back and forth), a tank's turret jolting harder too.
+- **Camera.** A hit near the riders shakes the camera a little, as a footfall does, as hard as the hit is heavy and falling off with distance (half at 45 m ahead); `?shake=` turns it down or off with the footfalls.
+- **Speed** (Ed: "projectile velocity must be high"): a shell or a bolt crosses in at most 0.07 s (about four frames) as a short streak racing to the target; a rocket in 0.18 s (from 0.35); a laser at once, as before.
+- **Colour.** Flashes and fire stay white, yellow and orange (the hazard is pure red, meaning danger to you); red only as the dying ember.
+- **Never upstaging the road.** Within 90 m ahead, a flash over the road dims, to half at the riders. The pool of light, the backblast, the ring of dust and the thrown shards may reach across other lanes, on the road too (Ed, 2026-12-14: "they can go outside the lane"); the muzzle flash, the hit and the tracers keep the old rule (over the machine's own lane, or 3 m up).
+- **Phone budget.** At most 28 of the fights' flashes alive at once (the smoke, pools and embers left out beyond it, embers first; a burst's or salvo's lesser effects only on its last shot); the impact effects keep 40 flashes made up front (from 24), so none is made in play; no new shader program, canvas or mesh.
+- **Strength.** `look.fights` (`?fights=`, 0 to 2; the debug panel's Look folder, *fights pronounced*): 1 by default; 0 is the look before, exactly.
+- **Events** keep their names and order; each shot, hit and jolt now carries `impact` (0 to 1: a shell 1, a rocket 0.8, a laser 0.5, a bolt 0.35), and a shell's or bolt's hit comes the few frames after its shot that it takes to cross.
+
 #### Sounds of the fights
 
-`Duels.onEvent` (`FightEvent` in `src/render/duels.ts`) is called for each of these; the view hands each to `GameAudio.fight` (main.ts), which plays its sound (`Sfx.fight`), so the duels' three old sounds (`onSound`) are no longer wired. Every event carries `machine` (`tank` or `mech`: what fires or strikes, or for a hit or a jolt what was hit), `size` (the height of its chest above its ground, m: a bigger machine, a bigger sound), where (`x` across, `y` height, `d` along the road) and `ahead` (m from the riders; negative behind); a burst's and salvo's shots carry `index` and `count`.
+`Duels.onEvent` (`FightEvent` in `src/render/duels.ts`) is called for each of these; the view hands each to `GameAudio.fight` (main.ts), which plays its sound (`Sfx.fight`), so the duels' three old sounds (`onSound`) are no longer wired. Every event carries `machine` (`tank` or `mech`: what fires or strikes, or for a hit or a jolt what was hit), `size` (the height of its chest above its ground, m: a bigger machine, a bigger sound), where (`x` across, `y` height, `d` along the road) and `ahead` (m from the riders; negative behind); a burst's and salvo's shots carry `index` and `count`; a shot, its hit and the jolt carry `impact` (how heavy, 0 to 1: a shell 1, a rocket 0.8, a laser 0.5, a bolt 0.35).
 
 | event | when | suggested sound |
 | --- | --- | --- |
 | `aim` | a pair begins, for each gunner (turret or torso swinging onto its target) | a turret's servo whine, a mech's hydraulic turn |
 | `shell` | a shell leaves a tank's gun (each of a burst's) | a deep cannon boom, the crack later with distance |
-| `shellHit` | a shell lands on its target (the same instant) | a heavy metallic impact, a short burst |
+| `shellHit` | a shell lands on its target (the same instant; when pronounced, `look.fights`, up to 0.07 s later) | a heavy metallic impact, a short burst |
 | `laser` | a laser beam fires | a bright electric zap |
 | `laserHit` | the beam strikes the target | a sizzling hiss and pop |
 | `burst` | a burst or salvo begins (`count` shots) | the start of a rattle |
 | `bolt` | each laser bolt of a burst (`index`) | short zaps in a row |
 | `boltHit` | each bolt lands | small sizzles |
 | `rocket` | each rocket of a salvo leaves its pod (`index`) | a whoosh with a puff |
-| `rocketHit` | each rocket lands, 0.35 s later | a sharp explosion |
+| `rocketHit` | each rocket lands, 0.35 s later (0.18 s when pronounced) | a sharp explosion |
 | `jolt` | the target jolts from any hit | a groan of armour, a clank |
 | `blow` | a hand-to-hand blow lands | a deep thud |
 | `block` | a hand-to-hand blow is blocked | a short clang |
