@@ -696,6 +696,8 @@ view.sky.onThunder = (level) => audio.thunder(level);
 view.onBridgeLeap = (phase) => audio.bridgeLeap(phase);
 // (the last few fight events, for automated checks: battlebike.fights)
 const fightLog: FightEvent[] = [];
+// ?fights= how strong the fights are (Ed, 2026-12-14, question 644; 0 their sound before, 1 as made, up to 1.5)
+if (params.has('fights')) audio.fightStrength = Math.max(0, Math.min(1.5, Number(params.get('fights')) || 0));
 view.onFight = (e) => {
   audio.fight(e);
   fightLog.push(e);

@@ -5,6 +5,7 @@
  */
 import { APPROACH_TIME } from '../approach';
 import type { FightEvent } from '../render/duels';
+import { FIGHT_STYLE, fightDuck, fightLag } from './sfx';
 import { classOf, inHyperspace, speedFeel, type Obstacle, type SimEvent, type SimState } from '../sim/sim';
 import { tuning, type Tuning } from '../sim/tuning';
 import { bomps } from '../render/obstacleCatalogue';
@@ -95,6 +96,9 @@ export class GameAudio {
   private master: GainNode | null = null;
   /** the music's own level, between it and the master (the ending fades it out) */
   private musicBus: GainNode | null = null;
+  private musicDuck: GainNode | null = null;
+  /** how strong the fights are (?fights=: 0 their sound before #447's weight, 1 as made; the look builder's knob too) */
+  fightStrength = 1;
   /** the ending's riser (setEnding): a rising chord over swelling air, made when the ending starts */
   private riser: { gain: GainNode; oscs: OscillatorNode[]; noise: AudioBufferSourceNode; filter: BiquadFilterNode } | null = null;
   /** the master limiter, the last node before the speakers (masterLimiter) */
@@ -215,7 +219,10 @@ export class GameAudio {
         limiter.output.connect(this.ctx.destination);
         // (the music through its own level, which the ending fades)
         this.musicBus = this.ctx.createGain();
-        this.musicBus.connect(this.master);
+        // (a short dip under a big near hit in a fight: fightDuck)
+        this.musicDuck = this.ctx.createGain();
+        this.musicBus.connect(this.musicDuck);
+        this.musicDuck.connect(this.master);
         this.whisper = new Whisper(this.ctx, this.master);
         this.applyWhisper();
         this.endingVoice = new EndingVoice(this.ctx, this.master);
@@ -595,7 +602,21 @@ export class GameAudio {
    * city's alone: it fades with the city at the crossing.
    */
   fight(e: FightEvent): void {
-    if (this.sfx && !this.muted) this.sfx.quietly(1 - this.lightK, () => this.sfx!.fight(e.type, fightSize(e.size, e.machine, e.type), fightDistance(e), e.machine));
+    if (!this.sfx || this.muted) return;
+    const style = this.fightStrength <= 0 ? 0 : FIGHT_STYLE;
+    const d = fightDistance(e);
+    this.sfx.quietly(1 - this.lightK, () => this.sfx!.fight(e.type, fightSize(e.size, e.machine, e.type), d, e.machine, style, Math.max(1e-3, this.fightStrength)));
+    // A big hit near: the music dips a few dB for a quarter second, as it lands (Ed, 2026-12-14, question 644).
+    const db = fightDuck(e.type, d, style, this.fightStrength) * (1 - this.lightK);
+    const duck = this.musicDuck;
+    if (db > 0.1 && duck && this.ctx) {
+      const t = this.ctx.currentTime + fightLag(d, style);
+      const low = Math.pow(10, -db / 20);
+      duck.gain.cancelScheduledValues(t);
+      duck.gain.setValueAtTime(duck.gain.value, t);
+      duck.gain.linearRampToValueAtTime(Math.min(duck.gain.value, low), t + 0.012);
+      duck.gain.setTargetAtTime(1, t + 0.06, 0.09);
+    }
   }
 
   /** Mechs and tanks fighting near the riders (src/render/duels.ts): a distant shot, a blow on armour, a blow blocked (the old three, before Duels.onEvent; unused in play). */
