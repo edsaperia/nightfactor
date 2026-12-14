@@ -163,6 +163,7 @@ src/audio/     Sound, driven by the same events.
   starLead.ts    the starfield lead (Ed, 2026-12-12): a gated hard trance lead over hyperspace's music past
                  tuning.starfieldAt, its riser and landing, its melody (our own), its three takes (bright, harsh, raw)
   houseBeat.ts   house beats to try under the starfield (the reprise lab only): a small kit and Ed's pattern with variations
+  (src/fightLab.ts, fights.html: the fight sounds lab, each weapon near, mid and far, as before and made heavier, over the music)
   (src/lossLab.ts, losses.html: the loss lab, three takes each of the sounds of bikes lost at a split and at a fork, over the music)
   (src/repriseLab.ts, reprise.html: the city reprise lab, the city's hook then the starfield lead reprising it, its colour,
                  fit and place to choose, lab only; npm run build:repriselab for one file)

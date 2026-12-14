@@ -763,11 +763,48 @@ Below 2.5 m drawn nothing leaves the mech's lanes at any moment (legs move only 
   - `blow`: a deep thud with the armour ringing.
   - `block`: a short steel clang.
 - **Size:** `fightSize` maps the chest height measured in play (a tank's about 2 m, the mechs' 8 to 21) to 0 to 1, a tank's cannon never under 0.4. A bigger machine sounds heavier and lower.
-- **Distance:** `fightDistance` measures from the camera. Further off, a sound is quieter, low-passed and wetter (the footfalls' street), and later by the speed of sound, up to 0.8 s, so a fight down the road is heard before it is seen.
+- **Distance:** `fightDistance` measures from the camera. Further off, a sound is quieter, low-passed and wetter (the footfalls' street), and later by the speed of sound, now at most 0.15 s (it was 0.8 s; Ed, 2026-12-14: "these will only be on screen very briefly so the sound can't delay that much"), so the boom lands while the fight is still on screen; a far fight loses its highs instead.
 - **Voices:** at most six fight sounds at once (`FIGHT_VOICES`), the quietest dropped. The whole lot sits under the rest (`FIGHT_BUS`).
 - **Takes:** the heavy ones (`FIGHT_HEAVY`: shell, shellHit, rocket, rocketHit, jolt) are rendered ahead, two takes at two sizes, and played pitched ±120 cents. The light ones are synthesised, under 40 nodes each.
 - **City only:** fading at the crossing, as the other mech sounds do.
-- **Levels,** measured with the music muted: near (30 m), a tank's shell peaks at 0.89 and a rocket salvo at 0.9, a laser at 0.32, a bolt at 0.29; at 220 m, 0.13, 0.14, 0.03 and 0.04.
+- **Levels,** as first made (#447), measured with the music muted: near (30 m), a tank's shell peaks at 0.89 and a rocket salvo at 0.9, a laser at 0.32, a bolt at 0.29; at 220 m, 0.13, 0.14, 0.03 and 0.04.
+- **Made heavier** (Ed, 2026-12-14: "Fights need to be much more pronounced; brighter flash and recoil, heavier impact, deeper and more intense sound"; question 644, the full plan). The style is `FIGHT_STYLE` in `src/audio/sfx.ts`, of `FIGHT_STYLES`: *As before (#447)*, ***Heavy*** (the game) and *Heaviest*, to hear side by side in the fight lab ([DEVELOPING](DEVELOPING.md#the-fight-sounds-lab-fightshtml)). Under each sound there is now a weight layer (`fightWeight`):
+  - a sub at 40 to 60 Hz;
+  - mid-bass harmonics at 100 to 200 Hz, so it is still deep on a phone's speaker;
+  - a sharper crack on the front;
+  - a long low roll after, with more of it sent to the street.
+
+  Each weapon keeps its own voice. The tank's cannon and its hits are the deepest, a rocket's blast close behind. A laser gets a short electric body under its zap, never a boom; a bolt gets a small thump. Heavy is about 1.5 times as loud, heaviest 1.9 (the light shots half as much louder, so never over a cannon).
+- **Measured with the music muted, near (30 m), as before → heavy:**
+
+  | sound | peak | sub (40–60 Hz) | phone band (100–200 Hz) | heard for |
+  | --- | --- | --- | --- | --- |
+  | shell | 0.74 → 1.0 | −12.7 → −6.6 dB | −18.1 → −10.3 dB | 0.43 → 0.61 s |
+  | shell's hit | 0.45 → 0.90 | −23.1 → −4.8 dB | | |
+  | laser | 0.27 → 0.44 | | | 0.11 → 0.51 s |
+  | bolt | 0.16 → 0.37 | | | |
+
+  At 250 m a shell's boom lands 0.15 s after its flash.
+- **The music dips** a few dB under a big hit (`fightDuck`): a shell, its hit or a rocket's blast within 90 m, up to 4 dB (5 at heaviest), less the further off, for about a quarter second as it lands, through its own gain after the music's (`GameAudio.musicDuck`).
+- **Strength:** `?fights=` (`GameAudio.fightStrength`, shared with the look builder's knob): 0 the sound before #447's weight; 1 as made; up to 1.5, the weight and loudness more.
+- **Nodes, synthesised** (as before / heavy):
+
+  | sound | nodes |
+  | --- | --- |
+  | shell | 28 / 31 |
+  | its hit | 51 / 61 |
+  | rocket's blast | 44 / 54 |
+  | rocket | 15 / 20 |
+  | jolt | 18 / 20 |
+  | laser | 10 / 14 |
+  | its hit | 26 / 28 |
+  | bolt and its hit | 8 / 10 |
+  | blow | 18 / 22 |
+  | block | 16 |
+  | aim | 7 |
+  | burst | 8 |
+
+  In play the heavy ones (shell, its hit, rocket, its blast, jolt) are rendered takes in the game's style, a take and four nodes each. The light ones are 28 at most. At most six play at once. The takes are longer now for the rolling tails (a shell's 3 s).
 
 `?crossfire=often` makes every pair that can trade shots, `?crossfire=0` none. Why Ed had never seen a fight, measured with `node scripts/duel-census.cjs` (seeds 3, 5 and 11, 3 km each, the number held): fights were rare and small. Since rules 22 the road's one-lane machines are tanks, and the fighting pairs the rules place stand side by side two lanes apart, where a tank's turret cannot turn (it turns only within its idle swing of where it was built), so road fights all but stopped; what was left were the roadside opponents, about one fight a minute at most, each shot a flash a few pixels across at phone size, a tracer on screen under a second a minute; at speed (a million) a pair passed before its first shot. Before → after this change, per minute ridden:
 
