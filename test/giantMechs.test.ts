@@ -107,7 +107,9 @@ describe('giant mechs: placing', () => {
 
   it('leaves its road a way through when the bikes meet it, a lifted foot counting open only within reach of every lane', () => {
     let leaning = 0;
-    for (const r of runs) {
+    // (and on the rules before 29, where a giant could lift both feet: most of the rows leaning on a lift were those)
+    const older = NUMBERS.flatMap((n) => [1, 2, 3].map((seed) => ride(seed, { ...OFTEN, giantOneFootDown: false, startScore: n }, 60 * 90)));
+    for (const r of [...runs, ...older]) {
       const rows = new Map<string, Obstacle[]>();
       for (const o of r.seen.values()) {
         if (o.wall !== undefined) continue;
