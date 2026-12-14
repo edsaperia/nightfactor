@@ -611,6 +611,17 @@ describe('swipes', () => {
     expect(swipeToIntent(-30, -30)).toEqual({ type: 'shift', delta: 1, side: -1 });
     expect(swipeToIntent(30, 30)).toEqual({ type: 'shift', delta: -1, side: 1 });
     expect(swipeToIntent(-30, 30)).toEqual({ type: 'shift', delta: -1, side: -1 });
+    // The bands' edges (Ed, 2026-12-13: lane changes within 40° of flat, straight up/down within 20° of upright).
+    const at = (deg: number, len = 60) => [len * Math.cos((deg * Math.PI) / 180), -len * Math.sin((deg * Math.PI) / 180)] as const;
+    expect(swipeToIntent(...at(39))).toEqual(RIGHT);
+    expect(swipeToIntent(...at(41))).toEqual({ type: 'shift', delta: 1, side: 1 });
+    expect(swipeToIntent(...at(69))).toEqual({ type: 'shift', delta: 1, side: 1 });
+    expect(swipeToIntent(...at(71))).toEqual(UP);
+    // the old lane band's edge, 30° from flat, is a lane change now (it was a diagonal)
+    expect(swipeToIntent(...at(30))).toEqual(RIGHT);
+    // and to the left and downward alike
+    expect(swipeToIntent(-at(39)[0], -at(39)[1])).toEqual(LEFT);
+    expect(swipeToIntent(-at(41)[0], -at(41)[1])).toEqual({ type: 'shift', delta: -1, side: -1 });
   });
 });
 
