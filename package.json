@@ -12,6 +12,7 @@
     "build:leadlab": "vite build --mode leadlab",
     "build:repriselab": "vite build --mode repriselab",
     "build:losslab": "vite build --mode losslab",
+    "build:fightlab": "vite build --mode fightlab",
     "preview": "vite preview --host",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
