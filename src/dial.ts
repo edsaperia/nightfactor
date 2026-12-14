@@ -166,6 +166,16 @@ export const LC_REDRAW_MS = 100;
 export const LC_LAP_TURN = LC_FRAMES / 4;
 /** the crystals' own glow (Dial.crystalGlow): the wide halo's strength and the near one's */
 export const CRYSTAL_GLOW = { wide: 1.6, near: 0.55 };
+/**
+ * The crystals recrystallise each time the number changes in hyperspace (Ed, 2026-12-14: "The liquid crystal effect should
+ * recrystallise every time the speed changes"): the domains there melt (darkening) while a new arrangement (the mosaic
+ * moved, turned and rescaled: other domains, at new angles) grows in from `seeds` points as hard-edged discs, a dark seam
+ * at each growing front, over `time` seconds (0: none, `?recrystal=0`).
+ */
+export const RECRYSTAL = { time: 0.6, seeds: 12 };
+
+/** A way of laying the tiles over the dial: offset (in tiles), turn (radians), and size (× the usual). */
+interface LcLayout { x: number; y: number; rot: number; s: number }
 
 const reducedMotion = typeof window !== 'undefined' ? window.matchMedia?.('(prefers-reduced-motion: reduce)') : undefined;
 
@@ -212,6 +222,37 @@ export class Dial {
   private lcNow = 0;
   /** when every tile was made: the polariser's clock starts there, so the pattern never jumps as the last tile comes */
   private lcReadyAt = -1;
+  /** the recrystallising (RECRYSTAL): the arrangement settled and the one growing in, its seeds (0..1 of the canvas, and a delay), when it began (ms; -1 none) */
+  private lcOld: LcLayout = { x: 0, y: 0, rot: 0, s: 1 };
+  private lcNew: LcLayout = { x: 0, y: 0, rot: 0, s: 1 };
+  private lcSeeds: { x: number; y: number; delay: number }[] = [];
+  /** whether the last update was recrystallising (one more draw as it ends, to leave it settled) */
+  private recryWas = false;
+  private recryAt = -1;
+  private recryT = 0;
+  /** the recrystallising's own random numbers (drawing only) */
+  private recryRng = 0x2f6e2b1;
+  private recryRand(): number {
+    this.recryRng = (Math.imul(this.recryRng, 1664525) + 1013904223) >>> 0;
+    return this.recryRng / 4294967296;
+  }
+
+  /** a change came while one was growing in: the next starts as it settles (one at most waits, so a burst of changes never flickers) */
+  private recryNext = false;
+
+  /** A new arrangement to grow in, from fresh seeds; while one is growing, the next waits for it to settle. */
+  private recrystallise(now: number): void {
+    if (this.recryAt >= 0) {
+      this.recryNext = true;
+      return;
+    }
+    const r = () => this.recryRand();
+    this.lcNew = { x: r(), y: r(), rot: r() * Math.PI * 2, s: 0.8 + 0.45 * r() };
+    this.lcSeeds.length = 0;
+    for (let i = 0; i < Math.max(1, RECRYSTAL.seeds); i++) this.lcSeeds.push({ x: r(), y: r(), delay: 0.3 * r() });
+    this.recryAt = now;
+    this.recryT = 0;
+  }
   /** the canvas's size in CSS pixels, and the middle of the ring from its left edge */
   width = 0;
   height = 0;
@@ -244,6 +285,8 @@ export class Dial {
     const moved = Math.abs(r - this.rgb[0]) + Math.abs(g - this.rgb[1]) + Math.abs(b - this.rgb[2]) > 0.012;
     const resized = radius !== this.radius || ratio !== this.ratio || room !== this.room;
     if (number !== this.number) {
+      // (in hyperspace, a fresh arrangement of the crystals for every change: RECRYSTAL)
+      if (animate && this.number >= 0 && this.hyper > 0.5 && RECRYSTAL.time > 0) this.recrystallise(now);
       if (animate && this.number >= 0) {
         digitsOf(this.number, this.from);
         this.dir = number > this.number ? 1 : -1;
@@ -260,7 +303,20 @@ export class Dial {
     if (k > 0.001) this.lc.step();
     // (every frame while crossing, so the fade is smooth; at most every LC_REDRAW_MS once wholly in)
     if (this.lc.ready && this.lcReadyAt < 0) this.lcReadyAt = now;
-    const lcDue = (k > 0.001 && (now - this.lcAt >= LC_REDRAW_MS || k < 0.999)) || k !== this.hyper;
+    // (and every frame while they recrystallise)
+    if (this.recryAt >= 0) {
+      this.recryT = (now - this.recryAt) / Math.max(1, RECRYSTAL.time * 1000);
+      if (this.recryT >= 1 || k <= 0.001) {
+        this.lcOld = this.lcNew;
+        this.recryAt = -1;
+        this.recryT = 0;
+        if (this.recryNext && k > 0.001) this.recrystallise(now);
+        this.recryNext = false;
+      }
+    }
+    const recry = this.recryAt >= 0 || this.recryWas;
+    this.recryWas = this.recryAt >= 0;
+    const lcDue = (k > 0.001 && (now - this.lcAt >= LC_REDRAW_MS || k < 0.999 || recry)) || k !== this.hyper;
     if (number === this.number && ticks.lit === this.lit && ticks.lap === this.lap && !moved && !resized && !moving && !ending && !lcDue) return;
     const hyperBefore = this.hyper;
     this.hyper = k <= 0.001 ? 0 : k;
@@ -412,19 +468,72 @@ export class Dial {
     const R = this.radius;
     const pad = R * 0.12;
     const scale = (LC_TILE_RADII * R * this.ratio) / LC_TILE;
-    const fill = (turn: number) => {
-      const fr = this.lc.frames(turn)!;
-      lg.setTransform(1, 0, 0, 1, 0, 0);
-      lg.globalCompositeOperation = 'source-in';
+    const lay0 = (L: LcLayout) => new DOMMatrix().translate(L.x * LC_TILE * scale, L.y * LC_TILE * scale).rotate((L.rot * 180) / Math.PI).scale(scale * L.s);
+    const paint = (fr: { a: HTMLCanvasElement; b: HTMLCanvasElement; f: number }, L: LcLayout, first: GlobalCompositeOperation) => {
+      const m = lay0(L);
+      let op = first;
       for (const [tile, alpha] of [[fr.a, 1], [fr.b, fr.f]] as const) {
         if (alpha <= 0.01) continue;
         const pat = lg.createPattern(tile, 'repeat');
         if (!pat) continue;
-        pat.setTransform?.(new DOMMatrix().scale(scale));
+        pat.setTransform?.(m);
+        lg.globalCompositeOperation = op;
         lg.fillStyle = pat;
         lg.globalAlpha = alpha;
         lg.fillRect(0, 0, pw, ph);
+        op = 'source-atop';
+      }
+      lg.globalAlpha = 1;
+    };
+    const fill = (turn: number) => {
+      const fr = this.lc.frames(turn)!;
+      lg.setTransform(1, 0, 0, 1, 0, 0);
+      paint(fr, this.lcOld, 'source-in');
+      if (this.recryAt >= 0) {
+        // Recrystallising (RECRYSTAL): the old domains melt, darkening, as the new grow in from their seeds over them,
+        // each a hard-edged disc with a dark seam at its growing front, until they meet and cover the lit shapes.
+        const t = Math.max(0, Math.min(1, this.recryT));
         lg.globalCompositeOperation = 'source-atop';
+        lg.fillStyle = `rgba(0,0,0,${(0.7 * Math.min(1, t * 3)).toFixed(3)})`;
+        lg.fillRect(0, 0, pw, ph);
+        const reach = Math.hypot(pw, ph) * 0.62;
+        lg.save();
+        lg.beginPath();
+        const discs: [number, number, number][] = [];
+        for (const sd of this.lcSeeds) {
+          const u = Math.max(0, Math.min(1, (t - sd.delay) / Math.max(0.05, 0.92 - sd.delay)));
+          if (u <= 0) continue;
+          // fast at first, settling as it meets its neighbours
+          const rad = reach * (1 - (1 - u) * (1 - u));
+          const x = sd.x * pw;
+          const y = sd.y * ph;
+          lg.moveTo(x + rad, y);
+          lg.arc(x, y, rad, 0, Math.PI * 2);
+          discs.push([x, y, rad]);
+        }
+        lg.clip();
+        paint(fr, this.lcNew, 'source-atop');
+        lg.restore();
+        // the seams at the growing fronts, crisp, fading as the domains settle
+        lg.globalCompositeOperation = 'source-atop';
+        lg.strokeStyle = `rgba(0,0,0,${(0.9 * (1 - t * t)).toFixed(3)})`;
+        lg.lineWidth = 1.6 * this.ratio;
+        lg.beginPath();
+        for (const [x, y, rad] of discs) {
+          lg.moveTo(x + rad, y);
+          lg.arc(x, y, rad, 0, Math.PI * 2);
+        }
+        lg.stroke();
+        // and just inside each, the growing edge itself, bright, so the growth reads at a glance
+        lg.strokeStyle = `rgba(255,255,255,${(0.85 * (1 - t)).toFixed(3)})`;
+        lg.lineWidth = 2.2 * this.ratio;
+        lg.beginPath();
+        for (const [x, y, rad] of discs) {
+          const ri = Math.max(0, rad - 2 * this.ratio);
+          lg.moveTo(x + ri, y);
+          lg.arc(x, y, ri, 0, Math.PI * 2);
+        }
+        lg.stroke();
       }
       lg.globalAlpha = 1;
       lg.globalCompositeOperation = 'source-over';
