@@ -110,6 +110,19 @@ export class ConeColumns {
   private frame = 0;
   private now = new Map<Batch, Set<number>>();
   private near = new Map<Batch, Obstacle>();
+  /** this frame's cone column lanes (`col:k`) whose first cone is still ahead, and each lane's nearest later cone ahead */
+  private firsts = new Set<string>();
+  /** how far ahead of the bikes (m) a cone must be to take its lane's number once the first is gone */
+  static readonly HEIR_AHEAD = 12;
+  private heirs = new Map<string, Obstacle>();
+  /** Whether a batched piece's number was floated last frame (for checks). */
+  labelled(id: number): boolean {
+    return this.labelsSeen.has(id) && !!this.labels.get(id)?.sprite.visible;
+  }
+  /** Whether a column cone carries its lane's number this frame (its first being gone): for the lit ranking. */
+  carries(o: Obstacle): boolean {
+    return !!o.cone && o.cone.of === 'cones' && o.cone.i > 0 && !this.firsts.has(`${o.cone.col}:${o.cone.k}`) && this.heirs.get(`${o.cone.col}:${o.cone.k}`) === o;
+  }
   private m = new THREE.Matrix4();
   private n = new THREE.Matrix3();
   private v = new THREE.Vector3();
@@ -147,6 +160,20 @@ export class ConeColumns {
     for (const set of now.values()) set.clear();
     const near = this.near;
     near.clear();
+    // A cone column's number floats over each lane's first cone (drawn as any obstacle's, obstacles.ts); once that one
+    // is gone (smashed, or behind the bikes), the nearest cone left in its lane carries it, so a cone left alone in the
+    // road still shows its number (Ed, 2026-12-14: "I see some obstacles without numbers above ... a lone cone").
+    const firsts = this.firsts;
+    const heirs = this.heirs;
+    firsts.clear();
+    heirs.clear();
+    for (const o of obstacles) {
+      if (o.cone?.of !== 'cones' || o.d < dist) continue;
+      const lane = `${o.cone.col}:${o.cone.k}`;
+      if (o.cone.i === 0) firsts.add(lane);
+      // (not one about to be ploughed: its number would sit in front of the camera all the way down the column)
+      else if (o.d >= dist + ConeColumns.HEIR_AHEAD && (!heirs.has(lane) || o.d < heirs.get(lane)!.d)) heirs.set(lane, o);
+    }
     for (const o of obstacles) {
       if (!ConeColumns.batched(o)) continue;
       const c = o.cone!;
@@ -172,7 +199,8 @@ export class ConeColumns {
       const first = near.get(b);
       if (!first || o.d < first.d) near.set(b, o);
       // A jam's or a platoon's pieces carry their own numbers (Ed, 2026-12-10): each its hologram, lit as any other's.
-      if (c.of === 'jam' || c.of === 'platoon' || (c.of === 'market' && c.i === 0)) this.label(o, model, dist, place, scale(model), easeLit(this.labels.get(o.id)?.lit, litTarget(o), dt));
+      const heir = c.of === 'cones' && !firsts.has(`${c.col}:${c.k}`) && heirs.get(`${c.col}:${c.k}`) === o;
+      if (heir || c.of === 'jam' || c.of === 'platoon' || (c.of === 'market' && c.i === 0)) this.label(o, model, dist, place, scale(model), easeLit(this.labels.get(o.id)?.lit, litTarget(o), dt));
     }
     for (const [id, l] of this.labels) {
       if (this.labelsSeen.has(id)) continue;

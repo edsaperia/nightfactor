@@ -3593,6 +3593,11 @@ export class View {
    * Where each bike of the formation is drawn across the road (metres) and where its lane's centre
    * is, front bike first. For automated checks in the browser console; changes nothing.
    */
+  /** What stood on the road ahead last frame drawn without its number (obstacles.ts `unnumbered`; for checks). */
+  unnumbered(): ReturnType<Obstacles['unnumbered']> {
+    return this.obstacles.unnumbered();
+  }
+
   /** The streetlights as drawn last frame (World.lampReport), for checks. */
   lampReport(): ReturnType<World['lampReport']> {
     return this.world ? this.world.lampReport() : [];

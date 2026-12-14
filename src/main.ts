@@ -1542,6 +1542,10 @@ crashes = startCrashLog(
   get bikes() {
     return view.drawnBikes(state);
   },
+  /** what stood on the road ahead last frame drawn without its number (for checks; Ed, 2026-12-14) */
+  get unnumbered() {
+    return view.unnumbered();
+  },
   /** the streetlights as drawn last frame: each lamp's item, how far along the road it stands and its two posts across it (for checks) */
   get lamps() {
     return view.lampReport();

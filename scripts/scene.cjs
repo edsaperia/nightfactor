@@ -183,6 +183,8 @@ function sceneApi() {
         paused: g.paused, tutorial: g.tutorial, card: card(),
         hyperspace: Math.round(g.view.hyperspace.here * 100) / 100,
         quality: g.look.quality, palette: g.look.palette,
+        // (obstacles ahead drawn without their numbers: battlebike.unnumbered, where the build has it)
+        unnumbered: g.unnumbered,
       };
     },
     /**
