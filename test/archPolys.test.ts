@@ -27,10 +27,10 @@ describe('the polygons before an arch', () => {
       for (let k = 2; k <= count; k++) expect(archPolyOpacity(k, count)).toBeLessThan(archPolyOpacity(k - 1, count));
     }
   });
-  it('stand over the last two seconds and a bit of riding, and are off until Ed has ridden them', () => {
+  it('stand over the last two seconds and a bit of riding, and are on for everyone, the tree dimming off (Ed, 2026-12-14)', () => {
     expect(ARCH_POLY_SECONDS).toBeGreaterThanOrEqual(2);
     expect(ARCH_POLY_SECONDS).toBeLessThanOrEqual(2.5);
-    expect(look.polys).toBe(0);
+    expect(look.polys).toBe(1);
     expect(look.treeDim).toBe(1);
   });
 });
