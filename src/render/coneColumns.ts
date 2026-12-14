@@ -50,12 +50,12 @@ function diceOf(col: number, k: number, i: number): number {
 
 /** How far across its lane a column's cones zigzag, metres either side of its centre (Ed, 2026-12-10: "a zigzag rather than a line"). */
 export const CONE_ZIGZAG = 0.4;
-/** The zigzag's four steps across the lane: left, middle, right, middle. */
-const ZIGZAG = [-1, 0, 1, 0] as const;
+/** The zigzag's four steps across the lane: middle, left, middle, right (the first cone in the middle). */
+const ZIGZAG = [0, -1, 0, 1] as const;
 
 /**
  * Where a column's piece is drawn across its lane, metres from the lane's centre (drawing only: the rules keep it on the
- * centre, so a bike riding the lane ploughs every one): cones zigzag left, middle, right, middle, the second lane of a
+ * centre, so a bike riding the lane ploughs every one): cones zigzag middle, left, middle, right, the second lane of a
  * pair the other way; nothing else moves.
  */
 export function columnShift(o: Obstacle): number {
@@ -66,10 +66,11 @@ export function columnShift(o: Obstacle): number {
     return marketTurnKind(o) === 'angled' ? 0 : (u - 0.5) * 2 * MARKET_SHIFT;
   }
   if (o.cone.of !== 'cones') return 0;
-  // Left, middle, right, middle (Ed, 2026-12-14: "can the cone zig zag be 4 in period (left middle right middle etc)
-  // instead of 2"); the second lane of a pair half a period on, so it is right when the first is left and the two lanes
+  // Middle, left, middle, right (Ed, 2026-12-14: "can the cone zig zag be 4 in period (left middle right middle etc)
+  // instead of 2", then "In a zigzag, the first one should be middle"); the second lane of a pair the mirror of it
+  // (middle, right, middle, left), so both start in the middle and it is right when the first is left: the two lanes
   // read apart. Every cone stays within CONE_ZIGZAG of its lane's centre.
-  return ZIGZAG[(o.cone.i + 2 * o.cone.k) % 4] * CONE_ZIGZAG;
+  return ZIGZAG[o.cone.i % 4] * (o.cone.k % 2 ? -1 : 1) * CONE_ZIGZAG;
 }
 
 /**
