@@ -53,6 +53,8 @@ const ROWS: [keyof Choices, string, string[]][] = [
 ];
 /** A variation the lab auditions: its shape (or how the note repeats), how much space, how it climbs and resolves. */
 interface Variation {
+  /** the house beat under it (0 the starfield's own drums) */
+  house?: number;
   repeat: number;
   shape: number;
   space: number;
@@ -79,6 +81,12 @@ $('choices').addEventListener('click', (e) => {
   if (!b) return;
   choices[b.dataset.k as keyof Choices] = Number(b.dataset.v);
   sync();
+  // (the beat chosen here as in the main card: kept with the variation playing)
+  if (b.dataset.k === 'house') {
+    const v = queue[at];
+    if (v) v.house = choices.house;
+    showVariation();
+  }
 });
 
 /** The choices into the takes (in place: the music lays each bar 0.35 s ahead, so a change is heard from the next bar). */
@@ -308,12 +316,13 @@ sync();
 // --- Variations: one a set, Keep or Drop, more like the keeps --------------------------------------
 
 function keyOf(v: Variation): string {
-  return `${v.repeat}.${v.climb}.${v.resolve}.${v.shape ?? 0}.${v.space ?? 0}`;
+  return `${v.repeat}.${v.climb}.${v.resolve}.${v.shape ?? 0}.${v.space ?? 0}.${v.house ?? 0}`;
 }
 function nameOf(v: Variation): string {
   const shape = v.shape ?? 0;
   const space = v.space ?? 0;
-  return [shape ? REPRISE_SHAPES[shape] : REPRISE_REPEATS[v.repeat], space ? REPRISE_SPACES[space] : '', REPRISE_CLIMBS[v.climb], REPRISE_RESOLVES[v.resolve]].filter(Boolean).join(' · ');
+  const beat = v.house ? `Beat: ${HOUSE_BEATS[v.house].name}` : '';
+  return [shape ? REPRISE_SHAPES[shape] : REPRISE_REPEATS[v.repeat], space ? REPRISE_SPACES[space] : '', REPRISE_CLIMBS[v.climb], REPRISE_RESOLVES[v.resolve], beat].filter(Boolean).join(' · ');
 }
 const heard = new Set<string>();
 const dropped = new Set<string>();
@@ -339,6 +348,8 @@ function mix(): Variation[] {
         repeat: shape ? 0 : rand(REPRISE_REPEATS.length),
         climb: tries < 20 ? rand(REPRISE_CLIMBS.length) : 0,
         resolve: rand(REPRISE_RESOLVES.length),
+        // (Ed, 2026-12-14: "I don't see any beat options": half the mix over a house beat, the rest over the starfield's own drums)
+        house: k % 2 === 0 ? 1 + ((k / 2 + rand(HOUSE_BEATS.length - 1)) % (HOUSE_BEATS.length - 1)) : 0,
       };
       if (tries > 40 || (!heard.has(keyOf(v)) && !queue.some((q) => keyOf(q) === keyOf(v)))) return v;
     }
@@ -351,13 +362,14 @@ function moreLike(): Variation[] {
   for (let tries = 0; out.length < 6 && tries < 300; tries++) {
     const base = kept[rand(kept.length)];
     const v = { ...base };
-    const part = rand(5);
+    const part = rand(6);
     if (part === 0) {
       if (v.shape) v.shape = 1 + rand(REPRISE_SHAPES.length - 1);
       else v.repeat = rand(REPRISE_REPEATS.length);
     } else if (part === 1) v.climb = rand(REPRISE_CLIMBS.length);
     else if (part === 2) v.resolve = rand(REPRISE_RESOLVES.length);
     else if (part === 3) v.space = rand(REPRISE_SPACES.length);
+    else if (part === 4) v.house = rand(HOUSE_BEATS.length);
     else v.shape = rand(REPRISE_SHAPES.length);
     const k = keyOf(v);
     if (!heard.has(k) && !dropped.has(k) && !out.some((o) => keyOf(o) === k) && !queue.slice(at + 1).some((q) => keyOf(q) === k)) out.push(v);
@@ -374,6 +386,7 @@ function apply(v: Variation): void {
   choices.repeat = v.repeat;
   choices.shape = v.shape ?? 0;
   choices.space = v.space ?? 0;
+  choices.house = v.house ?? 0;
   choices.climb = v.climb;
   choices.resolve = v.resolve;
   choices.reprise = 1;
@@ -395,6 +408,7 @@ function advance(): void {
 }
 
 function showVariation(): void {
+  $('beatRow').innerHTML = HOUSE_BEATS.map((b, i) => `<button data-beat="${i}" aria-pressed="${choices.house === i}">${i ? b.name : 'Off'}</button>`).join('');
   const v = current();
   $('vnum').textContent = `Variation ${at + 1}${kept.some((k) => keyOf(k) === keyOf(v)) ? ' · kept' : dropped.has(keyOf(v)) ? ' · dropped' : ''}`;
   $('vname').textContent = nameOf(v);
@@ -489,6 +503,18 @@ $('more').addEventListener('click', () => {
 });
 $('mix').addEventListener('click', () => {
   queue.splice(at + 1, queue.length, ...mix());
+  showVariation();
+});
+// The beat, chosen in the main card (Ed, 2026-12-14: "I don't see any beat options in the reprise lab"): from the next bar,
+// and kept with the variation playing (its label and Keep carry it).
+$('beatRow').addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-beat]');
+  if (!b) return;
+  const house = Number(b.dataset.beat);
+  choices.house = house;
+  const v = queue[at];
+  if (v) v.house = house;
+  sync();
   showVariation();
 });
 $('kept').addEventListener('click', (e) => {
