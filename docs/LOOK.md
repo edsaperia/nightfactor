@@ -232,7 +232,9 @@ In the debug panel's Look folder, `paletteDrift` sets how fast it goes (0 holds 
 
 Nothing is rebuilt when the palette changes during a drift. The colours live in one place (`src/render/colors.ts`) and the drawing reads them every frame. The city is built once and each vertex remembers which palette colour it came from, so its shader paints it in the live colours. The sky has one small texture per palette and blends between two in its shader. Textures with palette colours drawn into them (the shop signs, ramp chevrons, holograms, jacket numbers, and the windows lit in the palette's own colours) are drawn once in the page's first palette and carried onto the live colours by a colour remap in their shaders, which moves one colour exactly onto another and leaves white and black alone. Bikes are recoloured in place the same way. The graffiti is painted in inks, not colours, and takes the live palette's colours as it is drawn ([Graffiti](#graffiti)).
 
-Each palette also has a **hazard colour** that obstacles carry, chosen to sit opposite the palette's own hues: no prime, window, neon, barrier strip, streetlight or sky glow is that colour (at least 25 apart in colour difference from every prime and city light, 45° round the hue circle from every one with a hue of its own, and at least 10 apart from every prime as deuteranopia sees them). Ink and vermilion has cold aqua, Steel to ember and Dusk to dawn acid green, Sodium and jade hot pink (`#ff6ab8`), Acid on graphite hot magenta (`#ff44ba`), Moonlight and ice hot coral, Paper lantern electric blue.
+**One pure red hazard colour** (Ed, 2026-12-14, question 641: offered a fixed hazard colour, he chose "pure red", then: "just change the colour and I'll try it in the game myself, no need for other checks."): every palette's hazard colour is pure red, `#ff0000` (`src/render/palettes.ts`), so the numbers that would hurt you, the hazard pools and highlights and everything else in the hazard colour are the same red in every palette and do not drift. Red paint is allowed: the vehicles', enemy bikes' and missiles' bright paints are no longer swapped near the hazard colour (`HAZARD_CLEAR.t` 0 in `src/render/camo.ts`), and the huge primes' colours no longer avoid it (`src/render/hugeColours.ts`). The rules each palette's own hazard colour kept until then (below) went with it; the drift still blends between the same pairs (`DRIFT_AVOID`, kept as it was). Not checked in frames: Ed judges it in play.
+
+*Until 2026-12-14:* Each palette also has a **hazard colour** that obstacles carry, chosen to sit opposite the palette's own hues: no prime, window, neon, barrier strip, streetlight or sky glow is that colour (at least 25 apart in colour difference from every prime and city light, 45° round the hue circle from every one with a hue of its own, and at least 10 apart from every prime as deuteranopia sees them). Ink and vermilion has cold aqua, Steel to ember and Dusk to dawn acid green, Sodium and jade hot pink (`#ff6ab8`), Acid on graphite hot magenta (`#ff44ba`), Moonlight and ice hot coral, Paper lantern electric blue.
 
 **Red where it doesn't clash** (Ed, 2026-12-09, questions 540 and 541) made jade's and acid's hazard red; **undone** (Ed, 2026-12-10: "Undo this change"), so jade is hot pink and acid hot magenta again, every rule at its full gap and the drift blending ink with jade and jade with lantern again. In the debug panel's Look folder, `hazard` at 0 draws obstacles exactly as they were before (no hazard colour, darker, smaller).
 
@@ -637,7 +639,7 @@ Waders stand 3 m deep in the river, the rest on the quays.
   - **Each footfall** (`gaitSteps`, from the shader's own beat) jolts the camera, a quarter of a second, mostly down and back: harder for bigger mechs (by hip height, a giant at full) and the nearer the foot to the camera (half as hard 28 m off, falling fast); several at once never add up, the hardest wins. `?shake=0` (0 to 1; the debug panel's Look folder, *mech footfall jolt*, `look.footShake`) turns it down. A little dust is thrown up where each foot lands (the rules' stomp keeps its own, bigger). Each footfall is handed on to `View.onFootfall` (its size, where, how far from the camera, whether it is the rules' stomp), which plays the footfall sound (`GameAudio.footfall`, as big as the mech and as near as the foot; the rules' stomp is one of them, not played again from its event).
   - **Tracked walkers**: a tracked mech that walks in the rules rolls its wheels with the ground it covers, still once it stands (`trackRoll`); a standing one is still.
   - **No lamps on stepping legs** (Ed, 2026-12-14, question 635: "Remove leg lamps"): a mech in its gait has no lit sole under its feet and no amber lamp down its shins (the old fortress's moving pillars, no amber band); a standing mech keeps them, and every lamp elsewhere on a model stays. Standing mechs keep turning their torso and head (question 632: "Keep them turning").
-  - A standing mech is never put in a gait. Two moving feet on one giant step together. The options panel (`?tune`) has the gait's pace and its share in the air (*mech gait*), drawing only. No new shader program, no draw call added. `test/walkers.test.ts` holds every walker and giant, every lane count, foot and facing, to the rules' feet from the last move until the bikes reach it; `test/sim.test.ts` and `test/mechGait.test.ts` the beat, the alternation and the footfalls.
+  - A standing mech is never put in a gait. Two moving feet on one giant step together. A giant never lifts both feet (rules 29, Ed, 2026-12-14, question 642: one stays planted; RULES.md), so none is drawn hanging over the road with both legs drawn up; a code made before rules 29 still can be. The options panel (`?tune`) has the gait's pace and its share in the air (*mech gait*), drawing only. No new shader program, no draw call added. `test/walkers.test.ts` holds every walker and giant, every lane count, foot and facing, to the rules' feet from the last move until the bikes reach it; `test/sim.test.ts` and `test/mechGait.test.ts` the beat, the alternation and the footfalls.
 - **Head**: scans slowly about; while the riders are in front of it, it turns to follow them (up to about 43° either way, against the torso's twist).
 - **Arms, by design**: **Bulwark** shifts its tower shield up and down and jabs its pile driver, drawing it back slowly; **Longbow** raises its rifle to aim, holds and lowers it, swings its free arm, elevates its shoulder cannon to fire, and its dish hunts about like a second head; **Stevedore** hauls with its left arm (raised, held, let down) and works the claws of its right, snapping them open and closing them slowly; **Warden** sweeps its blade up and back and lifts its buckler; **Brute** raises each fist slowly and slams it down, the two in turn; **Hailstorm** elevates each launcher box to fire in turn and spins its rotary barrels up in bursts. Every arm raises from where it is built, never lower; the blade arm swings back, which lifts the blade's point.
 - **A foot that stomps or lifts** (Ed, 2026-12-10, question 564; the rules in [RULES](RULES.md#mechs-that-stomp-and-lift-their-feet); since rules 19 only on a walker, the standing one off the roster: "Original stomping machine with spinning light: remove this from the roster"): a siege mech's moving foot (both legs on that side, together) is built planted, both lanes solid as any siege mech's; the shader raises them (`mechFoot` in `motion.ts`, from how far ahead it is and the riders' speed, the rules' own arithmetic): lifted straight up about two thirds of its hip's height and swung 29° forward at the hip, high over its lane. The apron and rubble on that side are their own part, sunk below the road while the foot is up, so nothing of the mech is in that lane below 2.5 m drawn (`test/mechs.test.ts`).
@@ -776,11 +778,48 @@ Below 2.5 m drawn nothing leaves the mech's lanes at any moment (legs move only 
   - `blow`: a deep thud with the armour ringing.
   - `block`: a short steel clang.
 - **Size:** `fightSize` maps the chest height measured in play (a tank's about 2 m, the mechs' 8 to 21) to 0 to 1, a tank's cannon never under 0.4. A bigger machine sounds heavier and lower.
-- **Distance:** `fightDistance` measures from the camera. Further off, a sound is quieter, low-passed and wetter (the footfalls' street), and later by the speed of sound, up to 0.8 s, so a fight down the road is heard before it is seen.
+- **Distance:** `fightDistance` measures from the camera. Further off, a sound is quieter, low-passed and wetter (the footfalls' street), and later by the speed of sound, now at most 0.15 s (it was 0.8 s; Ed, 2026-12-14: "these will only be on screen very briefly so the sound can't delay that much"), so the boom lands while the fight is still on screen; a far fight loses its highs instead.
 - **Voices:** at most six fight sounds at once (`FIGHT_VOICES`), the quietest dropped. The whole lot sits under the rest (`FIGHT_BUS`).
 - **Takes:** the heavy ones (`FIGHT_HEAVY`: shell, shellHit, rocket, rocketHit, jolt) are rendered ahead, two takes at two sizes, and played pitched ±120 cents. The light ones are synthesised, under 40 nodes each.
 - **City only:** fading at the crossing, as the other mech sounds do.
-- **Levels,** measured with the music muted: near (30 m), a tank's shell peaks at 0.89 and a rocket salvo at 0.9, a laser at 0.32, a bolt at 0.29; at 220 m, 0.13, 0.14, 0.03 and 0.04.
+- **Levels,** as first made (#447), measured with the music muted: near (30 m), a tank's shell peaks at 0.89 and a rocket salvo at 0.9, a laser at 0.32, a bolt at 0.29; at 220 m, 0.13, 0.14, 0.03 and 0.04.
+- **Made heavier** (Ed, 2026-12-14: "Fights need to be much more pronounced; brighter flash and recoil, heavier impact, deeper and more intense sound"; question 644, the full plan). The style is `FIGHT_STYLE` in `src/audio/sfx.ts`, of `FIGHT_STYLES`: *As before (#447)*, ***Heavy*** (the game) and *Heaviest*, to hear side by side in the fight lab ([DEVELOPING](DEVELOPING.md#the-fight-sounds-lab-fightshtml)). Under each sound there is now a weight layer (`fightWeight`):
+  - a sub at 40 to 60 Hz;
+  - mid-bass harmonics at 100 to 200 Hz, so it is still deep on a phone's speaker;
+  - a sharper crack on the front;
+  - a long low roll after, with more of it sent to the street.
+
+  Each weapon keeps its own voice. The tank's cannon and its hits are the deepest, a rocket's blast close behind. A laser gets a short electric body under its zap, never a boom; a bolt gets a small thump. Heavy is about 1.5 times as loud, heaviest 1.9 (the light shots half as much louder, so never over a cannon).
+- **Measured with the music muted, near (30 m), as before → heavy:**
+
+  | sound | peak | sub (40–60 Hz) | phone band (100–200 Hz) | heard for |
+  | --- | --- | --- | --- | --- |
+  | shell | 0.74 → 1.0 | −12.7 → −6.6 dB | −18.1 → −10.3 dB | 0.43 → 0.61 s |
+  | shell's hit | 0.45 → 0.90 | −23.1 → −4.8 dB | | |
+  | laser | 0.27 → 0.44 | | | 0.11 → 0.51 s |
+  | bolt | 0.16 → 0.37 | | | |
+
+  At 250 m a shell's boom lands 0.15 s after its flash.
+- **The music dips** a few dB under a big hit (`fightDuck`): a shell, its hit or a rocket's blast within 90 m, up to 4 dB (5 at heaviest), less the further off, for about a quarter second as it lands, through its own gain after the music's (`GameAudio.musicDuck`).
+- **Strength:** `?fights=` (`GameAudio.fightStrength`, shared with the look builder's knob): 0 the sound before #447's weight; 1 as made; up to 1.5, the weight and loudness more.
+- **Nodes, synthesised** (as before / heavy):
+
+  | sound | nodes |
+  | --- | --- |
+  | shell | 28 / 31 |
+  | its hit | 51 / 61 |
+  | rocket's blast | 44 / 54 |
+  | rocket | 15 / 20 |
+  | jolt | 18 / 20 |
+  | laser | 10 / 14 |
+  | its hit | 26 / 28 |
+  | bolt and its hit | 8 / 10 |
+  | blow | 18 / 22 |
+  | block | 16 |
+  | aim | 7 |
+  | burst | 8 |
+
+  In play the heavy ones (shell, its hit, rocket, its blast, jolt) are rendered takes in the game's style, a take and four nodes each. The light ones are 28 at most. At most six play at once. The takes are longer now for the rolling tails (a shell's 3 s).
 
 `?crossfire=often` makes every pair that can trade shots, `?crossfire=0` none. Why Ed had never seen a fight, measured with `node scripts/duel-census.cjs` (seeds 3, 5 and 11, 3 km each, the number held): fights were rare and small. Since rules 22 the road's one-lane machines are tanks, and the fighting pairs the rules place stand side by side two lanes apart, where a tank's turret cannot turn (it turns only within its idle swing of where it was built), so road fights all but stopped; what was left were the roadside opponents, about one fight a minute at most, each shot a flash a few pixels across at phone size, a tracer on screen under a second a minute; at speed (a million) a pair passed before its first shot. Before → after this change, per minute ridden:
 

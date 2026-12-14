@@ -15,3 +15,4 @@ zfight-out/
 frames/
 __pycache__/
 dist-losslab
+dist-fightlab

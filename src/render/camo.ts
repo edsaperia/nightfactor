@@ -121,7 +121,13 @@ export const BRIGHT_PAINTS: readonly number[] = [
  * that every paint at least that far is at least ΔE2000 25 from it, and at least 25° round the hue circle unless much
  * further in lightness (test/brightVehicles.test.ts), as the hazard colour keeps from the primes and the city.
  */
-export const HAZARD_CLEAR = { w: 2, t: 0.337 };
+export const HAZARD_CLEAR = { w: 2, t: 0 };
+/**
+ * (Until 2026-12-14 `t` was 0.337, and a paint near the palette's own hazard colour was swapped for another while that
+ * palette was on. Ed made the hazard one pure red in every palette, question 641, and wants red paint allowed, so `t`
+ * is 0: no paint is ever swapped, vehicles, enemy bikes and missiles alike. The swap is kept, at 0, to bring back.)
+ */
+export const HAZARD_CLEAR_BEFORE = 0.337;
 /** A paint's step through the list for another when it is near the hazard colour (coprime with its length). */
 const CLEAR_STEP = 7;
 

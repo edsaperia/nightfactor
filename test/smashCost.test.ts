@@ -7,7 +7,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { clearSfxTakes, FORK_TAKE, FORK_TAKES, SPLIT_TAKE, SPLIT_TAKES, FIGHT_HEAVY, FIGHT_SIZES, FIGHT_TAKES, FIGHT_VOICES, type FightSound, FOOTFALL_SIZES, FOOTFALL_TAKES, FOOTFALL_VOICES, footSizeIndex, POLE_CRASHES, POLE_PITCH, POLE_TAKES, prepareSfxTakes, preparedTakes, Sfx, SMASH_SIZES, SMASH_TAKES, WALL_PARTS, smashSizeIndex, MARKET_TAKES } from '../src/audio/sfx';
+import { clearSfxTakes, FIGHT_STYLE, FIGHT_STYLES, fightDuck, fightLag, FORK_TAKE, FORK_TAKES, SPLIT_TAKE, SPLIT_TAKES, FIGHT_HEAVY, FIGHT_SIZES, FIGHT_TAKES, FIGHT_VOICES, type FightSound, FOOTFALL_SIZES, FOOTFALL_TAKES, FOOTFALL_VOICES, footSizeIndex, POLE_CRASHES, POLE_PITCH, POLE_TAKES, prepareSfxTakes, preparedTakes, Sfx, SMASH_SIZES, SMASH_TAKES, WALL_PARTS, smashSizeIndex, MARKET_TAKES } from '../src/audio/sfx';
 import { Bursts, SPARE_BURSTS, SPARE_RINGS } from '../src/render/bursts';
 import { sizeForLevel, type Market } from '../src/sim/sim';
 import { fightDistance, fightSize, lostAtFork, marketLevel, MARKET_AIR, mechSize } from '../src/audio/audio';
@@ -409,5 +409,44 @@ describe('bikes lost at a split or a fork (Ed, 2026-12-14, question 639: "Both, 
       expect(ctx.nodes - before).toBeGreaterThan(5);
       expect(ctx.nodes - before).toBeLessThan(40);
     }
+  });
+});
+
+describe('the fights made heavier (Ed, 2026-12-14, question 644: "much more pronounced ... deeper and more intense sound")', () => {
+  it('the game plays a heavier style, the one before kept (?fights=0)', () => {
+    expect(FIGHT_STYLES[FIGHT_STYLE]).toBe('Heavy');
+    expect(FIGHT_STYLES[0]).toBe('As before (#447)');
+  });
+
+  it('a far fight is heard at most 0.15 s after its flash ("the sound can\'t delay that much"), 0.8 s before', () => {
+    expect(fightLag(30, FIGHT_STYLE)).toBeCloseTo(30 / 343);
+    expect(fightLag(250, FIGHT_STYLE)).toBe(0.15);
+    expect(fightLag(1000, 2)).toBe(0.15);
+    expect(fightLag(250, 0)).toBeCloseTo(250 / 343);
+  });
+
+  it('the music dips a few dB under a big near hit only: shells, their hits and rockets\' blasts within 90 m', () => {
+    expect(fightDuck('shell', 10)).toBeGreaterThan(3);
+    expect(fightDuck('shell', 10)).toBeLessThanOrEqual(4);
+    expect(fightDuck('rocketHit', 45)).toBeCloseTo(2);
+    expect(fightDuck('shell', 95)).toBe(0);
+    expect(fightDuck('laser', 10)).toBe(0);
+    expect(fightDuck('shell', 10, 0)).toBe(0);
+  });
+
+  it('a heavier sound synthesised stays within the phone budget, and the game\'s plays from its take', async () => {
+    const { ctx, sfx } = make();
+    const kinds = ['shell', 'shellHit', 'rocketHit', 'rocket', 'laser', 'laserHit', 'bolt', 'boltHit', 'blow', 'block', 'jolt', 'aim', 'burst'] as const;
+    for (const kind of kinds) for (const style of [0, 1, 2]) {
+      ctx.currentTime += 10;
+      const before = ctx.nodes;
+      sfx.fight(kind, 0.8, 30, 'tank', style);
+      expect(ctx.nodes - before, `${kind} style ${style}`).toBeLessThan(80);
+    }
+    await prepareSfxTakes(0);
+    ctx.currentTime += 10;
+    const before = ctx.nodes;
+    sfx.fight('shell', 0.8, 30, 'tank');
+    expect(ctx.nodes - before).toBeLessThanOrEqual(5);
   });
 });

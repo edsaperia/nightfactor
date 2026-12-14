@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Fight sounds lab</title>
+<meta name="claude:search" content="A listening lab for Night Factor: the fights between tanks and mechs, as before and made heavier, each weapon near and far, over the city music.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600;800&family=Red+Hat+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday tool, for one listener comparing three takes
+   IDEA the reprise lab's panel: rows of buttons, each a sound to hear at once
+   COLOUR night navy chassis, phosphor cyan for the split (light), amber for the fork (the city)
+   TYPE Red Hat Display 800 + Red Hat Text
+   LAYOUT title, the music under it, then the two sounds, each its takes as buttons, left and right */
+:root{color-scheme:dark;--bg:#0b1020;--panel:#121a33;--edge:#24305a;--ink:#e8ecf8;--dim:#9aa6c8;--sig:#4fe0d0;--city:#f2b13c}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(16px,3vw,32px);padding-left:max(4vw,16px);padding-right:max(4vw,16px);max-width:1100px;margin:0 auto}
+h1{font:800 clamp(30px,4.4vw,46px)/1.05 "Red Hat Display",sans-serif;letter-spacing:-.02em;margin:0}
+h1 small{display:block;font:500 15px/1.4 "Red Hat Text",sans-serif;letter-spacing:0;color:var(--dim);margin-top:6px}
+h2{font:600 20px "Red Hat Display",sans-serif;margin:0 0 4px}
+p{margin:0 0 10px;color:var(--dim);font-size:15px}
+button{font:500 15px "Red Hat Text",sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--edge);border-radius:8px;min-height:44px;padding:0 14px;cursor:pointer}
+button:hover{border-color:var(--sig)}
+button:focus-visible{outline:2px solid var(--sig);outline-offset:2px}
+button[aria-pressed=true]{background:var(--sig);color:#04121a;border-color:var(--sig)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.row>span{color:var(--dim);font-size:15px;min-width:7.5em}
+.card{margin-top:16px;border:1px solid var(--edge);border-radius:12px;background:var(--panel);padding:14px}
+.card.split{border-color:#2a5d62}
+.card.fork{border-color:#6a5222}
+.take{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--edge)}
+.take:first-of-type{border-top:0}
+.take b{font-weight:600}
+.take .game{color:var(--sig);font-size:13px;margin-left:6px}
+.fork .take .game{color:var(--city)}
+.split button.play{border-color:#2a5d62}
+.fork button.play{border-color:#6a5222}
+@media(max-width:560px){.take{grid-template-columns:repeat(3,minmax(0,1fr))}.take>span{grid-column:1/-1}.row>span{min-width:0;width:100%}}
+</style>
+</head>
+<body>
+<div class="band">
+  <h1>Fight sounds lab<small>The fights between machines, as before and made heavier (Ed: "much more pronounced"), each weapon near and far. Nothing in the game changes until you pick.</small></h1>
+  <div class="row"><span>Music under it</span><span id="musicRow"></span></div>
+  <div class="row"><span>How strong</span><span id="strengthRow"></span></div>
+  <section class="card fork">
+    <h2>Pick a style, then play a fight</h2>
+    <p>Heavy is what the game plays now; As before is the sound until today. The music dips a little under a big near hit, in the heavier styles.</p>
+    <div class="row"><span>Style</span><span id="styleRow"></span></div>
+    <div id="fights"></div>
+  </section>
+  <p style="margin-top:14px">Tell me the style you like (and how strong) in the chat.</p>
+</div>
+<script type="module" src="/src/fightLab.ts"></script>
+</body>
+</html>

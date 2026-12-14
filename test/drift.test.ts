@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  chroma, deltaEHex, deuteranopiaHex, hexToLab, hexToRgb, hueGap, linearToSrgb, oklabToRgb, rgbToHex, rgbToOklab, srgbToLinear,
+  deltaEHex, hexToLab, hexToRgb, linearToSrgb, oklabToRgb, rgbToHex, rgbToOklab, srgbToLinear,
 } from '../src/render/colorMath';
 import { cityLights, PaletteChooser, PALETTES, paletteById, primeHex, type Palette } from '../src/render/palettes';
 import {
@@ -199,11 +199,10 @@ describe('primes stay matchable mid-blend', () => {
  * Mid-blend, the hazard colour cannot keep all of PR #29's rules (ΔE 25 from every prime and city
  * light, 10 under deuteranopia, 45° of hue): blending two palettes spreads the primes and city lights
  * across so many hues that, for nearly every pair, nothing stays that far from all of them (only
- * Ink and vermilion with Paper lantern does). So the drift blends only between pairs that keep the
- * weaker guarantees below all the way across, and never between the others (DRIFT_AVOID). At rest,
- * every palette still keeps the full rules (test/palettes.test.ts).
+ * Ink and vermilion with Paper lantern does). So the drift blended only between pairs that kept the
+ * weaker guarantees below all the way across, and never between the others (DRIFT_AVOID). Since 2026-12-14 the hazard is
+ * one pure red in every palette (Ed, question 641) and those guarantees are gone; DRIFT_AVOID is kept as it was.
  */
-const MID_HAZARD_MIN_DELTA_E = 10;
 const MID_NEIGHBOUR_MIN_DELTA_E = 2;
 /** every 5% of the blend */
 const FINE = Array.from({ length: 19 }, (_, i) => (i + 1) * 0.05);
@@ -220,12 +219,6 @@ function midBlend(a: Palette, b: Palette, w: number): { prime: number; city: num
   return { prime, city, neighbours };
 }
 
-const keepsApart = (a: Palette, b: Palette) =>
-  FINE.every((w) => {
-    const m = midBlend(a, b, w);
-    return m.prime >= MID_HAZARD_MIN_DELTA_E && m.city >= MID_HAZARD_MIN_DELTA_E && m.neighbours >= MID_NEIGHBOUR_MIN_DELTA_E;
-  });
-
 describe('the hazard colour mid-blend', () => {
   const allowed = pairs.filter(([a, b]) => driftPairAllowed(a.id, b.id));
 
@@ -238,38 +231,18 @@ describe('the hazard colour mid-blend', () => {
     expect(allowed.length).toBe(2 * (21 - DRIFT_AVOID.length));
   });
 
-  it(`each avoided pair really does fail: the hazard comes within ΔE ${MID_HAZARD_MIN_DELTA_E} of a prime or a city light, or two neighbouring primes within ${MID_NEIGHBOUR_MIN_DELTA_E}`, () => {
-    for (const [a, b] of DRIFT_AVOID) expect(keepsApart(paletteById(a)!, paletteById(b)!), `${a} to ${b}`).toBe(false);
-  });
-
+  // Until 2026-12-14 each allowed pair also kept the blended hazard ΔE 10 from every blended prime and city light, and the
+  // avoided pairs were the ones that did not. Ed made the hazard one pure red in every palette (question 641): it no
+  // longer blends, and several palettes' primes and lights are red, so that rule went. DRIFT_AVOID is kept as it was,
+  // so the drift still blends between the same pairs and every palette can still be drifted into.
   for (const [a, b] of allowed) {
-    it(`${a.name} to ${b.name}: the blended hazard stays ΔE ${MID_HAZARD_MIN_DELTA_E} from every blended prime and city light, and neighbouring primes ${MID_NEIGHBOUR_MIN_DELTA_E} apart, all the way across`, () => {
+    it(`${a.name} to ${b.name}: neighbouring primes stay ${MID_NEIGHBOUR_MIN_DELTA_E} apart all the way across, and the hazard stays pure red`, () => {
       for (const w of FINE) {
-        const m = midBlend(a, b, w);
-        expect(m.prime, `w ${w.toFixed(2)} prime`).toBeGreaterThanOrEqual(MID_HAZARD_MIN_DELTA_E);
-        expect(m.city, `w ${w.toFixed(2)} city`).toBeGreaterThanOrEqual(MID_HAZARD_MIN_DELTA_E);
-        expect(m.neighbours, `w ${w.toFixed(2)} neighbours`).toBeGreaterThanOrEqual(MID_NEIGHBOUR_MIN_DELTA_E);
+        expect(midBlend(a, b, w).neighbours, `w ${w.toFixed(2)} neighbours`).toBeGreaterThanOrEqual(MID_NEIGHBOUR_MIN_DELTA_E);
+        expect(mixHex(a.hazard, b.hazard, w)).toBe('#ff0000');
       }
     });
   }
-
-  it('Ink and vermilion with Paper lantern keeps every one of the rest rules all the way across', () => {
-    const [a, b] = [paletteById('ink')!, paletteById('lantern')!];
-    for (const w of FINE) {
-      const hz = mixHex(a.hazard, b.hazard, w);
-      for (const p of PRIMES_TO_101) {
-        const c = primeHexAt(a, b, w, p);
-        expect(deltaEHex(hz, c)).toBeGreaterThanOrEqual(25);
-        expect(deltaEHex(deuteranopiaHex(hz), deuteranopiaHex(c))).toBeGreaterThanOrEqual(10);
-        if (chroma(c) >= 20) expect(hueGap(hz, c)).toBeGreaterThanOrEqual(45);
-      }
-      const mid = blendPalette(a, b, w);
-      for (const c of cityLights(mid)) {
-        expect(deltaEHex(mid.hazard, c)).toBeGreaterThanOrEqual(25);
-        if (chroma(c) >= 20) expect(hueGap(mid.hazard, c)).toBeGreaterThanOrEqual(45);
-      }
-    }
-  });
 });
 
 describe('the restart chooser and the drift', () => {

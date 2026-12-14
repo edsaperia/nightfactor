@@ -508,7 +508,7 @@ describe('switched off', () => {
     // vehicles on a diagonal, 2026-12-10: nothing of 37 to 61 comes up in these runs).
     expect([fingerprint(1, BILLION, OFF), fingerprint(3, 4500000000001335, OFF)]).toEqual(GOLDEN_TEN_BILLION);
     // The giant mechs, and a lifting foot counted as an open lane (Ed, 2026-12-10, rules 10): recorded then.
-    const GIANTS = { ...OFF, mechGiants: tuning.mechGiants, liftOpens: true };
+    const GIANTS = { ...OFF, mechGiants: tuning.mechGiants, liftOpens: true, giantOneFootDown: false };
     expect([fingerprint(1, BILLION, GIANTS), fingerprint(3, 4500000000001335, GIANTS)]).toEqual(GOLDEN_GIANTS);
     // The walking mechs (Ed, 2026-12-10, rules 11): recorded then.
     const WALK = { ...GIANTS, mechWalk: tuning.mechWalk };

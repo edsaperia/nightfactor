@@ -118,7 +118,6 @@ export function makeHugeColours(src: HugeSource): string[] {
     lengths.push(d);
     total += d;
   }
-  const hazard = hexToRgb(src.hazard);
   // The pool: points along the scale, each lighter and darker, more and less colourful, kept to the range.
   const pool: { hex: string; lab: Lab; t: number; L: number }[] = [];
   const seen = new Set<string>();
@@ -132,7 +131,8 @@ export function makeHugeColours(src: HugeSource): string[] {
         const hex = rgbToHex(fit(L, a0 * k, b0 * k));
         // Judged as it will be drawn: rounded to the hex.
         const c = hexToRgb(hex);
-        if (!clearOfHazard(c, hazard)) continue;
+        // (Until 2026-12-14 a colour near the palette's hazard colour was left out. Ed made the hazard one pure red in
+        // every palette, question 641, and red is allowed: the small primes keep their reds, and so do the huge.)
         if (seen.has(hex)) continue;
         seen.add(hex);
         pool.push({ hex, lab: rgbToLab(c), t, L });

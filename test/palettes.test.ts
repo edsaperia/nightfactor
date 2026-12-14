@@ -126,20 +126,6 @@ describe('the prime scale of every palette', () => {
   });
 });
 
-/**
- * The hazard colour: what obstacles carry so they stand out (edge strips, hazard stripes, a rim
- * that reads through the haze). It must sit opposite the palette's own hues, so nothing else in
- * the picture is that colour: no prime (bikes, accents, holograms) and no city light (windows,
- * neon, barrier strips, streetlights, the sky's glow, the beams between bikes).
- */
-const HAZARD_MIN_DELTA_E_PRIME = 25;
-const HAZARD_MIN_DELTA_E_PRIME_DEUTERANOPIA = 10;
-const HAZARD_MIN_DELTA_E_CITY = 25;
-/** hue at least this far (CIELAB degrees) from every city light that has a hue of its own */
-const HAZARD_MIN_HUE_GAP = 45;
-/** below this chroma a colour is near grey or white and its hue means little */
-const HUED = 20;
-const PRIMES_TO_101 = [...PRIMES_TO_37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101];
 
 describe('colour helpers for the hazard colour', () => {
   it('hueGap is the shorter way round the hue circle, in degrees', () => {
@@ -167,48 +153,18 @@ describe('colour helpers for the hazard colour', () => {
 });
 
 describe('the hazard colour of every palette', () => {
-  for (const palette of PALETTES) {
-    describe(palette.name, () => {
-      const hazard = palette.hazard;
+  // Ed, 2026-12-14, question 641: one fixed hazard colour, pure red, in every palette ("just change the colour and I'll
+  // try it in the game myself"). The rules each palette's own hazard colour kept until then (ΔE 25 from every prime
+  // and city light, ΔE 10 under deuteranopia, 45° of hue, lightness 60, never the ramps' colour) went with it: several
+  // palettes have red primes and lights, and red is darker than L* 60.
+  it('is pure red in every palette', () => {
+    for (const palette of PALETTES) expect(palette.hazard, palette.name).toBe('#ff0000');
+  });
 
-      it('is a well-formed, vivid and bright colour', () => {
-        expect(hazard).toMatch(/^#[0-9a-f]{6}$/);
-        expect(chroma(hazard)).toBeGreaterThanOrEqual(50);
-        expect(hexToLab(hazard)[0]).toBeGreaterThanOrEqual(60);
-      });
-
-      it(`is at least ΔE ${HAZARD_MIN_DELTA_E_PRIME} from every prime's colour (2 to 101)`, () => {
-        for (const p of PRIMES_TO_101) {
-          expect(deltaEHex(hazard, primeHex(palette, p)), `prime ${p}`).toBeGreaterThanOrEqual(HAZARD_MIN_DELTA_E_PRIME);
-        }
-      });
-
-      it(`is at least ΔE ${HAZARD_MIN_DELTA_E_PRIME_DEUTERANOPIA} from every prime's colour under simulated deuteranopia`, () => {
-        for (const p of PRIMES_TO_101) {
-          const d = deltaEHex(deuteranopiaHex(hazard), deuteranopiaHex(primeHex(palette, p)));
-          expect(d, `prime ${p}`).toBeGreaterThanOrEqual(HAZARD_MIN_DELTA_E_PRIME_DEUTERANOPIA);
-        }
-      });
-
-      it(`is at least ΔE ${HAZARD_MIN_DELTA_E_CITY} from every city light, and ${HAZARD_MIN_HUE_GAP}° round the hue circle from every hued one`, () => {
-        for (const c of cityLights(palette)) {
-          expect(deltaEHex(hazard, c), c).toBeGreaterThanOrEqual(HAZARD_MIN_DELTA_E_CITY);
-          if (chroma(c) >= HUED) expect(hueGap(hazard, c), c).toBeGreaterThanOrEqual(HAZARD_MIN_HUE_GAP);
-        }
-      });
-
-      it('is never the jump ramps\' colour (Ed, 2026-12-07: a ramp must not look like an obstacle)', () => {
-        const ramp = palette.accent ?? palette.neon[1];
-        expect(deltaEHex(hazard, ramp)).toBeGreaterThanOrEqual(HAZARD_MIN_DELTA_E_CITY);
-        if (chroma(ramp) >= HUED) expect(hueGap(hazard, ramp)).toBeGreaterThanOrEqual(HAZARD_MIN_HUE_GAP);
-      });
-
-      it(`is ${HAZARD_MIN_HUE_GAP}° round the hue circle from every hued prime colour`, () => {
-        for (const p of PRIMES_TO_101) {
-          const c = primeHex(palette, p);
-          if (chroma(c) >= HUED) expect(hueGap(hazard, c), `prime ${p}`).toBeGreaterThanOrEqual(HAZARD_MIN_HUE_GAP);
-        }
-      });
-    });
-  }
+  it('is a well-formed and vivid colour', () => {
+    for (const palette of PALETTES) {
+      expect(palette.hazard).toMatch(/^#[0-9a-f]{6}$/);
+      expect(chroma(palette.hazard)).toBeGreaterThanOrEqual(50);
+    }
+  });
 });
