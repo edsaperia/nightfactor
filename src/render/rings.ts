@@ -348,7 +348,8 @@ void main() {
  * The count-in before an arch (Ed, 2026-12-13: "the number of polygons is the number of lanes in the arch", then "The
  * arch should count as one. Our max is 7 I think; only 7s should have triangles, 6s start with squares, etc. They have no
  * +1. They light up and also show hazard if split like the circle. They're not dimmer but more translucent the further
- * forward from the arch they are"): an arch of n lanes is the last of n shapes. The sides of the polygons before it,
+ * forward from the arch they are", amended 2026-12-14, "Polygons don't need to be fainter than the circle": every one at
+ * the arch's full strength): an arch of n lanes is the last of n shapes. The sides of the polygons before it,
  * nearest the arch first: an octagon, a heptagon, and so on down, so a 7-lane arch's first is a triangle, a 6-lane's a
  * square, a 4-lane's a hexagon. (A wider arch than 7, which the rules do not make, would only have more octagons.)
  */
@@ -359,10 +360,6 @@ export function archPolySides(span: number): number[] {
 export const ARCH_POLY_SECONDS = 2.25;
 /** metres over which a polygon fades once the bikes have passed it */
 const ARCH_POLY_GONE = 6;
-/** How see-through the k-th polygon before an arch is (1 the nearest it, of `count`): 0.9 by the arch down to 0.35 at the first. */
-export function archPolyOpacity(k: number, count: number): number {
-  return count <= 1 ? 0.9 : 0.9 - 0.55 * ((k - 1) / (count - 1));
-}
 
 export class RingRows {
   /** the count-in of polygons before each arch (look.polys, ?polys=1; archPolySides) */
@@ -609,10 +606,10 @@ export class RingRows {
         const sparse = r.span && r.span > 1 ? 1 : ringSparse(k, ahead);
         if (sparse <= 0) continue;
         const far = Math.max(0, Math.min(1, (RING_SHOW - ahead) / RING_SHOW_FADE));
-        // (an arch's polygon: as bright as the arch, but more see-through the further before the arch it stands, Ed,
-        // 2026-12-13, "not dimmer but more translucent the further forward from the arch they are"; and gone within a few
+        // (an arch's polygon: at the arch's full strength, every one, Ed, 2026-12-14, "Polygons don't need to be fainter than
+        // the circle"; they were more see-through the further before the arch, 0.35 at the first; and gone within a few
         // metres once passed, with no burst)
-        const seeThrough = archPoly ? archPolyOpacity(k, countIn.length) * Math.max(0, Math.min(1, 1 + ahead / ARCH_POLY_GONE)) : 1;
+        const seeThrough = archPoly ? Math.max(0, Math.min(1, 1 + ahead / ARCH_POLY_GONE)) : 1;
         const fade = far * far * (3 - 2 * far) * timeFade * timeFade * (3 - 2 * timeFade) * sparse * seeThrough;
         // On top of any pole's skirt swelling under it (Ed, 2026-12-09: rings sank into the skirts): the highest swell across its width.
         const R = RING_RADIUS * this.laneWidth * g;
