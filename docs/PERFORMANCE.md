@@ -173,6 +173,14 @@ Graphics memory at load is about 20 MB higher because the sign atlas (with its m
 
 **Obstacle models** are built when an obstacle comes onto the road, 320 m ahead in the haze; a frame spends at most 4 ms on them (and on enemy riders' bikes), and past that an obstacle waits a frame with only its number showing, still in the haze (`BUILD_BUDGET` in `src/render/obstacles.ts`).
 
+### Immediate Play during title warm-up (opt-in `?warmStill=1`)
+
+Pressing Play or Learn before the title warm-up finishes makes the game hurry the remaining shader draws. The trial holds the last city picture while the button pulses. It skips the reflection and composer passes only during that wait. The simulation, view updates, shader samples and two settling frames still run. The idle title, a late press and the default Apple WebKit compile-only path are unaffected.
+
+After a production build, run `node scripts/load-profile.cjs --size phone --press 0 --ride-frames 5` and repeat with `--query warmStill=1`. The phone preset shares the bench's 390×844 touch viewport and 2× device scale. Compare the **actual** press time relative to hand-over, city frames submitted while waiting, total time to title exit, then the first animation-frame gaps and WebGL program links. The first gap starts at title exit. A link count of zero says nothing about driver work at first draw. Use `--query nodraw` to exercise the compile-only policy in Chromium. This does not emulate WebKit.
+
+On Linux Chromium with `--skip-draws`, one isolated run each submitted 19 city frames by default and 2 with the trial. Both warmed 138 copies and linked zero programs in the first five ride frames. Draw-disabled runs check coverage only. On physical phones check the button pulse, any jump in the city at hand-over, and the first few seconds of movement before considering a default change.
+
 ### The load profile
 
 **The load profile** (Ed, 2026-12-09: "the loading screen when I start the game is very long (30+ seconds); how can we profile this?"; `src/loadProfile.ts`).
