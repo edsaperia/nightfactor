@@ -219,6 +219,16 @@ Ed, 2026-12-13: "I'd like to explore reprising the city melody in starfield, but
   - very sparse (rests, and only the first and last phrases);
   - barest (only the last phrase, with rests: the resolve).
 
+Ed, 2026-12-14: "It would be also good to try some 4 on the floor house beats during starfield, e.g. k-.-hh-hh-k-.-hh-hh-k-.-hh-hh-k-.-hh-hh". A *House beat* row (`src/audio/houseBeat.ts`, `HOUSE_BEATS`). The starfield's own breakbeat is left out while a house beat plays (`Music.starBreaks`). Each beat is laid under each of hyperspace's bars as the music lays it (`Music.starBarsLaid` carries each bar's end), so it plays at the music's own tempo, with or without the reprise on top. The beats:
+- off (the starfield's own drums);
+- Ed's: a kick on every beat, a rest, two hats;
+- with an open hat on each offbeat;
+- with a clap on 2 and 4;
+- shuffled hats, with a ghost kick before the one;
+- a half-time drop over four bars: no kick, then half-time, then the kick back with open hats and claps.
+
+The kit is our own, synthesised: a kick of 2 nodes, a hat or clap of 3. **Cost:** 31 to 38 nodes a bar (`houseCost`, a bar 1.43 s), made only as each bar is laid. Rendered one bar at a time as in play, 46 s of any of them took 190 to 255 ms on the build container, about half a percent of real time. `window.__houseCost(i)` in the lab measures it.
+
 Ed, 2026-12-13: "Maybe you can improve the lab ux to make it easier for me to choose. Perhaps the lab itself can generate variations." So in the starfield the lab auditions variations (a repeat, a climb and a resolve), one a set of four phrases, the next as the set's last bar sounds (`Music.starBarsLaid`, hyperspace's bars as laid). A bar of sixteen cells shows where the lead is in the set, the fourth phrase's resolve marked. *Keep* adds the one playing to the kept list, *Drop* moves on, *Hear it again* plays it another set, *Skip now* moves on at once. *A new mix* queues every pattern of repeats once, each with a climb and resolve not heard yet; *More like my keeps* queues six, each a kept one with one part changed. *Set it yourself* (folded) holds the rows. *Copy my keeps* gives the kept list and the settings as one line; the kept list is saved on the device.  `npm run build:repriselab` makes it one self-contained file (`dist-repriselab/reprise.html`, the first twenty whisper lines built in); `node scripts/music-clips.cjs --reprise` renders a few pairs (one seed, so the same city hook) to `frames/city-reprise/`. The choices are saved on the device (`nightfactor.reprise.v6`).
 
 `node scripts/music-clips.cjs --mechs` renders the mechs' footfalls (`Sfx.footfall`): a small walker and a giant, each near (25 m), mid (110 m) and far (300 m), and a giant walking in from 400 m, over the city's synthwave and the whisper, to `frames/mech-footfalls/`. `--fights` renders the fights between machines (`Sfx.fight`): a tank shell exchange, a laser duel, a rocket salvo and bolt bursts, each near (30 m) and far (220 m), to `frames/fight-sounds/`. `battlebike.fights` holds the last 40 fight events as their sounds were played (for checks).

@@ -160,6 +160,7 @@ src/audio/     Sound, driven by the same events.
                  wired to the game (Ed, 2026-12-07)
   starLead.ts    the starfield lead (Ed, 2026-12-12): a gated hard trance lead over hyperspace's music past
                  tuning.starfieldAt, its riser and landing, its melody (our own), its three takes (bright, harsh, raw)
+  houseBeat.ts   house beats to try under the starfield (the reprise lab only): a small kit and Ed's pattern with variations
   (src/repriseLab.ts, reprise.html: the city reprise lab, the city's hook then the starfield lead reprising it, its colour,
                  fit and place to choose, lab only; npm run build:repriselab for one file)
   (src/leadLab.ts, lead.html: the starfield lead lab, every number of the lead on a slider over the hyperspace music and

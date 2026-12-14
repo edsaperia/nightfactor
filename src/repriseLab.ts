@@ -13,6 +13,7 @@ import { Am } from './audio/harmony';
 import { masterLimiter } from './audio/masterLimiter';
 import { Music } from './audio/music';
 import { noteName, REPRISE_COLOURS, REPRISE_REPEATS, REPRISE_CLIMBS, REPRISE_RESOLVES, REPRISE_SHAPES, REPRISE_SPACES, REPRISE_PLACES, hookNotes, STAR_TAKES } from './audio/starLead';
+import { HOUSE_BEATS, HouseKit, houseCost } from './audio/houseBeat';
 import { defaultMusicSettings, type StarLeadSound } from './audio/tempo';
 import { gapFor, Whisper } from './audio/whisper';
 
@@ -30,6 +31,7 @@ interface Choices {
   climb: number;
   resolve: number;
   place: number;
+  house: number;
   sound: number;
   cityBars: number;
 }
@@ -45,6 +47,7 @@ const ROWS: [keyof Choices, string, string[]][] = [
   ['shape', 'Its shape', REPRISE_SHAPES],
   ['space', 'How much space', REPRISE_SPACES],
   ['place', 'Where', REPRISE_PLACES],
+  ['house', 'House beat', HOUSE_BEATS.map((b) => b.name)],
   ['sound', 'Sound', SOUNDS.map((s) => s[1])],
   ['cityBars', 'City bars first', CITY_BARS.map(String)],
 ];
@@ -57,7 +60,7 @@ interface Variation {
   resolve: number;
 }
 const kept: Variation[] = [];
-const choices: Choices = { reprise: 1, from: 0, colour: 1, repeat: 0, shape: 0, space: 0, climb: 0, resolve: 0, place: 3, sound: 0, cityBars: 0 };
+const choices: Choices = { reprise: 1, from: 0, colour: 1, repeat: 0, shape: 0, space: 0, climb: 0, resolve: 0, place: 3, house: 0, sound: 0, cityBars: 0 };
 try {
   const saved = JSON.parse(localStorage.getItem(STORE) || '{}');
   if (Array.isArray(saved.kept)) kept.push(...saved.kept);
@@ -107,6 +110,7 @@ function sync(): void {
       climb: REPRISE_CLIMBS[choices.climb],
       resolve: REPRISE_RESOLVES[choices.resolve],
       where: REPRISE_PLACES[choices.place],
+      house: HOUSE_BEATS[choices.house].name,
       sound: SOUNDS[choices.sound][0],
       settings: { reprise: choices.reprise, repriseFrom: choices.from, repriseColour: choices.colour, repriseRepeat: choices.repeat, repriseShape: choices.shape, repriseSpace: choices.space, repriseClimb: choices.climb, repriseResolve: choices.resolve, reprisePlace: choices.place },
     },
@@ -131,6 +135,9 @@ $('copyBtn').addEventListener('click', async () => {
 // --- The pair: the city, then the starfield ------------------------------------------------------
 
 let ctx: AudioContext | null = null;
+/** the house beat's kit, and the hyperspace bars it has been laid under this run */
+let kit: HouseKit | null = null;
+const housed = new Set<number>();
 let master: GainNode | null = null;
 let music: Music | null = null;
 let whisper: Whisper | null = null;
@@ -153,6 +160,7 @@ function sound(): void {
   analyser.smoothingTimeConstant = 0.7;
   lim.output.connect(analyser);
   whisper = new Whisper(ctx, master);
+  kit = new HouseKit(ctx, master);
   whisper.setHyperspace(true);
   whisper.setMuted(!voiceOn);
   void readAloud();
@@ -184,6 +192,7 @@ function playPair(): void {
   m.setEnergy(0.8);
   m.start();
   music = m;
+  housed.clear();
   $('hint').hidden = true;
   $('where').textContent = 'City · 108 beats a minute';
   $('where').classList.remove('star');
@@ -401,7 +410,25 @@ $('setbar').innerHTML = Array.from({ length: 16 }, (_, i) => `<i class="${i % 4 
 const cells = [...$('setbar').children] as HTMLElement[];
 
 /** Where the lead is in its set (each frame): the bar now; a new variation as the set's last bar sounds. */
+/**
+ * The house beat (Ed, 2026-12-14: "try some 4 on the floor house beats during starfield"): laid under each of hyperspace's
+ * bars as the music lays it, at its own tempo; the starfield's own breakbeat left out while one plays.
+ */
+function tickHouse(): void {
+  if (!music || !ctx || !kit) return;
+  music.starBreaks = choices.house === 0;
+  if (!choices.house) return;
+  const now = ctx.currentTime;
+  for (const [start, hb, end] of music.starBarsLaid) {
+    if (housed.has(hb) || end < now) continue;
+    if (music.playingAt(start + 0.01).hyper !== 'on') continue;
+    housed.add(hb);
+    kit.bar(choices.house, hb, Math.max(start, now + 0.01), end);
+  }
+}
+
 function tickVariations(): void {
+  tickHouse();
   if (!music || !ctx) return;
   const t = ctx.currentTime;
   let hb = -1;
@@ -480,3 +507,19 @@ $('kept').addEventListener('click', (e) => {
 
 queue = mix();
 apply(current());
+
+// (for checks: a house beat's cost, rendered offline one bar at a time, as the lab lays it live (a bar's nodes made only
+// as its bar is laid): 32 bars at the starfield's tempo, its nodes a bar and the ms it took in all)
+(window as unknown as Record<string, unknown>).__houseCost = async (index: number) => {
+  const bar = (4 * 60) / 167.5;
+  let ms = 0;
+  for (let b = 0; b < 32; b++) {
+    const off = new OfflineAudioContext(1, Math.ceil(44100 * bar), 44100);
+    const k = new HouseKit(off, off.destination);
+    k.bar(index, b, 0, bar);
+    const t0 = performance.now();
+    await off.startRendering();
+    ms += performance.now() - t0;
+  }
+  return { nodesPerBar: houseCost(index), ms: Math.round(ms), seconds: Math.round(bar * 32) };
+};
