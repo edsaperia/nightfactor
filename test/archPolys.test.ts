@@ -1,6 +1,6 @@
 /** The count-in of polygons before an arch (Ed, 2026-12-13; src/render/rings.ts archPolySides; look only, ?polys=1). */
 import { describe, expect, it } from 'vitest';
-import { ARCH_POLY_SECONDS, archPolyOpacity, archPolySides } from '../src/render/rings';
+import { ARCH_POLY_SECONDS, archPolySides } from '../src/render/rings';
 import { look } from '../src/render/view';
 import { tuning } from '../src/sim/tuning';
 
@@ -20,12 +20,10 @@ describe('the polygons before an arch', () => {
     // a wider one, if the rules ever made it, has no shape of under three sides
     expect(Math.min(...archPolySides(9))).toBe(3);
   });
-  it('they are more see-through the further before the arch: 0.9 by it down to 0.35 at the first', () => {
-    for (const count of [3, 6]) {
-      expect(archPolyOpacity(1, count)).toBeCloseTo(0.9, 9);
-      expect(archPolyOpacity(count, count)).toBeCloseTo(0.35, 9);
-      for (let k = 2; k <= count; k++) expect(archPolyOpacity(k, count)).toBeLessThan(archPolyOpacity(k - 1, count));
-    }
+  it('every polygon is drawn at the arch\'s full strength: no see-through ramp (Ed, 2026-12-14)', () => {
+    const src = (import.meta.glob('../src/render/rings.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>)['../src/render/rings.ts'];
+    expect(src).not.toContain('archPolyOpacity');
+    expect(src).toMatch(/const seeThrough = archPoly \? Math\.max\(0, Math\.min\(1, 1 \+ ahead \/ ARCH_POLY_GONE\)\) : 1;/);
   });
   it('stand over the last two seconds and a bit of riding, and are on for everyone, the tree dimming off (Ed, 2026-12-14)', () => {
     expect(ARCH_POLY_SECONDS).toBeGreaterThanOrEqual(2);
