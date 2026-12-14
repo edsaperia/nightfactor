@@ -158,7 +158,7 @@ function placed(P: Parts, m: THREE.Matrix4, build: (Q: Parts) => void): void {
  */
 function drawbridge(P: Parts, W: number, L: number, r: Rng, shape: Pick<Crossing, 'gap' | 'angle'> = {}): void {
   // (its own gap and angle where it was sized to the speed: crossings.ts shapeDrawbridge)
-  const b = bascule({ start: 0, end: L, ...shape });
+  const b = bascule({ start: 0, end: L, gap: shape.gap, angle: shape.angle });
   const nearZ = -b.nearHinge;
   const farZ = -b.farHinge;
   const x = W + 2.4;
