@@ -611,6 +611,15 @@ export const DUEL_FIRE = 0.38;
 export const DUEL_HIT = 0.48;
 /** How far a tank's turret may turn toward its opponent, either way (radians): no further than its idle traverse swings. */
 export const DUEL_TANK_REACH = 0.6;
+/**
+ * The fights made more pronounced (Ed, 2026-12-14, question 644), scaled by `DuelTable.kick` (look.fights; 0 as before):
+ * a tank's gun kicks up this much more as it fires (radians) and slides back into its turret this far (model units,
+ * along the barrel); a gun arm kicks up this much as it fires; a turret jolts this much more when hit.
+ */
+export const DUEL_LIFT_MORE = 0.08;
+export const DUEL_RECOIL = 0.5;
+export const DUEL_ARM_KICK = 0.18;
+export const DUEL_FLINCH_MORE = 0.05;
 
 /** A fighter's row of the table: the turn that faces it toward its opponent, its beat and how far it is in the fight. */
 export interface Duel {
@@ -651,12 +660,13 @@ export const duelKick = (u: number): number => (u < 0 ? 0 : sstep(DUEL_FIRE - 0.
  * cannon (`mechLevel`, `mechElevate`) is raised to aim and held while it fires; rotary barrels (`mechSpin`) spin up in
  * a burst; a shield or the free arm (`mechGuard`, `mechSwing`) is raised to meet the opponent's blow.
  */
-export function duelArm(code: number, a: number, beat: { atk: number; def: number }, feint: number, eng: number): number {
+export function duelArm(code: number, a: number, beat: { atk: number; def: number }, feint: number, eng: number, kick = 0): number {
   let f = a;
   if (code === 23 || code === 25) f = 0.5 * duelStrike(beat.atk) * feint + 0.06 * duelBlock(beat.def);
   else if (code === 27) f = 0.55 * duelStrike(beat.atk) * feint + 0.06 * duelBlock(beat.def);
-  else if (code === 24) f = 0.32 * duelAim(beat.atk);
-  else if (code === 28) f = 0.3 * duelAim(beat.atk);
+  // (a gun arm kicks up as it fires, the more the stronger the fights: `DuelTable.kick`, look.fights)
+  else if (code === 24) f = 0.32 * duelAim(beat.atk) + DUEL_ARM_KICK * kick * duelKick(beat.atk);
+  else if (code === 28) f = 0.3 * duelAim(beat.atk) + DUEL_ARM_KICK * kick * duelKick(beat.atk);
   else if (code === 22 || code === 26) f = 0.38 * duelBlock(beat.def) + 0.08 * duelStrike(beat.atk);
   else if (code === 29) return a + (beat.atk < 0 ? 0 : 30 * (Math.min(0.7, Math.max(0.3, beat.atk)) - 0.3)) * eng;
   return a + (f - a) * eng;
@@ -668,10 +678,10 @@ export function duelArm(code: number, a: number, beat: { atk: number; def: numbe
  * the road and kicked up as it fires. Within the idle motion's own range (traverse up to 0.65 either way, lift from
  * -0.12 up to 0.22), so a dueling tank sweeps nothing a tank does not already.
  */
-export function tankDuel(idleTraverse: number, idleLift: number, t: number, d: Duel): { traverse: number; lift: number } {
+export function tankDuel(idleTraverse: number, idleLift: number, t: number, d: Duel, kick = 0): { traverse: number; lift: number } {
   const b = duelBeat(t, d);
-  const aim = Math.min(DUEL_TANK_REACH, Math.max(-DUEL_TANK_REACH, d.yaw)) + 0.02 * Math.sin(t * 2.3 + d.off) + 0.03 * duelFlinch(b.def);
-  const lift = 0.1 + 0.12 * duelKick(b.atk);
+  const aim = Math.min(DUEL_TANK_REACH, Math.max(-DUEL_TANK_REACH, d.yaw)) + 0.02 * Math.sin(t * 2.3 + d.off) + (0.03 + DUEL_FLINCH_MORE * kick) * duelFlinch(b.def);
+  const lift = 0.1 + (0.12 + DUEL_LIFT_MORE * kick) * duelKick(b.atk);
   return { traverse: idleTraverse + (aim - idleTraverse) * d.eng, lift: idleLift + (lift - idleLift) * d.eng };
 }
 
@@ -836,6 +846,7 @@ float nfFollow = 1.0;
 uniform vec4 uDuelA[${DUEL_SLOTS}];
 uniform vec4 uDuelB[${DUEL_SLOTS}];
 uniform float uDuelN;
+uniform float uDuelKick;
 vec4 nfDA = vec4(0.0);
 vec4 nfDB = vec4(0.0, 1.0, 0.0, 0.0);
 float nfDuelOn = 0.0;
@@ -846,7 +857,8 @@ void nfFindDuel() {
   for (int i = 0; i < ${DUEL_SLOTS}; i++) {
     if (float(i) >= uDuelN) break;
     vec3 e = uDuelA[i].xyz - o;
-    if (dot(e, e) < 1e-4) { nfDA = uDuelA[i]; nfDB = uDuelB[i]; nfDuelOn = 1.0; }
+    // (within 0.7 m: a fighter rocked or slid by its gun or a hit, duels.ts \`Duels.pose\`, still finds its row)
+    if (dot(e, e) < 0.5) { nfDA = uDuelA[i]; nfDB = uDuelB[i]; nfDuelOn = 1.0; }
   }
 }
 float nfWrap(float x) { return atan(sin(x), cos(x)); }
@@ -867,8 +879,8 @@ float nfDuelArm(float code, float a, vec2 b, float feint) {
   float f = a;
   if (code > 22.5 && code < 23.5 || code > 24.5 && code < 25.5) f = 0.5 * nfStrike(b.x) * feint + 0.06 * nfBlock(b.y);
   else if (code > 26.5 && code < 27.5) f = 0.55 * nfStrike(b.x) * feint + 0.06 * nfBlock(b.y);
-  else if (code > 23.5 && code < 24.5) f = 0.32 * nfAim(b.x);
-  else if (code > 27.5 && code < 28.5) f = 0.3 * nfAim(b.x);
+  else if (code > 23.5 && code < 24.5) f = 0.32 * nfAim(b.x) + ${DUEL_ARM_KICK.toFixed(2)} * uDuelKick * nfKick(b.x);
+  else if (code > 27.5 && code < 28.5) f = 0.3 * nfAim(b.x) + ${DUEL_ARM_KICK.toFixed(2)} * uDuelKick * nfKick(b.x);
   else if (code < 22.5 || code > 25.5 && code < 26.5) f = 0.38 * nfBlock(b.y) + 0.08 * nfStrike(b.x);
   else return a + (b.x < 0.0 ? 0.0 : 30.0 * (clamp(b.x, 0.3, 0.7) - 0.3)) * nfDB.w;
   return a + (f - a) * nfDB.w;
@@ -1022,7 +1034,7 @@ void nfMotion(vec3 p) {
       b = uWalkSpeed * max(((uGaitZ < -1e8 ? cameraPosition.z : uGaitZ) - modelMatrix[3].z - fd) / v, 0.0) / (${TRACK_R.toFixed(3)} * max(length(modelMatrix[1].xyz), 1e-3));
     }
     // tankDuel in motion.ts: the gun raised to lob its shell, kicked up as it fires.
-    if (nfDuelOn > 0.5 && codeB < 1.5) b += (0.1 + 0.12 * nfKick(nfBeat(uMoveTime).x) - b) * nfDB.w;
+    if (nfDuelOn > 0.5 && codeB < 1.5) b += (0.1 + (0.12 + ${DUEL_LIFT_MORE.toFixed(2)} * uDuelKick) * nfKick(nfBeat(uMoveTime).x) - b) * nfDB.w;
     nfRB = nfRot(ax, b);
     // A running car's wheel (drive): the models are built squashed for the hazard look's stretch (SQ), so it turns in
     // the drawn proportions (up against along: the model matrix's own), and stays round as it turns.
@@ -1034,9 +1046,11 @@ void nfMotion(vec3 p) {
   if (codeA > 0.5) {
     float a = nfAngleA(codeA, phaseA, uIdleTime);
     // tankDuel: the turret turned toward its opponent, hunting a little, jolted when hit.
-    if (nfDuelOn > 0.5 && codeA < 1.5) a += (clamp(nfDA.w, -${DUEL_TANK_REACH.toFixed(2)}, ${DUEL_TANK_REACH.toFixed(2)}) + 0.02 * sin(uMoveTime * 2.3 + nfDB.x) + 0.03 * nfFlinch(nfBeat(uMoveTime).y) - a) * nfDB.w;
+    if (nfDuelOn > 0.5 && codeA < 1.5) a += (clamp(nfDA.w, -${DUEL_TANK_REACH.toFixed(2)}, ${DUEL_TANK_REACH.toFixed(2)}) + 0.02 * sin(uMoveTime * 2.3 + nfDB.x) + (0.03 + ${DUEL_FLINCH_MORE.toFixed(2)} * uDuelKick) * nfFlinch(nfBeat(uMoveTime).y) - a) * nfDB.w;
     nfRA = nfRot(vec3(0.0, 1.0, 0.0), a);
   }
+  // The gun kicked back into its turret as it fires (its barrel lies along -z): look.fights (uDuelKick), 0 none.
+  if (nfDuelOn > 0.5 && codeB > 0.5 && codeB < 1.5 && uDuelKick > 0.0) nfLift = nfRA * (nfRB * vec3(0.0, 0.0, ${DUEL_RECOIL.toFixed(2)} * uDuelKick * nfKick(nfBeat(uMoveTime).x) * nfDB.w));
 }
 vec3 nfMoveP(vec3 p) {
   vec3 q = p;
@@ -1054,12 +1068,14 @@ export interface DuelTable {
   a: { value: Float32Array };
   b: { value: Float32Array };
   n: { value: number };
+  /** how pronounced the fights' recoil is (look.fights: 0 as before 2026-12-14, 1 the default) */
+  kick: { value: number };
 }
 /** An empty duel table. */
 export function emptyDuels(): DuelTable {
   const b = new Float32Array(DUEL_SLOTS * 4);
   for (let i = 0; i < DUEL_SLOTS; i++) b[i * 4 + 1] = 1;
-  return { a: { value: new Float32Array(DUEL_SLOTS * 4) }, b: { value: b }, n: { value: 0 } };
+  return { a: { value: new Float32Array(DUEL_SLOTS * 4) }, b: { value: b }, n: { value: 0 }, kick: { value: 0 } };
 }
 
 /**
@@ -1071,6 +1087,7 @@ export function addMotion(shader: { uniforms: Record<string, unknown>; vertexSha
   shader.uniforms.uDuelA = duels.a;
   shader.uniforms.uDuelB = duels.b;
   shader.uniforms.uDuelN = duels.n;
+  shader.uniforms.uDuelKick = duels.kick;
   shader.uniforms.uMoveTime = time;
   shader.uniforms.uIdleTime = idle;
   shader.uniforms.uMechMotion = mech;

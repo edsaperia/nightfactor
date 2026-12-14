@@ -6,7 +6,9 @@
  * the machines on it, with `?duel=often` so every pair that can fight does; `hold` keeps them the same distance ahead
  * (a strip of the fight's beat at one framing), without it the riders ride up to them and past (the approach strip).
  *
- *   node scripts/duel-frames.cjs [--dist DIR] [--out DIR] [--only name,name] [--size desktop|phone|both] [--query "duel=0"] [--shots 60,62,64]
+ *   node scripts/duel-frames.cjs [--dist DIR] [--out DIR] [--only name,name] [--size desktop|phone|both] [--query "duel=0"] [--shots 60,62,64] [--events]
+ *
+ * `--events` logs every fight event (duels.ts FightEvent) with the frame it came on, to find a shot's and a hit's frames.
  *
  * A machine stands as [lane offset from the lead bike, metres ahead, obstacle id]; each scene has its number and the
  * obstacles' kind. The ids pick a live mech or a sound tank (see the scene's comment). The numbers over them are hidden
@@ -40,6 +42,9 @@ const SCENES = [
   { name: 'cross-pass', level: 113, kind: 'war', hold: false, query: 'duel=0&crossfire=often', shots: EVERY(30, 8, 20), stand: [[-1, 220, 60024], [1, 320, 60041]] },
   // Crossfire across the roadside: road tanks (113) held 120 and 200 m ahead while roadside scenes made batteries of
   // gunners (every scene's place taken) come by them.
+  // Two gunner mechs fighting across the road (roadside pairs only, every scene's place taken), ridden up to: a mech
+  // shooting and a mech hit (the fights made pronounced, 2026-12-14, question 644: `--query "fights=0"` for before).
+  { name: 'mech-pair', level: 163, kind: 'titan', hold: false, query: 'duel=often&crossfire=often&roadside=often&roadscene=pair', shots: EVERY(30, 20), stand: [] },
   { name: 'cross-beside', level: 113, kind: 'war', hold: true, query: 'duel=0&crossfire=often&roadside=often&roadscene=battery', shots: EVERY(40, 20, 200), stand: [[-1, 120, 60024], [1, 200, 60117]] },
 ];
 function args() {
@@ -54,6 +59,7 @@ function args() {
     else if (k === '--size') o.size = v();
     else if (k === '--query') o.query = v();
     else if (k === '--shots') o.shots = v().split(',').map(Number);
+    else if (k === '--events') o.events = true;
     else throw new Error(`unknown option ${k}`);
   }
   return o;
@@ -98,12 +104,24 @@ async function main() {
           put(id, lane, ahead);
         }
       }, { stand: scene.stand, level: scene.level, kind: scene.kind });
+      // Every fight event (FightEvent), logged with the frame it came on: to find the frames of a shot and its hit.
+      await page.evaluate(() => {
+        const v = window.battlebike.view;
+        const was = v.onFight;
+        window.__ev = [];
+        v.onFight = (e) => {
+          window.__ev.push(`${e.type}(${e.machine},${Math.round(e.ahead)}m)`);
+          if (was) was(e);
+        };
+      });
       const client = await context.newCDPSession(page);
       const shots = o.shots || scene.shots;
       const last = Math.max(...shots);
       for (let f = 1; f <= last; f++) {
-        await page.evaluate((hold) => {
+        await page.evaluate(([hold, draw]) => {
           const s = window.battlebike.state;
+          // (drawn only on the steps shot, as scripts/scene.cjs: everything else still updates every step)
+          window.battlebike.view.drawFrames = draw;
           s.nextRowD = Math.max(s.nextRowD, s.dist + 600);
           s.nextRampD = Math.max(s.nextRampD, s.dist + 600);
           if (hold) for (const [o, ahead] of window.__mechs) o.d = s.dist + ahead;
@@ -111,7 +129,9 @@ async function main() {
           for (const v of window.battlebike.view.obstacles.live.values()) v.label.visible = false;
           s.alive = true;
           window.__bench.step(1);
-        }, scene.hold);
+        }, [scene.hold, shots.includes(f)]);
+        const ev = await page.evaluate(() => window.__ev.splice(0));
+        if (o.events && ev.length) console.log(`f${f}: ${ev.join(' ')}`);
         if (shots.includes(f)) {
           const shot = await client.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: size.width, height: size.height, scale: size.scale } });
           const file = path.join(o.out, `${sizeName}-${scene.name}-f${String(f).padStart(3, '0')}.png`);

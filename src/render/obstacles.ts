@@ -35,7 +35,7 @@ import { paintSignAtlas } from './billboards';
 import { cjkWorks } from './signs';
 import { addMotion, gaitBeat, gaitSteps } from './motion';
 import { BRIGHT_PAINTS, CAMO_GLSL, camoPaletteTexture, camoPatternTexture, clearOfHazard } from './camo';
-import { Duels, targetFight, type Fighter } from './duels';
+import { Duels, targetFight, type Fighter, type Pose } from './duels';
 import type { Fight } from './obstacleModels';
 /** The kinds of big machine crossfire may shoot at (duels.ts `Fighter.target`), and the tallest a target's hit is kept apart by. */
 const MACHINE_KINDS = new Set(['industry', 'war', 'titan', 'colossus']);
@@ -1165,6 +1165,12 @@ if (uWhiteCap > 0.0) {
   private holders: SceneryHolder[] = [];
   private lastDt = 0;
   private lastFightDist = 0;
+  /** the fighters rocked and slid this frame (`posed`), to be put back */
+  private poses: { group: THREE.Object3D; base: THREE.Vector3; baseQ: THREE.Quaternion; at: THREE.Vector3; atQ: THREE.Quaternion }[] = [];
+  private posedN = 0;
+  private poseOut: Pose = { x: 0, z: 0, tilt: 0, slide: 0 };
+  private poseAxis = new THREE.Vector3();
+  private poseQ = new THREE.Quaternion();
 
   /** The live mechs and tanks on the road this frame (duels.ts: roadside.ts gives some an opponent beside the road). */
   /** Where an obstacle's model stands now (world), if it is drawn: for a roadside opponent of one that cannot fight (roadside.ts). */
@@ -1193,6 +1199,7 @@ if (uWhiteCap > 0.0) {
   /** crossfire's targets' fights, by their model's height (whole model units): shared, never made each frame */
   private targetFights: Fight[] = [];
   fight(partners: ReadonlyMap<number, number> = NO_PARTNERS): void {
+    this.unpose();
     const fighters = this.roadFighters(this.fighters);
     if (this.duels.share <= 0 && this.duels.cross <= 0) fighters.length = 0;
     else {
@@ -1216,6 +1223,44 @@ if (uWhiteCap > 0.0) {
       }
     }
     this.duels.update(fighters, this.time.value, this.lastDt, this.lastFightDist);
+    this.posed(fighters);
+  }
+
+  /**
+   * The fighters rocked and slid by their guns and the hits they take (duels.ts `Duels.pose`, look.fights): their
+   * groups tipped about where they stand and slid, drawing only; put back before the next frame's (`unpose`), unless
+   * whatever places them has placed them since.
+   */
+  private posed(fighters: readonly Fighter[]): void {
+    if (this.duels.strength <= 0) return;
+    for (const f of fighters) {
+      const p = this.duels.pose(f.id, this.poseOut);
+      if (!p) continue;
+      const group = f.beside ? this.holders.find((h) => h.fid === f.id)?.group : this.live.get(f.id)?.group;
+      if (!group) continue;
+      const r = (this.poses[this.posedN++] ??= { group, base: new THREE.Vector3(), baseQ: new THREE.Quaternion(), at: new THREE.Vector3(), atQ: new THREE.Quaternion() });
+      r.group = group;
+      r.base.copy(group.position);
+      r.baseQ.copy(group.quaternion);
+      // tipped toward (x, z) about the upright's cross with it: its top leans the way it was shoved
+      this.poseAxis.set(p.z, 0, -p.x);
+      this.poseQ.setFromAxisAngle(this.poseAxis, p.tilt);
+      group.quaternion.premultiply(this.poseQ);
+      group.position.x += p.x * p.slide;
+      group.position.z += p.z * p.slide;
+      r.at.copy(group.position);
+      r.atQ.copy(group.quaternion);
+    }
+  }
+
+  /** Put back last frame's rocked and slid fighters (`posed`), each only where nothing has moved it since. */
+  private unpose(): void {
+    for (let i = 0; i < this.posedN; i++) {
+      const r = this.poses[i];
+      if (r.group.quaternion.equals(r.atQ)) r.group.quaternion.copy(r.baseQ);
+      if (r.group.position.equals(r.at)) r.group.position.copy(r.base);
+    }
+    this.posedN = 0;
   }
 
   makeSceneryHolder(): SceneryHolder {
