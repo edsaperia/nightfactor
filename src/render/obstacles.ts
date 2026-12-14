@@ -1420,6 +1420,9 @@ if (uWhiteCap > 0.0) {
     v.oid = -1;
     v.pairHere = false;
     v.small = false;
+    // (its number, glow and pool were hidden if it was burnt: shown again for whatever wears it next, or that obstacle
+    // would carry no number; Ed, 2026-12-14: "I see some obstacles without numbers above")
+    v.label.visible = true;
     v.spanIndex = -1;
     const list = this.spare.get(v.kind) ?? [];
     list.push(v);
@@ -1841,7 +1844,7 @@ if (uWhiteCap > 0.0) {
   /**
    * Lit numbers fade along a lane (Ed, 2026-12-10: "When there are multiple obstacles in a lane and their numbers are lit,
    * their brightness fades to unlit over five obstacles"): rank the lit numbers still ahead of the bikes lane by lane,
-   * nearest first. A column's cones past its lane's first carry no number, so they take no place.
+   * nearest first. Every cone of a column carries its number, so each takes its place.
    */
   private rankLit(obstacles: readonly Obstacle[], dist: number, danger: (o: Obstacle) => boolean): void {
     this.threats.clear();
@@ -1850,7 +1853,6 @@ if (uWhiteCap > 0.0) {
     const ahead = this.litAhead;
     ahead.length = 0;
     for (const o of obstacles) {
-      if (ConeColumns.batched(o) && o.cone!.of === 'cones') continue;
       if (!danger(o)) continue;
       this.threats.add(o.id);
       // (one ridden past is out of the count, keeping its full strength as it goes)
@@ -1865,6 +1867,32 @@ if (uWhiteCap > 0.0) {
     }
   }
 
+  private seenObstacles: readonly Obstacle[] = [];
+  private seenDist = 0;
+
+  /**
+   * What stood on the road ahead last frame drawn without its number (for checks: `battlebike.unnumbered`; Ed,
+   * 2026-12-14: "I see some obstacles without numbers above"): each obstacle whose drawing shows and whose number does
+   * not (not a burnt piece's remains), and each column cone whose number is not floated.
+   */
+  unnumbered(): { id: number; kind: string; level: number; d: number; why: string }[] {
+    const out: { id: number; kind: string; level: number; d: number; why: string }[] = [];
+    for (const o of this.seenObstacles) {
+      if (o.kind === 'rider' || o.d < this.seenDist) continue;
+      if (o.cone?.of === 'cones' && ConeColumns.batched(o)) {
+        // (every cone of a column carries its own number: Ed, 2026-12-14)
+        if (!this.coneColumns.labelled(o.id)) out.push({ id: o.id, kind: 'column cone', level: o.level, d: Math.round(o.d - this.seenDist), why: 'number not floated' });
+        continue;
+      }
+      if (ConeColumns.batched(o)) continue;
+      const v = this.live.get(o.id);
+      if (!v || !v.group.visible || this.burntAway.has(o.id)) continue;
+      if (!v.label.visible) out.push({ id: o.id, kind: o.kind, level: o.level, d: Math.round(o.d - this.seenDist), why: 'number hidden' });
+    }
+    return out;
+  }
+
+
   /** how lit an obstacle's number should be: by its rank in its lane (litOf) if it would harm you, else 0 */
   private readonly litTarget = (o: Obstacle): number => (this.threats.has(o.id) ? litOf(this.litRank.get(o.id) ?? 0) : 0);
 
@@ -1875,6 +1903,8 @@ if (uWhiteCap > 0.0) {
     dt: number,
     danger: (o: Obstacle) => boolean = () => true,
   ): void {
+    this.seenObstacles = obstacles;
+    this.seenDist = dist;
     this.time.value += dt;
     this.idleTime.value += dt * this.idleRate;
     this.lightColours();

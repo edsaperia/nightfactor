@@ -18,7 +18,7 @@ import { graffitiPreview } from './render/graffiti';
 import { farMist } from './render/bend';
 import { drift, forceBlend, paletteBlend, quietly, setPalette } from './render/colors';
 import { PaletteChooser, PALETTES, paletteById } from './render/palettes';
-import { jumpReview, look, View } from './render/view';
+import { jumpReview, look, LOSS, View } from './render/view';
 import { trickFromParam } from './render/jumpMotion';
 import { BRIDGE_KINDS, RIVER, riverDebug, type BridgeKind } from './render/rivers';
 import { joinDebug, JOIN_KINDS, type JoinKind } from './render/curveAway';
@@ -207,6 +207,9 @@ if (params.has('stars')) STARS.stage = Math.min(1, Math.max(0, Number(params.get
 if (params.has('wink')) STARS.wink = Math.max(0.01, Number(params.get('wink')) || STARS.wink);
 if (params.has('starlen')) STARS.maxLen = Math.max(0, Number(params.get('starlen')) || 0);
 const winkLoop = Number(params.get('winkloop')) || 0;
+// ?splitloss=0: your riders lost at a split in hyperspace ride off whole up the other branch, as before (no split on them
+// in the polygon tunnel, no coming apart at the divide; view.ts LOSS; Ed, 2026-12-14)
+if (params.has('splitloss')) LOSS.on = params.get('splitloss') === '0' ? 0 : 1;
 let winkLoopT = 0;
 // ?hop=0: in hyperspace the riders of light cross lanes as the bikes do (trailing, drift, arc, lean); as it is they move
 // with the rules' line and arrive with it (look.hop; Ed, 2026-12-13). ?hopsplit=0.5: how strong the reform split is on
@@ -1542,6 +1545,10 @@ crashes = startCrashLog(
   get bikes() {
     return view.drawnBikes(state);
   },
+  /** what stood on the road ahead last frame drawn without its number (for checks; Ed, 2026-12-14) */
+  get unnumbered() {
+    return view.unnumbered();
+  },
   /** the streetlights as drawn last frame: each lamp's item, how far along the road it stands and its two posts across it (for checks) */
   get lamps() {
     return view.lampReport();
@@ -2164,6 +2171,10 @@ async function openPanel(): Promise<void> {
   looks.add(SMEAR, 'strength', 0, 3, 0.05).name('light smear (riders of light crossing lanes)');
   looks.add(SMEAR, 'time', 0.05, 1, 0.01).name('light smear: seconds of path');
   looks.add(SMEAR, 'ca', 0, 0.5, 0.01).name('light smear: its own colour split');
+  looks.add(LOSS, 'on', 0, 1, 1).name('split loss: warn and disintegrate (?splitloss)');
+  looks.add(LOSS, 'warn', 0, 2, 0.05).name('split loss: warning split at the divide (riders)');
+  looks.add(LOSS, 'peak', 0, 8, 0.1).name('split loss: split as they come apart (riders)');
+  looks.add(LOSS, 'time', 0.1, 2, 0.05).name('split loss: seconds to come apart');
   looks.add(STARS, 'wink', 0.1, 4, 0.05).name('starfield: seconds for the stars to wink in');
   looks.add(STARS, 'maxLen', 0, 0.15, 0.005).name('starfield: streak length at the ceiling');
   looks.add(STARS, 'stage', -1, 1, 0.01).name('starfield: stage (-1 = the number\'s)');

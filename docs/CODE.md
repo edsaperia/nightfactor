@@ -138,7 +138,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   geometryShare.ts  one copy of each shape for every bike that has it (the game's riders and enemy riders), counted and freed with the last (tested)
   gpuMemory.ts   the graphics memory held, estimated from the WebGL uploads and frees, for the crash report
   lens.ts        edge streaking at speed, colour fringing, vignette, grain, depth of field,
-                 widescreen flares
+                 widescreen flares; the riders' colour split (CA_GLSL: two boxes, the reform's and a split's loss)
 src/audio/     Sound, driven by the same events.
   music.ts       the soundtrack, synthesised live (no audio files), laid bar by bar on a clock whose tempo follows the
                  speed (Ed's curve: 108 beats a minute on 2, 141 just past 100, 167.5 at about a million), changing only

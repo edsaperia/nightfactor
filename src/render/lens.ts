@@ -39,16 +39,26 @@ const DOF_CAP_PX = 3;
 export const CA_GLSL = /* glsl */ `
   uniform float uCA;
   uniform vec4 uCARect;
-  vec3 caSplit(sampler2D src, vec2 uv, vec3 here) {
-    // Whole inside the box, fading out over one and a half splits outside it (so no edge of the box is seen).
-    vec2 out2 = max(max(uCARect.xy - uv, uv - uCARect.zw), 0.0);
-    float m = 1.0 - smoothstep(0.0, uCA * 1.5, max(out2.x, out2.y * 0.6));
+  // (a second box: your riders about to be lost at a split, and torn apart as they are: view.ts lossSplit, LOSS)
+  uniform float uCA2;
+  uniform vec4 uCA2Rect;
+  vec3 caBox(sampler2D src, vec2 uv, vec3 here, float amt, vec4 rect, float edge) {
+    // Whole inside the box, fading out over the edge given, outside it (so no edge of the box is seen).
+    vec2 out2 = max(max(rect.xy - uv, uv - rect.zw), 0.0);
+    float m = 1.0 - smoothstep(0.0, edge, max(out2.x, out2.y * 0.6));
     if (m <= 0.0) return vec3(0.0);
-    vec2 off = vec2(uCA, 0.0);
+    vec2 off = vec2(amt, 0.0);
     float r = texture2D(src, uv + off).r;
-    float g = texture2D(src, uv + vec2(-uCA * 0.25, uCA * 0.12)).g;
+    float g = texture2D(src, uv + vec2(-amt * 0.25, amt * 0.12)).g;
     float b = texture2D(src, uv - off).b;
     return m * (vec3(r, mix(here.g, g, 0.5), b) - here);
+  }
+  vec3 caSplit(sampler2D src, vec2 uv, vec3 here) {
+    vec3 d = vec3(0.0);
+    if (uCA > 0.0) d += caBox(src, uv, here, uCA, uCARect, uCA * 1.5);
+    // (the loss's box fades out over a narrow edge however wide its split, so it never spills onto the riders beside it)
+    if (uCA2 > 0.0) d += caBox(src, uv, here, uCA2, uCA2Rect, min(uCA2 * 1.5, 0.012));
+    return d;
   }
 `;
 
@@ -92,6 +102,9 @@ export function makeLensPass(adaptiveStreak = false): ShaderPass {
       /** the riders' chromatic aberration as they reform in hyperspace (CA_GLSL): its offset (a share of the width) and their screen box */
       uCA: { value: 0 },
       uCARect: { value: new THREE.Vector4(0, 0, 0, 0) },
+      /** the second split: your riders about to be lost at a split, and torn apart as they are (view.ts lossSplit) */
+      uCA2: { value: 0 },
+      uCA2Rect: { value: new THREE.Vector4(0, 0, 0, 0) },
       /** the renderer's exposure, for the tone mapping this pass finishes with (see below) */
       toneMappingExposure: { value: 1 },
     },
@@ -220,7 +233,7 @@ export function makeLensPass(adaptiveStreak = false): ShaderPass {
           col /= 5.0;
         }
         // Your riders reforming in hyperspace: their red and blue split sideways (caSplit, below).
-        if (uCA > 0.0) col += caSplit(tDiffuse, vUv, here.rgb);
+        if (uCA > 0.0 || uCA2 > 0.0) col += caSplit(tDiffuse, vUv, here.rgb);
         if (uCut > 0.0) {
           // A dark number on a figure of light (it cuts the alpha as the floating numbers do, and is dark where
           // they are bright): the glow spread over it is taken back off, so it cuts through the glow round it.
