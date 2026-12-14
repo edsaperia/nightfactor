@@ -1500,6 +1500,9 @@ export class View {
     this.lane = this.t.laneWidth;
     setModelLane(this.t.laneWidth);
     this.obstacles = new Obstacles(this.glowTex);
+    // (its sign atlas put on the card at once, so its 15.5 MB canvas is let go before the rest of the loading's canvases
+    // are made: freeCanvas.ts; it was kept until the first billboard was drawn)
+    for (const texture of this.obstacles.warmUpTextures()) this.renderer.initTexture(texture);
     this.roadside = new Roadside(this.obstacles);
     this.ramps = new Ramps(this.glowTex, this.t.laneWidth);
     this.walls = new Walls(this.glowTex, this.t.laneWidth);

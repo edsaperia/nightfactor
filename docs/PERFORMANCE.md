@@ -8,10 +8,10 @@ The budgets the checks hold the game to, and where it stands. Measured on 2026-1
 
 | What | Budget | Now | Measured by |
 | --- | --- | --- | --- |
-| Graphics memory at load (as a phone) | 160 MB | 58 MB | `npm run mem` (`scripts/mem-check.cjs`, `BUDGET`) |
-| JavaScript heap at load | 220 MB | 101 MB | `npm run mem` |
-| 2D canvases at load | 64 MB | 32 MB | `npm run mem` |
-| Shader programs at load | 140 | 115 | `npm run mem` |
+| Graphics memory at load (as a phone) | 160 MB | 80 MB | `npm run mem` (`scripts/mem-check.cjs`, `BUDGET`) |
+| JavaScript heap at load | 220 MB | 95 MB | `npm run mem` |
+| 2D canvases at load | 44 MB | 30 MB | `npm run mem` |
+| Shader programs at load | 140 | 118 | `npm run mem` |
 | WebGL contexts | 1 | 1 | `npm run mem` |
 | The speed check's city (step 120) | 1.6 × its baseline | 1.03 × (14.94 against 14.45 yardsticks; 768 draw calls, 318,993 triangles) | `node scripts/speed-check.cjs` ([below](#the-speed-check)) |
 | The speed check's hyperspace (step 640) | 1.6 × its baseline | 1.11 × (12.36 against 11.16 yardsticks; 304 draw calls, 239,781 triangles, a quarter over the baseline's 159,130, so reported) | `node scripts/speed-check.cjs` |
@@ -100,7 +100,42 @@ Only real frame times count: nothing until 2 s after the loading screen has gone
 
 `?nowarm` skips the warm-up everywhere, `?nodraw` keeps the compiling but not the draw, and `?nohl` takes the headlights out of every shader (their glare on the wet road still declared, as none, so the road compiles; it did not before 2026-12-10, and the road was not drawn; `test/headlightsOff.test.ts`): switches for finding what a phone cannot take.
 
-`npm run mem` (after a build) loads the game as a phone in Chromium and fails if graphics memory, the heap, 2D canvases, shader programs or WebGL contexts at load pass their budgets (`scripts/mem-check.cjs`).
+`npm run mem` (after a build) loads the game as a phone in Chromium and fails if graphics memory, the heap, 2D canvases, shader programs or WebGL contexts at load pass their budgets (`scripts/mem-check.cjs`). A figure within 15% of its budget is printed as `NEAR` (not a failure), so creep is seen before it breaks the budget.
+
+### 2D canvases: the creep of December 2026, and freeing painted textures' canvases
+
+**What the figure is.** `npm run mem`'s 2D-canvas figure is the peak, over the first minute, of the pixels of every 2D canvas the page has made and not emptied (4 bytes a pixel). The check holds on to each canvas, so one the game has dropped still counts unless the game emptied it (width and height 0).
+
+**The creep** (Ed, 2026-12-14: "Start on memory creep"). Starting in hyperspace (`?score=10000000019`) the figure went 54 MB when arches went live (#414), 59 at #445, 61 at #451, against a budget of 64. Found by listing every canvas with where it was made, at #414 and on main, and comparing group by group (quicker and more exact than building each of the merges between). Of the 9 MB of growth:
+
+| What | Then | Now | Change |
+| --- | --- | --- | --- |
+| The dial's liquid-crystal tiles (16 of 256x256, made over the first seconds in hyperspace; #430, #434) | 0 | 3.8 MB | +3.8 |
+| The dial's own canvases: a third full-size layer for the lit shapes, and all three larger (#430 to #434) | 2.6 | 6.7 | +4.1 |
+| Rider jackets drawn in the minute (21 against 15) | 4.7 | 6.6 | +1.9 |
+| Holograms drawn in the minute (5 against 11) | 1.4 | 0.6 | -0.8 |
+
+None of that was a leak: each is a fixed set that stops growing. It was simply never weighed against the budget, which at 64 was twice the figure when it was set.
+
+**What was done** (`src/render/freeCanvas.ts`; no visible change: seven city frames are pixel for pixel the same before and after). A texture painted on a 2D canvas keeps that canvas, a second copy of its pixels, for as long as it lives, though three.js reads it only at the upload. `freeCanvasOnceUploaded` empties the canvas once the card has the texture and nothing will paint it again:
+
+- **The obstacles' sign atlas** (1024x3968, 15.5 MB): put on the card as soon as it is painted, during loading (`View`'s constructor), and freed at once, before the rest of the loading's canvases are made. It used to wait for the first billboard to be drawn, so its canvas sat through the whole load and beyond.
+- **The graffiti atlas** (4 MB), freed once its repaint in the bundled fonts is on the card.
+- **The city's signs and screens** (about 12 MB of canvases), each freed at its first upload.
+- **Rider jackets** (256x320 each), each freed once drawn in the number font and uploaded.
+
+Not freed: the road's texture (4 MB; the drawbridges clone it with other settings, which needs the canvas again), the facades (2 MB), the dial's three layers and its liquid-crystal tiles (drawn from every frame), and the small caches.
+
+| `npm run mem` | 2D canvases before | after | graphics memory before | after |
+| --- | --- | --- | --- | --- |
+| from the start | 51 MB | 30 MB | 60 MB | 80 MB |
+| starting in hyperspace (`?score=10000000019`) | 61 MB | 32 MB | 78 MB | 96 MB |
+| the city's top end (`?score=8589934592`) | not measured | 28 to 33 MB (two runs) | not measured | 91 to 94 MB |
+
+Graphics memory at load is about 20 MB higher because the sign atlas (with its mipmaps) is on the card from the start instead of from the first billboard. In play it was always going to be there; what is saved is the 15.5 MB canvas that used to stay beside it for the rest of the run.
+
+**Catching the next creep.** The 2D-canvas budget is now 44 MB (about a third over today's worst case), and any figure within 15% of its budget prints `NEAR`. To see what a figure is made of, list the canvases by where they were made (an unminified build, `npx vite build --minify false`, and a hook on `getContext('2d')` that records `new Error().stack`), as was done here.
+
 
 **Obstacle models** are built when an obstacle comes onto the road, 320 m ahead in the haze; a frame spends at most 4 ms on them (and on enemy riders' bikes), and past that an obstacle waits a frame with only its number showing, still in the haze (`BUILD_BUDGET` in `src/render/obstacles.ts`).
 
@@ -352,6 +387,10 @@ Measured, before and after: the jump's frame 273 ms to under 80 ms (no bike buil
 ### Columns
 
 **Columns** (cones, traffic jams, tank platoons; LOOK.md, *Columns*; `src/render/coneColumns.ts`) add no shader program: drawn as obstacle visuals, one each, a column lane of 32 cones cost about 240 draw calls (the bench at 30, `cones=near`, 200 frames: 752.5 without a column, 992.5 with one lane, 1,251 with two side by side). So every piece of a lane but its first is drawn in one mesh per material for each model the lane uses (one for cones; up to five for a jam, two for a platoon), the obstacles' own materials: the model's parts copied into a geometry kept for that lane and model (room grown as needed), each copy written once when its piece appears and folded away to nothing when it is smashed; only the copies given out are drawn (a first version drew every copy it had room for, folded or not: a twin jam cost 1.19 million triangles), the batch never moves its vertices otherwise (the group follows the road), and is never culled by its box. Now, two lanes in view, medians: cones 756 draw calls and 358,646 triangles, a traffic jam 810 and 398,992, a tank platoon 782 and 412,718 (no column: 752.5 and 322,759); programs alive 117 throughout. The first piece of each lane is an ordinary visual, with its number; every batched piece of a jam or platoon floats its own number too (a hologram sprite each, kept for the next): at 94 (a 47 and a 2), two lanes in view, a jam 750 draw calls and 391,516 triangles, a platoon 724 and 404,782, against 671.5 and 303,468 with no column. The smashes use the burst pool as before, with less: one small flash and two sprays a piece (eight a second at most), against three flashes and three sprays for anything else.
+
+### Cone column numbers
+
+Every cone of a column carries its own number (Ed, 2026-12-14), each its own sprite: one draw call a cone in view. With a two-lane column in view (`node scripts/bench.cjs --query "cones=near2" --warm 30 --frames 150`), median draw calls 820.5 against 758.5 on main (+62, about 8%, only while a column is in view: one every 3 minutes on Spread), JavaScript frame median 16.3 ms on both, triangles and programs unchanged. Not batched for that; one instanced mesh of number quads would take it back if it ever matters.
 
 ### Markets
 

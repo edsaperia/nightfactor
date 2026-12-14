@@ -18,7 +18,10 @@ export const numberFont = (px: number): string => `400 ${px}px ${NUMBER_FONT}`;
 let ready = false;
 const waiting: Array<() => void> = [];
 
-/** Run `redraw` once the font has loaded (at once if it already has). */
+/** Whether the font has loaded (or failed and the fallback stays): nothing registered with onNumberFontReady will run again. */
+export const numberFontSettled = (): boolean => ready;
+
+/** Run `redraw` once the font has loaded (never, if it already has: what was drawn is already in it). */
 export function onNumberFontReady(redraw: () => void): void {
   if (ready) return;
   waiting.push(redraw);
