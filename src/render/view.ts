@@ -115,9 +115,9 @@ export const look = {
   hopSplit: 0.5,
   /**
    * A count-in of polygons before each arch, as many shapes as the arch has lanes, the arch its last (Ed, 2026-12-13;
-   * rings.ts archPolySides; `?polys=1`). Off until Ed has ridden it.
+   * rings.ts archPolySides). On for everyone (Ed, 2026-12-14: "They're good, make them default"); `?polys=0` off.
    */
-  polys: 0,
+  polys: 1,
   /** trees off the road: their light, times this, and below 1 their points unlit (grove.ts groveDim; `?treedim=0.35`) */
   treeDim: 1,
   vignette: 1,

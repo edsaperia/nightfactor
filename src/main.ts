@@ -213,9 +213,9 @@ let winkLoopT = 0;
 // each lane crossed (a share of ?ca's; 0 none).
 if (params.has('hop')) look.hop = Number(params.get('hop')) === 0 ? 0 : 1;
 if (params.has('hopsplit')) look.hopSplit = Math.max(0, Number(params.get('hopsplit')) || 0);
-// ?polys=1: a count-in of polygons before each arch in hyperspace, as many shapes as the arch has lanes (look.polys; Ed,
-// 2026-12-13). ?treedim=0.35: trees off the road at that share of their light, their points unlit (look.treeDim; the
-// clutter pass's item 4, to ride the polygons with and without); ?treedim alone is 0.35. Both drawing only.
+// ?polys=0: no count-in of polygons before each arch in hyperspace (look.polys; as many shapes as the arch has lanes; Ed,
+// 2026-12-13, on for everyone 2026-12-14). ?treedim=0.35: trees off the road at that share of their light, their points
+// unlit (look.treeDim; off by default: Ed, 2026-12-14, "No tree dimming"); ?treedim alone is 0.35. Both drawing only.
 if (params.has('polys')) look.polys = params.get('polys') === '0' ? 0 : 1;
 if (params.has('treedim')) look.treeDim = params.get('treedim') === '' ? 0.35 : Math.max(0, Math.min(1, Number(params.get('treedim')) || 0));
 // Hyperspace is its splits and arches for everyone (Ed, 2026-12-13: "Works well on my phone, please put arches live with
