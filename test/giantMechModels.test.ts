@@ -10,8 +10,6 @@ import { GIANTS, variantModel } from '../src/render/obstacleCatalogue';
 import { COLUMN } from '../src/render/obstacleKit';
 import { MECH_CLEAR, MECH_LANE } from '../src/render/mechs';
 import { mechMove, type MechScene } from '../src/render/motion';
-import { footDistance } from '../src/sim/sim';
-import { tuning } from '../src/sim/tuning';
 import type { Model } from '../src/render/obstacleModels';
 
 const FEET: Record<3 | 4 | 5, number[][]> = { 3: [[0], [2]], 4: [[0, 1], [2, 3]], 5: [[0, 1], [3, 4]] };
@@ -59,7 +57,7 @@ describe('giant mechs drawn', () => {
       expect(fights / all).toBeGreaterThan(0.6);
     });
 
-    it(`${v.name}: a moving foot's lanes are open below 2.5 m while it is up, and solid planted`, () => {
+    it(`${v.name}: a lifted foot's lanes are open below 2.5 m while it is up, a stomped one's solid, and solid planted`, () => {
       for (let gait = 0; gait < 9; gait++) for (let variation = 0; variation < 4; variation++) {
         const m = variantModel(v, gait, 'colossus', variation, 0);
         const does = [Math.floor(gait / 3), gait % 3];
@@ -68,9 +66,15 @@ describe('giant mechs drawn', () => {
           for (const [x, y] of vertices(m)) if (y < MECH_CLEAR && footAt(n, x) === foot) planted++;
           expect(planted, `${v.id} gait ${gait} foot ${foot} planted`).toBeGreaterThan(20);
           if (does[foot] === 0) continue;
-          // The camera where the foot is up: far off for a stomp (before it falls), near for a lift (after it rose).
-          // (a stomp just outside its last move, held up: before that it is on its cycle)
-          const cam = does[foot] === 1 ? [0, 3, footDistance(55, tuning) + 5] : [0, 3, 20];
+          // After its last move, as the bikes come (its steps before it are the walking gait's: Ed, 2026-12-13): a
+          // lifted foot held up, a stomped one down in its lanes.
+          const cam = [0, 3, 20];
+          if (does[foot] === 1) {
+            let down = 0;
+            for (const q of vertices(m, cam)) if (q[1] < MECH_CLEAR && q[1] > 0.03 && footAt(n, q[0]) === foot) down++;
+            expect(down, `${v.id} gait ${gait} variation ${variation} foot ${foot} stomped`).toBeGreaterThan(20);
+            continue;
+          }
           let up = 0;
           let at = '';
           for (const q of vertices(m, cam)) {

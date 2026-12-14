@@ -25,7 +25,7 @@ import type { DuelSound, FightEvent } from './duels';
 import { hugeColours } from './hugeColours';
 import { PALETTES } from './palettes';
 import { aside, currentPalette, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
-import { HAZARD, OBSTACLE_LIGHT_DEFAULTS, OBSTACLE_WHITE_CAP, obstacleDebris, Obstacles, type BurnCut } from './obstacles';
+import { HAZARD, OBSTACLE_LIGHT_DEFAULTS, OBSTACLE_WHITE_CAP, obstacleDebris, Obstacles, type BurnCut, type Footfall } from './obstacles';
 import { columnShift } from './coneColumns';
 import { Roadside } from './roadside';
 import { tallSpans, type TallSpan } from './clearance';
@@ -88,6 +88,8 @@ export const look = {
   exposure: 1.0,
   trailLength: 11,
   shake: 1,
+  /** the camera's jolt on a mech's heavy footfall (Ed, 2026-12-13; `?shake=`, 0 to 1): 0 none */
+  footShake: 1,
   /** wet-road reflection strength; 0 = dry */
   wet: 0.6,
   /** edge streaking at speed, colour fringing, corner darkening, film grain */
@@ -589,6 +591,10 @@ const DOF_MAX = 0.0025;
  * riders' widths on the screen (each colour that far off), settling to nothing over `settle` seconds (eased out), with a light
  * flicker (`flicker` of it, on a fixed beat from the clock, so seeded runs are untouched).
  */
+/** how far from the camera a mech's footfall jolts it half as hard (metres) */
+const FOOT_JOLT_REACH = 28;
+/** the dust a mech's foot throws up as it lands */
+const FOOT_DUST = new THREE.Color(0x6d665c);
 /** seconds over which the riders' headlights go out as they turn to light in hyperspace, and come back after (placeHeadlights) */
 export const LAMP_EASE = 0.8;
 
@@ -1197,6 +1203,11 @@ export class View {
   private lampColor = new THREE.Color();
   private tailGlow = new THREE.PointLight(0xff1a2e, 3, 7, 1.6);
   private shake = 0;
+  /** a heavy footfall's jolt: how hard (0 to 1) and how long ago (s); mostly vertical, a quarter of a second (`footfalls`) */
+  private jolt = 0;
+  private joltT = 1;
+  /** each footfall of a mech in its gait, as it lands (for the sound: obstacles.ts `Footfall`) */
+  onFootfall: ((f: Footfall) => void) | null = null;
   private fovKick = 0;
   private crashTime = -1;
   /** a new 2 has ridden in after a wipeout: its slot, when made, leaps over the wreck */
@@ -2105,11 +2116,10 @@ export class View {
         // A mech's foot ahead (tuning.mechStomp, mechLift): stomped down, dust and grit thrown up and a jolt of the
         // camera the nearer it is; lifted off, a puff of dust.
         const x = this.laneToX(e.obstacle.lane);
-        const near = 1 - Math.min(1, Math.max(0, (e.obstacle.d - state.dist) / 200));
         const big = e.obstacle.size;
         const dust = new THREE.Color(0x9a8f80);
         if (e.type === 'stomp') {
-          this.shake = Math.max(this.shake, 0.25 + 0.8 * near);
+          // (the camera's jolt is the footfall's own: `footfalls`)
           this.bursts.spawn(x, 0.4, e.obstacle.d, dust, 10 * big, 0.6, { tall: 1.2 });
           this.bursts.debris(x, 0.3, e.obstacle.d, dust, Math.round(30 * big), 14, 0.14 * big, false);
           this.bursts.spawn(x, 0.2, e.obstacle.d, live.hazard.color.clone(), 4 * big, 0.25);
@@ -3944,6 +3954,7 @@ export class View {
       // harm the pack that meets it (until 2026-12-10 the whole wall lit if it would hurt any pack).
       (o) => state.factors.some((f, i) => Math.abs(o.lane - (state.lead + state.facing * i)) < 0.5 && o.level >= f.p),
     );
+    this.footfalls();
     // A market's stalls along the pavements and lights across the road (market.ts), on the obstacles' materials.
     this.obstacles.marketScenery.update(state.market, dist, this.placeObstacle, this.lane);
     pt = perfSlow(pt, 'obstacles update');
@@ -4568,7 +4579,11 @@ export class View {
     // (and as high as the riders lift off over it, so the camera glides with them)
     const skirt = Math.max(this.hyperspace.skirtAt(skX, -camZ), this.hyperspace.skirtAt(skX, -camZ * 0.5), this.hyperspace.rideAt(skX, 0, state.speed));
     this.camSkirt += (skirt - this.camSkirt) * Math.min(1, dt * (skirt > this.camSkirt ? 12 : 4));
-    const camPos = this.camPos.set(this.camX + sx + sw * 4.5, camY + sy + sw * 1.6 - camSlope * camZ + this.landDip * 0.6 + this.camSkirt + cinematic.hyperLift * strip, camZ - sw * 2.5);
+    // A heavy footfall's jolt: down and back up, a quarter of a second (`footfalls`).
+    this.joltT += dt;
+    const jolt = this.jolt * look.footShake * Math.exp(-this.joltT / 0.07) * Math.sin(Math.min(1, this.joltT / 0.25) * Math.PI * 3) * 0.32;
+    const camPos = this.camPos.set(this.camX + sx + sw * 4.5, camY + sy - jolt + sw * 1.6 - camSlope * camZ + this.landDip * 0.6 + this.camSkirt + cinematic.hyperLift * strip, camZ - sw * 2.5);
+    this.obstacles.camera.copy(camPos);
     // Nearly straight down the road: turning or tilting with every lane change would swing the whole city.
     const aim = this.camAim.set(
       this.camX + this.camTurn - sw * 1.5,
@@ -4873,6 +4888,27 @@ export class View {
    * the pole's height flares up where the bike was and a hard white flash at the contact (no ring across the road); the rider of light is
    * obliterated in a glittering flash of its own (obliterate). No wreckage, no fireball: nothing of a city crash.
    */
+  /**
+   * The mechs' footfalls this frame (obstacles.ts `Footfall`; Ed, 2026-12-13: "We can have screenshake on heavy steps
+   * (bigger for bigger robots, and nearer you are to their foot landing)"): a short, sharp jolt of the camera, mostly
+   * down and back, as big as the mech (its hips' height) and falling off fast with how far the foot came down from the
+   * camera; several at once never add up (the hardest wins). A little dust thrown up where it landed (the rules' stomp
+   * has its own, bigger: `handle`). Each is handed on to `onFootfall` (the sound).
+   */
+  private footfalls(): void {
+    for (const f of this.obstacles.footfalls) {
+      const near = 1 / (1 + (f.distance / FOOT_JOLT_REACH) ** 2);
+      const hard = Math.min(1, Math.max(0.25, f.size / 9)) * near;
+      const now = this.jolt * Math.exp(-this.joltT / 0.07);
+      if (hard > now && hard > 0.02) {
+        this.jolt = Math.min(1, hard);
+        this.joltT = 0;
+      }
+      if (!f.stomp && f.distance < 160) this.bursts.spawn(f.x, 0.3, f.d, FOOT_DUST, 2 + f.size * 0.5, 0.45, { tall: 0.6 });
+      this.onFootfall?.(f);
+    }
+  }
+
   private poleSear(x: number, pole: Obstacle, speed: number, size: number): void {
     this.hyperspace.poleHitBy(pole.id);
     const hot = this.searHot.copy(live.hazard.color).lerp(WHITE_LIGHT, 0.55);

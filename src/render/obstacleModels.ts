@@ -16,7 +16,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { obstacleHeight, OBSTACLE_SHAPE, stackHeight, type LadderKind } from '../sim/sim';
 import { makeRng, pick, range, type Rng } from '../sim/rng';
 import { edgeDistances } from './hazardEdges';
-import { MOTIONS, packA, packB, type MotionKind } from './motion';
+import { gaitPart, MECH_A, MOTIONS, packA, packB, packGait, type MotionKind } from './motion';
 import { packTint } from './camo';
 import { comboCode, grafHash, GRAF_COLS, GRAF_ROWS, pickPiece, pieceUV } from './graffiti';
 import { missileLook } from './missiles';
@@ -105,6 +105,8 @@ export interface Model {
   fight?: Fight;
   /** its rotating warning beacons (mechs.ts `warningBeacon`): where each dome's light is, in the model's frame */
   beacons?: V3[];
+  /** a mech in its gait (mechKit.ts `gaitOf`; motion.ts `mechGait`): its hips' height (model units) and the gait's bits, for its footfalls (`gaitSteps`) */
+  gait?: { hip: number; bits: number };
 }
 
 /**
@@ -259,7 +261,9 @@ export class Kit {
     const savedB = this.moveB;
     const off = offset ?? (this.moved++ * 0.37) % 1;
     if (m.slot === 'A' && !this.moveA) {
-      this.moveA = [p.x, p.y, p.z, packA(m.code, this.phase + off)];
+      // (a part of a mech's gait carries its beat: its hips' height and which way it steps; `gait`)
+      const gait = m.code >= MECH_A && gaitPart(Math.floor((m.code - MECH_A) / 2));
+      this.moveA = [p.x, p.y, p.z, gait ? packGait(m.code, this.phase + off, this.gait?.bits ?? 0, this.gait?.hip ?? p.y) : packA(m.code, this.phase + off)];
     } else if (!this.moveB) {
       // An inner turn (or an outer kind inside another outer one: turned about the upright as an inner one).
       const code = m.slot === 'A' ? ({ traverse: 14, spin: 12, twist: 14, slew: 14, rotor: 13 } as Record<string, number>)[kind] : m.code;
@@ -275,9 +279,18 @@ export class Kit {
     this.moveB = savedB;
     return this;
   }
+  /** Where a point of the frame being built lies in the model's own frame. */
+  modelPoint(at: V3): THREE.Vector3 {
+    return new THREE.Vector3(...at).applyMatrix4(this.frames[this.frames.length - 1]);
+  }
   private flames: THREE.BufferGeometry[] = [];
   private frames: THREE.Matrix4[] = [new THREE.Matrix4()];
   flameColor: THREE.Color | null = null;
+  /**
+   * A mech in its gait (motion.ts `mechGait`, `gaitBody`): its hips' height (model units) and the gait's bits (1 its
+   * moving foot on its +x side, 2 the lifting grid, 4 it walks), packed into each of its gait parts as they are made.
+   */
+  gait: { hip: number; bits: number } | null = null;
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
   private e = new THREE.Euler();

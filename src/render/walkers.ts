@@ -40,7 +40,7 @@ import { laneReads, readsBlocked } from './laneReads';
 import { chevrons, FADED, fire, lamp, LX, OLIVE } from './obstacleKit';
 import { missileLook, ownColours } from './missiles';
 import { ARCH_CLEAR, MACHINE, type MachineBuilt } from './bigMachines';
-import { arm, bell, block, FACTIONS, head, laneTracks, livery, outer, part, sole, warningBeacon, type Faction, type Frame } from './mechs';
+import { arm, bell, block, FACTIONS, gaitOf, head, laneTracks, legKind, livery, outer, part, sole, warningBeacon, type Faction, type Frame } from './mechs';
 import type { MotionKind } from './motion';
 
 export type WalkerLanes = 2 | 3 | 4 | 5;
@@ -198,6 +198,8 @@ export function walkerMech(k: Kit, rng: Rng, spec: WalkerSpec): MachineBuilt & {
   const gunsOf: Record<WalkerDesign, ['rotary' | 'cannon' | 'twin', 'rotary' | 'cannon' | 'twin']> = { brawler: ['rotary', 'rotary'], lancer: ['twin', 'cannon'], tracker: ['twin', 'twin'] };
 
   k.frame([center, 0, 0], [0, toward ? Math.PI : 0, 0], 1, () => {
+    // Its gait (Ed, 2026-12-13; `gaitOf`): walking, or a moving foot stepping and the other leg between; else it stands.
+    gaitOf(f, hipY, feet, walk);
     // The legs, one each side, from the hip down to the foot that fills its lanes.
     for (const i of [0, 1]) {
       const side = i ? 1 : -1;
@@ -208,9 +210,7 @@ export function walkerMech(k: Kit, rng: Rng, spec: WalkerSpec): MachineBuilt & {
       const knee: V3 = [fx, kneeY, -0.9 * s];
       const shinBot: V3 = [fx, CLEAR + 0.45, -0.1 * s];
       const does = feet[i];
-      const moving: MotionKind = walk
-        ? does ? (does === 1 ? 'mechWalkStomp' : 'mechWalkLift') : feet[1 - i] ? (feet[1 - i] === 1 ? 'mechWalkOfStomp' : 'mechWalkOfLift') : i === 0 ? 'mechWalkA' : 'mechWalkB'
-        : does ? (does === 1 ? 'mechFootStomp' : 'mechFootLift') : outer(f, 'mechLeg');
+      const moving: MotionKind = legKind(f, does, feet[1 - i], i, walk);
       const thick = Math.min(1.8 * s, 3.2);
       const shinW = Math.min(1.6 * s, 2 * rch - 0.25);
       const bootW = Math.min(1.2 * s, 2 * rch - 0.35);
@@ -221,7 +221,7 @@ export function walkerMech(k: Kit, rng: Rng, spec: WalkerSpec): MachineBuilt & {
         const apex = hipY - 0.3 * s;
         const half = Math.max(2.6 * s, 0.9 * apex);
         const front = Math.min(half * 1.3, 6.0 - 0.6 * s);
-        laneTracks(k, lanesOf, 0, apex, -front, half, half * 0.12, s);
+        laneTracks(k, lanesOf, 0, apex, -front, half, half * 0.12, s, !!spec.walk && n === 2 && f.moves);
         const x0 = Math.min(...lanesOf) - 0.7;
         const x1 = Math.max(...lanesOf) + 0.7;
         block(k, dim(paint, 0.85), [(x0 + x1) / 2, apex + 0.1 * s, 0], [x1 - x0, 0.5 * s, 2.4 * s], 0.2);

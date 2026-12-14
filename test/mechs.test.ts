@@ -9,7 +9,7 @@ import { CATALOGUE, MECH_VARIANTS, variantModel, type Variant } from '../src/ren
 import { COLUMN } from '../src/render/obstacleKit';
 import type { Model } from '../src/render/obstacleModels';
 import { MECH_CLEAR, MECH_LANE } from '../src/render/mechs';
-import { FOOT_CYCLE, MECH_HEAD_MAX, MECH_TWIST_MAX, mechFoot, mechMove, mechWalk, mechTemper, mechTorsoYaw, mechTurns, MOTIONS, packB, type Duel, type MechScene } from '../src/render/motion';
+import { FOOT_CYCLE, MECH_HEAD_MAX, MECH_TWIST_MAX, mechFoot, mechGait, mechMove, mechTemper, mechTorsoYaw, mechTurns, MOTIONS, packB, type Duel, type MechScene } from '../src/render/motion';
 import { footDistance } from '../src/sim/sim';
 import { tuning as base } from '../src/sim/tuning';
 import type { SizeClass } from '../src/sim/sizeClasses';
@@ -228,14 +228,12 @@ describe('heavy mechs moving', () => {
       for (let i = 0; i < A.count; i++) if (A.getW(i) >= 1) { phases.add(Math.round((A.getW(i) % 1) * 1000)); break; }
     }
     expect(phases.size).toBeGreaterThan(12);
-    // Some step, some stand: a foot of a stepping mech leaves the road, a standing one's does not.
-    const lifts = [...phases].map((p) => {
-      let top = 0;
-      for (let t = 0; t < 8; t += 0.05) top = Math.max(top, mechTurns([0, 4, 0, MOTIONS.mechLeg.code + p / 1000], [0, 4, 0, 0], t, 1).lift);
-      return top;
-    });
-    expect(lifts.filter((l) => l > 0.1).length).toBeGreaterThan(3);
-    expect(lifts.filter((l) => l === 0).length).toBeGreaterThan(1);
+    // A standing mech stands still (Ed, 2026-12-13: "Standing mecha don't walk"): no foot of it ever leaves the road,
+    // nor turns at the hip.
+    for (const p of phases) for (let t = 0; t < 8; t += 0.05) {
+      expect(mechTurns([0, 4, 0, MOTIONS.mechLeg.code + p / 1000], [0, 4, 0, 0], t, 1).lift).toBe(0);
+      expect(mechTurns([0, 4, 0, MOTIONS.mechLeg.code + p / 1000], [0, 4, 0, packB(MOTIONS.mechStep.code, 0, 0)], t, 1).inner).toBe(0);
+    }
   });
 
   it('the head follows a camera in front of it, turned toward it, and never past its limit', () => {
@@ -327,9 +325,9 @@ describe('striding mechs with a moving foot', () => {
       const m = variantModel(v, b, cls, variation);
       const right = b % 2 === 1;
       const stomp = b % 4 < 2;
-      // The camera where the foot is up: far off for a stomp (before it falls), near for a lift (after it rose).
-      // (just outside the last move, where a stomping foot is held up before it falls: before that it is on its cycle)
-      const cam = stomp ? [0, 3, footDistance(55, base) + 5] : [0, 3, 20];
+      // After its last move, as the bikes come (Ed, 2026-12-13: the gait's steps before it): a lifted foot held up, a
+      // stomped one down in its lane.
+      const cam = [0, 3, 20];
       const scene: MechScene = { speed: 55, track: 1 };
       let inLaneUp = 0;
       let inLanePlanted = 0;
@@ -342,27 +340,28 @@ describe('striding mechs with a moving foot', () => {
         for (let i = 0; i < p.count; i++) {
           const q0 = [p.getX(i), p.getY(i), p.getZ(i)];
           const inFootLane = (x: number): boolean => (right ? x > COLUMN / 2 + 1e-3 : x < COLUMN / 2 - 1e-3);
-          if (q0[1] < MECH_CLEAR && inFootLane(q0[0])) inLanePlanted++;
           const q = A && A.getW(i) >= 1 ? mechMove([A.getX(i), A.getY(i), A.getZ(i), A.getW(i)], [B.getX(i), B.getY(i), B.getZ(i), B.getW(i)], q0, 7.3, 1, cam, scene) : q0;
+          if (q[1] < MECH_CLEAR && q[1] > 0.03 && inFootLane(q[0])) inLanePlanted++;
           // Above the road's skin: the siege mech's shadow lies flat on the open lane (2 cm), blocking nothing.
-          if (q[1] < MECH_CLEAR && q[1] > 0.03 && inFootLane(q[0])) {
+          if (!stomp && q[1] < MECH_CLEAR && q[1] > 0.03 && inFootLane(q[0])) {
             inLaneUp++;
             at = `(${q.map((c) => c.toFixed(2)).join(', ')}) from (${q0.map((c) => c.toFixed(2)).join(', ')})`;
           }
         }
       }
       expect(inLaneUp, `${id} build ${b} variation ${variation}: ${at}`).toBe(0);
-      expect(inLanePlanted, `${id} build ${b}`).toBeGreaterThan(20);
+      if (stomp) expect(inLanePlanted, `${id} build ${b}`).toBeGreaterThan(20);
     }
   });
 
-  it('the foot follows the rules: a stomp raised until footDistance and down in 0.15 s, a lift the other way', () => {
-    for (const speed of [30, 65, 150]) {
+  it('the foot follows the rules: a stomp lands at footDistance (in the air just before), a lift lifts off then and is up in 0.6 s', () => {
+    for (const speed of [30, 65, 150]) for (const hip of [3, 6, 11]) {
       const fd = footDistance(speed, base);
-      expect(mechFoot(true, fd + 1, speed)).toBe(1);
-      expect(mechFoot(true, fd - speed * 0.16, speed)).toBe(0);
-      expect(mechFoot(false, fd + 1, speed)).toBe(0);
-      expect(mechFoot(false, fd - speed * 0.61, speed)).toBe(1);
+      expect(mechFoot(true, fd + speed * 0.05, speed, hip)).toBeGreaterThan(0);
+      expect(mechFoot(true, fd, speed, hip)).toBe(0);
+      expect(mechFoot(true, fd - speed * 0.5, speed, hip)).toBe(0);
+      expect(mechFoot(false, fd + 1, speed, hip)).toBe(0);
+      expect(mechFoot(false, fd - speed * 0.61, speed, hip)).toBe(1);
     }
   });
 });
@@ -374,7 +373,7 @@ describe('striding mechs with a moving foot', () => {
  */
 describe('walking mechs', () => {
   const FEET = ['war-mech-foot', 'light-mech-foot', 'hunch-foot-titan', 'hunch-foot-industry'];
-  const lifted = (part: number, along: number, speed: number): number => (part === 8 || part === 9 ? mechFoot(part === 8, along, speed) : mechWalk(part, along, speed, 6).step);
+  const lifted = (part: number, along: number, speed: number): number => mechGait(part, along, speed, 6).lift;
 
   it('a foot down stays put on the road as the mech walks on, and one side is always down', () => {
     const hip = 6;
@@ -389,10 +388,10 @@ describe('walking mechs', () => {
         for (let t = 0; t < 6; t += dt) {
           const along = fd + 250 - speed * t;
           if (along <= fd + 1) break;
-          const w = mechWalk(part, along, speed, hip, walk);
+          const w = mechGait(part, along, speed, hip, walk);
           // Where its foot is along the way it walks: the body's walk, and the foot ahead of the hip.
           const world = walk * t + hip * Math.sin(w.angle);
-          const down = lifted(part, along, speed) === 0 && (part >= 10 ? w.step === 0 : true);
+          const down = w.lift === 0;
           if (prev && prev.down && down) {
             planted++;
             expect(Math.abs(world - prev.world) / dt, `part ${part} at ${speed} m/s, ${along.toFixed(1)} m`).toBeLessThan(walk * 0.08);
@@ -413,9 +412,9 @@ describe('walking mechs', () => {
       }
       // From footDistance on it stands: every leg as its last step left it, its feet down but the moving one's last move.
       for (const part of [8, 9, 10, 11, 12, 13]) {
-        const at = mechWalk(part, fd, speed, hip, walk);
-        for (const along of [fd - 1, fd - 20, 5]) expect(mechWalk(part, along, speed, hip, walk)).toEqual(at);
-        if (part >= 10) expect(at.step).toBe(0);
+        const at = mechGait(part, fd, speed, hip, walk);
+        if (part !== 9) for (const along of [fd - 1, fd - 20, 5]) expect(mechGait(part, along, speed, hip, walk)).toEqual(at);
+        if (part !== 9) expect(at.lift).toBe(0);
       }
     }
     expect(FOOT_CYCLE.period.value).toBeGreaterThan(0);

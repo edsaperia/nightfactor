@@ -82,22 +82,43 @@ describe('walkers drawn', () => {
       expect(bad.slice(0, 10)).toEqual([]);
     });
 
-    it(`${v.name}: a moving foot's lanes are open below 2.5 m while it is up`, () => {
-      for (let b = 3; b < 7; b++) for (const variation of [0, 1, 2]) {
-        const m = variantModel(v, b, cls, variation);
-        const foot = b === 3 || b === 5 ? 0 : 1;
-        const stomp = b < 5;
-        const cam = stomp ? [0, 3, footDistance(55, tuning) + 5] : [0, 3, 20];
-        let up = 0;
-        let at = '';
-        for (const q of vertices(m, cam)) {
-          if (q[1] < MECH_CLEAR && q[1] > 0.03 && footAt(n, q[0]) === foot) {
-            up++;
-            at = q.map((c) => c.toFixed(2)).join(', ');
+  }
+});
+
+/**
+ * The gait never puts a foot where the rules say there is none (Ed, 2026-12-13: "the walking gait as the new lift and
+ * stomp"; motion.ts `mechGait`): from a moving foot's last move (risen 0.6 s after a lift) until the bikes reach it, a
+ * lifted foot's lanes hold nothing of it below 2.5 m drawn, and a stomped or standing foot stands in its lanes, for
+ * every walker and giant, every lane count, foot and way it faces.
+ */
+describe('a walker\'s feet in its gait are the rules\' feet', () => {
+  const speed = 55;
+  const fd = footDistance(speed, tuning);
+  const cams = [fd - speed * 0.62, fd - speed * 0.9, 40, 20, 6].map((z) => [0, 3, z]);
+  const cases: { v: typeof WALKER_VARIANTS[number]; cls: 'titan' | 'colossus'; b: number; feet: [number, number] }[] = [];
+  for (const v of WALKER_VARIANTS) for (let b = 3; b < 7; b++) {
+    const feet: [number, number] = [b === 3 ? 1 : b === 5 ? 2 : 0, b === 4 ? 1 : b === 6 ? 2 : 0];
+    cases.push({ v, cls: v.classes[0] as 'titan' | 'colossus', b, feet });
+  }
+  for (const v of GIANTS) for (let b = 0; b < 9; b++) cases.push({ v, cls: 'colossus', b, feet: [Math.floor(b / 3) % 3, b % 3] });
+  for (const c of cases) {
+    const n = c.v.lanes as WalkerLanes;
+    it(`${c.v.name}, build ${c.b} (feet ${c.feet.join(', ')})`, () => {
+      for (const variation of [0, 1, 2]) {
+        const m = variantModel(c.v, c.b, c.cls, variation);
+        for (const cam of cams) {
+          const low = [0, 0];
+          for (const q of vertices(m, cam)) {
+            if (q[1] >= MECH_CLEAR || q[1] <= 0.03) continue;
+            const f = footAt(n, q[0]);
+            if (f >= 0) low[f]++;
+          }
+          for (const f of [0, 1]) {
+            const what = `variation ${variation}, camera at ${cam[2].toFixed(0)} m, ${f ? 'right' : 'left'} foot`;
+            if (c.feet[f] === 2) expect(low[f], what).toBe(0);
+            else expect(low[f], what).toBeGreaterThan(20);
           }
         }
-        // (whichever way it faces: its left foot is the one on your left)
-        expect(up, `${v.id} build ${b} variation ${variation}: (${at})`).toBe(0);
       }
     });
   }

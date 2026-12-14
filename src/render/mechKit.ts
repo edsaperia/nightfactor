@@ -119,11 +119,45 @@ export function part(f: Frame, kind: MotionKind, pivot: V3, axis: V3 | null, bui
   else build();
 }
 
-/** An outer part's kind, a burning mech's own when it burns. */
+/**
+ * An outer part's kind, a burning mech's own when it burns; a mech in its gait (`gaitOf`) has its body's own, dipping
+ * and rolling with its steps.
+ */
 export const outer = (f: Frame, kind: 'mechTorso' | 'mechPelvis' | 'mechLeg'): MotionKind => {
+  if (f.k.gait && kind !== 'mechLeg') return kind === 'mechPelvis' ? 'mechGaitPelvis' : f.toward ? 'mechGaitTorsoToward' : 'mechGaitTorso';
   const k = kind === 'mechTorso' && f.toward ? 'mechTorsoToward' : kind;
   return f.hurt ? `${k}Hurt` : k;
 };
+
+/**
+ * Put a mech in its gait (Ed, 2026-12-13: "Let's make the mech walking gait more natural…", "I was thinking of the
+ * walking gait as the new lift and stomp"; motion.ts `mechGait`): one that walks (tuning.mechWalk) or has a moving foot
+ * (tuning.mechStomp, mechLift). `feet` is what each foot does, left and right in the frame being built (0 stands, 1
+ * stomps, 2 lifts), `hipY` its hips' height there. Call inside the frame its legs are built in, before them and its
+ * body. A mech that does neither stands still (Ed: "Standing mecha don't walk"): not put in a gait, its legs never step.
+ */
+export function gaitOf(f: Frame, hipY: number, feet: readonly [number, number], walks: boolean): void {
+  if (!f.moves || (!walks && !feet[0] && !feet[1])) {
+    f.k.gait = null;
+    return;
+  }
+  // The moving foot leads the beat (a walker with none, its left leg); its side across the model's own frame.
+  const lead = feet[0] ? 0 : feet[1] ? 1 : 0;
+  const k = f.k;
+  const side = k.modelPoint([lead ? 1 : -1, hipY, 0]).x - k.modelPoint([0, hipY, 0]).x > 0 ? 1 : 0;
+  k.gait = { hip: k.modelPoint([0, hipY, 0]).y, bits: side | (feet[lead] === 2 ? 2 : 0) | (walks ? 4 : 0) };
+}
+
+/**
+ * A leg's kind in the gait (`gaitOf`): `does` its own foot (0 stands, 1 stomps, 2 lifts), `other` the other side's, `i`
+ * which leg (0 left, 1 right), `walks` whether the mech walks. Standing (no gait), its legs are still.
+ */
+export function legKind(f: Frame, does: number, other: number, i: number, walks: boolean): MotionKind {
+  if (!f.k.gait) return outer(f, 'mechLeg');
+  if (does) return walks ? (does === 1 ? 'mechWalkStomp' : 'mechWalkLift') : does === 1 ? 'mechFootStomp' : 'mechFootLift';
+  if (other) return walks ? (other === 1 ? 'mechWalkOfStomp' : 'mechWalkOfLift') : other === 1 ? 'mechPlaceOfStomp' : 'mechPlaceOfLift';
+  return i === 0 ? 'mechWalkA' : 'mechWalkB';
+}
 
 /**
  * An arm (or a shoulder weapon) turning about `axis` at `pivot`, in its style. The axis is square to the road, not to a

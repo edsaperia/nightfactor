@@ -389,7 +389,8 @@ export class GameAudio {
       else if (e.type === 'blocked' || e.type === 'edgeBump') this.either(sfx, () => sfx.blocked(state.score), () => sfx.blockedLight());
       else if (e.type === 'laneChange') this.either(sfx, () => sfx.lane(state.score), () => sfx.laneLight(e.dir));
       else if (e.type === 'nearMiss') this.either(sfx, () => sfx.nearMiss(), () => sfx.nearMissLight());
-      else if (e.type === 'stomp') this.footfall(mechSize(e.obstacle), Math.abs(e.obstacle.d - state.dist));
+      // (a stomp is the mech's footfall in its walking gait, played as it lands: the view's onFootfall calls footfall)
+      else if (e.type === 'stomp') { /* footfall */ }
       else if (e.type === 'lift') {
         // A mech's foot lifting ahead (tuning.mechLift): louder the nearer it is.
         const near = 1 - Math.min(1, Math.max(0, (e.obstacle.d - state.dist) / 250));
@@ -563,7 +564,7 @@ export class GameAudio {
   /**
    * A mech's foot coming down (Ed, 2026-12-13: "A stomp sound, like metal crushing asphalt"): `size` 0 to 1 (mechSize),
    * `distance` metres from the camera. The city's alone: it fades with the city at the crossing, as the other mech
-   * sounds do. Today the sim's 'stomp' events call it; the walking gait's footfalls are to call it too.
+   * sounds do. The walking gait's footfalls call it (main.ts, `View.onFootfall`), the rules' stomp among them.
    */
   footfall(size: number, distance: number): void {
     if (this.sfx && !this.muted) this.sfx.quietly(1 - this.lightK, () => this.sfx!.footfall(size, distance));

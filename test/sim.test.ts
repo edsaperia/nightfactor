@@ -803,79 +803,91 @@ describe('pace (Ed, 2026-12-05: slower, for the puzzle)', () => {
 });
 
 /**
- * The mechs' stomping cycle (Ed, 2026-12-10: "I think both should be on a stomping cycle, so you see them stomp as you're
- * approaching, and it's skill to know if it'll be up or down when you get there"; motion.ts `mechFoot`, FOOT_CYCLE).
- * Drawing only: before its last move a moving foot is lifted and stomped on a steady beat; its last move is the rules'
- * own, at footDistance (footLead seconds ahead at your speed, capped), so what you meet is fixed by the rules as before
- * (a stomp: down; a lift: up) and fair as before (RULES.md). These hold the cycle to that at every speed.
+ * The mechs' walking gait (Ed, 2026-12-13: "Let's make the mech walking gait more natural. It's still based off the
+ * stamp; instead let's try and have something more like a normal walking gait (for a giant, heavy robot), with
+ * alternating legs moving", "I was thinking of the walking gait as the new lift and stomp"; motion.ts `mechGait`).
+ * Drawing only: before its last move a mech with a moving foot steps on a steady beat, its legs by turns; its last move
+ * is the rules' own, at footDistance (footLead seconds ahead at your speed, capped), so what you meet is fixed by the
+ * rules as before (a stomp: down; a lift: up) and fair as before (RULES.md). These hold the gait to that at every speed.
  */
-describe('a mech foot on its stomping cycle', () => {
+describe('a mech in its walking gait', () => {
   const speeds = [30, 55, 90, 150, 200];
   const fdOf = (v: number) => footDistance(v, tuning);
+  const hips = [3, 4.5, 11];
+  // The legs that step together: a moving foot and the other leg (on the spot, walking), a walker's two sides.
+  const PAIRS = [[4, 14], [5, 15], [8, 10], [9, 11], [12, 13]];
 
-  it('lifts and stomps on a steady beat before its last move, up the open share of each period', async () => {
-    const { mechFoot, footPeriod } = await import('../src/render/motion');
-    for (const v of speeds) for (const stomp of [true, false]) for (const [asked, open] of [[1.6, 0.5], [1.2, 0.6], [2.4, 0.35]]) {
-      // (shortened at high speed, where the foot is in view only briefly before its last move: footPeriod)
-      const period = footPeriod(v, asked);
-      // Sample whole periods well before the last move, in metres at this speed.
-      const from = fdOf(v) + v * period * 0.25;
-      let up = 0;
-      let down = 0;
-      const n = 400;
+  it('steps on a steady beat before its last move: each foot in the air its share, the legs by turns, never both up', async () => {
+    const { mechGait, gaitPeriod, FOOT_CYCLE } = await import('../src/render/motion');
+    for (const v of speeds) for (const hip of hips) for (const [a, b] of PAIRS) {
+      const T = gaitPeriod(v, hip);
+      const from = fdOf(v) + v * T * 0.3;
+      let upA = 0;
+      let upB = 0;
+      const n = 600;
       for (let i = 0; i < n; i++) {
-        const h = mechFoot(stomp, from + (i / n) * v * period * 2, v, asked, open);
-        if (h > 0.99) up++;
-        else if (h < 0.01) down++;
+        const along = from + (i / n) * v * T * 2;
+        const la = mechGait(a, along, v, hip).lift;
+        const lb = mechGait(b, along, v, hip).lift;
+        if (la > 0) upA++;
+        if (lb > 0) upB++;
+        expect(la > 0 && lb > 0, `${v} m/s hip ${hip} parts ${a}/${b} at ${along.toFixed(1)} m`).toBe(false);
       }
-      // Up about the open share (less the time it takes to rise and fall), down about the rest: both every period.
-      // (the open share is kept to what lets the foot rise and fall within the beat)
-      const share = Math.min(Math.max(open, 0.65 / period), 1 - 0.2 / period);
-      expect(up / n, `${v} m/s ${stomp ? 'stomp' : 'lift'} ${period}/${open}`).toBeGreaterThan(share - (0.6 + 0.15) / period - 0.05);
-      expect(up / n).toBeLessThan(share + 0.05);
-      expect(down / n).toBeGreaterThan(1 - share - (0.6 + 0.15) / period - 0.05);
+      // Each foot in the air about its share of the stride.
+      for (const up of [upA, upB]) {
+        expect(up / n, `${v} m/s hip ${hip} parts ${a}/${b}`).toBeGreaterThan(FOOT_CYCLE.open.value - 0.03);
+        expect(up / n).toBeLessThan(FOOT_CYCLE.open.value + 0.03);
+      }
     }
   });
 
-  it('beats faster where the foot is in view only briefly (high speed), never under a second', async () => {
-    const { footPeriod } = await import('../src/render/motion');
-    expect(footPeriod(55, 2)).toBe(2);
+  it('heavy and slow for the big ones, quicker at high speed where it is in view briefly, never under a second', async () => {
+    const { gaitPeriod } = await import('../src/render/motion');
+    // A step (half a stride): over 1.2 s for a giant, about 0.9 s for a two-lane walker, 0.7 s for a small mech.
+    expect(gaitPeriod(30, 11) / 2).toBeGreaterThan(1.2);
+    expect(gaitPeriod(30, 11) / 2).toBeLessThanOrEqual(1.5);
+    expect(gaitPeriod(55, 4.4) / 2).toBeCloseTo(0.94, 1);
+    expect(gaitPeriod(55, 2) / 2).toBeCloseTo(0.7, 5);
     for (const v of [100, 150, 200]) {
-      const p = footPeriod(v, 2);
-      expect(p).toBeLessThan(2);
+      const p = gaitPeriod(v, 11);
+      expect(p).toBeLessThan(gaitPeriod(30, 11));
       expect(p).toBeGreaterThanOrEqual(1);
     }
   });
 
-  it('runs straight into the rules\' last move: no jump at footDistance, and the last move is the cycle\'s next', async () => {
-    const { mechFoot } = await import('../src/render/motion');
-    for (const v of speeds) {
+  it('runs straight into the rules\' last move: a stomp lands on it, a lift lifts off on it, with no jump', async () => {
+    const { mechGait, FOOT_RISE } = await import('../src/render/motion');
+    for (const v of speeds) for (const hip of hips) {
       const fd = fdOf(v);
-      // A stomping foot is up just before its last move (it stomps then); a lifting one is down (it lifts then).
-      expect(mechFoot(true, fd + 0.01, v)).toBeCloseTo(1, 5);
-      expect(mechFoot(true, fd - 0.01, v)).toBeCloseTo(1, 1);
-      expect(mechFoot(false, fd + 0.01, v)).toBeCloseTo(0, 5);
-      expect(mechFoot(false, fd - 0.01, v)).toBeCloseTo(0, 1);
+      // A stomping foot is in the air just before its last move and down on it; a lifting one down, and off just after.
+      expect(mechGait(4, fd + v * 0.05, v, hip).lift).toBeGreaterThan(0);
+      expect(mechGait(4, fd, v, hip).lift).toBe(0);
+      expect(mechGait(5, fd + v * 0.02, v, hip).lift).toBe(0);
+      expect(mechGait(5, fd - v * 0.1, v, hip).lift).toBeGreaterThan(0);
       // Continuous all the way in (no step bigger than a frame's move at this speed allows).
-      for (const stomp of [true, false]) {
-        let last = mechFoot(stomp, fd + v * 4, v);
+      for (const part of [4, 5, 8, 9, 10, 11, 12, 13, 14, 15]) {
+        let last = mechGait(part, fd + v * 4, v, hip);
         for (let a = fd + v * 4; a > 0; a -= v / 120) {
-          const h = mechFoot(stomp, a, v);
-          expect(Math.abs(h - last), `${v} m/s at ${a.toFixed(1)} m`).toBeLessThan(0.25);
-          last = h;
+          const g = mechGait(part, a, v, hip);
+          expect(Math.abs(g.lift - last.lift), `${v} m/s part ${part} at ${a.toFixed(1)} m`).toBeLessThan(FOOT_RISE * 0.12);
+          expect(Math.abs(g.angle - last.angle), `${v} m/s part ${part} at ${a.toFixed(1)} m`).toBeLessThan(0.08);
+          last = g;
         }
       }
     }
   });
 
   it('is what the rules say when you get there: down for a stomp, up for a lift, from its last move on, at every speed', async () => {
-    const { mechFoot } = await import('../src/render/motion');
-    for (const v of speeds) {
+    const { mechGait, FOOT_RISE } = await import('../src/render/motion');
+    for (const v of speeds) for (const hip of hips) {
       const fd = fdOf(v);
-      // From the end of its last move (0.15 s to fall, 0.6 s to rise) to the bikes reaching it, it holds.
+      // From its last move (a lifted foot risen in 0.6 s) to the bikes reaching it, it holds, and the other leg stands.
       for (let a = 0; a <= fd - v * 0.6; a += 1) {
-        expect(mechFoot(true, a, v), `${v} m/s at ${a} m`).toBe(0);
-        expect(mechFoot(false, a, v)).toBeCloseTo(1, 6);
+        expect(mechGait(4, a, v, hip).lift, `${v} m/s at ${a} m`).toBe(0);
+        expect(mechGait(8, a, v, hip).lift).toBe(0);
+        expect(mechGait(5, a, v, hip).lift).toBeCloseTo(FOOT_RISE, 6);
+        expect(mechGait(9, a, v, hip).lift).toBeCloseTo(FOOT_RISE, 6);
+        for (const part of [10, 11, 12, 13, 14, 15]) expect(mechGait(part, a, v, hip).lift).toBe(0);
       }
       // That leaves at least a second to see it and steer (a reaction and a lane change: 0.6 s), at every speed.
       expect((fd - v * 0.6) / v).toBeGreaterThanOrEqual(0.5);

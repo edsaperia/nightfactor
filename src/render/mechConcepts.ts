@@ -29,7 +29,7 @@ import type { MachineBuilt } from './bigMachines';
 import { MACHINE } from './bigMachines';
 import { FADED, fire, lamp, LX, OLIVE } from './obstacleKit';
 import { missileLook, ownColours } from './missiles';
-import { arm, bell, block, FACTIONS, head, laneTracks, livery, MECH_CLEAR, outer, part, sidewaysBy, sole, standAmong, warningBeacon, type Faction, type Frame, type LanesSpec, type MechFoot } from './mechs';
+import { arm, bell, block, FACTIONS, gaitOf, head, laneTracks, legKind, livery, MECH_CLEAR, outer, part, sidewaysBy, sole, standAmong, warningBeacon, type Faction, type Frame, type LanesSpec, type MechFoot } from './mechs';
 import type { MotionKind } from './motion';
 
 const CLEAR = MECH_CLEAR;
@@ -409,7 +409,10 @@ export function hunchMech(k: Kit, rng: Rng, spec: LanesSpec): MachineBuilt {
   // On tracks (Ed, 2026-12-10: "These look much better with 2 and 3 lane ones"): a standing one only, a track unit under
   // each lane up to its hull.
   const tracked = tracks && !f.foot && !walk;
+  // Its gait (Ed, 2026-12-13; `gaitOf`): walking, or a moving foot stepping and the other leg between; else it stands.
+  const feetOf = (side: number): number => (fs === side ? (f.foot!.stomp ? 1 : 2) : 0);
   k.frame([cx, 0, 0], [0, toward ? Math.PI : 0, 0], 1, () => {
+    if (!tracked) gaitOf(f, hipY + 0.3 * s, [feetOf(-1), feetOf(1)], walk);
     if (tracked) laneTracks(k, [-wide, wide], 0, hipY + 0.6 * s, -Math.min(3.8 * s, 6.0), Math.min(2.8 * s, 5.0), 0.4 * s, s);
     if (!tracked) for (const side of [-1, 1]) {
       const lx = side * wide;
@@ -417,9 +420,7 @@ export function hunchMech(k: Kit, rng: Rng, spec: LanesSpec): MachineBuilt {
       const knee: V3 = [side * (halfHull + 0.4 * s), Math.max(hipY - 0.6 * s, CLEAR + 1.0), -1.0 * s];
       const heel: V3 = [lx, CLEAR + 0.3 + 0.4 * s, 1.3 * s];
       const ball: V3 = [lx, 0.3, 0.1 * s];
-      const moving: MotionKind = walk
-        ? fs === side ? (f.foot!.stomp ? 'mechWalkStomp' : 'mechWalkLift') : fs ? (f.foot!.stomp ? 'mechWalkOfStomp' : 'mechWalkOfLift') : side < 0 ? 'mechWalkA' : 'mechWalkB'
-        : fs === side ? (f.foot!.stomp ? 'mechFootStomp' : 'mechFootLift') : outer(f, 'mechLeg');
+      const moving: MotionKind = legKind(f, feetOf(side), feetOf(-side), side < 0 ? 0 : 1, walk);
       part(f, moving, hip, null, () => part(f, 'mechStep', hip, [1, 0, 0], () => {
         // (Ed, 2026-12-12, in the workshop: "make legs thicker", and on the titans' "make legs and feet chunkier".)
         k.cyl('metal', C.gunmetal, hip, 1.1 * s, 1.5 * s, 'x', 12);
