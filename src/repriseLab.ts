@@ -3,7 +3,7 @@
  * minor and sped up, and in the lead synth sound. Do you think that might work?", then "Make a few variations of all these
  * ideas in a new music lab"): each variation played as a pair, a few bars of the city's synthwave with the hook it makes
  * (music.ts makeHook), then hyperspace and the starfield lead reprising that hook (starLead.ts reprisePhrase), with the
- * whisper over it as in play. Choices for which hook, its colour, how it repeats, climbs and resolves in the lead's phrases, where it plays and the
+ * whisper over it as in play. Choices for which hook, its colour, how it repeats, climbs and resolves in the lead's phrases, its shape (the hook recast) and how much space, where it plays and the
  * sound; "Copy settings" gives them as one line. Lab only: the game plays no reprise until Ed picks.
  *
  * Built two ways: on the site (reprise.html, the whisper's lines fetched from whisper/), and as one self-contained file
@@ -12,12 +12,13 @@
 import { Am } from './audio/harmony';
 import { masterLimiter } from './audio/masterLimiter';
 import { Music } from './audio/music';
-import { noteName, REPRISE_COLOURS, REPRISE_REPEATS, REPRISE_CLIMBS, REPRISE_RESOLVES, REPRISE_PLACES, hookNotes, STAR_TAKES } from './audio/starLead';
+import { noteName, REPRISE_COLOURS, REPRISE_REPEATS, REPRISE_CLIMBS, REPRISE_RESOLVES, REPRISE_SHAPES, REPRISE_SPACES, REPRISE_PLACES, hookNotes, STAR_TAKES } from './audio/starLead';
+import { HOUSE_BEATS, HouseKit, houseCost } from './audio/houseBeat';
 import { defaultMusicSettings, type StarLeadSound } from './audio/tempo';
 import { gapFor, Whisper } from './audio/whisper';
 
 const $ = (id: string) => document.getElementById(id)!;
-const STORE = 'nightfactor.reprise.v5';
+const STORE = 'nightfactor.reprise.v6';
 
 /** The choices (each a row of buttons). */
 interface Choices {
@@ -25,9 +26,12 @@ interface Choices {
   from: number;
   colour: number;
   repeat: number;
+  shape: number;
+  space: number;
   climb: number;
   resolve: number;
   place: number;
+  house: number;
   sound: number;
   cityBars: number;
 }
@@ -40,18 +44,23 @@ const ROWS: [keyof Choices, string, string[]][] = [
   ['repeat', 'How it repeats', REPRISE_REPEATS],
   ['climb', 'How it climbs', REPRISE_CLIMBS],
   ['resolve', 'How it resolves', REPRISE_RESOLVES],
+  ['shape', 'Its shape', REPRISE_SHAPES],
+  ['space', 'How much space', REPRISE_SPACES],
   ['place', 'Where', REPRISE_PLACES],
+  ['house', 'House beat', HOUSE_BEATS.map((b) => b.name)],
   ['sound', 'Sound', SOUNDS.map((s) => s[1])],
   ['cityBars', 'City bars first', CITY_BARS.map(String)],
 ];
-/** A variation the lab auditions: how the note repeats, climbs and resolves. */
+/** A variation the lab auditions: its shape (or how the note repeats), how much space, how it climbs and resolves. */
 interface Variation {
   repeat: number;
+  shape: number;
+  space: number;
   climb: number;
   resolve: number;
 }
 const kept: Variation[] = [];
-const choices: Choices = { reprise: 1, from: 0, colour: 1, repeat: 0, climb: 0, resolve: 0, place: 3, sound: 0, cityBars: 0 };
+const choices: Choices = { reprise: 1, from: 0, colour: 1, repeat: 0, shape: 0, space: 0, climb: 0, resolve: 0, place: 3, house: 0, sound: 0, cityBars: 0 };
 try {
   const saved = JSON.parse(localStorage.getItem(STORE) || '{}');
   if (Array.isArray(saved.kept)) kept.push(...saved.kept);
@@ -81,6 +90,8 @@ function sync(): void {
       repriseFrom: choices.from,
       repriseColour: choices.colour,
       repriseRepeat: choices.repeat,
+      repriseShape: choices.shape,
+      repriseSpace: choices.space,
       repriseClimb: choices.climb,
       repriseResolve: choices.resolve,
       reprisePlace: choices.place,
@@ -94,11 +105,14 @@ function sync(): void {
       hook: ROWS[1][2][choices.from],
       colour: REPRISE_COLOURS[choices.colour],
       repeat: REPRISE_REPEATS[choices.repeat],
+      shape: REPRISE_SHAPES[choices.shape],
+      space: REPRISE_SPACES[choices.space],
       climb: REPRISE_CLIMBS[choices.climb],
       resolve: REPRISE_RESOLVES[choices.resolve],
       where: REPRISE_PLACES[choices.place],
+      house: HOUSE_BEATS[choices.house].name,
       sound: SOUNDS[choices.sound][0],
-      settings: { reprise: choices.reprise, repriseFrom: choices.from, repriseColour: choices.colour, repriseRepeat: choices.repeat, repriseClimb: choices.climb, repriseResolve: choices.resolve, reprisePlace: choices.place },
+      settings: { reprise: choices.reprise, repriseFrom: choices.from, repriseColour: choices.colour, repriseRepeat: choices.repeat, repriseShape: choices.shape, repriseSpace: choices.space, repriseClimb: choices.climb, repriseResolve: choices.resolve, reprisePlace: choices.place },
     },
   });
   try {
@@ -121,6 +135,9 @@ $('copyBtn').addEventListener('click', async () => {
 // --- The pair: the city, then the starfield ------------------------------------------------------
 
 let ctx: AudioContext | null = null;
+/** the house beat's kit, and the hyperspace bars it has been laid under this run */
+let kit: HouseKit | null = null;
+const housed = new Set<number>();
 let master: GainNode | null = null;
 let music: Music | null = null;
 let whisper: Whisper | null = null;
@@ -143,6 +160,7 @@ function sound(): void {
   analyser.smoothingTimeConstant = 0.7;
   lim.output.connect(analyser);
   whisper = new Whisper(ctx, master);
+  kit = new HouseKit(ctx, master);
   whisper.setHyperspace(true);
   whisper.setMuted(!voiceOn);
   void readAloud();
@@ -174,6 +192,7 @@ function playPair(): void {
   m.setEnergy(0.8);
   m.start();
   music = m;
+  housed.clear();
   $('hint').hidden = true;
   $('where').textContent = 'City · 108 beats a minute';
   $('where').classList.remove('star');
@@ -289,10 +308,12 @@ sync();
 // --- Variations: one a set, Keep or Drop, more like the keeps --------------------------------------
 
 function keyOf(v: Variation): string {
-  return `${v.repeat}.${v.climb}.${v.resolve}`;
+  return `${v.repeat}.${v.climb}.${v.resolve}.${v.shape ?? 0}.${v.space ?? 0}`;
 }
 function nameOf(v: Variation): string {
-  return `${REPRISE_REPEATS[v.repeat]} · ${REPRISE_CLIMBS[v.climb]} · ${REPRISE_RESOLVES[v.resolve]}`;
+  const shape = v.shape ?? 0;
+  const space = v.space ?? 0;
+  return [shape ? REPRISE_SHAPES[shape] : REPRISE_REPEATS[v.repeat], space ? REPRISE_SPACES[space] : '', REPRISE_CLIMBS[v.climb], REPRISE_RESOLVES[v.resolve]].filter(Boolean).join(' · ');
 }
 const heard = new Set<string>();
 const dropped = new Set<string>();
@@ -302,27 +323,42 @@ let hold = false;
 let setSwitched = -1;
 const rand = (n: number) => Math.floor(Math.random() * n);
 
-/** A mix: every pattern of repeats once, in a random order, each with a random climb and resolve not heard yet. */
+/**
+ * A mix (Ed, 2026-12-14: "introduce variations with more rests and entirely quiet phrases. Make variations more
+ * varied"): every shape once (the hook recast eight ways, and the repeated note), in a random order, each with a random
+ * amount of space (full to barest), climb and resolve, and for the repeated note a random pattern, not heard yet.
+ */
 function mix(): Variation[] {
-  const order = REPRISE_REPEATS.map((_, i) => i).sort(() => Math.random() - 0.5);
-  return order.map((repeat) => {
+  const order = REPRISE_SHAPES.map((_, i) => i).sort(() => Math.random() - 0.5);
+  const spaces = REPRISE_SPACES.map((_, i) => i).sort(() => Math.random() - 0.5);
+  return order.map((shape, k) => {
     for (let tries = 0; ; tries++) {
-      const v = { repeat, climb: tries < 20 ? rand(REPRISE_CLIMBS.length) : 0, resolve: rand(REPRISE_RESOLVES.length) };
+      const v = {
+        shape,
+        space: tries < 10 ? spaces[k % spaces.length] : rand(REPRISE_SPACES.length),
+        repeat: shape ? 0 : rand(REPRISE_REPEATS.length),
+        climb: tries < 20 ? rand(REPRISE_CLIMBS.length) : 0,
+        resolve: rand(REPRISE_RESOLVES.length),
+      };
       if (tries > 40 || (!heard.has(keyOf(v)) && !queue.some((q) => keyOf(q) === keyOf(v)))) return v;
     }
   });
 }
 
-/** Like the keeps: each a kept one with one of its three parts changed, not heard yet. */
+/** Like the keeps: each a kept one with one of its parts changed (shape, space, climb, resolve), not heard yet. */
 function moreLike(): Variation[] {
   const out: Variation[] = [];
   for (let tries = 0; out.length < 6 && tries < 300; tries++) {
     const base = kept[rand(kept.length)];
     const v = { ...base };
-    const part = rand(3);
-    if (part === 0) v.repeat = rand(REPRISE_REPEATS.length);
-    else if (part === 1) v.climb = rand(REPRISE_CLIMBS.length);
-    else v.resolve = rand(REPRISE_RESOLVES.length);
+    const part = rand(5);
+    if (part === 0) {
+      if (v.shape) v.shape = 1 + rand(REPRISE_SHAPES.length - 1);
+      else v.repeat = rand(REPRISE_REPEATS.length);
+    } else if (part === 1) v.climb = rand(REPRISE_CLIMBS.length);
+    else if (part === 2) v.resolve = rand(REPRISE_RESOLVES.length);
+    else if (part === 3) v.space = rand(REPRISE_SPACES.length);
+    else v.shape = rand(REPRISE_SHAPES.length);
     const k = keyOf(v);
     if (!heard.has(k) && !dropped.has(k) && !out.some((o) => keyOf(o) === k) && !queue.slice(at + 1).some((q) => keyOf(q) === k)) out.push(v);
   }
@@ -336,6 +372,8 @@ function current(): Variation {
 /** Play `v` from the next bar: into the choices and the takes. */
 function apply(v: Variation): void {
   choices.repeat = v.repeat;
+  choices.shape = v.shape ?? 0;
+  choices.space = v.space ?? 0;
   choices.climb = v.climb;
   choices.resolve = v.resolve;
   choices.reprise = 1;
@@ -372,7 +410,25 @@ $('setbar').innerHTML = Array.from({ length: 16 }, (_, i) => `<i class="${i % 4 
 const cells = [...$('setbar').children] as HTMLElement[];
 
 /** Where the lead is in its set (each frame): the bar now; a new variation as the set's last bar sounds. */
+/**
+ * The house beat (Ed, 2026-12-14: "try some 4 on the floor house beats during starfield"): laid under each of hyperspace's
+ * bars as the music lays it, at its own tempo; the starfield's own breakbeat left out while one plays.
+ */
+function tickHouse(): void {
+  if (!music || !ctx || !kit) return;
+  music.starBreaks = choices.house === 0;
+  if (!choices.house) return;
+  const now = ctx.currentTime;
+  for (const [start, hb, end] of music.starBarsLaid) {
+    if (housed.has(hb) || end < now) continue;
+    if (music.playingAt(start + 0.01).hyper !== 'on') continue;
+    housed.add(hb);
+    kit.bar(choices.house, hb, Math.max(start, now + 0.01), end);
+  }
+}
+
 function tickVariations(): void {
+  tickHouse();
   if (!music || !ctx) return;
   const t = ctx.currentTime;
   let hb = -1;
@@ -451,3 +507,19 @@ $('kept').addEventListener('click', (e) => {
 
 queue = mix();
 apply(current());
+
+// (for checks: a house beat's cost, rendered offline one bar at a time, as the lab lays it live (a bar's nodes made only
+// as its bar is laid): 32 bars at the starfield's tempo, its nodes a bar and the ms it took in all)
+(window as unknown as Record<string, unknown>).__houseCost = async (index: number) => {
+  const bar = (4 * 60) / 167.5;
+  let ms = 0;
+  for (let b = 0; b < 32; b++) {
+    const off = new OfflineAudioContext(1, Math.ceil(44100 * bar), 44100);
+    const k = new HouseKit(off, off.destination);
+    k.bar(index, b, 0, bar);
+    const t0 = performance.now();
+    await off.startRendering();
+    ms += performance.now() - t0;
+  }
+  return { nodesPerBar: houseCost(index), ms: Math.round(ms), seconds: Math.round(bar * 32) };
+};

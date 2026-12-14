@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Am, Em, F } from '../src/audio/harmony';
 import { makeHook } from '../src/audio/music';
-import { reprisePhrase, reprisePlays } from '../src/audio/starLead';
+import { REPRISE_SHAPES, REPRISE_SPACES, reprisePhrase, reprisePlays } from '../src/audio/starLead';
 
 /** a seeded rnd for hooks */
 const rng = (seed: number) => () => {
@@ -81,5 +81,48 @@ describe('the reprise of the city hook (src/audio/starLead.ts; the reprise lab, 
     expect(reprisePlays(2, 23, 20)).toBe(true);
     expect(reprisePlays(2, 24, 20)).toBe(false);
     expect(reprisePlays(3, 999, 20)).toBe(true);
+  });
+});
+
+describe('more space, more varied (Ed, 2026-12-14: "introduce variations with more rests and entirely quiet phrases. Make variations more varied")', () => {
+  it('every shape and space stays in its phrase: the chord\'s last bar a rest, silent phrases silent, the set still resolving', () => {
+    const bad: string[] = [];
+    for (let seed = 1; seed <= 20; seed++) {
+      const hook = makeHook(rng(seed));
+      for (let shape = 0; shape < REPRISE_SHAPES.length; shape++) for (let space = 0; space < REPRISE_SPACES.length; space++)
+      for (let climb = 0; climb < 3; climb++) for (let resolve = 0; resolve < 5; resolve++) for (let slot = 0; slot < 4; slot++) {
+        const notes = reprisePhrase(hook, [Am, F, Em, Em][slot], slot, 1, 0, climb, resolve, 'minor', shape, space);
+        const silent = (space === 2 && slot === 1) || (space === 3 && (slot === 1 || slot === 2)) || (space === 4 && slot < 3);
+        const where = `seed ${seed} shape ${shape} space ${space} climb ${climb} resolve ${resolve} slot ${slot}`;
+        if (silent !== (notes.length === 0)) bad.push(`${where}: silent ${silent}, ${notes.length} notes`);
+        if (notes.some(([st, l]) => !(st >= 0 && st < 48 && l > 0))) bad.push(`${where}: out of the phrase`);
+        if (slot === 3 && notes.length && notes[notes.length - 1][2] % 12 !== 4) bad.push(`${where}: does not resolve`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('rests inside a phrase leave out every other note', () => {
+    const hook = makeHook(rng(7));
+    for (let shape = 0; shape < REPRISE_SHAPES.length; shape++) {
+      const full = reprisePhrase(hook, Am, 0, 1, 0, 0, 0, 'minor', shape, 0);
+      const rests = reprisePhrase(hook, Am, 0, 1, 0, 0, 0, 'minor', shape, 1);
+      if (full.length > 2) expect(rests.length).toBe(Math.ceil(full.length / 2) + (full.length % 2 === 0 ? 1 : 0));
+    }
+  });
+
+  it('the hook recast: upside down mirrors its contour, leaping octaves jumps twelve, the fragment is its first two notes', () => {
+    for (let seed = 1; seed <= 30; seed++) {
+      const hook = makeHook(rng(seed));
+      const n = hook.rhythm.length;
+      const plain = reprisePhrase(hook, Am, 0, 0, 0, 0, 0, 'minor', 4).slice(0, n).map((x) => x[2]);
+      const up = (xs: number[]) => xs.slice(1).map((x, i) => Math.sign(x - xs[i]));
+      const asIs = reprisePhrase(hook, Am, 0, 0, 0, 0, 0, 'minor', 2).slice(0, n).map((x) => x[2]);
+      expect(up(plain)).toEqual(up(asIs).map((d) => -d || 0));
+      const leaps = reprisePhrase(hook, Am, 0, 0, 0, 0, 0, 'minor', 6).slice(0, n).map((x) => x[2]);
+      if (n > 1) expect(leaps[1] - asIs[1]).toBe(12);
+      const frag = new Set(reprisePhrase(hook, Am, 0, 0, 0, 0, 0, 'minor', 5).slice(0, -1).map((x) => x[2]));
+      expect(frag.size).toBeLessThanOrEqual(2);
+    }
   });
 });
