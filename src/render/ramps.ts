@@ -15,7 +15,7 @@ import type { Ramp } from '../sim/sim';
 import { live, liveColorVersion } from './colors';
 import { makeLabel, setHologram } from './labels';
 import { makeGroundGlow } from './world';
-import { fadeNearCamera, layOnRoad, withBend } from './bend';
+import { fadeNearCamera, layOnRoad, markNearFade, withBend } from './bend';
 import { RUNUP_GLSL } from './runupPattern';
 import { SURFACES } from './surfaces';
 
@@ -145,14 +145,27 @@ export class Ramps {
 
   /** Its materials on a stand-in shape, handed back (not kept), for compiling their shaders early (View.warmUp). */
   warmUpSamples(stub: THREE.BufferGeometry, picture: THREE.Texture): THREE.Object3D[] {
-    // Its "+1" (not faded near the camera: another shader).
+    // A "+1" not faded near the camera (another shader; the bikes' own labels are drawn with it).
     const label = makeLabel(LABEL_HEIGHT);
     label.material.map = picture;
     // Also on its own shapes: the sides are positions alone, and a shape's attributes are part of which shader it needs.
-    return [
+    const samples: THREE.Object3D[] = [
       label, new THREE.Mesh(this.sideGeo, this.body), new THREE.Mesh(this.faceGeo, this.face),
       ...[this.body, this.face, this.light, this.glow.material as THREE.Material].map((m) => new THREE.Mesh(stub, m)),
     ];
+    // And as a ramp has them once it is made (make): its body, face and lights marked to fade near the camera, its pool
+    // of light a clone of its own laid on the road and marked too, and its "+1" marked. The mark is part of which shader
+    // a material needs: they were compiled here unmarked, programs nothing drew with, and the marked ones were compiled
+    // in play, when the first ramp was made.
+    for (const m of [this.body, this.face, this.light]) markNearFade(m);
+    const pool = (this.glow.material as THREE.MeshBasicMaterial).clone();
+    layOnRoad(pool);
+    markNearFade(pool);
+    const faded = makeLabel(LABEL_HEIGHT);
+    faded.material.map = picture;
+    markNearFade(faded.material);
+    samples.push(new THREE.Mesh(stub, pool), faded);
+    return samples;
   }
 
   private make(): RampModel {
