@@ -76,6 +76,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?jump=0` | the old, lower jump | `main.ts` | [below](#useful-addresses) |
 | `?peakfx=on` | the High Score's peak flames always on (`off`, `log`) | `hud.ts` | [below](#useful-addresses) |
 | `?hzcalm=0` | the hazard colour as before the calm look | `main.ts` | [below](#useful-addresses), [LOOK](LOOK.md#palettes) |
+| `?swipeside=40&swipeup=20` | the swipe's bands in degrees: a lane change within `swipeside` of flat (40 by default; 25 until 2026-12-13), straight up/down within `swipeup` of upright (20), a diagonal between (`swipeAngles` in `input/input.ts`) | `main.ts` | [RULINGS](RULINGS.md#hud-dial-and-tutorial) |
 | `?hzlight=` `?wash=` `?rim=` `?fill=` `?selflit=` | seeing the obstacles: the hazard highlight on the models, the headlight wash, the neutral rim, the fill, their own lights (each 0 to 2; defaults 0, 0, 0.1, 0.1, 0.5) | `main.ts` | [LOOK](LOOK.md#palettes) |
 | `?whitecap=1.2` | how bright a white light on an obstacle may go before the bloom (signs, lamps; 0 holds nothing; the debug panel's Look folder has it as *white light cap*) | `main.ts` | [LOOK](LOOK.md#palettes) |
 | `?lights` | the tuning page for seeing the obstacles: the five sliders, palette, city stage, Copy settings; autopilot, and the lanes the bikes do not ride lined with obstacles of every size | `main.ts` | [below](#useful-addresses) |

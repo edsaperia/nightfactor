@@ -18,7 +18,7 @@ The rules in full are in [docs/RULES.md](docs/RULES.md).
 
 ## Controls
 
-Controls, one action per swipe:
+Controls, one action per swipe: a swipe within 40° of flat changes lane, within 20° of upright changes the number, and anything between is a diagonal:
 
 | Swipe | Keys | Does |
 | --- | --- | --- |

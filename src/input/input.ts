@@ -50,18 +50,22 @@ export function attachKeyboard(q: IntentQueue): void {
   });
 }
 
-/** How far from flat (degrees) a swipe can be and still count as left/right. */
-const SIDEWAYS_ANGLE = 25;
-/** How far from upright (degrees) a swipe can be and still count as straight up/down. */
-const UPRIGHT_ANGLE = 20;
+/**
+ * The swipe's bands, in degrees: `side`, how far from flat a swipe can be and still count as left/right (a lane change;
+ * 40 since Ed, 2026-12-13: "I find when swiping left or right rapidly to change lanes at high speed it's easy to swipe
+ * vertically by accident. Can we make the horizontal swipe angle bigger than the vertical?", his option 2; it was 25);
+ * `up`, how far from upright it can be and still count as straight up/down (20); everything between is a diagonal.
+ * `?swipeside=` and `?swipeup=` try others (main.ts). Input only: the rules see the intent, and replays record intents.
+ */
+export const swipeAngles = { side: 40, up: 20 };
 
 /** Turn a swipe direction into an intent. dy is positive downward, as on screen. */
 export function swipeToIntent(dx: number, dy: number): Intent {
   const fromFlat = (Math.atan2(Math.abs(dy), Math.abs(dx)) * 180) / Math.PI;
   const side = dx > 0 ? 1 : -1;
-  if (fromFlat <= SIDEWAYS_ANGLE) return { type: 'lane', dir: side };
+  if (fromFlat <= swipeAngles.side) return { type: 'lane', dir: side };
   const delta = dy < 0 ? 1 : -1;
-  if (fromFlat >= 90 - UPRIGHT_ANGLE) return { type: 'shift', delta, side: 0 };
+  if (fromFlat >= 90 - swipeAngles.up) return { type: 'shift', delta, side: 0 };
   return { type: 'shift', delta, side };
 }
 

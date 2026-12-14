@@ -9,7 +9,7 @@ import { GameAudio, measureMusic, mechSize, POLE_SOUND_CHOICES, renderEffect } f
 import { prepareSfxTakes, preparedTakes } from './audio/sfx';
 import { defaultMusicSettings, parseMusicSettings, STAR_LEADS, type StarLeadSound } from './audio/tempo';
 import { Hud } from './hud';
-import { attachKeyboard, attachSwipe, IntentQueue } from './input/input';
+import { attachKeyboard, attachSwipe, IntentQueue, swipeAngles } from './input/input';
 import { bikeDetail } from './render/bike';
 import { cityLook } from './render/city';
 import { SMEAR } from './render/lightSmear';
@@ -715,6 +715,13 @@ for (const type of ['pointerup', 'touchend', 'click', 'keydown'] as const) {
 
 const input = new IntentQueue();
 attachKeyboard(input);
+// ?swipeside=40&swipeup=20: the swipe's bands in degrees (lane changes within `side` of flat, straight up/down within `up`
+// of upright, diagonals between; input/input.ts swipeAngles), to try others.
+for (const [k, key] of [['swipeside', 'side'], ['swipeup', 'up']] as const) {
+  const v = Number(params.get(k));
+  if (params.has(k) && Number.isFinite(v)) swipeAngles[key] = Math.max(0, Math.min(90, v));
+}
+if (swipeAngles.side + swipeAngles.up > 90) swipeAngles.up = 90 - swipeAngles.side;
 attachSwipe(input, canvas);
 
 // The title screen: the bikes ride an empty road under the title card until
