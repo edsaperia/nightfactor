@@ -127,10 +127,10 @@ const IN_VIEW = 10;
  *   times the flash, flattened to `poolTall`); the smoke `smoke` times bigger and hanging `smokeLife` s longer, with no
  *   white middle (smoke is not fire).
  * - `hit`: on the target, a white flash first (`white` times the hit's size, `whiteLife` s), the orange flash (`hitSize`
- *   bigger for the heaviest, its middle orange rather than white) and the smoke made bigger, sparks and chunks thrown (the impact effects' own shards: `sparks`, `chunks`, kept within
- *   `spread` m/s across, `roadSpread` on the road, so they stay over the target), an ember (`ember` s, the only red: a
- *   dying glow, never bright), a ring of dust on the ground (`ring`; `roadRing` on the road, within the target's lane).
- *   On the road the pool of light and a rocket's backblast stay within the machine's own lane too.
+ *   bigger for the heaviest, its middle orange rather than white) and the smoke made bigger, sparks and chunks thrown (the impact effects' own shards: `sparks`, `chunks`, `spread` m/s
+ *   across at most), an ember (`ember` s, the only red: a dying glow, never bright), a ring of dust on the ground
+ *   (`ring`). These, the pool of light and a rocket's backblast may reach across other lanes, on the road too (Ed,
+ *   2026-12-14: "they can go outside the lane").
  * - `fly`: how long a shell or a bolt takes to cross (s, at most): a few frames (Ed: "projectile velocity must be
  *   high"); a rocket's flight cut to `rocket` s. Lasers stay instant.
  * - `near`: within this far ahead (m), a flash over the road is dimmed, down to `dim` of itself at the riders, so the
@@ -138,7 +138,7 @@ const IN_VIEW = 10;
  */
 export const PRONOUNCED = {
   flash: 1.5, core: 1.9, bright: 0.1, pool: 1.7, poolTall: 0.2, smoke: 0.45, smokeLife: 0.45,
-  white: 0.75, whiteLife: 0.09, hitSize: 0.45, toward: 2.5, sparks: 7, chunks: 3, spread: 5, roadSpread: 1.2, ember: 1.6, ring: 4, roadRing: 1.1,
+  white: 0.75, whiteLife: 0.09, hitSize: 0.45, toward: 2.5, sparks: 7, chunks: 3, spread: 5, ember: 1.6, ring: 4,
   fly: 0.07, rocket: 0.18,
   near: 90, dim: 0.5,
 } as const;
@@ -653,7 +653,7 @@ export class Duels {
           const size = (s.machine === 'tank' ? FLASH.tank : FLASH.mech) * (1 + PRONOUNCED.flash * k);
           this.glow(mx, my - s.ground, md - PRONOUNCED.toward * Math.min(1, k), s.kind === 'shell' ? MUZZLE : LASER_FLASH, size, 0.2, 0, k > 0 ? { core: 1.1 + PRONOUNCED.core * k } : undefined);
           // (a pool of its light on the ground under it, brief: no real light)
-          if (k > 0 && (lead || s.kind === 'shell')) this.glow(this.ownLane(s.by, mx), 0.2, md, POOL, size * PRONOUNCED.pool, PRONOUNCED.bright * 1.6, 1, { core: 0, tall: PRONOUNCED.poolTall });
+          if (k > 0 && (lead || s.kind === 'shell')) this.glow(mx, 0.2, md, POOL, size * PRONOUNCED.pool, PRONOUNCED.bright * 1.6, 1, { core: 0, tall: PRONOUNCED.poolTall });
           const smoke = FLASH.smoke * (low ? 0.6 : 1) * (1 + PRONOUNCED.smoke * k);
           if (s.kind === 'shell') this.glow(mx, my - s.ground, md, SMOKE, smoke, 0.9 + PRONOUNCED.smokeLife * k, 1, k > 0 ? SMOKY : undefined);
         }
@@ -694,14 +694,12 @@ export class Duels {
         if (k > 0) {
           // Sparks and a few chunks of armour thrown off (the impact effects' own shards), an ember where it struck
           // (the scorch: the only red, a dying glow) and a ring of dust on the ground under it.
-          // (on the road they stay over the target's own lane: thrown slowly across, the ring within it)
           const o = this.byId.get(s.at);
-          const road = !!o && !o.beside;
-          const spread = road ? PRONOUNCED.roadSpread : PRONOUNCED.spread;
+          const spread = PRONOUNCED.spread;
           this.shards?.(hx, hy, hd, HOT_SPARKS, Math.round(PRONOUNCED.sparks * Math.min(1, k) * (0.5 + heavy / 2)), 0.32, true, spread);
           if (lead && heavy >= 0.5) this.shards?.(hx, hy, hd, CHUNK, Math.round(PRONOUNCED.chunks * Math.min(1, k)), 0.6, false, spread);
           if (lead) this.glow(hx, hy, hd, EMBER, 1.6 * big, PRONOUNCED.ember, 2, { core: 0 });
-          if (o && lead && heavy >= 0.5) this.ring?.(o.x, hd, DUST, road ? PRONOUNCED.roadRing : PRONOUNCED.ring * (0.6 + 0.4 * heavy) * Math.min(1.5, k), 0.6);
+          if (o && lead && heavy >= 0.5) this.ring?.(o.x, hd, DUST, PRONOUNCED.ring * (0.6 + 0.4 * heavy) * Math.min(1.5, k), 0.6);
           this.shove(s.at, s.by, RECOIL.hit[s.kind], k, heavy >= 0.8);
         }
         this.emit(`${s.kind}Hit` as FightEvent['type'], s, [hx, hy, hd], dist, true);
@@ -816,16 +814,7 @@ export class Duels {
     const dx = s.from[0] - s.to[0];
     const dd = s.from[2] - s.to[2];
     const l = Math.hypot(dx, dd) || 1;
-    this.glow(this.ownLane(s.by, s.from[0] + (dx / l) * 3), 0.6, s.from[2] + (dd / l) * 3, DUST, 6 * Math.min(1.5, k), 0.7, 1, { core: 0, tall: 0.5 });
-  }
-
-  /**
-   * Where across a low effect of fighter `id` goes: at `x`, or for a fighter on the road kept within its own lane
-   * (1.2 m of its middle), as its muzzle flash is: nothing a fight draws crosses an open lane at ride height.
-   */
-  private ownLane(id: number, x: number): number {
-    const f = this.byId.get(id);
-    return !f || f.beside ? x : Math.max(f.x - 1.2, Math.min(f.x + 1.2, x));
+    this.glow(s.from[0] + (dx / l) * 3, 0.6, s.from[2] + (dd / l) * 3, DUST, 6 * Math.min(1.5, k), 0.7, 1, { core: 0, tall: 0.5 });
   }
 
   /**

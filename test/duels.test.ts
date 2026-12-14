@@ -166,22 +166,16 @@ describe('fighting', () => {
       [stand(1, model(163, 60000, 'titan'), 1, 62), stand(2, model(163, 60045, 'titan'), 3, 62), stand(3, model(163, 60013, 'titan'), -3, 70), stand(4, model(163, 60024, 'titan'), -2, 82)],
       [stand(5, model(79, 60019, 'industry'), -2, 36), stand(6, model(79, 60045, 'industry'), -3, 56), stand(7, model(79, 60013, 'industry'), 2, 44), stand(8, model(79, 60078, 'industry'), 1, 60)],
     ];
-    // (as before 2026-12-14, and as pronounced: look.fights, question 644, its pools, backblasts, rings and shards too)
+    // (as before 2026-12-14, and as pronounced: look.fights, question 644; its pools of light, backblasts, rings of dust
+    // and shards may reach across other lanes: Ed, 2026-12-14, "they can go outside the lane")
     for (const strength of [0, 1, 2]) for (const fighters of scenes) {
       const d = new Duels();
       d.share = 1;
       d.strength = strength;
       const flashes: { x: number; y: number; who: Fighter | undefined }[] = [];
-      d.flash = (x, y) => flashes.push({ x, y, who: fighters.find((f) => Math.abs(f.x - x) < 1.6) });
-      d.shards = (x, y, _d, _c, _n, _s, _g, spread) => {
-        // Thrown from a road machine's hit: from over its lane, slowly across (or high, as its sparks are).
-        expect(y >= TRACER_FLOOR || fighters.some((f) => Math.abs(f.x - x) < 1.6)).toBe(true);
-        expect(spread).toBeLessThanOrEqual(1.2);
-      };
-      d.ring = (x, _d, _c, size) => {
-        // A ring of dust within the target's own lane: its middle on it, at most 1.5 m out.
-        expect(fighters.some((f) => Math.abs(f.x - x) < 1e-6)).toBe(true);
-        expect(0.4 + size).toBeLessThanOrEqual(1.5);
+      // (a pool of light or a backblast, the only flashes flattened or stretched, may go outside the lane)
+      d.flash = (x, y, _d, _c, _s, _l, opts) => {
+        if (opts?.tall === undefined) flashes.push({ x, y, who: fighters.find((f) => Math.abs(f.x - x) < 1.6) });
       };
       let streaks = 0;
       const m = new THREE.Matrix4();
