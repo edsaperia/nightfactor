@@ -1414,6 +1414,9 @@ if (uWhiteCap > 0.0) {
     v.oid = -1;
     v.pairHere = false;
     v.small = false;
+    // (its number, glow and pool were hidden if it was burnt: shown again for whatever wears it next, or that obstacle
+    // would carry no number; Ed, 2026-12-14: "I see some obstacles without numbers above")
+    v.label.visible = true;
     v.spanIndex = -1;
     const list = this.spare.get(v.kind) ?? [];
     list.push(v);
@@ -1835,7 +1838,8 @@ if (uWhiteCap > 0.0) {
   /**
    * Lit numbers fade along a lane (Ed, 2026-12-10: "When there are multiple obstacles in a lane and their numbers are lit,
    * their brightness fades to unlit over five obstacles"): rank the lit numbers still ahead of the bikes lane by lane,
-   * nearest first. A column's cones past its lane's first carry no number, so they take no place.
+   * nearest first. A column's cones past its lane's first carry no number, so they take no place (unless one carries
+   * it, its lane's first being gone: `ConeColumns.carries`, as of last frame).
    */
   private rankLit(obstacles: readonly Obstacle[], dist: number, danger: (o: Obstacle) => boolean): void {
     this.threats.clear();
@@ -1844,7 +1848,7 @@ if (uWhiteCap > 0.0) {
     const ahead = this.litAhead;
     ahead.length = 0;
     for (const o of obstacles) {
-      if (ConeColumns.batched(o) && o.cone!.of === 'cones') continue;
+      if (ConeColumns.batched(o) && o.cone!.of === 'cones' && !this.coneColumns.carries(o)) continue;
       if (!danger(o)) continue;
       this.threats.add(o.id);
       // (one ridden past is out of the count, keeping its full strength as it goes)
@@ -1859,6 +1863,39 @@ if (uWhiteCap > 0.0) {
     }
   }
 
+  private seenObstacles: readonly Obstacle[] = [];
+  private seenDist = 0;
+
+  /**
+   * What stood on the road ahead last frame drawn without its number (for checks: `battlebike.unnumbered`; Ed,
+   * 2026-12-14: "I see some obstacles without numbers above"): each obstacle whose drawing shows and whose number does
+   * not (not a burnt piece's remains), and each cone column lane ahead with no cone carrying its number.
+   */
+  unnumbered(): { id: number; kind: string; level: number; d: number; why: string }[] {
+    const out: { id: number; kind: string; level: number; d: number; why: string }[] = [];
+    const lanes = new Map<string, { o: Obstacle; numbered: boolean }>();
+    for (const o of this.seenObstacles) {
+      if (o.kind === 'rider' || o.d < this.seenDist) continue;
+      if (o.cone?.of === 'cones') {
+        // (a cone within ConeColumns.HEIR_AHEAD is being ploughed: its lane's number is for what lies beyond)
+        if (o.cone.i > 0 && o.d < this.seenDist + ConeColumns.HEIR_AHEAD) continue;
+        const lane = `${o.cone.col}:${o.cone.k}`;
+        const v = ConeColumns.batched(o) ? undefined : this.live.get(o.id);
+        const numbered = ConeColumns.batched(o) ? this.coneColumns.labelled(o.id) : !!v && v.group.visible && v.label.visible;
+        const was = lanes.get(lane);
+        if (!was) lanes.set(lane, { o, numbered });
+        else was.numbered ||= numbered;
+        continue;
+      }
+      if (ConeColumns.batched(o)) continue;
+      const v = this.live.get(o.id);
+      if (!v || !v.group.visible || this.burntAway.has(o.id)) continue;
+      if (!v.label.visible) out.push({ id: o.id, kind: o.kind, level: o.level, d: Math.round(o.d - this.seenDist), why: 'number hidden' });
+    }
+    for (const { o, numbered } of lanes.values()) if (!numbered) out.push({ id: o.id, kind: 'cone column lane', level: o.level, d: Math.round(o.d - this.seenDist), why: 'no cone in the lane carries its number' });
+    return out;
+  }
+
   /** how lit an obstacle's number should be: by its rank in its lane (litOf) if it would harm you, else 0 */
   private readonly litTarget = (o: Obstacle): number => (this.threats.has(o.id) ? litOf(this.litRank.get(o.id) ?? 0) : 0);
 
@@ -1869,6 +1906,8 @@ if (uWhiteCap > 0.0) {
     dt: number,
     danger: (o: Obstacle) => boolean = () => true,
   ): void {
+    this.seenObstacles = obstacles;
+    this.seenDist = dist;
     this.time.value += dt;
     this.idleTime.value += dt * this.idleRate;
     this.lightColours();
