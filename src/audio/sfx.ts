@@ -75,12 +75,13 @@ export function fightSizeIndex(size: number): number {
 }
 /**
  * The bikes lost at a split (hyperspace) or a fork (the city) (Ed, 2026-12-14, question 639: "Both, each its own"):
- * three takes of each to pick from in the loss lab (losses.html); the one played in the game. A pick is this one line.
+ * three takes of each to pick from in the loss lab (losses.html); the one played in the game. Ed's picks, 2026-12-14:
+ * "Split: low shimmer. Fork: distant". The other takes stay in the lab.
  */
 export const SPLIT_TAKES = ['Glass tear', 'Prism', 'Low shimmer'] as const;
 export const FORK_TAKES = ['Doppler fade', 'Rev and away', 'Distant'] as const;
-export const SPLIT_TAKE = 0;
-export const FORK_TAKE = 0;
+export const SPLIT_TAKE = 2;
+export const FORK_TAKE = 2;
 /** the takes' sample rate (an iPhone's own; played at another rate, a buffer is resampled) */
 const TAKE_RATE = 48000;
 
@@ -1279,7 +1280,9 @@ export class Sfx {
    * Riders lost at a split in hyperspace (Ed, 2026-12-14, question 639; the picture: #453, they break apart in colour over
    * about half a second): a soft glassy tear, three slightly detuned glassy tones sliding apart in pitch over the half
    * second as the colours come apart, panned to the lost side, dying into a crackle of tiny sparkles as the motes fade.
-   * Softer than a pole's explosive glass. `side` -1 left, 1 right; `count` riders lost at once (a little fuller).
+   * Softer than a pole's explosive glass. `side` -1 left, 1 right; `count` riders lost at once (a little fuller). The game
+   * plays Ed's pick, *Low shimmer* (SPLIT_TAKE: lower, near 660 Hz, the tones sliding two semitones apart, fewer
+   * sparkles); the lab has the others.
    */
   splitLoss(side: -1 | 1 = 1, count = 1, take: number = SPLIT_TAKE): void {
     const n = Math.max(1, Math.min(3, count));
@@ -1317,7 +1320,8 @@ export class Sfx {
   /**
    * Bikes lost at a fork in the city (Ed, 2026-12-14, question 639): they ride off up the other branch, out of sight
    * behind the towers; their engine note peeling away, panned to the lost side, dropping in pitch and level like a
-   * Doppler fade, about 0.8 s. Several lost at once share one sound, a little fuller. `side` -1 left, 1 right.
+   * Doppler fade. Several lost at once share one sound, a little fuller. `side` -1 left, 1 right. The game plays Ed's
+   * pick, *Distant* (FORK_TAKE: lower, duller, a second long, with the street's echo after it); the lab has the others.
    */
   forkLoss(side: -1 | 1 = 1, count = 1, take: number = FORK_TAKE): void {
     const n = Math.max(1, Math.min(4, count));
