@@ -361,10 +361,13 @@ function makeRoadTexture(): THREE.Texture {
   // Aggregate: stones of every size showing through the tar.
   for (let i = 0; i < 60000; i++) {
     const light = chance(r, 0.55);
-    g.fillStyle = `rgba(${light ? '235,230,220' : '0,0,0'},${range(r, 0.05, light ? 0.3 : 0.4)})`;
+    // Keep two reusable colours. Parsing a new CSS string for every stone stalls startup.
+    g.fillStyle = light ? '#ebe6dc' : '#000';
+    g.globalAlpha = range(r, 0.05, light ? 0.3 : 0.4);
     const size = range(r, 1, 4.2);
     g.fillRect(range(r, 0, w), range(r, 0, h), size, size * range(r, 0.7, 1.5));
   }
+  g.globalAlpha = 1;
   // Rectangular repairs, darker and smoother than the road round them.
   for (let i = 0; i < 6; i++) {
     const x = range(r, 0, w);

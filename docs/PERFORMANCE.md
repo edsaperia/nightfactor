@@ -173,6 +173,12 @@ Graphics memory at load is about 20 MB higher because the sign atlas (with its m
 
 **Obstacle models** are built when an obstacle comes onto the road, 320 m ahead in the haze; a frame spends at most 4 ms on them (and on enemy riders' bikes), and past that an obstacle waits a frame with only its number showing, still in the haze (`BUILD_BUDGET` in `src/render/obstacles.ts`).
 
+### Painting texture grain at load (2026-12-14)
+
+The asphalt in `world.ts` and the worn metal and leather in `bike.ts` use two fixed fill colours per surface and vary `globalAlpha` for each mark. This avoids building and parsing 95,000 CSS colour strings. Reset opacity to 1 before painting the next layer. Keep the random draws in order so the grain, repairs and seams stay in place.
+
+In Linux Chromium with a phone viewport, painting all three canvases and reading the pixels back took a median 721.5 ms on 82cc5ab and 334 ms with numeric opacity. Ten pairs alternated which version painted first after one warm-up pair. The last pair matched byte for byte across all three textures. These timings isolate canvas work on a shared CPU. For end-to-end results use the load profile below on a phone.
+
 ### The load profile
 
 **The load profile** (Ed, 2026-12-09: "the loading screen when I start the game is very long (30+ seconds); how can we profile this?"; `src/loadProfile.ts`).
