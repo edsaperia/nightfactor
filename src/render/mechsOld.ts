@@ -217,7 +217,7 @@ export function fortressMech(k: Kit, rng: Rng, spec: FortressSpec): MachineBuilt
         k.box('metal', C.gunmetal, [cx, (knee - 0.3 + 0.3) / 2, z], [lower, knee - 0.6, Math.min(1.3 * s, 2.0)]);
         for (const side of [-1, 1]) k.box('metal', C.chrome, [cx + side * (lower / 2 - 0.1), (knee + 0.6) / 2, z + zf * Math.min(0.66 * s, 1.0)], [0.12, knee - 1.2, 0.12]);
         k.tint = 0;
-        for (let r = 0; r < 2; r++) k.box('glow', r === 0 ? L.amber : LX.reflect, [cx, 0.8 + r * 0.5, z + zf * Math.min(0.66 * s, 1.0) + zf * 0.01], [lower - 0.3, 0.07, 0.02]);
+        for (let r = moving ? 1 : 0; r < 2; r++) k.box('glow', r === 0 ? L.amber : LX.reflect, [cx, 0.8 + r * 0.5, z + zf * Math.min(0.66 * s, 1.0) + zf * 0.01], [lower - 0.3, 0.07, 0.02]);
         k.tint = f.tint;
         // The footing (the redesign pass, 2026-12-10): a low sole plate across the foot's lanes, broad toes at its front
         // (two to a lane), a heel block behind; its sole lit.
@@ -226,7 +226,8 @@ export function fortressMech(k: Kit, rng: Rng, spec: FortressSpec): MachineBuilt
         const toes = foot.length * 2;
         for (let t = 0; t < toes; t++) block(k, C.gunmetal, [cx - reach + (t + 0.5) * (2 * reach / toes), 0.26, z - fl * 0.42], [2 * reach / toes - 0.08, 0.5, fl * 0.3], 0.3);
         block(k, C.gunmetal, [cx, 0.3, z + fl * 0.42], [lower, 0.6, fl * 0.25], 0.3);
-        sole(k, [cx, 0.02, z], [2 * reach - 0.3, Math.min(2.2 * s, 3.0)]);
+        // (a moving foot's pillars step: no lit sole on them, Ed, 2026-12-14, "Remove leg lamps")
+        if (!moving) sole(k, [cx, 0.02, z], [2 * reach - 0.3, Math.min(2.2 * s, 3.0)]);
       };
       if (moving) part(f, moving, [cx, knee, z], null, leg);
       else leg();
