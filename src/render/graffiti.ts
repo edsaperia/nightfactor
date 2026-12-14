@@ -21,6 +21,7 @@
  * arrive); no draw call of its own on obstacles (their decal mesh), one merged mesh for the near towers, and the
  * barriers and piers paint it inside their own shaders.
  */
+import { freeCanvasOnceUploaded } from './freeCanvas';
 import * as THREE from 'three';
 import { makeRng, range, type Rng } from '../sim/rng';
 import { live } from './colors';
@@ -732,9 +733,12 @@ export function graffitiAtlas(): THREE.CanvasTexture {
   grafUniforms.tGraf.value = tex;
   updateGraffitiInks();
   // Once the bundled script and rounded faces are in, paint it again in them (the same dice, so the same pieces).
+  // (its canvas goes once that last painting is on the card)
+  const painted = freeCanvasOnceUploaded(tex, true);
   Promise.all([numberFontLoaded, titleFontLoaded]).then(() => {
     paintAtlas(c);
     tex.needsUpdate = true;
+    painted();
   });
   return tex;
 }
