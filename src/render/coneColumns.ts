@@ -50,11 +50,13 @@ function diceOf(col: number, k: number, i: number): number {
 
 /** How far across its lane a column's cones zigzag, metres either side of its centre (Ed, 2026-12-10: "a zigzag rather than a line"). */
 export const CONE_ZIGZAG = 0.4;
+/** The zigzag's four steps across the lane: left, middle, right, middle. */
+const ZIGZAG = [-1, 0, 1, 0] as const;
 
 /**
  * Where a column's piece is drawn across its lane, metres from the lane's centre (drawing only: the rules keep it on the
- * centre, so a bike riding the lane ploughs every one): cones zigzag, the second lane of a pair the other way; nothing
- * else moves.
+ * centre, so a bike riding the lane ploughs every one): cones zigzag left, middle, right, middle, the second lane of a
+ * pair the other way; nothing else moves.
  */
 export function columnShift(o: Obstacle): number {
   if (!o.cone) return 0;
@@ -64,7 +66,10 @@ export function columnShift(o: Obstacle): number {
     return marketTurnKind(o) === 'angled' ? 0 : (u - 0.5) * 2 * MARKET_SHIFT;
   }
   if (o.cone.of !== 'cones') return 0;
-  return ((o.cone.i + o.cone.k) % 2 === 0 ? -1 : 1) * CONE_ZIGZAG;
+  // Left, middle, right, middle (Ed, 2026-12-14: "can the cone zig zag be 4 in period (left middle right middle etc)
+  // instead of 2"); the second lane of a pair half a period on, so it is right when the first is left and the two lanes
+  // read apart. Every cone stays within CONE_ZIGZAG of its lane's centre.
+  return ZIGZAG[(o.cone.i + 2 * o.cone.k) % 4] * CONE_ZIGZAG;
 }
 
 /**
@@ -110,19 +115,11 @@ export class ConeColumns {
   private frame = 0;
   private now = new Map<Batch, Set<number>>();
   private near = new Map<Batch, Obstacle>();
-  /** this frame's cone column lanes (`col:k`) whose first cone is still ahead, and each lane's nearest later cone ahead */
-  private firsts = new Set<string>();
-  /** how far ahead of the bikes (m) a cone must be to take its lane's number once the first is gone */
-  static readonly HEIR_AHEAD = 12;
-  private heirs = new Map<string, Obstacle>();
   /** Whether a batched piece's number was floated last frame (for checks). */
   labelled(id: number): boolean {
     return this.labelsSeen.has(id) && !!this.labels.get(id)?.sprite.visible;
   }
-  /** Whether a column cone carries its lane's number this frame (its first being gone): for the lit ranking. */
-  carries(o: Obstacle): boolean {
-    return !!o.cone && o.cone.of === 'cones' && o.cone.i > 0 && !this.firsts.has(`${o.cone.col}:${o.cone.k}`) && this.heirs.get(`${o.cone.col}:${o.cone.k}`) === o;
-  }
+
   private m = new THREE.Matrix4();
   private n = new THREE.Matrix3();
   private v = new THREE.Vector3();
@@ -160,20 +157,6 @@ export class ConeColumns {
     for (const set of now.values()) set.clear();
     const near = this.near;
     near.clear();
-    // A cone column's number floats over each lane's first cone (drawn as any obstacle's, obstacles.ts); once that one
-    // is gone (smashed, or behind the bikes), the nearest cone left in its lane carries it, so a cone left alone in the
-    // road still shows its number (Ed, 2026-12-14: "I see some obstacles without numbers above ... a lone cone").
-    const firsts = this.firsts;
-    const heirs = this.heirs;
-    firsts.clear();
-    heirs.clear();
-    for (const o of obstacles) {
-      if (o.cone?.of !== 'cones' || o.d < dist) continue;
-      const lane = `${o.cone.col}:${o.cone.k}`;
-      if (o.cone.i === 0) firsts.add(lane);
-      // (not one about to be ploughed: its number would sit in front of the camera all the way down the column)
-      else if (o.d >= dist + ConeColumns.HEIR_AHEAD && (!heirs.has(lane) || o.d < heirs.get(lane)!.d)) heirs.set(lane, o);
-    }
     for (const o of obstacles) {
       if (!ConeColumns.batched(o)) continue;
       const c = o.cone!;
@@ -199,8 +182,9 @@ export class ConeColumns {
       const first = near.get(b);
       if (!first || o.d < first.d) near.set(b, o);
       // A jam's or a platoon's pieces carry their own numbers (Ed, 2026-12-10): each its hologram, lit as any other's.
-      const heir = c.of === 'cones' && !firsts.has(`${c.col}:${c.k}`) && heirs.get(`${c.col}:${c.k}`) === o;
-      if (heir || c.of === 'jam' || c.of === 'platoon' || (c.of === 'market' && c.i === 0)) this.label(o, model, dist, place, scale(model), easeLit(this.labels.get(o.id)?.lit, litTarget(o), dt));
+      // Every cone carries its own number (Ed, 2026-12-14: "'every cone in a column carry its own number' - yes"), as
+      // a jam's or a platoon's pieces do (Ed, 2026-12-10); a market's over its first row only.
+      if (c.of === 'cones' || c.of === 'jam' || c.of === 'platoon' || (c.of === 'market' && c.i === 0)) this.label(o, model, dist, place, scale(model), easeLit(this.labels.get(o.id)?.lit, litTarget(o), dt));
     }
     for (const [id, l] of this.labels) {
       if (this.labelsSeen.has(id)) continue;
