@@ -11,7 +11,7 @@ The budgets the checks hold the game to, and where it stands. Measured on 2026-1
 | Graphics memory at load (as a phone) | 160 MB | 80 MB | `npm run mem` (`scripts/mem-check.cjs`, `BUDGET`) |
 | JavaScript heap at load | 220 MB | 95 MB | `npm run mem` |
 | 2D canvases at load | 44 MB | 30 MB | `npm run mem` |
-| Shader programs at load | 140 | 118 | `npm run mem` |
+| Shader programs at load | 140 | 114 | `npm run mem` |
 | WebGL contexts | 1 | 1 | `npm run mem` |
 | The speed check's city (step 120) | 1.6 × its baseline | 1.03 × (14.94 against 14.45 yardsticks; 768 draw calls, 318,993 triangles) | `node scripts/speed-check.cjs` ([below](#the-speed-check)) |
 | The speed check's hyperspace (step 640) | 1.6 × its baseline | 1.11 × (12.36 against 11.16 yardsticks; 304 draw calls, 239,781 triangles, a quarter over the baseline's 159,130, so reported) | `node scripts/speed-check.cjs` |
@@ -101,6 +101,40 @@ Only real frame times count: nothing until 2 s after the loading screen has gone
 `?nowarm` skips the warm-up everywhere, `?nodraw` keeps the compiling but not the draw, and `?nohl` takes the headlights out of every shader (their glare on the wet road still declared, as none, so the road compiles; it did not before 2026-12-10, and the road was not drawn; `test/headlightsOff.test.ts`): switches for finding what a phone cannot take.
 
 `npm run mem` (after a build) loads the game as a phone in Chromium and fails if graphics memory, the heap, 2D canvases, shader programs or WebGL contexts at load pass their budgets (`scripts/mem-check.cjs`). A figure within 15% of its budget is printed as `NEAR` (not a failure), so creep is seen before it breaks the budget.
+
+### Shader programs: compiled for the wrong shape, and compiled in play (December 2026)
+
+Ed, 2026-12-14, question 640, of the count flagged by the memory check (120 to 122 of 140 starting in hyperspace and at the city's top end): "Yes, look now".
+
+**What was found**, by listing every program with what draws with it, when it first appears and whether anything draws with it after Play (a hook on `useProgram`), at seven starting points:
+
+- **Programs nothing ever drew with.** The warm-up compiles every material in the scene for the shape its mesh has then. A mesh still waiting for its shape, or holding a placeholder without normals, was compiled for that placeholder: a second program for the same material that is never used once the real shape (with normals) arrives. About seven of them.
+- **Shaders compiled in play**, against the rule. Up to five in a minute at the city's top end:
+  - **The jump ramps' body and face.** A ramp's materials are marked to fade near the camera when the first ramp is made, and the mark is part of which shader they need. The warm-up compiled them unmarked (two programs never drawn) and the marked ones were compiled in play.
+  - **An enemy rider's bike of the later eras**: its smoked glass is a see-through two-sided material, two programs. It belongs to the bike and goes with it, so the pair was compiled each time such a rider came and thrown away each time the last one left: the same two programs compiled again and again.
+  - **The plain output pass.** The last pass to the screen is the lens at quality 2 and over and the plain output below it; whichever was not in use at load was compiled the first time the quality ladder crossed 2, in play, on exactly the devices that are struggling.
+  - **A bike's trail**, from the title card: the first trail is made as play begins, and was compiled then.
+
+**What was done** (`View.warmUp`, `Ramps.warmUpSamples`, `Obstacles.warmUpSamples`; no visible change):
+
+- For the compile, a scene mesh with a lit material and no shape or no normals borrows the stand-in shape, and has its own back straight after.
+- The ramps' materials are marked before they are compiled, with their pool of light and "+1" as a made ramp has them.
+- An enemy bike of the `exo` and `light` eras is among the warm-up's samples, and is kept, so its programs stay.
+- Both last passes are drawn once into a scrap target during the warm-up.
+- A trail is among the warm-up's samples.
+
+| Shader programs after a minute | before | after | compiled in play, before | after |
+| --- | --- | --- | --- | --- |
+| from the start | 118 | 114 | 1 to 2 (the trail; the output pass) | 0 |
+| starting in hyperspace (`?score=10000000019`) | 120 | 114 | 1 (the output pass) | 0 |
+| the city's top end (`?score=8589934592`) | 122 to 124 | 114 | up to 5 | 0 |
+
+Also none in play at 300 million, with a drawbridge, a broken deck and a smash wall near (`?river=near&bridge=drawbridge`, `?drop=near`, `?wall=near`). Sixteen frames (the city at three numbers, hyperspace, hyperspace at quality 1, a drawbridge, a jump ramp) are the same to the last bit before and after.
+
+The aim was 110 at the worst point; this is 114, and the same everywhere, which is what the warm-up compiling everything means. What is left to merge changes shader code or what a material is, not just when it is compiled: the city's near towers and gate towers are the same three shaders twice over, apart by one define (three programs to gain, by making it a uniform); pairs apart only by vertex colours (white ones could be given to the shapes without, at a cost in memory); pairs apart by fog or by being see-through, which cannot be merged without a visible change.
+
+**To look again**: `node scripts/shader-audit.cjs --no-impact` lists every program with its defines and the others that share its source. For which are drawn and when each first appears, poll `renderer.info.programs` through a run and hook `useProgram`, as was done here.
+
 
 ### 2D canvases: the creep of December 2026, and freeing painted textures' canvases
 

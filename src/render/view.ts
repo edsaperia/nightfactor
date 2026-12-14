@@ -1716,6 +1716,8 @@ export class View {
           this.runups.warmUpSample(new THREE.BufferGeometry().setAttribute('position', stub.getAttribute('position'))),
           ...this.bursts.warmUpSamples(stub),
           ...this.world.warmUpSamples(),
+          // A bike's trail: from the title card the first is made as play begins, and was compiled then.
+          new Trail(0xffffff).mesh,
         );
         // Anything in the scene still waiting for its shape (a broken deck is built when one is planned):
         // its material on the stand-in, as a shape's attributes are part of which shader it needs.
@@ -1744,10 +1746,37 @@ export class View {
       const was = this.renderer.getRenderTarget();
       this.renderer.setRenderTarget(this.mirrorTarget);
       for (const texture of this.world.warmUpTextures()) this.renderer.initTexture(texture);
+      // A shape's attributes are part of which shader it needs. Anything in the scene still waiting for its shape, or
+      // holding a placeholder without normals, would be compiled for that placeholder: a program nothing ever draws
+      // with (its real shape has normals), while its material on the stand-in above gets the one that is drawn. So
+      // for the compile such a mesh borrows the stand-in's shape, and has its own back straight after (three.js picks
+      // the programs as compileAsync is called; only the linking is waited for).
+      const borrowed: [THREE.Mesh, THREE.BufferGeometry][] = [];
+      this.scene.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh || !mesh.geometry || mesh === (this.runups as unknown as { mesh?: THREE.Mesh }).mesh) return;
+        if (mesh.geometry.getAttribute('position') && mesh.geometry.getAttribute('normal')) return;
+        const lit = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).some((m) => m && !(m as THREE.MeshBasicMaterial).isMeshBasicMaterial && !(m as THREE.ShaderMaterial).isShaderMaterial);
+        if (!lit && mesh.geometry.getAttribute('position')) return;
+        borrowed.push([mesh, mesh.geometry]);
+        mesh.geometry = stub;
+      });
       const done = aside(() => Promise.all([
         this.renderer.compileAsync(stage, this.camera, this.scene),
         this.renderer.compileAsync(this.scene, this.camera),
       ]));
+      for (const [mesh, shape] of borrowed) mesh.geometry = shape;
+      // The last pass to the screen is the lens at quality 2 and over and the plain output below it (updateQuality);
+      // whichever is not in use now was compiled in play, the first time the quality ladder crossed 2. Each is drawn
+      // once here, into a scrap of a target, so both programs exist before play.
+      const scrap = new THREE.WebGLRenderTarget(4, 4);
+      for (const pass of [this.lens, this.output]) {
+        const toScreen = pass.renderToScreen;
+        pass.renderToScreen = false;
+        pass.render(this.renderer, scrap, this.composer.readBuffer, 0, false);
+        pass.renderToScreen = toScreen;
+      }
+      scrap.dispose();
       this.renderer.setRenderTarget(was);
       return done;
     };

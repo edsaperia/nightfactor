@@ -1093,6 +1093,15 @@ if (uWhiteCap > 0.0) {
     bike.setJacket(' ', livePrime(3).baseColor);
     rider.bikeHolder!.add(bike.group);
     out.push(rider.group);
+    // An enemy rider's bike of the later eras: its smoked glass, and on the machines of light its glass in the hazard
+    // paint, a see-through two-sided material (two programs, back faces then front). It is the bike's own, let go with
+    // the bike, so without one kept here its programs were compiled in play each time such a rider came, and thrown
+    // away each time the last one left.
+    for (const era of ['exo', 'light'] as const) {
+      const later = generateBike(3, { tier: primeTier(3), era, neonColor: livePrime(3).baseColor.getHex(), hostile: true });
+      later.setJacket(' ', livePrime(3).baseColor);
+      out.push(later.group);
+    }
     return out;
   }
 
