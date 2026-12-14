@@ -6,8 +6,9 @@
  * height 0) frees its pixels at once; the texture on the card is untouched, so nothing looks different.
  *
  * Only for textures nothing repaints, reads back, or uploads a second time with other settings (a clone with its own
- * wrap or filter would need the canvas again). A lost graphics context is not restored here (the game asks for a
- * reload: view.ts), so nothing needs the canvas for that either.
+ * wrap or filter would need the canvas again), and that only one graphics context draws: the jackets are not freed,
+ * because the pause screen's own context uploads them again. After a lost context is given back these textures stay
+ * blank until a reload (the game's note says so: main.ts).
  */
 import type * as THREE from 'three';
 

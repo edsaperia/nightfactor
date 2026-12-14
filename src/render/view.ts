@@ -19,6 +19,7 @@ import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
 import { ribbonLaneScale } from './ribbonWidth';
 import { factorise, MAX_SCORE } from '../sim/primes';
+import { guardedEnvironment, noteGraphics } from './graphicsHealth';
 import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
 import { Bursts } from './bursts';
 import type { DuelSound, FightEvent } from './duels';
@@ -1490,15 +1491,24 @@ export class View {
     }
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     try {
-      if (bikeDetail.reflections) setBikeEnvironment(makeBikeEnvironment(this.renderer));
+      // (should its shaders not link, the bikes go without reflections and the debug text says so: graphicsHealth.ts)
+      if (bikeDetail.reflections) {
+        setBikeEnvironment(guardedEnvironment(this.renderer, 'env map failed: fallback', () => makeBikeEnvironment(this.renderer), (env) => env.dispose()));
+      }
     } catch (err) {
       // Not worth losing the game over: the bikes just go without reflections.
       console.warn('No reflections on the bikes:', err);
       setBikeEnvironment(null);
     }
     canvas.addEventListener('webglcontextlost', (e) => {
+      // (prevented, so the browser may give the context back; the game holds still meanwhile and says so calmly: src/main.ts)
       e.preventDefault();
-      window.dispatchEvent(new CustomEvent('battlebike-problem', { detail: 'The graphics context was lost (the device ran short of graphics memory). Reload to carry on.' }));
+      noteGraphics('context lost');
+      window.dispatchEvent(new CustomEvent('battlebike-graphics', { detail: 'lost' }));
+    });
+    canvas.addEventListener('webglcontextrestored', () => {
+      noteGraphics('context restored');
+      window.dispatchEvent(new CustomEvent('battlebike-graphics', { detail: 'restored' }));
     });
     this.renderer.toneMappingExposure = look.exposure;
 

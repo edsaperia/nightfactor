@@ -9,6 +9,7 @@
  * frame) and `perfStart`/`perfEnd` (something took this long), so a slow frame can be put down to an
  * obstacle model being built, a shader compiled, a zeta batch, a new sky, a palette step and so on.
  */
+import { rendererLabel } from './render/graphicsHealth';
 import type * as THREE from 'three';
 
 /** Whether the overlay is on. Hooks test this and nothing else while it is off. */
@@ -130,7 +131,7 @@ function rendererName(r: THREE.WebGLRenderer): string {
     const gl = r.getContext();
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const name = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
-    return String(name || 'unknown');
+    return name ? rendererLabel(String(name)) : 'unknown';
   } catch {
     return 'unknown';
   }
