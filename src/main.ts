@@ -443,6 +443,9 @@ if (params.has('drops')) look.drops = Number(params.get('drops')) || 0;
 if (params.has('follow')) cinematic.follow = Number(params.get('follow')) || 0;
 if (params.has('lanefit')) cinematic.laneFit = Number(params.get('lanefit')) || 0;
 if (params.has('nearfade')) cinematic.nearFade = Number(params.get('nearfade')) || 0;
+// ?sightfloor=0: no sight-line floor (the camera may sit low enough for your riders to hide the road ahead, as before
+// 2026-12-15); ?sightfloor=80 sees over them to the road 80 m ahead (cinematic.sightFloor, 60; Ed, questions 654 and 656)
+if (params.has('sightfloor')) cinematic.sightFloor = Math.max(0, Number(params.get('sightfloor')) || 0);
 // ?cityfade=0 brings the far towers in the old way, growing up out of the ground; any other number of metres sets
 // cityLook.fade, the band over which they come out of the mist.
 if (params.has('cityfade')) cityLook.fade = Number(params.get('cityfade')) || 0;
@@ -2254,6 +2257,8 @@ async function openPanel(): Promise<void> {
   cam.add(cinematic, 'follow', 0, 1, 0.05).name('follow the bikes');
   cam.add(cinematic, 'nearFade', 0, 6, 0.1).name('near fade (m)');
   cam.add(cinematic, 'hyperLift', 0, 4, 0.1).name('hyperspace camera lift (m)');
+  cam.add(cinematic, 'sightFloor', 0, 150, 5).name('sight-line floor: road seen over the riders (m ahead, 0 off)');
+  cam.add(cinematic, 'sightMargin', 0, 1, 0.05).name('sight-line floor: clearance over the riders (m)');
   cam.add(cinematic, 'handheld', 0, 3, 0.05);
   cam.add(cinematic, 'bridgeGrand', 0, 1, 0.05).name('bridge grand (mood over a river)');
   cam.add(cinematic, 'wanderMetres', 0, 0.2, 0.005);

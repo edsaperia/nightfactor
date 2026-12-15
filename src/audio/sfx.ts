@@ -64,23 +64,28 @@ export type FightSound = 'aim' | 'shell' | 'shellHit' | 'laser' | 'laserHit' | '
 const FIGHT_LEVEL: Record<FightSound, [number, number]> = {
   // (the light ones' oscillators are quiet against the heavy ones' booms: set here so a near laser peaks about half as
   // high as a near tank's shell, measured with the music muted)
-  aim: [0.5, 0.6], shell: [1, 3], shellHit: [0.75, 2.3], laser: [1.5, 0.25], laserHit: [1.2, 0.45], burst: [0.6, 0.15],
-  bolt: [1.4, 0.12], boltHit: [1, 0.25], rocket: [0.5, 0.6], rocketHit: [0.9, 2.3], jolt: [0.45, 0.8], blow: [0.75, 0.6], block: [0.5, 0.45],
+  aim: [0.5, 0.6], shell: [1, 3], shellHit: [0.75, 3.6], laser: [1.5, 0.25], laserHit: [1.2, 0.45], burst: [0.6, 0.15],
+  bolt: [1.4, 0.12], boltHit: [1, 0.25], rocket: [0.5, 0.6], rocketHit: [0.9, 3.6], jolt: [0.45, 0.8], blow: [0.75, 0.6], block: [0.5, 0.45],
 };
 /**
  * The fights' weight (Ed, 2026-12-14: "Fights need to be much more pronounced; brighter flash and recoil, heavier impact,
  * deeper and more intense sound"; question 644, the full plan): three styles to hear side by side in the fight lab
  * (fights.html); FIGHT_STYLE the one the game plays (a pick is this one line). ?fights=0 plays the style before.
  */
-export const FIGHT_STYLES = ['As before (#447)', 'Heavy', 'Heaviest'] as const;
-export const FIGHT_STYLE = 1;
+export const FIGHT_STYLES = ['As before (#447)', 'Heavy', 'Heaviest', 'Very big'] as const;
+/** Ed, 2026-12-15: "they still feel weedy"; question 658: "lets make them very big and dial it back if necessary" */
+export const FIGHT_STYLE = 3;
 /** each style's loudness against the one before, its weight layer's strength, and how late a far fight may be heard (s) */
-export const FIGHT_STYLE_LOUD = [1, 1.5, 1.9];
-const FIGHT_STYLE_WEIGHT = [0, 1, 1.6];
+export const FIGHT_STYLE_LOUD = [1, 1.5, 1.9, 2];
+/** (very big at ?fights=0.5 comes to about heavy's loudness and weight: Ed's way to dial it back) */
+const FIGHT_STYLE_WEIGHT = [0, 1, 1.6, 2];
 /** Ed: "the sound can't delay that much" (they are on screen briefly): the speed of sound's delay capped here, not 0.8 s */
-export const FIGHT_LAG_CAP = [0.8, 0.15, 0.15];
+export const FIGHT_LAG_CAP = [0.8, 0.15, 0.15, 0.15];
 /** the fights' sounds all a little under the rest (they are the background: never over the music or the whisper) */
 const FIGHT_BUS = 0.8;
+/** the most the music dips under a fight (dB), whatever the style and strength */
+export const FIGHT_DUCK_MAX = 8;
+
 /** How late a fight's sound is heard (s): the speed of sound, capped by the style (Ed: "the sound can't delay that much"). */
 export function fightLag(distance: number, style: number = FIGHT_STYLE): number {
   return Math.min(FIGHT_LAG_CAP[Math.max(0, Math.min(FIGHT_LAG_CAP.length - 1, style))], Math.max(0, distance) / 343);
@@ -91,8 +96,10 @@ export function fightLag(distance: number, style: number = FIGHT_STYLE): number 
  * heavier style; up to 4 dB (5 in the heaviest), less the further off, for a quarter of a second.
  */
 export function fightDuck(kind: FightSound, distance: number, style: number = FIGHT_STYLE, strength = 1): number {
-  if (!style || !(kind === 'shell' || kind === 'shellHit' || kind === 'rocketHit') || distance >= 90) return 0;
-  return (style === 2 ? 5 : 4) * (1 - Math.max(0, distance) / 90) * Math.min(1.5, Math.max(0, strength));
+  // (very big: up to 7 dB within 150 m, never over FIGHT_DUCK_MAX, so the soundtrack is dipped, not swamped)
+  const [most, reach] = [[0, 0], [4, 90], [5, 90], [7, 150]][Math.max(0, Math.min(3, style))];
+  if (!style || !(kind === 'shell' || kind === 'shellHit' || kind === 'rocketHit') || distance >= reach) return 0;
+  return Math.min(FIGHT_DUCK_MAX, most * (1 - Math.max(0, distance) / reach) * Math.min(1.5, Math.max(0, strength)));
 }
 
 /** The fight sound size rendered nearest `size`. */
@@ -1119,7 +1126,7 @@ export class Sfx {
    * quietest dropped; the heavy ones (FIGHT_HEAVY) played from takes rendered ahead, the light ones synthesised (a few
    * nodes each).
    */
-  fight(kind: FightSound, size = 0.25, distance = 60, machine: 'tank' | 'mech' = 'mech', style: number = this.fightStyle, strength = 1): void {
+  fight(kind: FightSound, size = 0.25, distance = 60, machine: 'tank' | 'mech' = 'mech', style: number = this.fightStyle, strength = 1, impact = 1): void {
     const ctx = this.ctx;
     const st = Math.max(0, Math.min(FIGHT_STYLES.length - 1, Math.round(style)));
     const s = Math.max(0, Math.min(1, size));
@@ -1154,14 +1161,14 @@ export class Sfx {
     dull.connect(wet);
     wet.connect(this.space());
     // (the takes are rendered in the game's style at full strength: another style or strength is synthesised)
-    const asTaken = st === FIGHT_STYLE && strength === 1;
+    const asTaken = st === FIGHT_STYLE && strength === 1 && impact >= 0.75;
     if (asTaken && FIGHT_HEAVY.includes(kind) && this.playTake(`fight:${kind}:${fightSizeIndex(s)}`, (this.rand() * 2 - 1) * FIGHT_PITCH, 1, dull, lag)) return;
     if (FIGHT_HEAVY.includes(kind)) perfNote('fight sound synthesised (takes not ready)');
     const real = this.out;
     (this as unknown as { out: AudioNode }).out = dull;
     this.lag = lag;
     try {
-      this.fightNow(kind, s, machine, st, strength);
+      this.fightNow(kind, s, machine, st, strength, impact);
     } finally {
       (this as unknown as { out: AudioNode }).out = real;
       this.lag = 0;
@@ -1223,10 +1230,30 @@ export class Sfx {
     }
   }
 
+  /**
+   * What an explosion leaves (very big; Ed, 2026-12-15, question 658: "lets make them very big"; the look lingers too): a
+   * long rolling boom and its echo down the street, debris coming down (metal pinging, chunks thudding), and a burning
+   * crackle as the wreck burns. About 60 nodes, synthesised only for the takes and until they are ready.
+   */
+  private fightAftermath(s: number, k: number): void {
+    const r = () => this.rand();
+    this.burst(2.6 + 0.8 * s, 260, 40, 'lowpass', 0.5 * k, 0.7, 0.12);
+    this.burst(1.8, 200, 50, 'lowpass', 0.28 * k, 0.7, 0.6);
+    this.clatter(8, 1.0, 0.07 * k);
+    for (let i = 0; i < 4; i++) this.tone('sine', 110 + r() * 50, 50, 0.12, 0.3 * k, 0.25 + r() * 1.0);
+    for (let i = 0; i < 10; i++) {
+      const f = 1500 + r() * 3000;
+      this.burst(0.01 + r() * 0.025, f, f * 0.8, 'bandpass', 0.16 * k * (1 - i / 12), 3, 0.5 + Math.pow(r(), 0.8) * 2.6);
+    }
+  }
+
   /** A fight sound synthesised on the spot, as heard close by (the heavy ones for the takes, and until they are ready). */
-  fightNow(kind: FightSound, size: number, machine: 'tank' | 'mech', style: number = FIGHT_STYLE, strength = 1): void {
+  fightNow(kind: FightSound, size: number, machine: 'tank' | 'mech', style: number = FIGHT_STYLE, strength = 1, impact = 1): void {
     const s = Math.max(0, Math.min(1, size));
-    if (style > 0) this.fightWeight(kind, s, FIGHT_STYLE_WEIGHT[style] * Math.min(1.5, strength));
+    // (FightEvent.impact, the look builder's: a tank's shell 1, a rocket 0.8, a laser 0.5, a bolt 0.35)
+    const k = FIGHT_STYLE_WEIGHT[style] * Math.min(1.5, strength) * (0.6 + 0.4 * Math.max(0, Math.min(1, impact)));
+    if (style > 0) this.fightWeight(kind, s, k);
+    if (style >= 3 && (kind === 'shellHit' || kind === 'rocketHit')) this.fightAftermath(s, k / 2);
     const r = () => this.rand();
     const p = 0.94 + r() * 0.12;
     switch (kind) {
