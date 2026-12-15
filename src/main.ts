@@ -168,6 +168,13 @@ if (params.has('quality')) {
   look.quality = Number(params.get('quality'));
   look.autoQuality = false;
 }
+// ?bloom=lite draws the bloom from quarter resolution (look.bloomLite, a step of the quality ladder: question 657), with
+// the quality pinned as ?quality= gives it (3 if not given); ?bloom=full the bloom from half, as before.
+if (params.get('bloom') === 'lite' || params.get('bloom') === 'full') {
+  look.bloomLite = params.get('bloom') === 'lite';
+  if (look.autoQuality) look.quality = 3;
+  look.autoQuality = false;
+}
 
 // The palette is always Ink and vermilion at first, and drifts slowly from one to the next for the whole
 // long run; it never jumps (Ed, 2026-12-06), not even at a wipeout. ?palette=steel (or the debug panel) pins one.
@@ -480,8 +487,8 @@ if (params.has('mechtrack')) look.mechTrack = Number(params.get('mechtrack')) ||
 // ?duel=often makes every neighbouring pair of live mechs and tanks that can fight, fight (for review); ?duel=0 none;
 // a number sets the share (look.duels, 0.35 by default).
 if (params.has('duel')) look.duels = params.get('duel') === 'often' ? 1 : Math.max(0, Math.min(1, Number(params.get('duel')) || 0));
-// ?fights= how pronounced the fights are (look.fights: flash, recoil, impact, shake; 1 by default, 0 the look before
-// 2026-12-14, up to 2).
+// ?fights= how pronounced the fights are (look.fights: flash, recoil, impact, shake; 1 by default, made big 2026-12-15;
+// 0.5 the pronounced look of 2026-12-14; 0 the look before either; up to 2).
 if (params.has('fights')) look.fights = Math.max(0, Math.min(2, Number(params.get('fights')) || 0));
 // ?crossfire=often makes every neighbouring pair of armed machines that can trade shots do so (look.crossfire); ?crossfire=0 none.
 if (params.has('crossfire')) look.crossfire = params.get('crossfire') === 'often' ? 1 : Math.max(0, Math.min(1, Number(params.get('crossfire')) || 0));
@@ -2186,7 +2193,7 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'mechMotion', 0, 1.5, 0.05).name('mechs moving (0 = still)');
   looks.add(look, 'mechTrack', 0, 1.5, 0.05).name('mech torsos turn to you, sweep, spin (0 = idle twist)');
   looks.add(look, 'duels', 0, 1, 0.05).name('mechs and tanks fighting (share of pairs; 0 = none)');
-  looks.add(look, 'fights', 0, 2, 0.05).name('fights pronounced: flash, recoil, impact (0 = before)');
+  looks.add(look, 'fights', 0, 2, 0.05).name('fights: 1 big, 0.5 pronounced (12-14), 0 before');
   looks.add(look, 'obstacleMotion', 0, 2, 0.05).name('obstacles moving, rate (0 = still)');
   looks.add(look, 'jumpHeight', 0, 1.5, 0.05).name('jump height (0 = old)');
   looks.add(look, 'jumpTricks', 0, 1, 1).name('jump tricks (lone rider)');

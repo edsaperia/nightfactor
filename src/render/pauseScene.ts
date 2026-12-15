@@ -32,6 +32,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { bikeEnvironment, type Bike } from './bike';
+import { wallNow } from '../wallClock';
 import { guardedEnvironment } from './graphicsHealth';
 import { aside, live, quietly } from './colors';
 import { bikeForPrime, recolourBike } from './view';
@@ -144,6 +145,10 @@ const SETTLED = 0.6;
 const PAUSED_BUDGET = 12;
 /** at most this many steps of building in one call, whatever the clock says (a step is usually well under a millisecond) */
 const MAX_STEPS = 48;
+/** the most building one frame of play does, ms (Ed, 2026-12-15, question 657: the pause riders never cost a long frame in play) */
+export const SLICE = 4;
+/** one step of the detail pass runs this long before it yields (ms), so a slice is two steps at most */
+const STEP_MS = 2;
 /** the idle time a whole bike's building waits for (ms) */
 const IDLE_NEEDED = 12;
 /** seconds without idle time before the background uses the frame's build budget instead */
@@ -264,7 +269,7 @@ export class PauseScene {
 
   /** One step of a rider's building (made aside: neither Math.random nor the quiet generator moves). */
   private step(e: Entry): number {
-    const t0 = performance.now();
+    const t0 = wallNow();
     const p0 = perfStart();
     aside(() => {
       if (e.heavy) this.heavySteps++;
@@ -278,7 +283,7 @@ export class PauseScene {
           o.castShadow = true;
           o.receiveShadow = true;
         });
-        e.job = detailBike(e.bike, { ...sculptCells(e.count), riderSeed: e.seed });
+        e.job = detailBike(e.bike, { ...sculptCells(e.count), riderSeed: e.seed, stepMs: STEP_MS, now: wallNow });
       } else if (e.job) {
         const r = e.job.next();
         if (r.done) {
@@ -287,7 +292,7 @@ export class PauseScene {
         } else e.heavy = r.value === true;
       }
     });
-    const ms = performance.now() - t0;
+    const ms = wallNow() - t0;
     perfEnd(p0, e.steps === 0 ? 'pause rider bike' : 'pause rider detail');
     if (e.steps === 0) this.bikeMs.set(e.key, ms);
     e.ms += ms;
@@ -320,13 +325,15 @@ export class PauseScene {
 
   /** Build for `peak`'s formation for up to `budget` ms; true once every rider is done. */
   private buildFor(peak: number, budget: number, heavyOk: boolean): boolean {
-    const t0 = performance.now();
-    // Also a cap on the steps, should the clock not move (a coarse one, or the bench's, held still within a frame).
+    // (on the wall clock, src/wallClock.ts: the bench holds performance.now() still within a frame, and a time-box
+    // read on that never ran out there)
+    const t0 = wallNow();
+    // Also a cap on the steps, should the clock not move (a coarse one).
     let steps = 0;
     for (const w of wanted(peak)) {
       const e = this.entry(w);
       while (!e.stats) {
-        const spent = performance.now() - t0;
+        const spent = wallNow() - t0;
         if (spent >= budget || steps++ >= MAX_STEPS) return false;
         // A long step (a whole bike, a merge) only when allowed: idle time, or the pause itself.
         if (e.heavy && !heavyOk) return false;
@@ -376,7 +383,7 @@ export class PauseScene {
       if (room > 0.5) {
         const heavyOk = room >= 3.5 && this.sinceHeavy > 0.5;
         const before = this.heavySteps;
-        this.buildFor(peak, room, heavyOk);
+        this.buildFor(peak, Math.min(room, SLICE), heavyOk);
         if (this.heavySteps !== before) this.sinceHeavy = 0;
       }
     }
