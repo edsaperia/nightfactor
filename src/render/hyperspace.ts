@@ -141,7 +141,7 @@ const BRANCH_GONE_MOST = 600;
  * lanes of floor past the corridor's outer lanes either side, on one floor (HyperspaceScene.floor): wide, since after a
  * split the floor comes round under the bikes' half only gradually, and the road ahead runs off across it meanwhile
  */
-const FLOOR_MARGIN = 26;
+export const FLOOR_MARGIN = 26;
 const JOIN_FADE = 160;
 const JOIN_SLIDE = 180;
 /** metres further out than its own width a merging road starts from */
@@ -161,6 +161,13 @@ export function marginAlpha(dm: number, bright: number): number {
 const ROLL_AHEAD = 700;
 /** a breather's barrel roll lasts at least this many seconds of riding (Ed's comfortable roll, 2026-12-08: 4.4 s) */
 const BREATH_ROLL_SECONDS = 4.4;
+/**
+ * A mountains breather's climb and dive (Ed, 2026-12-15: "Aurora breather looks like a climb and then a dive (go up to
+ * see the aurora)"): the strip rises over the first part of the breather, as if up to a crest, runs on along the top,
+ * and dives back down over the last; its height (metres, at most), and each part's share of the breather.
+ */
+const CLIMB_MOST = 95;
+const CLIMB_SHARE = { up: [0.06, 0.4], down: [0.6, 0.94] } as const;
 /**
  * The shortest a barrel roll is drawn, in metres: its turn, eased in and out, peaks at 1.5 × 2π over its length, so at
  * most ROLL_RATE rad a metre (with the twist's wander on top, at most about 0.009), wherever on the screen it is seen.
@@ -1725,6 +1732,8 @@ export interface HyperspaceScene {
   field?: [number, number] | null;
   /** the strip is one flat floor across `field`, and every road on it (yours, a branch, one merging in) only its lane dots */
   floor?: boolean;
+  /** with a floor: its edges (lanes) at d, where not FLOOR_MARGIN past `field` (a rift's ridge narrows it, view.ts), or null */
+  floorEdgesAt?: (d: number) => { left: number; right: number } | null;
   /** a wipeout's fade back to the city waits (the floor is still sliding under the road: view.ts laneShift) */
   holdWipe?: boolean;
   /** how much of the vortex is drawn (1 all; with arches it comes in with the bikes' speed, the starfield phase: view.ts backdropMix) */
@@ -1984,6 +1993,10 @@ export class Hyperspace {
    * riding (Ed's comfortable roll, 2026-12-08), eased in and out as every roll is. By the breather's start.
    */
   private breathRolls = new Map<number, { d: number; length: number; dir: 1 | -1; morph: number }>();
+  /** the aurora breathers' climbs and dives (as dives, depth below 0 a rise), by their breather's start */
+  private breathClimbs = new Map<number, { d: number; length: number; depth: number; morph: number }[]>();
+  /** metres the bikes are up a breather's climb now */
+  private climbNow = 0;
   /** the stretches round forks where the twist holds still, and how much twist distance is held behind them */
   private holds: { fork: number; a: number; b: number; morph: number }[] = [];
   private heldBehind = 0;
@@ -2256,6 +2269,8 @@ export class Hyperspace {
     this.wipeKey = '';
     this.rolls = [];
     this.breathRolls.clear();
+    this.breathClimbs.clear();
+    this.climbNow = 0;
     this.dives = [];
     this.holds = [];
     this.heldBehind = 0;
@@ -2402,7 +2417,7 @@ export class Hyperspace {
       const alpha = voidAt(only, d, wipe);
       anyMain ||= alpha > 0;
       // (one floor across the corridor, whatever your road's lanes: Ed, 2026-12-11, "one flat floor and roads are just lane dots")
-      const e = floor ? { left: floor[0] + 0.5 - FLOOR_MARGIN, right: floor[1] - 0.5 + FLOOR_MARGIN } : edgesAt(p.road, d);
+      const e = floor ? p.floorEdgesAt?.(d) ?? { left: floor[0] + 0.5 - FLOOR_MARGIN, right: floor[1] - 0.5 + FLOOR_MARGIN } : edgesAt(p.road, d);
       const fx = floor && p.floorToX ? p.floorToX : p.laneToX;
       const fb = floor ? p.floorBendAt?.(d) ?? 0 : 0;
       // (its points gathered over your road and three lanes either side, where the poles' skirts are)
@@ -2848,6 +2863,25 @@ export class Hyperspace {
       const length = Math.min(span * 0.85, Math.max(BREATH_ROLL_SECONDS * p.speed, span * 0.7));
       this.breathRolls.set(b.d0, { d: b.d0 + (span - length) / 2, length, dir: Math.sin(b.d0 * 0.013) > 0 ? 1 : -1, morph: 0 });
     }
+    // (a mountains breather's climb and dive, placed as its roll would be, eased in; forgotten once behind)
+    for (const b of p.breathers ?? []) {
+      if (b.setpiece !== 'aurora' || this.breathClimbs.has(b.d0) || b.d0 - dist > ROLL_AHEAD + 300) continue;
+      const span = b.d1 - b.d0;
+      const H = Math.min(CLIMB_MOST, span * 0.1);
+      const part = (sh: readonly [number, number], depth: number) => ({ d: b.d0 + span * sh[0], length: span * (sh[1] - sh[0]), depth, morph: 0 });
+      this.breathClimbs.set(b.d0, [part(CLIMB_SHARE.up, -H), part(CLIMB_SHARE.down, H)]);
+    }
+    this.climbNow = 0;
+    for (const [k, c] of this.breathClimbs) {
+      if (c[1].d + c[1].length < dist - 200) {
+        this.breathClimbs.delete(k);
+        continue;
+      }
+      for (const v of c) {
+        v.morph = Math.min(1, v.morph + p.dt / 0.8);
+        this.climbNow -= v.depth * v.morph * smooth(v.d, v.d + v.length, dist);
+      }
+    }
     for (const [k, r] of this.breathRolls) {
       if (r.d + r.length < dist - 200) this.breathRolls.delete(k);
       else r.morph = Math.min(1, r.morph + p.dt / 0.5);
@@ -2948,7 +2982,7 @@ export class Hyperspace {
     const diveAt = (d: number): [number, number] => {
       let fx = 0;
       let fy = 0;
-      for (const v of this.dives) {
+      for (const v of this.breathClimbs.size ? [...this.dives, ...[...this.breathClimbs.values()].flat()] : this.dives) {
         const end = v.d + v.length;
         for (let k = 0; k < SUB; k++) {
           const x0 = v.d + (v.length * k) / SUB;
@@ -3004,6 +3038,10 @@ export class Hyperspace {
     return this.twistOut.copy(this.shapeTable[i]).lerp(this.shapeTable[i + 1], f - i);
   }
   private readonly twistOut = new THREE.Vector4();
+  /** Metres the bikes are up a mountains breather's climb now (0 off it): the aurora hangs that much lower, seen from the top. */
+  climbAt(_ahead: number): number {
+    return this.climbNow;
+  }
   /** The strip's bow across at a distance ahead (as twistAt). */
   bowAt(ahead: number): number {
     return lerpTable(this.bowTable, ahead);

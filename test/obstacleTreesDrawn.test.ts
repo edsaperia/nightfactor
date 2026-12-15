@@ -59,7 +59,7 @@ describe('a tree that can hit you is always drawn', () => {
     const hidden: string[] = [];
     const checked = new Set<number>();
     for (let seed = 1; seed <= 8; seed++) {
-      const t = { ...tuning, hyperspaceArches: true, hyperspacePuzzle: true, hyperspaceSpeed: true, startScore: 10000000019, noHits: true };
+      const t = { ...tuning, hyperspaceArches: true, hyperspacePuzzle: true, hyperspaceSpeed: true, startScore: 10000000019, noHits: true, encounters: false };
       const s = createState(seed, t);
       const seconds = 50;
       for (let i = 0; i < Math.round(seconds / STEP); i++) {

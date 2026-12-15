@@ -123,6 +123,35 @@ describe('a seeded run', () => {
     expect(r.lone.length).toBeGreaterThan(0);
     for (const a of r.s.ramps.filter((x) => x.arch)) expect(a.span ?? 0).toBeGreaterThanOrEqual(4);
   });
+  it('plants the snake of trees only along a straight with an arch (Ed: "Sine wave trees now only happen during straights-with-an-arch")', () => {
+    const tt = { ...t, archTrees: true };
+    let total = 0;
+    for (const seed of [2, 5, 9]) {
+      const s = createState(seed, tt);
+      const spans = new Map<string, { kind: string; d0: number; d1: number }>();
+      const planted = new Map<number, number>();
+      for (let i = 0; i < 240 / STEP; i++) {
+        step(s, [], tt);
+        for (const e of s.encSpans ?? []) spans.set(`${e.kind}:${e.d0}`, e);
+        for (const pl of s.plantings ?? []) planted.set(pl.id, pl.d);
+      }
+      total += planted.size;
+      const straights = [...spans.values()].filter((e) => e.kind === 'straight');
+      for (const d of planted.values()) expect(straights.some((e) => d >= e.d0 && d < e.d1)).toBe(true);
+    }
+    expect(total).toBeGreaterThan(10);
+  });
+  it('marks each gauntlet and rift stretch for its scenery (the forest, the canyon)', () => {
+    for (const kind of ['gauntlet', 'rift'] as const) {
+      const s = createState(3, { ...t, encOnly: kind });
+      const seen = new Set<string>();
+      for (let i = 0; i < 60 / STEP; i++) {
+        step(s, [], { ...t, encOnly: kind });
+        for (const e of s.encSpans ?? []) seen.add(e.kind);
+      }
+      expect([...seen]).toEqual([kind]);
+    }
+  });
   it('keeps the loop of rules 30 when encounters are off', () => {
     const r = ride(5, 90, { ...t, encounters: false });
     expect(r.kinds).toEqual([]);

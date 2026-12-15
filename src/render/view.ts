@@ -3,6 +3,9 @@
  * changes the rules. Swap anything in here without touching src/sim.
  */
 import { Aurora } from './aurora';
+import { Canyon } from './canyon';
+import { Forest } from './forest';
+import { ringColours } from './crystals';
 import { FrameJudge } from './qualityHold';
 import { watchGpuMemory, type GpuMemory } from './gpuMemory';
 import { shareReport } from './geometryShare';
@@ -43,7 +46,7 @@ import { RowLanes } from './rowLanes';
 import { PUZZLE_BLUE } from './puzzleColours';
 import { bend, BEND_START, installBend, keepUntwisted, nearFade, setOnRoad, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP, updateBend, voidCam, voidFade, voidZone } from './bend';
 import { fitJoins } from './curveAway';
-import { followRoll, Hyperspace, starStage, THIN_IN, THIN_OUT } from './hyperspace';
+import { edgesAt, FLOOR_MARGIN, followRoll, Hyperspace, starStage, THIN_IN, THIN_OUT } from './hyperspace';
 import { groveX } from './groveX';
 import { birthLane } from './birthLane';
 import { Grove, groveDim } from './grove';
@@ -1024,6 +1027,9 @@ const LANE_SHIFT_RATE = 1.5;
 const SPLIT_ROUND_MOST = 2000;
 
 /** The lane edges the strip's floor and its colour lie across with arches: the corridor's (which the rules move round the road) and as many lanes either side as archMaxLanes needs. */
+/** lanes the strip's floor reaches past its field along a rift's ridge (ridgeMargin) */
+const RIDGE_MARGIN = 1.2;
+
 function stripField(state: SimState, t: Tuning): [number, number] {
   const extra = Math.max(0, Math.ceil((t.archMaxLanes - (state.corridorRight - state.corridorLeft + 1)) / 2));
   return [state.corridorLeft - extra - 0.5, state.corridorRight + extra + 0.5];
@@ -1063,6 +1069,14 @@ export class View {
   private rowLanes = new RowLanes();
   /** the breathers' aurora over the zeta range (rules 31; aurora.ts) */
   private readonly aurora = new Aurora();
+  /** a gauntlet's forest and a rift's canyon (rules 31; forest.ts, canyon.ts) */
+  private readonly forest = new Forest();
+  private readonly canyon = new Canyon();
+  private readonly sceneryColours = [new THREE.Color(), new THREE.Color(), new THREE.Color(), new THREE.Color()];
+  private readonly strata = [new THREE.Color(), new THREE.Color(), new THREE.Color()];
+  private readonly canyonHaze = new THREE.Color();
+  private readonly canyonGlow = new THREE.Color();
+  private sceneryPalette: unknown = null;
   /** the music's beat position (beats; below 0 none), set each frame by main.ts for the aurora's pulse */
   beat = -1;
   private bursts: Bursts;
@@ -1628,7 +1642,7 @@ export class View {
       this.onFight?.(e);
     };
     this.brokenDecks = new BrokenDecks(this.t.laneWidth);
-    this.scene.add(this.obstacles.group, this.ramps.group, this.walls.group, this.runups.group, this.rings.group, this.rowLanes.group, this.bursts.group, this.wrecks.group, this.aurora.mesh);
+    this.scene.add(this.obstacles.group, this.ramps.group, this.walls.group, this.runups.group, this.rings.group, this.rowLanes.group, this.bursts.group, this.wrecks.group, this.aurora.mesh, this.forest.group, this.canyon.group);
     this.scene.add(this.brokenDecks.group);
     this.scene.add(this.headlights.cones, this.tailGlow);
     this.scene.add(this.times.mesh, this.equals.mesh);
@@ -4432,7 +4446,8 @@ export class View {
       const outK = 1 - THREE.MathUtils.smoothstep(dist, b.d1 - 250, b.d1 + 50);
       auroraWant = Math.max(auroraWant, inK * outK);
     }
-    this.aurora.update(dt, auroraWant * this.hyperspace.here, this.beat, this.camera);
+    this.aurora.update(dt, auroraWant * this.hyperspace.here, this.beat, this.camera, this.hyperspace.climbAt(0));
+    this.encounterScenery(state, roads, dist, dt);
     // (the rifts, and the lanes your bikes are steering for: the rules' own reading, for their red: rowLanes.ts)
     this.rowLanes.rifts = state.rifts ?? [];
     this.rowLanes.steerLanes = state.factors.map((_, i) => state.lead + state.facing * i);
@@ -5210,6 +5225,7 @@ export class View {
       field: this.t.hyperspaceArches ? stripField(state, this.t) : null,
       floor: this.t.hyperspaceArches,
       floorToX: this.corridorToX,
+      floorEdgesAt: state.encSpans?.length ? (d) => this.ridgeEdges(state, roads.road, d) : undefined,
       holdWipe: Math.abs(this.laneShift) > 0.05,
       // (with arches the starfield is shown whole from the transition, its stars winking in one by one there, not faded
       // in as a field; only going back below it does it fade: Ed, 2026-12-13, STARS in hyperspace.ts)
@@ -5286,6 +5302,76 @@ export class View {
    * itself never moves: the twist table is made relative to it (so nothing near it is culled by where it would be
    * untwisted, and the camera rig is untouched), and the far scenery is turned against the roll instead.
    */
+  /**
+   * A gauntlet's forest and a rift's canyon (rules 31; Ed, 2026-12-15: "Gauntlet should look like a tree forest
+   * (scenery); the path splits around the trees. Rifts should look like a canyon area (scenery)"; forest.ts, canyon.ts).
+   */
+  private encounterScenery(state: SimState, roads: ReturnType<typeof roadView>, dist: number, dt: number): void {
+    const spans = state.encSpans ?? [];
+    const here = this.t.hyperspaceArches ? this.hyperspace.here : 0;
+    const pal = currentPalette();
+    if (pal !== this.sceneryPalette) {
+      this.sceneryPalette = pal;
+      ringColours(pal, 'spectral').forEach((c, i) => this.sceneryColours[i].set(c));
+      const pr = pal.primes;
+      this.strata[0].set(pr[Math.floor(pr.length * 0.45)]);
+      this.strata[1].set(pr[Math.floor(pr.length * 0.75)]);
+      this.strata[2].set(pr[Math.floor(pr.length * 0.15)]);
+      this.canyonHaze.set(pal.sky[3] ?? pal.sky[0]).multiplyScalar(0.6);
+      this.canyonGlow.set(pr[pr.length - 1]);
+    }
+    if (!spans.length && !this.forest.group.visible && !this.canyon.group.visible) return;
+    const edgesX = (D: number): [number, number] => {
+      const e = edgesAt(roads.road, D);
+      return [this.laneToX(e.left - 0.5), this.laneToX(e.right + 0.5)];
+    };
+    this.forest.update({
+      dist, spans, here, starfield: state.score >= this.t.starfieldAt,
+      middle: (D) => { const e = edgesAt(roads.road, D); return (e.left + e.right) / 2; },
+      clearance: (x, D) => {
+        const X = this.laneToX(x);
+        const [l, r] = edgesX(D);
+        let room = X < l ? l - X : X > r ? X - r : -1;
+        if (room < 0) return 0;
+        for (const a of roads.aux) {
+          const near = a.kind === 'split' ? D >= a.d - 20 : D <= a.d + 20 && D > a.d - 900;
+          if (!near) continue;
+          const shift = this.world.awayShift(a, D);
+          if (shift === null) continue;
+          const al = this.laneToX(a.left - 0.5) + shift, ar = this.laneToX(a.right + 0.5) + shift;
+          const gap = X < al ? al - X : X > ar ? X - ar : -1;
+          if (gap < 0) return 0;
+          room = Math.min(room, gap);
+        }
+        return room;
+      },
+      laneToX: this.laneToX, lift: this.lift, colours: this.sceneryColours,
+    }, dt);
+    const ridge = (D: number): [number, number] => {
+      const e = edgesAt(roads.road, D);
+      return [this.corridorToX(e.left - 0.5 - RIDGE_MARGIN), this.corridorToX(e.right + 0.5 + RIDGE_MARGIN)];
+    };
+    this.canyon.update({ dist, spans, here, edges: ridge, colours: this.strata, haze: this.canyonHaze, glow: this.canyonGlow }, dt, this.camera);
+  }
+
+  /**
+   * The strip's floor's edges (lanes) at d, through a rift's straight: it narrows to a ridge a little wider than the road,
+   * the canyon's cliffs falling away from its edges (canyon.ts; Ed, 2026-12-15, "Rift: a canyon, with cliffs falling on
+   * either side like the Grand Canyon"), drawn in over 200 m and back out over the same; null elsewhere (as it was).
+   */
+  private ridgeEdges(state: SimState, road: readonly RoadSegment[], d: number): { left: number; right: number } | null {
+    let w = 0;
+    for (const s of state.encSpans ?? []) {
+      if (s.kind !== 'rift' || d < s.d0 - 10 || d > s.d1 + 10) continue;
+      w = Math.max(w, THREE.MathUtils.smoothstep(d, s.d0, s.d0 + 200) * (1 - THREE.MathUtils.smoothstep(d, s.d1 - 200, s.d1)));
+    }
+    if (w <= 0) return null;
+    const field = stripField(state, this.t);
+    const e = edgesAt(road, d);
+    const wide = { left: field[0] + 0.5 - FLOOR_MARGIN, right: field[1] - 0.5 + FLOOR_MARGIN };
+    return { left: wide.left + (e.left - RIDGE_MARGIN - wide.left) * w, right: wide.right + (e.right + RIDGE_MARGIN - wide.right) * w };
+  }
+
   private twistCamera(dt: number): boolean {
     const strip = this.hyperspace;
     twistOn.value = strip.twisting && strip.group.visible ? 1 : 0;

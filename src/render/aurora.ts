@@ -107,7 +107,11 @@ export class Aurora {
    * Each frame: `want` how much it shows (0 to 1: a breather's aurora coming, eased by distance), `beat` the music's beat
    * position (beats; below 0 none), hung AHEAD metres in front of the camera wherever it is.
    */
-  update(dt: number, want: number, beat: number, camera: THREE.Camera): void {
+  update(dt: number, want: number, beat: number, camera: THREE.Camera, climb = 0): void {
+    // (best seen from the top of the breather's climb: Ed, 2026-12-15, "go up to see the aurora"; it brightens as the
+    // bikes climb, and hangs lower, over the range, the higher they are)
+    const top = Math.min(1, Math.max(0, climb / 60));
+    want *= 0.35 + 0.65 * top;
     this.k += (want - this.k) * Math.min(1, dt * 1.5);
     if (this.k < 0.003 && want <= 0) this.k = 0;
     this.mesh.visible = this.k > 0;
@@ -117,6 +121,6 @@ export class Aurora {
     u.uK.value = this.k * 0.55;
     const f = beat >= 0 ? beat - Math.floor(beat) : 0.5;
     u.uBeat.value = Math.exp(-f * 4);
-    this.mesh.position.set(camera.position.x, 0, camera.position.z - AHEAD);
+    this.mesh.position.set(camera.position.x, -climb * 1.4, camera.position.z - AHEAD);
   }
 }

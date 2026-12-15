@@ -729,6 +729,8 @@ export interface SimState {
   /** the rifts laid ahead (and just behind), and the breathers' calm straights, each with its setpiece */
   rifts?: Rift[];
   breathers?: { d0: number; d1: number; setpiece: 'aurora' | 'roll' }[];
+  /** rules 31: each encounter's stretch, for its scenery (a gauntlet's forest, a rift's canyon) and the snake's trees (only a straight's) */
+  encSpans?: { kind: EncounterKind; d0: number; d1: number }[];
   /** with arches: the strip's poles' snake (snakePoles): where the next stands, its place round the wave, and where its drifts began */
   snake?: { d: number; phase: number; rate0: number; wave0: number; beat?: number };
   /**
@@ -1464,6 +1466,9 @@ function planRoad(s: SimState, t: Tuning): void {
       // With arches, a fork in the strip has an arch over its wider branch's mouth (on a tie, either)
       // (no arch at all where every split there would make one of the width last scored: a road too narrow for another)
       if (enc) s.fork.enc = enc;
+      // (a gauntlet's forest, from a little before each of its splits to the next: Ed, 2026-12-15, "Gauntlet should look
+      // like a tree forest (scenery); the path splits around the trees")
+      if (enc === 'gauntlet') (s.encSpans ??= []).push({ kind: 'gauntlet', d0: d - 150, d1: s.fork.joinD + s.forkGap });
       if (archHere && (!enc || enc === 'split') && Math.max(boundary - road.left + 1, road.right - boundary) !== s.archScored) {
         const wl = boundary - road.left + 1, wr = road.right - boundary;
         const left = wl > wr || (wl === wr && chance(s.rng, 0.5));
@@ -1483,6 +1488,7 @@ function planRoad(s: SimState, t: Tuning): void {
   // Forget stretches, side roads and stranded things that are well behind.
   if (s.rifts?.length && s.rifts[0].d1 < s.dist - 200) s.rifts = s.rifts.filter((r) => r.d1 >= s.dist - 200);
   if (s.breathers?.length && s.breathers[0].d1 < s.dist - 200) s.breathers = s.breathers.filter((r) => r.d1 >= s.dist - 200);
+  if (s.encSpans?.length && s.encSpans[0].d1 < s.dist - 400) s.encSpans = s.encSpans.filter((r) => r.d1 >= s.dist - 400);
   while (s.road.length > 1 && s.road[1].d < s.dist - 200) s.road.shift();
   if (s.aux.length && s.aux[0].d < s.dist - 500) s.aux.shift();
   if (s.offRoad.length) {
@@ -3927,7 +3933,10 @@ function snakePoles(s: SimState, t: Tuning): void {
     const hz = t.archTrees ? along(t.archTreeHz, t.archTreeHzEnd) : between(t.archSnakeHz[0], t.archSnakeHz[1], d / t.archSnakeDrift[1] + k.wave0);
     const rate = hz * between(t.archSnakePoles[0], t.archSnakePoles[1], d / t.archSnakeDrift[0] + k.rate0) * share;
     const x = s.hyperspace.find((y) => d >= y.from && d < y.to);
-    if (x && d >= (x.quietTo ?? x.from) && !(x.calmFrom !== undefined && d >= x.calmFrom)) {
+    // (rules 31: the snake plants only along a straight with an arch, Ed, 2026-12-15: "Sine wave trees now only happen
+    // during straights-with-an-arch"; its wave turns on all the same, so where it plants is as it would have been)
+    const snakeHere = !t.encounters || !!s.encSpans?.some((e) => e.kind === 'straight' && d >= e.d0 && d < e.d1);
+    if (x && snakeHere && d >= (x.quietTo ?? x.from) && !(x.calmFrom !== undefined && d >= x.calmFrom)) {
       // (past a split not yet taken each half has the whole wave across its own lanes, so whichever is taken the wave
       // goes on unbroken: across both together, half of it stood on the half not taken)
       const split = s.fork && d >= s.fork.d ? forkBranches(s.fork) : null;
@@ -4145,6 +4154,7 @@ function layStraight(s: SimState, t: Tuning, f: Fork, road: RoadSegment): void {
   const b = f.joinD + s.forkGap;
   const width = road.right - road.left + 1;
   const starfield = s.score >= t.starfieldAt;
+  if (f.enc !== 'gauntlet' && f.enc !== 'split') (s.encSpans ??= []).push({ kind: f.enc!, d0: a, d1: b });
   if (f.enc === 'straight') {
     // An arch standing alone partway along (Ed, 2026-12-15: "In mountains, arches can be separate from splits"), 4 to 7
     // lanes as today (q674), never the width last scored where another fits, at least archMargin seconds from either end.

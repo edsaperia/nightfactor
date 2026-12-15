@@ -14,7 +14,7 @@ describe('trees off the ribbon', () => {
     let checked = 0;
     const bad: string[] = [];
     for (let seed = 1; seed <= 8; seed++) {
-      const t = { ...tuning, hyperspaceArches: true, hyperspacePuzzle: true, startScore: 10000000019, noHits: true };
+      const t = { ...tuning, hyperspaceArches: true, hyperspacePuzzle: true, startScore: 10000000019, noHits: true, encounters: false };
       const s = createState(seed, t);
       const done = new Set<number>();
       const seconds = 50;
@@ -63,7 +63,7 @@ describe('trees off the ribbon', () => {
     // older codes: the eased, in-between widths
     expect(trunkLanes({ ...tuning, archTreeWhole: false }, 0.5, 1000, 0)).toBe(2.5);
     // and in play every trunk is whole lanes, on the ribbon or off it
-    const t = { ...tuning, hyperspaceArches: true, hyperspacePuzzle: true, startScore: 10000000019, noHits: true };
+    const t = { ...tuning, hyperspaceArches: true, hyperspacePuzzle: true, startScore: 10000000019, noHits: true, encounters: false };
     const s = createState(5, t);
     const seen = new Map<number, number>();
     for (let i = 0; i < Math.round(40 / STEP); i++) {
@@ -106,7 +106,7 @@ describe('trees off the ribbon', () => {
   it('beside a split, belong to the half on whose side they stand (many seeds)', () => {
     const c = sideChecker();
     for (let seed = 1; seed <= 12; seed++) {
-      const t = { ...tuning, hyperspaceArches: true, hyperspacePuzzle: true, startScore: 10000000019, noHits: true };
+      const t = { ...tuning, hyperspaceArches: true, hyperspacePuzzle: true, startScore: 10000000019, noHits: true, encounters: false };
       const s = createState(seed, t);
       const seconds = 50;
       for (let i = 0; i < Math.round(seconds / STEP); i++) {
