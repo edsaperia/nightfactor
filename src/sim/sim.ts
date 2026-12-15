@@ -12,6 +12,7 @@
  * wreck and the run goes on, the score (the peak) kept. The speed follows the
  * number you are on, on a log scale.
  */
+import { ENCOUNTER_SECONDS, pickEncounter, riftTakes, type EncounterKind, type EncounterState, type Rift } from './encounters';
 import { chance, int, makeRng, rand, range, type Rng } from './rng';
 import { factorise, LARGEST_PRIME, MAX_SCORE, nextPrime as nextPrimeAfter, prevPrime, primeAbove, primeAtLogShare, primeAtShare, primeIndex, type Factor } from './primes';
 import { tuning as defaultTuning, type Tuning } from './tuning';
@@ -266,6 +267,8 @@ export interface Fork {
    * your branch's lanes (rules 30, tuning.joinsFromBranch; forkSideRoads). Set when a city fork is planned.
    */
   joinsFromBranch?: boolean;
+  /** hyperspace's encounter this split begins (rules 31, tuning.encounters): what its straight holds (laid as it is taken) */
+  enc?: EncounterKind;
 }
 export interface RoadJoin {
   side: -1 | 1;
@@ -721,6 +724,11 @@ export interface SimState {
   hyperspace: Stretch[];
   /** with arches: the width of the last arch scored; no arch of that width is made until another width is scored */
   archScored?: number;
+  /** hyperspace's encounters (rules 31, tuning.encounters): the sequence so far (encounters.ts) */
+  enc?: EncounterState;
+  /** the rifts laid ahead (and just behind), and the breathers' calm straights, each with its setpiece */
+  rifts?: Rift[];
+  breathers?: { d0: number; d1: number; setpiece: 'aurora' | 'roll' }[];
   /** with arches: the strip's poles' snake (snakePoles): where the next stands, its place round the wave, and where its drifts began */
   snake?: { d: number; phase: number; rate0: number; wave0: number; beat?: number };
   /**
@@ -913,7 +921,7 @@ export type SimEvent =
   /** the road narrowed and pushed the formation sideways */
   | { type: 'squeeze'; dir: -1 | 1 }
   /** the road narrowed, or forked, and this bike was left off it (at a fork, `fork`: it rides on up the branch not taken) */
-  | { type: 'forcedOff'; prime: number; fork?: boolean }
+  | { type: 'forcedOff'; prime: number; fork?: boolean; rift?: boolean }
   /**
    * bikes went over a jump ramp: each one's index in the formation (lead first) and its number before
    * and after; `score` is the new score. Through a ring row (`ramp.ring`, hyperspace) the same, with no flight (no 'land' follows)
@@ -1169,6 +1177,7 @@ export function step(
 
   planRoad(s, t);
   if (s.fork && s.dist >= s.fork.d) takeFork(s, t, events);
+  if (s.rifts?.length && live()) riftStep(s, t, events);
   const here = roadAt(s, s.dist);
   if (here.left !== s.roadLeft || here.right !== s.roadRight) {
     s.roadLeft = here.left;
@@ -1389,6 +1398,9 @@ function planRoad(s: SimState, t: Tuning): void {
       // corridor follows it (rebaseCorridor), so the city is built round wherever the road leaves the strip (Ed,
       // 2026-12-11: "Can't we rebase onto the lanes we have?"). Its merge comes in from either side.
       const arched = wide && t.hyperspaceArches;
+      // (rules 31: each split of the strip begins an encounter, which says whether it has its arch and how long the
+      // straight after its merge runs: encounters.ts)
+      const enc = arched && t.encounters && archHere ? nextEncounter(s, t) : undefined;
       const extra = wide && !arched ? Math.max(0, Math.ceil((wideMost - (s.corridorRight - s.corridorLeft + 1)) / 2)) : 0;
       const joinFor = (left: number, right: number): RoadJoin => {
         const width = right - left + 1;
@@ -1419,6 +1431,7 @@ function planRoad(s: SimState, t: Tuning): void {
         const gap = range(s.rng, t.archGapMin, t.archGapMax);
         archMerge = Math.min(range(s.rng, t.archMergeMin, t.archMergeMax), gap - ARCH_SETTLE);
         s.forkGap = gap - archMerge;
+        if (enc && enc !== 'split') s.forkGap = Math.max(ARCH_SETTLE, straightLength(s, t, enc));
       }
       // One branch ramps up or down a level; which, and which way, is the fork's own business.
       const up = road.level >= TOP_LEVEL ? false : road.level <= 0 ? true : chance(s.rng, 0.5);
@@ -1445,7 +1458,8 @@ function planRoad(s: SimState, t: Tuning): void {
       if (t.hyperspace && nearHyperspace(s, d - 300, s.fork.joinD + 300)) s.fork.rampTo = road.level;
       // With arches, a fork in the strip has an arch over its wider branch's mouth (on a tie, either)
       // (no arch at all where every split there would make one of the width last scored: a road too narrow for another)
-      if (archHere && Math.max(boundary - road.left + 1, road.right - boundary) !== s.archScored) {
+      if (enc) s.fork.enc = enc;
+      if (archHere && (!enc || enc === 'split') && Math.max(boundary - road.left + 1, road.right - boundary) !== s.archScored) {
         const wl = boundary - road.left + 1, wr = road.right - boundary;
         const left = wl > wr || (wl === wr && chance(s.rng, 0.5));
         const arch: Ramp = {
@@ -1462,6 +1476,8 @@ function planRoad(s: SimState, t: Tuning): void {
     }
   }
   // Forget stretches, side roads and stranded things that are well behind.
+  if (s.rifts?.length && s.rifts[0].d1 < s.dist - 200) s.rifts = s.rifts.filter((r) => r.d1 >= s.dist - 200);
+  if (s.breathers?.length && s.breathers[0].d1 < s.dist - 200) s.breathers = s.breathers.filter((r) => r.d1 >= s.dist - 200);
   while (s.road.length > 1 && s.road[1].d < s.dist - 200) s.road.shift();
   if (s.aux.length && s.aux[0].d < s.dist - 500) s.aux.shift();
   if (s.offRoad.length) {
@@ -1587,6 +1603,7 @@ function takeFork(s: SimState, t: Tuning, events: SimEvent[]): void {
   s.fork = null;
   s.road.push(b.road, b.joined);
   s.aux.push(...forkSideRoads(f, heading));
+  if (f.free && f.enc && t.encounters) layStraight(s, t, f, b.joined);
   if (f.free) {
     rebaseCorridor(s, b.joined);
     for (const x of s.hyperspace) if (x.to !== Infinity && x.to > s.dist && x.calmFrom !== undefined) closeForExit(s, x);
@@ -3931,7 +3948,7 @@ function snakePoles(s: SimState, t: Tuning): void {
           const lane = Math.max(road.left, Math.min(road.right, Math.round(x)));
           // (room for the whole formation on one side of it)
           const room = Math.max(lane - road.left, road.right - lane) >= s.factors.length;
-          if (room && !inArchClear(s, t, lane, d)) {
+          if (room && !inArchClear(s, t, lane, d) && !inEncounterClear(s, lane, d)) {
             s.obstacles.push({
               id: s.nextId++, kind: 'pole', row: s.rows, lane, d, level: POLE_LEVEL, size: sizeForLevel(61), passed: false,
               v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0,
@@ -3966,7 +3983,7 @@ function snakePoles(s: SimState, t: Tuning): void {
         const lo = lanes[0];
         const hi = lanes[lanes.length - 1];
         const room = Math.max(lo - road.left, road.right - hi) >= s.factors.length;
-        if (!room || lanes.some((lane) => inArchClear(s, t, lane, d))) return;
+        if (!room || lanes.some((lane) => inArchClear(s, t, lane, d) || inEncounterClear(s, lane, d))) return;
         const poles = lanes.map((lane) => {
           const id = s.nextId++;
           s.obstacles.push({
@@ -4078,6 +4095,138 @@ export function towardsStarfield(score: number, t: Tuning): number {
   const a = Math.log(Math.max(1, t.hyperspaceEnter));
   const b = Math.log(Math.max(t.hyperspaceEnter * 1.0001, t.starfieldAt));
   return Math.min(1, Math.max(0, (Math.log(Math.max(1, score)) - a) / (b - a)));
+}
+
+/** Hyperspace's next encounter (rules 31): a gauntlet's splits in turn, else a fresh pick (encounters.ts pickEncounter). */
+function nextEncounter(s: SimState, t: Tuning): EncounterKind {
+  const e = (s.enc ??= { last: null, gauntletLeft: 0, rng: makeRng((s.seed ^ 0x5eed0c1e) >>> 0) });
+  if (e.gauntletLeft > 0) {
+    e.gauntletLeft--;
+    return 'gauntlet';
+  }
+  const kind = pickEncounter(e, towardsStarfield(s.score, t), t.encOnly);
+  if (kind === 'gauntlet') e.gauntletLeft = int(e.rng, ENCOUNTER_SECONDS.gauntletSplits[0], ENCOUNTER_SECONDS.gauntletSplits[1]) - 1;
+  e.last = kind;
+  return kind;
+}
+
+/** A blend of a [mountains, starfield] pair of [least, most] seconds at how far the number has come, drawn from the encounters' own numbers. */
+function encSeconds(s: SimState, t: Tuning, pair: [number, number][]): number {
+  const w = towardsStarfield(s.score, t);
+  const lo = pair[0][0] + (pair[1][0] - pair[0][0]) * w;
+  const hi = pair[0][1] + (pair[1][1] - pair[0][1]) * w;
+  return range(s.enc!.rng, lo, hi);
+}
+
+/** The pace an encounter is laid at: the speed now or the number's, whichever is faster. */
+const encPace = (s: SimState, t: Tuning): number => Math.max(s.speed, targetSpeed(s.score, t), 20);
+
+/** Metres the straight after an encounter's merge runs, to the next split. */
+function straightLength(s: SimState, t: Tuning, enc: EncounterKind): number {
+  const key = enc === 'straight' ? 'straight' : enc === 'gauntlet' ? 'gauntlet' : enc === 'rift' ? 'rift' : 'breather';
+  return encSeconds(s, t, ENCOUNTER_SECONDS[key]) * encPace(s, t);
+}
+
+/**
+ * Lay what an encounter's straight holds, as its split is taken (the road after the merge known now, `road`), from the
+ * merge to the next split: a lone arch (`straight`), rifts (`rift`), or a breather's calm (`breather`). All of it is past
+ * the merge, beyond where things are first drawn.
+ */
+function layStraight(s: SimState, t: Tuning, f: Fork, road: RoadSegment): void {
+  const e = s.enc;
+  if (!e) return;
+  const v = encPace(s, t);
+  const a = f.joinD;
+  const b = f.joinD + s.forkGap;
+  const width = road.right - road.left + 1;
+  const starfield = s.score >= t.starfieldAt;
+  if (f.enc === 'straight') {
+    // An arch standing alone partway along (Ed, 2026-12-15: "In mountains, arches can be separate from splits"), 4 to 7
+    // lanes as today (q674), never the width last scored where another fits, at least archMargin seconds from either end.
+    const most = Math.min(7, width);
+    if (most < 2) return;
+    const spans: number[] = [];
+    for (let w = Math.min(4, most); w <= most; w++) spans.push(w);
+    const fresh = spans.filter((w) => w !== s.archScored);
+    const pool = fresh.length ? fresh : spans;
+    const span = pool[Math.floor(rand(e.rng) * pool.length)];
+    const lane = road.left + Math.floor(rand(e.rng) * (width - span + 1));
+    const margin = ENCOUNTER_SECONDS.archMargin * v;
+    const at = a + (b - a) * range(e.rng, 0.4, 0.65);
+    const d = Math.min(Math.max(at, a + margin), Math.max(a + margin, b - margin));
+    s.ramps.push({ id: s.nextId++, lane, d, runup: 0, passed: false, ring: true, span, sides: 0, arch: true, pace: v });
+    s.ramps.sort((x, y) => x.d - y.d);
+    s.obstacles = s.obstacles.filter((o) => !inArchClear(s, t, o.lane, o.d));
+    return;
+  }
+  if (f.enc === 'rift') {
+    // Rifts (Ed: "long fissures of one or two lane widths in the middle of a straight"): in the mountains one, in the
+    // lanes the formation holds now, so missing it takes a deliberate move; in the starfield a field of them, staggered.
+    const n = starfield ? Math.floor(range(e.rng, ENCOUNTER_SECONDS.fieldRifts[0], ENCOUNTER_SECONDS.fieldRifts[1] + 1)) : 1;
+    let d0 = a + (b - a) * range(e.rng, 0.3, 0.45);
+    const mine = s.factors.map((_, i) => s.lead + s.facing * i);
+    for (let k = 0; k < n; k++) {
+      const w = chance(e.rng, 0.5) ? 1 : 2;
+      // (room for a lane of the road on either side of it, so a formation can span it)
+      const fits: number[] = [];
+      for (let L = road.left + 1; L + w - 1 <= road.right - 1; L++) fits.push(L);
+      if (!fits.length) break;
+      const held = fits.filter((L) => mine.some((m) => m > L - 0.5 && m < L + w - 0.5));
+      const pool = !starfield && held.length ? held : fits;
+      const left = pool[Math.floor(rand(e.rng) * pool.length)];
+      const len = range(e.rng, ENCOUNTER_SECONDS.riftLength[0], ENCOUNTER_SECONDS.riftLength[1]) * v;
+      const d1 = Math.min(d0 + len, b - 60);
+      if (d1 > d0 + 30) (s.rifts ??= []).push({ id: s.nextId++, d0, d1, left, right: left + w - 1 });
+      d0 += range(e.rng, ENCOUNTER_SECONDS.fieldGap[0], ENCOUNTER_SECONDS.fieldGap[1]);
+      if (d0 > b - 120) break;
+    }
+    s.obstacles = s.obstacles.filter((o) => !inEncounterClear(s, o.lane, o.d));
+    return;
+  }
+  if (f.enc === 'breather') {
+    // A calm straight with nothing in the way and a setpiece (Ed: "Breathers can have some other visual setpiece ...";
+    // "Aurora breather sounds good"; "Starfield setpiece can be a barrel roll").
+    (s.breathers ??= []).push({ d0: a, d1: b, setpiece: starfield ? 'roll' : 'aurora' });
+    s.obstacles = s.obstacles.filter((o) => !inEncounterClear(s, o.lane, o.d));
+  }
+}
+
+/** Kept clear for an encounter (rules 31): a breather's straight, any lane; a rift's lanes along it and a little either side. */
+function inEncounterClear(s: SimState, lane: number, d: number): boolean {
+  if (s.breathers?.some((x) => d >= x.d0 - 20 && d <= x.d1)) return true;
+  return !!s.rifts?.some((r) => d >= r.d0 - 30 && d <= r.d1 + 30 && lane > r.left - 1.5 && lane < r.right + 1.5);
+}
+
+/**
+ * The rifts (rules 31; Ed, 2026-12-15): each bike, in its own lane at its own place (q674), over a rift that would take
+ * it (riftTakes: in its lanes, the formation not spanning it) falls in, counted as a split's loss is (its number
+ * divided out; the drawing breaks it up as one cut away at a split); every bike in, a wipeout (q674: "Yes, a wipeout").
+ */
+function riftStep(s: SimState, t: Tuning, events: SimEvent[]): void {
+  // (?autopilot, tuning.noHits: nothing harms the bikes, a rift no more than a pole)
+  if (t.noHits) return;
+  for (const r of s.rifts!) {
+    if (s.dist < r.d0 || s.dist > r.d1 || !s.factors.length) continue;
+    const lanes = s.factors.map((_, i) => s.lead + s.facing * i);
+    const taken = riftTakes(lanes, r);
+    if (!taken.length) continue;
+    if (taken.length >= s.factors.length) {
+      wipeOut(s, t, events, null);
+      return;
+    }
+    const gone = new Set(taken);
+    s.factors.forEach((f, i) => {
+      if (!gone.has(i)) return;
+      s.score /= Math.pow(f.p, f.e);
+      events.push({ type: 'forcedOff', prime: f.p, fork: true, rift: true });
+    });
+    s.score = Math.round(s.score);
+    const firstKept = s.factors.findIndex((_, i) => !gone.has(i));
+    s.factors = s.factors.filter((_, i) => !gone.has(i));
+    s.lead += s.facing * firstKept;
+    s.leadX += s.facing * firstKept;
+    s.prevLeadX = s.leadX;
+  }
 }
 
 /**

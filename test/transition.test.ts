@@ -182,7 +182,7 @@ describe('the transition', () => {
     expect(pastStarfield(2 ** 53 - 1, tuning)).toBeCloseTo(1, 6);
     const ride = (n: number) => {
       // (at the city's speed curve as it was before rules 25, as recorded)
-      const t = { ...tuning, speedTopFactor: 1, hyperspaceArches: true, hyperspacePuzzle: true, startScore: 20000000000021, noHits: true };
+      const t = { ...tuning, speedTopFactor: 1, hyperspaceArches: true, hyperspacePuzzle: true, startScore: 20000000000021, noHits: true, encounters: false }; // (the trees' wave alone: no breathers or rifts clearing stretches of it)
       const s = createState(3, t);
       const seen = new Map<number, Planting>();
       for (let i = 0; i < Math.round(90 / STEP); i++) {

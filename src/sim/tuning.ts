@@ -31,6 +31,15 @@ export const tuning = {
    * 18711). Not in the strip with arches. The drawing leaves it out anyway (fitJoins, question 647).
    */
   joinsFromBranch: true,
+  /**
+   * Hyperspace as a sequence of encounters (rules 31; Ed, 2026-12-15, questions 670 to 674; src/sim/encounters.ts):
+   * straights with a lone arch, arches at splits, gauntlets, rifts and breathers, never the same twice running, the mix
+   * shifting from the mountains to the starfield. Off: the one loop of rules 23 to 30 (split with its arch, merge, again).
+   * With arches only.
+   */
+  encounters: true,
+  /** ride one encounter on repeat (`?enc=rift` ...), for looking and tuning; '' the sequence */
+  encOnly: '' as '' | 'straight' | 'split' | 'gauntlet' | 'rift' | 'breather',
   /** metres to the first fork, and from each merge to the next fork: at least, and at most */
   firstForkDist: 700,
   forkMinGap: 700,

@@ -235,6 +235,13 @@ const winkLoop = Number(params.get('winkloop')) || 0;
 // ?recrystal=0.6: seconds the dial's liquid crystals take to recrystallise at each change of the number in hyperspace
 // (dial.ts RECRYSTAL; Ed, 2026-12-14); 0 none
 if (params.has('recrystal')) RECRYSTAL.time = Math.max(0, Number(params.get('recrystal')) || 0);
+// ?enc=rift (straight, split, gauntlet, breather): hyperspace rides that one encounter on repeat (tuning.encOnly; rules 31,
+// Ed, 2026-12-15, questions 670 to 674); ?enc=0: the one loop of rules 30 (tuning.encounters off). Either keeps no replay code.
+if (params.has('enc')) {
+  const v = params.get('enc') ?? '';
+  if (v === '0') tuning.encounters = false;
+  else if (['straight', 'split', 'gauntlet', 'rift', 'breather'].includes(v)) tuning.encOnly = v as typeof tuning.encOnly;
+}
 if (params.has('splitloss')) LOSS.on = params.get('splitloss') === '0' ? 0 : 1;
 let winkLoopT = 0;
 // ?hop=0: in hyperspace the riders of light cross lanes as the bikes do (trailing, drift, arc, lean); as it is they move
@@ -266,7 +273,7 @@ let state: SimState = createState(replay ? replay.seed : Number(params.get('seed
 /** The run so far, for the pause screen's replay code. */
 let recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount, mixNow);
 // Switches that change the road or the rules' settings cannot be replayed from the code alone.
-for (const k of ['skip', 'ramp', 'wall', 'drop', 'river', 'trio', 'arch', 'mecharch', 'runupclear', 'join', 'walk', 'archclear', 'archpoles', 'archmax']) if (params.has(k)) recorder.spoil(`?${k}`);
+for (const k of ['skip', 'ramp', 'wall', 'drop', 'river', 'trio', 'arch', 'mecharch', 'runupclear', 'join', 'walk', 'archclear', 'archpoles', 'archmax', 'enc']) if (params.has(k)) recorder.spoil(`?${k}`);
 if (!replay && params.get('arches') === '0' && tuning.hyperspacePuzzle) recorder.spoil('?arches=0');
 if (params.get('cones') === 'often' || params.get('cones')?.startsWith('near')) recorder.spoil('?cones');
 for (const k of ['jam', 'platoon']) if (params.get(k)?.startsWith('near')) recorder.spoil(`?${k}`);
