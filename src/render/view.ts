@@ -23,7 +23,7 @@ import { factorise, MAX_SCORE } from '../sim/primes';
 import { guardedEnvironment, noteGraphics } from './graphicsHealth';
 import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
 import { Bursts } from './bursts';
-import { BIG, type DuelSound, type FightEvent } from './duels';
+import { BIG, WEAPONS, type DuelSound, type FightEvent } from './duels';
 import { hugeColours } from './hugeColours';
 import { PALETTES } from './palettes';
 import { aside, currentPalette, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
@@ -4283,7 +4283,7 @@ export class View {
     this.zeta.update(dist, look.zetaRange * (1 - strip * (this.t.hyperspaceArches ? this.backdropMix(state.speed) : 1)));
     pt = perfSlow(pt, 'zeta update');
     this.sky.update(dt, look.sky * (1 - strip), this.camera, this.renderer.domElement.height);
-    this.lightFlash(this.sky.flash);
+    this.lightFlash(Math.max(this.sky.flash, look.quality >= 3 ? 0 : this.punch));
     pt = perfSlow(pt, 'sky update');
     this.obstacles.walls = state.walls;
     this.branchState = state;
@@ -4933,6 +4933,7 @@ export class View {
     const skirt = Math.max(this.hyperspace.skirtAt(skX, -camZ), this.hyperspace.skirtAt(skX, -camZ * 0.5), this.hyperspace.rideAt(skX, 0, state.speed));
     this.camSkirt += (skirt - this.camSkirt) * Math.min(1, dt * (skirt > this.camSkirt ? 12 : 4));
     // A heavy footfall's jolt: down and back up, a quarter of a second (`footfalls`).
+    this.punchesNow(dt);
     this.joltT += dt;
     const jolt = this.jolt * look.footShake * Math.exp(-this.joltT / 0.07) * Math.sin(Math.min(1, this.joltT / 0.25) * Math.PI * 3) * 0.32;
     const camPos = this.camPos.set(this.camX + sx + sw * 4.5, camY + sy - jolt + sw * 1.6 - camSlope * camZ + this.landDip * 0.6 + this.camSkirt + cinematic.hyperLift * strip, camZ - sw * 2.5);
@@ -5008,6 +5009,8 @@ export class View {
     this.time += dt;
     const lens = this.lens.uniforms;
     // (the lens only at quality 3: on a weak GPU it costs about twice the reflection, so it goes first: question 657)
+    // a near hit's screen flash (punchesNow); without the lens (quality 2 and below) the haze and the light flash instead
+    lens.uPunch.value.set(this.punchColor.r, this.punchColor.g, this.punchColor.b).multiplyScalar(WEAPONS.flash * this.punch);
     this.lens.enabled = look.quality >= 3;
     this.output.enabled = !this.lens.enabled;
     this.updateFocus(state, dist, leadSlot ? leadSlot.x : leadX, amount, dt);
@@ -5259,17 +5262,53 @@ export class View {
    * landed; `?shake=` (look.footShake) turns it down or off with them.
    */
   private fightJolt(e: FightEvent): void {
-    if (look.fights <= 0 || !e.type.endsWith('Hit')) return;
+    const blow = e.type === 'blow' || e.type === 'block';
+    if (look.fights <= 0 || !(e.type.endsWith('Hit') || blow)) return;
     // (look.fights 0.5 the shake as it was pronounced; above it, made big, stronger and reaching further: duels.ts BIG)
     const K = look.fights * 2;
     const B = Math.max(0, K - 1);
+    // (a blow shakes only when made big: before, only shots did)
+    if (blow && B <= 0) return;
     const near = 1 / (1 + (Math.max(0, e.ahead) / (FIGHT_JOLT_REACH + BIG.joltReach * B)) ** 2);
-    const hard = FIGHT_JOLT * (e.impact ?? 0.5) * near * Math.min(1, K) * (1 + BIG.jolt * B);
-    const now = this.jolt * Math.exp(-this.joltT / 0.07);
-    if (hard > now && hard > 0.02) {
-      this.jolt = Math.min(1, hard);
-      this.joltT = 0;
+    // (weapons of war, 2026-12-15, question 660: the punch much stronger, WEAPONS.jolt)
+    const hard = FIGHT_JOLT * (e.impact ?? 0.5) * near * Math.min(1, K) * (1 + (BIG.jolt + WEAPONS.jolt) * Math.min(1, B) + BIG.jolt * Math.max(0, B - 1));
+    if (hard <= 0.02) return;
+    // Timed with the thump: when the sound is heard (FightEvent.thumpIn), not when the shot lands.
+    this.punches.push({ in: e.thumpIn ?? 0, hard, b: Math.min(1, B), heavy: (e.impact ?? 0.5) >= 0.8 });
+  }
+
+  /** near big hits waiting for their thump (fightJolt): seconds to go, how hard, how big the fights are, a heavy one */
+  private punches: { in: number; hard: number; b: number; heavy: boolean }[] = [];
+  /** the screen's flash from a near hit now (0 to 1) and its colour, fading over WEAPONS.flashFor */
+  private punch = 0;
+  private punchColor = new THREE.Color();
+
+  /**
+   * A near big hit lands (its thump heard): the camera jolts (as a footfall, the hardest wins), and, made big, the
+   * whole camera shakes a little, the field of view kicks out with the lens's edge streak (a brief radial blur) and
+   * the frame flashes, white for a heavy one going orange: each by how hard, `?shake=` turning the shake down.
+   */
+  private punchesNow(dt: number): void {
+    for (let i = this.punches.length - 1; i >= 0; i--) {
+      const p = this.punches[i];
+      p.in -= dt;
+      if (p.in > 0) continue;
+      this.punches.splice(i, 1);
+      const now = this.jolt * Math.exp(-this.joltT / 0.07);
+      if (p.hard > now) {
+        this.jolt = Math.min(1, p.hard);
+        this.joltT = 0;
+      }
+      if (p.b <= 0) continue;
+      const h = Math.min(1, p.hard) * p.b;
+      this.shake = Math.max(this.shake, 0.55 * h * look.footShake);
+      this.fovKick = Math.max(this.fovKick, WEAPONS.kick * h);
+      if (h > this.punch) {
+        this.punch = h;
+        this.punchColor.setRGB(1, p.heavy ? 0.82 : 0.9, p.heavy ? 0.6 : 0.8);
+      }
     }
+    this.punch = Math.max(0, this.punch - dt / WEAPONS.flashFor);
   }
 
   private footfalls(): void {

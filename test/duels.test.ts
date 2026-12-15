@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { catalogueModel, ROADSIDE_MECH, variantModel } from '../src/render/obstacleCatalogue';
 import { FOES, foeFor, ROADSIDE } from '../src/render/roadside';
 import type { Model } from '../src/render/obstacleModels';
-import { BIG, canDuel, Duels, FIGHT_FLASHES, fighterPoint, pairHash, PRONOUNCED, TRACER_FLOOR, yawToward, type FightEvent, type Fighter, type Pose } from '../src/render/duels';
+import { BIG, canDuel, Duels, FIGHT_FLASHES, thumpIn, WEAPONS, fighterPoint, pairHash, PRONOUNCED, TRACER_FLOOR, yawToward, type FightEvent, type Fighter, type Pose } from '../src/render/duels';
 import { DUEL_SLOTS, DUEL_TANK_REACH, motionAngle, tankDuel, type Duel } from '../src/render/motion';
 import { OBSTACLE_SCALE } from '../src/sim/sim';
 
@@ -394,5 +394,66 @@ describe('pronounced fights', () => {
     const r = run(2, fighters, true);
     expect(r.flashes.length).toBeGreaterThan(10);
     expect(r.alive).toBeLessThanOrEqual(FIGHT_FLASHES);
+  });
+});
+
+/**
+ * Weapons of war going off nearby (Ed, 2026-12-15: "The tank shells, lasers, bolts, and blows - they are not big or
+ * heavy enough" and "I want to hear cannons go "boom" and lasers go "bvvvvvvt" instead of "pew pew"", question 660).
+ */
+describe('weapons of war', () => {
+  it("a fight event's thump comes when its sound is heard: the sound's own delay (sfx.ts fightLag), capped", async () => {
+    const { fightLag, FIGHT_STYLE } = await import('../src/audio/sfx');
+    const { fightDistance } = await import('../src/audio/audio');
+    for (const [ahead, x] of [[0, 0], [20, 3], [45, -12], [120, 30], [400, 0]]) {
+      expect(thumpIn(ahead, x)).toBeCloseTo(fightLag(fightDistance({ ahead, x }), FIGHT_STYLE), 6);
+    }
+  });
+
+  /** Two gunner mechs beside the road trading shots (crossfire.test.ts's), at `strength`: beams each frame, sprays, events. */
+  function lasers(strength: number) {
+    let m: Model | undefined;
+    for (let id = 1; id < 3000 && !m; id++) {
+      const c = catalogueModel(163, id, 1, 'titan' as never);
+      if (c.fight?.kind === 'mech' && c.fight.gun && !c.fight.rockets) m = c;
+    }
+    const fighters: Fighter[] = [
+      { id: -11, x: -20, y: 0, z: -80, sx: 2, sy: 2, sz: 2, fight: m!.fight!, beside: true, turn: Math.PI / 2 },
+      { id: -12, x: 20, y: 0, z: -140, sx: 2, sy: 2, sz: 2, fight: m!.fight!, beside: true, turn: -Math.PI / 2 },
+    ];
+    const d = new Duels();
+    d.share = 0;
+    d.cross = 1;
+    d.strength = strength;
+    d.flash = () => {};
+    const events: (FightEvent & { t: number })[] = [];
+    let t = 0;
+    d.onEvent = (e) => events.push({ ...e, t });
+    let sprays = 0;
+    d.shards = () => sprays++;
+    const beamFrames: number[] = [];
+    for (let i = 0; i < 60 * 60; i++) {
+      t = i / 60;
+      d.update(fighters, t, 1 / 60, 0);
+      if (d.fx.mesh.count >= 3) beamFrames.push(i);
+    }
+    expect(events.some((e) => e.type === 'laser')).toBe(true);
+    return { events, sprays, beamFrames };
+  }
+
+  it('a laser holds its beam (bvvvvvvt), thick and flickering, sparks spraying at its hit the whole time; its events say how long', () => {
+    const r = lasers(1);
+    const shot = r.events.find((e) => e.type === 'laser')!;
+    expect(shot.duration).toBeCloseTo(WEAPONS.laserHold);
+    expect(r.events.find((e) => e.type === 'laserHit')!.duration).toBeCloseTo(WEAPONS.laserHold);
+    // the beam drawn (outer, core and sheath) every frame of its hold
+    const from = Math.round(shot.t * 60);
+    for (let f = from + 1; f < from + Math.floor(WEAPONS.laserHold * 60) - 1; f++) expect(r.beamFrames).toContain(f);
+    expect(r.sprays).toBeGreaterThanOrEqual(Math.floor(WEAPONS.laserHold / WEAPONS.sprayEvery) - 1);
+  });
+
+  it('at 0.5 a laser is the brief beam it was', () => {
+    const r = lasers(0.5);
+    expect(r.events.find((e) => e.type === 'laser')!.duration).toBeUndefined();
   });
 });
