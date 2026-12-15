@@ -71,6 +71,15 @@ export const cinematic = {
    * (1.5: Ed, 2026-12-08, "raise camera slightly", half a metre more; it was 1.)
    */
   hyperLift: 1.5,
+  /**
+   * The sight-line floor (Ed, 2026-12-15, questions 654 and 656; sightLine.ts): the camera never sits below the height
+   * that sees over your settled riders (each model's true top, `sightMargin` metres clear) to the road this many metres
+   * ahead in the formation's lanes, climbs included. Not during jumps, drawbridges or the wipeout's shot. 0 = off
+   * (`?sightfloor=0`). Base rig, not scaled by `amount`.
+   */
+  sightFloor: 60,
+  /** metres of clearance over the riders' tops for the floor */
+  sightMargin: 0.25,
   /** 0 = the plain camera, exactly as before the director; 1 = everything. Also for players who get motion-sick. */
   amount: 1,
   /** the hand-held wander and the speed vibration; 0 = steady as a rock */

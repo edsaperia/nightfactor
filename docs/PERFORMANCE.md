@@ -74,7 +74,14 @@ If the frames average slower than 45 a second over 90 frames (45 just after step
 
 After 10 s **smooth** (the frames averaging at least 55 a second, 95 in 100 under 25 ms and hardly any over 50 ms) it tries the level **up**; a level that had to be left is not tried again for 20 s, then 40, 80 and so on up to 10 minutes (the **back-off**).
 
-Only real frame times count: nothing until 2 s after the loading screen has gone (after the warm-up), nothing in slow motion or a hit-stop, and a gap of half a second or more (a pause, a hidden tab) is skipped; for a second after a change nothing is judged. `?quality=3` pins the quality and stops it.
+Only real frame times count: nothing until 2 s after the loading screen has gone, nothing during the warm-up, nothing in slow motion or a hit-stop, and nothing across a pause, a hidden tab or lost graphics; for a second after a change nothing is judged. `?quality=3` pins the quality and stops it.
+
+**The ladder judges play** (Ed, 2026-12-15, question 657; `src/render/qualityHold.ts`, `test/qualityHold.test.ts`). On Ed's laptop (Intel graphics, 2560×1440 at 1.5) the game ran at 6 to 8 frames a second for 40 to 60 s after Play with no step down, the hold reading on the whole time; on the title card the ladder had stepped down within 6 s. Two safeguards, and one fault fixed:
+- A **beat's hold** (a hit-stop, slow motion) lets go after 4 s of real time on end (`HOLD_MAX`): the longest real beat, the wipeout's slow motion and hit-stop, is about 1.6 s, so one that outlasts it is stuck and the device is judged again. The warm-up holds for as long as it lasts (its frames are slow on purpose).
+- A hit-stop and slow motion **count down in real time** (`beatElapsed`), never backwards: they counted down by the game's step, capped at 0.1 s a frame, so on a slow device a beat held the ladder several times its length (at 2 frames a second a 1.4 s slow motion held it for 7 s). At 60 frames a second nothing changes.
+- **A device too slow to draw two frames a second is judged**: every gap of half a second or more was taken for a pause and skipped, so such a device was never judged and never stepped down (SwiftShader at 2560×1440 and 1.5, 0.4 frames a second, stayed at the top for minutes). Now a long gap is left out only just after a pause, a hidden tab or lost graphics (`markFrameGap`), and a long gap that is judged counts as 250 ms (`LONG_COUNTS`), so one hitch on a smooth device cannot carry a block over the line on its own. On a real clock that device now steps down after its first 30 frames.
+
+What held Ed's ride was not reproduced here: real-clock runs on SwiftShader at about 8 frames a second (640×360) stepped down within seconds, the hold on only through wipeouts. The safeguards make the ladder judge play whatever it was. Phones: the same rules apply; a phone at the bottom of the ladder (Ed's iPhone sits at quality 0) has nowhere further to go, but any device whose hold stuck would have stayed where it started.
 
 ### Reading the perf report
 
