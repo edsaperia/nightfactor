@@ -452,6 +452,25 @@ describe('weapons of war', () => {
     expect(r.sprays).toBeGreaterThanOrEqual(Math.floor(WEAPONS.laserHold / WEAPONS.sprayEvery) - 1);
   });
 
+  it('a salvo of bolts is three times as long when big (Ed: "the salvos should be three times longer"), as it was at 0.5; its count told', () => {
+    const salvos = (strength: number) => {
+      const r = lasers(strength);
+      return r.events.filter((e) => e.type === 'burst' && e.machine === 'mech').map((b) => {
+        // (its own bolts: from where it began, the other mech's apart)
+        const bolts = r.events.filter((e) => e.type === 'bolt' && Math.abs(e.x - b.x) < 1 && e.t >= b.t && e.t < b.t + (b.count ?? 0) * 0.2 + 0.01);
+        return { count: b.count ?? 0, fired: bolts.length };
+      });
+    };
+    const big = salvos(1);
+    const half = salvos(0.5);
+    expect(big.length).toBeGreaterThan(0);
+    expect(half.length).toBeGreaterThan(0);
+    for (const s of half) expect(s.count).toBeGreaterThanOrEqual(3), expect(s.count).toBeLessThanOrEqual(6);
+    // three times the bolts (a fifth of a second apart, so three times as long), unless cut to what lands in view
+    expect(Math.max(...big.map((s) => s.count))).toBeGreaterThanOrEqual(9);
+    for (const s of big) expect(s.count).toBeLessThanOrEqual(18), expect(s.fired).toBe(s.count);
+  });
+
   it('at 0.5 a laser is the brief beam it was', () => {
     const r = lasers(0.5);
     expect(r.events.find((e) => e.type === 'laser')!.duration).toBeUndefined();

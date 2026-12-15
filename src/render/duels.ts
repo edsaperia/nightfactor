@@ -180,6 +180,8 @@ export const BESIDE_GROW = { more: 0.5, reach: 30 } as const;
  * "I want to hear cannons go "boom" and lasers go "bvvvvvvt" instead of "pew pew"", question 660, a full redesign,
  * the sound the music builder's). All above look.fights 0.5, as `BIG`:
  *
+ * - A salvo of bolts `salvo` times as long: as many times the bolts, at the same gap (Ed: "bolts are good (though I
+ *   think the salvos should be three times longer)").
  * - A laser holds its beam `laserHold` s (from a 0.12 s blip): `beamWidth` times as thick, flickering, a searing core,
  *   a shimmering sheath (`Duels.heldBeam`), sparks spraying at its hit (`spray` every `sprayEvery` s); all of it glowing
  *   in the laser's own cyan (Ed: "the laser should glow in its colour"): the beam bright enough for the bloom, and
@@ -192,7 +194,7 @@ export const BESIDE_GROW = { more: 0.5, reach: 30 } as const;
  *   `flash` added, for `flashFor` s; each scaled by the hit's impact and falling off with how near it is.
  */
 export const WEAPONS = {
-  laserHold: 0.55, beamWidth: 2.4, flicker: 0.5, sheath: 3, shimmer: 0.35, spray: 3, sprayEvery: 0.06, glows: 5, glowSize: 9,
+  salvo: 3, laserHold: 0.55, beamWidth: 2.4, flicker: 0.5, sheath: 3, shimmer: 0.35, spray: 3, sprayEvery: 0.06, glows: 5, glowSize: 9,
   blowSparks: 16, panels: 4, blowShove: [0.12, 0.45, 0.35] as readonly [number, number, number],
   blowImpact: 0.9, blockImpact: 0.5,
   jolt: 2.5, kick: 5, flash: 0.16, flashFor: 0.09,
@@ -888,14 +890,27 @@ export class Duels {
     else {
       kind = 'bolt';
       shots = count(14, 3, 6);
+      // (made big: a salvo of bolts three times as long, Ed, 2026-12-15: "bolts are good (though I think the salvos
+      // should be three times longer)": three times as many, a fifth of a second apart as before, so three times the
+      // time; at ?fights=0.5 and below as it was)
+      shots = Math.round(shots * (1 + (WEAPONS.salvo - 1) * Math.min(1, this.B)));
+      // (but over before the shooter's next turn: a beat is 3 to 4 s, and a salvo running into the next overlapped it)
+      shots = Math.min(shots, Math.max(count(14, 3, 6), Math.floor((p.per - 0.3) / SHOT.burstGap) + 1));
     }
     const gap = kind === 'rocket' ? SHOT.salvoGap : SHOT.burstGap;
     // (how long it flies: a rocket faster, a shell or bolt a few frames, when pronounced; a laser at once)
     const k = Math.min(1, this.K);
     const flight = kind === 'rocket' ? SHOT.rocket - (SHOT.rocket - PRONOUNCED.rocket) * k : kind === 'laser' ? 0 : PRONOUNCED.fly * k;
-    const last = (shots - 1) * gap + flight + (kind === 'laser' ? WEAPONS.laserHold * Math.min(1, this.B) : 0);
-    // (both still in sight, and ahead of you, when its last shot lands)
-    if (Math.min(-f.z, -o.z) - this.speed * last < IN_VIEW) return;
+    const tail = flight + (kind === 'laser' ? WEAPONS.laserHold * Math.min(1, this.B) : 0);
+    // (both still in sight, and ahead of you, when its last shot lands; a long salvo of bolts that would not be is cut
+    // to the bolts that are, never below the salvo it was before it was made long)
+    const room = Math.min(-f.z, -o.z) - IN_VIEW;
+    if (kind === 'bolt' && shots > 6 && room - this.speed * ((shots - 1) * gap + tail) < 0) {
+      const fit = this.speed > 0 ? Math.floor((room / this.speed - tail) / gap) + 1 : shots;
+      shots = Math.max(Math.min(shots, fit), count(14, 3, 6));
+    }
+    const last = (shots - 1) * gap + tail;
+    if (room - this.speed * last < 0) return;
     // Where it shows on the target: within a tank's own lane, high on a mech.
     let hx = target[0];
     let hy = target[1] - o.y;
@@ -960,8 +975,8 @@ export class Duels {
 
   /**
    * One of the fights' flashes (`flash`), dimmed when it is over the road near the riders (`PRONOUNCED.near`), and
-   * counted against the cap (`FIGHT_FLASHES`): `rank` 0 always made, 1 (smoke, a pool) and 2 (an ember) left out
-   * when the cap is reached. Before 2026-12-14 (strength 0) exactly the flash asked for.
+   * counted against the cap (`FIGHT_FLASHES`): `rank` 1 (smoke, a pool) and 2 (an ember) left out first, as it nears,
+   * `rank` 0 (a flash itself) only at the cap. Before 2026-12-14 (strength 0) exactly the flash asked for.
    */
   private glow(x: number, y: number, d: number, color: THREE.Color, size: number, life: number, rank: number, opts?: { core?: number; tall?: number; grow?: number }): void {
     if (!this.flash) return;
@@ -972,7 +987,8 @@ export class Duels {
     }
     const ends = this.flashEnds;
     for (let i = ends.length - 1; i >= 0; i--) if (ends[i] <= this.now) ends.splice(i, 1);
-    if (rank > 0 && ends.length >= FIGHT_FLASHES - (rank === 2 ? 6 : 0)) return;
+    // (the lesser ones left out first, at 36 and 30; beyond 44 none at all: a long salvo of bolts at ?fights=2 made more)
+    if (ends.length >= FIGHT_FLASHES - (rank === 2 ? 14 : rank === 1 ? 8 : 0)) return;
     ends.push(this.now + life);
     const dim = this.fade(x, d);
     size *= this.offRoad(x);
