@@ -5,7 +5,7 @@
  */
 import { APPROACH_TIME } from '../approach';
 import type { FightEvent } from '../render/duels';
-import { FIGHT_STYLE, fightDuck, fightLag } from './sfx';
+import { applyFightShock, FIGHT_STYLE, fightDuck, fightLag, fightShock } from './sfx';
 import { classOf, inHyperspace, speedFeel, type Obstacle, type SimEvent, type SimState } from '../sim/sim';
 import { tuning, type Tuning } from '../sim/tuning';
 import { bomps } from '../render/obstacleCatalogue';
@@ -97,6 +97,8 @@ export class GameAudio {
   /** the music's own level, between it and the master (the ending fades it out) */
   private musicBus: GainNode | null = null;
   private musicDuck: GainNode | null = null;
+  private worldFilter: BiquadFilterNode | null = null;
+  private worldGain: GainNode | null = null;
   /** how strong the fights are (?fights=: 0 their sound before #447's weight, 1 as made; the look builder's knob too) */
   fightStrength = 1;
   /** the ending's riser (setEnding): a rising chord over swelling air, made when the ending starts */
@@ -222,13 +224,23 @@ export class GameAudio {
         // (a short dip under a big near hit in a fight: fightDuck)
         this.musicDuck = this.ctx.createGain();
         this.musicBus.connect(this.musicDuck);
-        this.musicDuck.connect(this.master);
+        // (the world: the music and the effects, but not the fights or the voice, through a low-pass and a level that a
+        // big near hit drops for a moment: fightShock)
+        this.worldFilter = this.ctx.createBiquadFilter();
+        this.worldFilter.type = 'lowpass';
+        this.worldFilter.frequency.value = 20000;
+        this.worldFilter.Q.value = 0.5;
+        this.worldGain = this.ctx.createGain();
+        this.worldFilter.connect(this.worldGain);
+        this.worldGain.connect(this.master);
+        this.musicDuck.connect(this.worldFilter);
         this.whisper = new Whisper(this.ctx, this.master);
         this.applyWhisper();
         this.endingVoice = new EndingVoice(this.ctx, this.master);
         // (the Sound switch mutes it; the Voice switch, the whisper's, does not: Ed, 2026-12-09)
         this.endingVoice.setMuted(this.muted);
-        this.sfx = new Sfx(this.ctx, this.master);
+        this.sfx = new Sfx(this.ctx, this.worldFilter);
+        this.sfx.front = this.master;
         this.buildMusic();
         this.startWatchdog();
       }
@@ -292,7 +304,8 @@ export class GameAudio {
       } catch {
         /* already */
       }
-      this.sfx = new Sfx(this.ctx, this.master);
+      this.sfx = new Sfx(this.ctx, this.worldFilter ?? this.master);
+      this.sfx.front = this.master;
     }
   }
 
@@ -616,7 +629,14 @@ export class GameAudio {
       duck.gain.setValueAtTime(duck.gain.value, t);
       duck.gain.linearRampToValueAtTime(Math.min(duck.gain.value, low), t + 0.012);
       duck.gain.setTargetAtTime(1, t + 0.06, 0.09);
+      // Weapons of war: everything else goes quiet and dull for a moment, and a very near blast rings in the ears (question 660).
+    const shock = fightShock(e.type, d, style, this.fightStrength);
+    if (shock.db > 0.1 && this.worldGain && this.worldFilter && this.ctx) {
+      const k = 1 - this.lightK;
+      applyFightShock(this.worldGain, this.worldFilter, { db: shock.db * k, cutoff: shock.cutoff }, this.ctx.currentTime + fightLag(d, style));
+      if (shock.ring * k > 0.001) this.sfx.earRing(shock.ring * k);
     }
+  }
   }
 
   /** Mechs and tanks fighting near the riders (src/render/duels.ts): a distant shot, a blow on armour, a blow blocked (the old three, before Duels.onEvent; unused in play). */
