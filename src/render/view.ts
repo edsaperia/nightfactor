@@ -1730,6 +1730,36 @@ export class View {
     this.hyperspace.endWiden = widen;
   }
 
+  /**
+   * The first seconds of the ride, rehearsed behind the loading screen (Ed, 2026-12-15, question 663: "Building obstacles
+   * during the loading screen is ok I think"). `ghost` is a copy of the run with play begun; each call draws one frame
+   * of it, for real and at full size, with the frame's build budgets lifted: the obstacles that come first have their
+   * models built, the rider's bike is fetched and its body sculpted, buffers and textures are sent to the graphics card,
+   * and every program they are drawn with is used for the first time, here, where a long frame costs nothing. Nothing of
+   * it is seen (the loading screen covers it) or heard (`onEntry` is held back). Afterwards `endRehearsal` puts the
+   * view back where the real run is; the models, the bikes in their pool and what was uploaded stay.
+   */
+  rehearse(ghost: SimState, dt: number): void {
+    if (!this.rehearsing) {
+      this.rehearsing = { hidden: this.bikesHidden, onEntry: this.onEntry };
+      this.onEntry = null;
+      this.bikesHidden = false;
+      this.obstacles.unbudgeted = true;
+    }
+    this.render(ghost, 1, dt);
+  }
+
+  /** The rehearsal over: the view as it was, on the real run's `state`. */
+  endRehearsal(state: SimState): void {
+    if (!this.rehearsing) return;
+    this.obstacles.unbudgeted = false;
+    this.bikesHidden = this.rehearsing.hidden;
+    this.onEntry = this.rehearsing.onEntry;
+    this.rehearsing = null;
+    this.reset(state);
+  }
+  private rehearsing: { hidden: boolean; onEntry: View['onEntry'] } | null = null;
+
   reset(state: SimState): void {
     // The scenery is built round the widest the road can get this run.
     const lanes = state.corridorRight - state.corridorLeft + 1;
