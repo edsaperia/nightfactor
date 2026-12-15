@@ -738,6 +738,13 @@ async function main() {
     stateHash: require('node:crypto').createHash('sha256').update(await page.evaluate(() => JSON.stringify(window.battlebike.state))).digest('hex'),
     samples: measured.map(f => f.trees),
   };
+  // The pause screen's riders, built in the background of play (src/render/pauseScene.ts), must never cost a long frame
+  // (Ed, 2026-12-15, question 657): the frames in which they took over 1 ms, the worst, and a problem when one passes 25 ms.
+  if (o.hitches) {
+    const ms = frames.map((f) => +((/pause riders \(background\) (\d+)ms/.exec(f.what || '') || [])[1] || 0)).filter((x) => x > 0);
+    rep.pauseRiders = { frames: ms.length, worstMs: ms.length ? Math.max(...ms) : 0, totalMs: ms.reduce((n, x) => n + x, 0) };
+    if (rep.pauseRiders.worstMs > 25) problems.push(`pause riders (background) took ${rep.pauseRiders.worstMs} ms in one frame of play (25 at most)`);
+  }
   if (o.hitches) rep.hitches = frames.filter((f) => f.frame > 1 && f.js > 50).map((f) => ({ frame: f.frame, js: +f.js.toFixed(1), dist: f.dist, score: f.score, what: f.what || '' }));
   if (profile) {
     const maps = {};

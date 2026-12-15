@@ -23,7 +23,7 @@ import { factorise, MAX_SCORE } from '../sim/primes';
 import { guardedEnvironment, noteGraphics } from './graphicsHealth';
 import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
 import { Bursts } from './bursts';
-import type { DuelSound, FightEvent } from './duels';
+import { BIG, type DuelSound, type FightEvent } from './duels';
 import { hugeColours } from './hugeColours';
 import { PALETTES } from './palettes';
 import { aside, currentPalette, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
@@ -470,8 +470,10 @@ export const look = {
    * How pronounced the fights are (src/render/duels.ts `PRONOUNCED`, `RECOIL`; Ed, 2026-12-14, question 644: "Fights
    * need to be much more pronounced; brighter flash and recoil, heavier impact"): bigger, white-hot muzzle flashes with a
    * pool of light and hanging smoke, recoil and jolts of the whole machine, white-orange-smoke hits with sparks, chunks,
-   * an ember and a ring of dust, a small camera shake on a hit near the riders, faster shells, bolts and rockets. 1 by
-   * default, 0 the look before it (`?fights=`), up to 2.
+   * an ember and a ring of dust, a small camera shake on a hit near the riders, faster shells, bolts and rockets. Then
+   * made big (Ed, 2026-12-15: "they still feel weedy", question 658: "lets make them very big and dial it back if
+   * necessary"; duels.ts `BIG`): fireballs, shockwaves, lingering smoke, fire and embers, bigger flashes, a harder shake.
+   * 1 by default (big), 0.5 the pronounced look of 2026-12-14, 0 the look before either (`?fights=`), up to 2.
    */
   fights: 1,
   /**
@@ -1564,9 +1566,9 @@ export class View {
     this.rings.gateColor = this.hyperspace.gateColor();
     this.bursts = new Bursts(this.glowTex);
     // The fights' flashes are the impact effects' own, small (duels.ts); their sounds go to the audio (main.ts).
-    this.obstacles.duels.flash = (x, y, d, color, size, life, opts) => this.bursts.spawn(x, y, d, color, size, life, { core: opts?.core ?? 1.1, tall: opts?.tall });
+    this.obstacles.duels.flash = (x, y, d, color, size, life, opts) => this.bursts.spawn(x, y, d, color, size, life, { core: opts?.core ?? 1.1, tall: opts?.tall, grow: opts?.grow });
     // (the pronounced fights' sparks and chunks, and their rings of dust: look.fights, 2026-12-14)
-    this.obstacles.duels.shards = (x, y, d, color, count, size, glow, spread) => this.bursts.debris(x, y, d, color, count, 3, size, glow, spread);
+    this.obstacles.duels.shards = (x, y, d, color, count, size, glow, spread, linger) => this.bursts.debris(x, y, d, color, count, 3, size, glow, spread, linger);
     this.obstacles.duels.ring = (x, d, color, size, life) => this.bursts.ring(x, d, color, size, life);
     // (every step of a fight to the audio: Duels.onEvent; the old three sounds, onSound, no longer wired)
     this.obstacles.duels.onEvent = (e) => {
@@ -5258,8 +5260,11 @@ export class View {
    */
   private fightJolt(e: FightEvent): void {
     if (look.fights <= 0 || !e.type.endsWith('Hit')) return;
-    const near = 1 / (1 + (Math.max(0, e.ahead) / FIGHT_JOLT_REACH) ** 2);
-    const hard = FIGHT_JOLT * (e.impact ?? 0.5) * near * Math.min(1, look.fights);
+    // (look.fights 0.5 the shake as it was pronounced; above it, made big, stronger and reaching further: duels.ts BIG)
+    const K = look.fights * 2;
+    const B = Math.max(0, K - 1);
+    const near = 1 / (1 + (Math.max(0, e.ahead) / (FIGHT_JOLT_REACH + BIG.joltReach * B)) ** 2);
+    const hard = FIGHT_JOLT * (e.impact ?? 0.5) * near * Math.min(1, K) * (1 + BIG.jolt * B);
     const now = this.jolt * Math.exp(-this.joltT / 0.07);
     if (hard > now && hard > 0.02) {
       this.jolt = Math.min(1, hard);
