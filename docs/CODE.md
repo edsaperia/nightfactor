@@ -212,6 +212,9 @@ src/obstacleMix.ts  The obstacle mix and the road's width as options (Ed, questi
 src/tunePanel.ts   The options panel over play: each option with − and +, the named sets, "copy options" (`?tune`, O, the pause screen's options link).
 src/loadProfile.ts  The load profile: each phase of the load timed (performance.mark/measure), the shader compiles charged to their
                programs, the summary line for the debug text. Summary and breakdown pure, tested in test/loadProfile.test.ts.
+src/wallClock.ts The wall clock, for time-boxing work that is never drawn in play (the pause screen's riders built in the
+               background): the bench's real clock where the bench holds performance.now() still; tested in
+               test/wallClock.test.ts.
 src/crashLog.ts  The crash report: a breadcrumb in localStorage every few seconds of play, a clean exit marked when the page is
                hidden or closed, and the last 3 sessions that ended otherwise (iOS killing the page) in the debug text. Pure
                but for `startCrashLog`; tested in test/crashLog.test.ts.
