@@ -1600,6 +1600,8 @@ export class View {
     this.runups = new RunUps(this.t.laneWidth);
     this.rings = new RingRows(this.t.laneWidth);
     this.rowLanes.useSkirts(this.hyperspace.skirtUniforms());
+    // (an arch's chevrons light with the arch, from the rings' own state of it: rowLanes.ts ARCHCHEV)
+    this.rowLanes.arches = this.rings.archLights;
     // (?lanesolid=1: the lane dots as thick solid lines, for checking)
     if (typeof location !== "undefined" && /[?&]lanesolid=1/.test(location.search)) this.rowLanes.solid = true;
     this.rings.useSkirts(this.hyperspace.skirtUniforms());
