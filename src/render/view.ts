@@ -2551,8 +2551,7 @@ export class View {
         const c = primeColor(e.prime);
         this.bursts.spawn(x, 1.0, e.obstacle.d, c, e.lostBike ? 12 : 9, 0.5);
         this.bursts.spawn(x, 1.6, e.obstacle.d, WRECKAGE, 6, 0.6, { tall: 2.2 });
-        this.bursts.ring(x, e.obstacle.d, c, e.lostBike ? 10 : 7, 0.55);
-        this.bursts.ring(x, e.obstacle.d, WRECKAGE, 5, 0.35);
+        // (no ring on the ground: Ed, 2026-12-15, "remove ground circles on collisions with obstacles")
         this.bursts.debris(x, 0.8, e.obstacle.d, c, e.lostBike ? 30 : 18, state.speed * 0.6, 0.15);
         this.bursts.debris(x, 0.6, e.obstacle.d, WRECKAGE, 14, state.speed * 0.9, 0.12);
       } else if (e.type === 'jump' && e.ramp.ring) {
