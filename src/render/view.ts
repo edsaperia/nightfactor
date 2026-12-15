@@ -2993,14 +2993,17 @@ export class View {
     if (!this.prebuilding || !state.alive) return;
     // What to have ready: the formation's own primes in the coming era, and the bikes of the numbers one
     // swipe either way in the era each would bring (across a boundary every prime changes: 99 to 100).
-    if (this.prebuildKey !== `${state.score}/${this.era}/${era}/${refactor}`) {
-      this.prebuildKey = `${state.score}/${this.era}/${era}/${refactor}`;
+    if (this.prebuildKey !== `${state.score}/${this.era}/${era}/${refactor}/${this.bikesHidden}`) {
+      this.prebuildKey = `${state.score}/${this.era}/${era}/${refactor}/${this.bikesHidden}`;
       const want = new Map<string, { prime: number; era: Era; n: number; ahead?: boolean }>();
       const add = (prime: number, e: Era, n: number, ahead = false) => {
         const key = bikeKey(prime, e);
         const had = want.get(key);
         want.set(key, { prime, era: e, n: Math.max(n, had?.n ?? 0), ahead: ahead && (!had || !!had.ahead) });
       };
+      // On the title card no bikes ride yet: the starting number's own are built now, so the frame Play is pressed takes
+      // them from the pool (Ed, 2026-12-15, question 663: the first seconds after Play; that frame built its bike itself).
+      if (this.bikesHidden && this.era !== 'figure') for (const f of state.factors) add(f.jumpedFrom ?? f.p, this.era, f.e);
       if (era) {
         for (const slot of this.slots) add(slot.prime, era, slot.power);
         for (const next of [state.score + 1, state.score - 1]) {

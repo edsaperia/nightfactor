@@ -609,6 +609,7 @@ async function main() {
   // The overlay itself stays out of the frames (only its notes are wanted).
   if (o.hitches) await page.evaluate(() => { const p = document.getElementById('perf'); if (p) p.style.display = 'none'; });
 
+  let pauseAt = null;
   const frames = [];
   const shots = new Set(o.shots);
   const step = async (n) => frames.push(...(await page.evaluate((k) => window.__bench.step(k), n)));
@@ -640,6 +641,10 @@ async function main() {
   await until(Math.min(total, o.warm));
   if (o.pause) {
     // Measure the pause screen: pause after the warm-up and let the riders fade in before measuring.
+    // (and what the pause costs: the frames from the pause on, and the shader programs either graphics context links for
+    // it. The warm-up behind the loading screen opens the pause screen once, so a pause should link none: Ed, question 663.)
+    const programs = () => page.evaluate(() => { const b = window.battlebike; return { game: b.renderer.info.programs.length, pause: b.pauseScene ? b.pauseScene.programCount : 0, warm: b.pauseWarm }; });
+    pauseAt = { frame: frames.length, before: await programs() };
     await page.evaluate(() => window.battlebike.pause());
     await step(45);
   }
@@ -751,6 +756,23 @@ async function main() {
     const ms = frames.map((f) => +((/pause riders \(background\) (\d+)ms/.exec(f.what || '') || [])[1] || 0)).filter((x) => x > 0);
     rep.pauseRiders = { frames: ms.length, worstMs: ms.length ? Math.max(...ms) : 0, totalMs: ms.reduce((n, x) => n + x, 0) };
     if (rep.pauseRiders.worstMs > 25) problems.push(`pause riders (background) took ${rep.pauseRiders.worstMs} ms in one frame of play (25 at most)`);
+  }
+  if (pauseAt) {
+    const after = await page.evaluate(() => { const b = window.battlebike; return { game: b.renderer.info.programs.length, pause: b.pauseScene ? b.pauseScene.programCount : 0, ride: b.pauseScene ? b.pauseScene.rideState : null }; });
+    const paused = frames.slice(pauseAt.frame);
+    const js = paused.map((f) => f.js);
+    rep.pauseOpened = {
+      warm: pauseAt.before.warm,
+      firstFrameMs: +js[0].toFixed(1),
+      worstFrameMs: +Math.max(...js).toFixed(1),
+      framesOver33: js.filter((x) => x > 33).length,
+      programsLinked: { game: after.game - pauseAt.before.game, pause: after.pause - pauseAt.before.pause },
+      ridersIn: !!(after.ride && after.ride.ready),
+    };
+    // (the frame budget only means something on a clock that moves: --real-budgets)
+    if (o.realBudgets && rep.pauseOpened.framesOver33) problems.push(`opening the pause screen: ${rep.pauseOpened.framesOver33} frames over 33 ms of JavaScript, the worst ${rep.pauseOpened.worstFrameMs} ms`);
+    const linked = rep.pauseOpened.programsLinked;
+    if (linked.game + linked.pause > 0) problems.push(`opening the pause screen linked ${linked.game + linked.pause} shader programs (${linked.game} in the game's context, ${linked.pause} in its own): the warm-up should have`);
   }
   if (o.hitches) rep.hitches = frames.filter((f) => f.frame > 1 && f.js > 50).map((f) => ({ frame: f.frame, js: +f.js.toFixed(1), dist: f.dist, score: f.score, what: f.what || '' }));
   if (profile) {

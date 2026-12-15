@@ -492,6 +492,32 @@ Every cone of a column carries its own number (Ed, 2026-12-14), each its own spr
 
 **Markets** (LOOK.md, *Markets*; `src/render/market.ts`, batched by `src/render/coneColumns.ts`) add no shader program: the stalls in the road are drawn a batch per design per market (up to eight designs), their first row's numbers floated as sprites, and the pavements' stalls, cables and bulbs built once per market as one mesh per material. The designs are boxes with few spheres: the first version's round produce (24 spheres a stall) on some sixty pavement stalls drew 1.37 million triangles. The bench at 30 (`market=near`, 200 frames after 120, the market in view for most of them, medians): 721 draw calls and 493,167 triangles (with the cables and lights reaching 55 m to each side and the lit cables), against 714 and 296,437 with no market (`market=0`); programs alive 117 both. The lit cables' running light is one more light kind in the obstacles' lights shader (`LIGHT_KINDS.running`), the same program. Sound: four more one-off renders with the other takes (a stall going over, and the market's air), none per bar; the air plays as one looping node and its gain only while a market is near (seen in the built game: started once on the way into a market and stopped past it; one AudioContext).
 
+### The pause screen, warmed behind the loading screen
+
+(Ed, 2026-12-15, question 663: "I think the initial loading screen can afford to be longer, especially if it means later stutters are avoided." His laptop on the live site, a real clock: opening pause stalled 0.36 s then 0.93 s on the RTX 4060 and 1.35 s then 0.95 s on the Intel UHD; a profile showed about 1.7 s waiting on `getProgramInfoLog` in `pauseScene.render`, and 0.43 s in `makeEnvironment` at every opening.)
+
+Three causes, each fixed in `src/render/pauseScene.ts`:
+
+- **The riders' programs were compiled for the wrong place.** `assemble` compiled the scene aside (`compileAsync`) with the canvas as the target, but the riders are drawn into the picture's buffer, and three.js makes a different program for each (a buffer's is not tone mapped and is in the working colour space). So the compiled ones were never used, and every program the riders are drawn with was linked at their first frame, the page waiting. Now it compiles with the picture's buffer set (`compileForBuffer`).
+- **The environment map's programs were linked again at every pause.** Its prefilter (three's `PMREMGenerator`), its little scene of street lights and three's conversion of the city's picture to a cube were made and disposed each time, and three gives a shader a new identity whenever its last material is disposed. They are made once and kept (`makeEnvRig`; the cube is put together as three does it, with the same shader, box, camera and size). With the warm-up off the pause screen's picture is pixel for pixel the same as before (frames 300 and 600 of `bench.cjs --pause`, 0 pixels differ).
+- **Nothing was linked before the first pause.** Behind the loading screen (`PauseScene.warm`, the load's `pause screen` phase) the starting number's riders are built, the screen is opened as a pause opens it (its own context made, the blur's and the reflections' programs linked) and drawn 64 pixels square, unseen: the whole ride-in with shadows, and again without (the lighter setting `govern` falls back to). Every program the screen's context links is kept for the life of the page (`keepPrograms`: counted as used once more as it is made, so three never lets it go): about 45 for a formation.
+
+Where it runs: wherever the full warm-up does, so not on an iPhone (which only compiles at load, for memory: `npm run mem`, run as a phone, is unchanged, one context), and not with `?plainpause` or `?nopausewarm`. The second graphics context is therefore made at load on a desktop where it was made at the first pause; its memory at load was not measured.
+
+Measured (SwiftShader throughout; none of this was run on a real graphics chip):
+
+| | before | after |
+| --- | --- | --- |
+| `bench.cjs --pause --real-budgets`, the pause's first frame, JavaScript | 120 to 136 ms | 15 to 21 ms |
+| the frame the riders arrive in (scene harness, 3 riders) | 230 ms | 7 ms |
+| programs linked by a pause: the game's context, the pause screen's | 3, 30 to 40 | 0, 0 (starting numbers 30, 30030 and 1,000,003, and after 12 s of the bench's rider) |
+| programs linked by a second pause (real clock) | 4 to 11 | 0 |
+| the load, real clock, 1280x720, `load-profile.cjs` | 12.1 s | 18.2 s: `pause screen` 4.8 s, and 1.9 s more of `hold` |
+
+On the software renderer the frame a pause opens in is still over a second on a real clock (1.3 s before, 1.1 to 1.3 s after, at 640x360): there it is drawing (the frame copied and blurred, read back, the environment map prefiltered), not linking, and a graphics chip does that in milliseconds; only Ed's laptop can say what is left there. A formation the player reaches after the load is compiled aside when it is first shown, the headlights waiting meanwhile, as before; with the first fix that no longer holds the page.
+
+**The first seconds after Play** (the same question; real clock, SwiftShader, 640x360, the perf notes of the first 3 s): an obstacle's model built at its first sight (4 models, 42 to 78 ms in all, and their buffers uploaded), the rider's body sculpted 2 ms at a time (50 to 86 ms over 10 to 17 frames), holograms drawn, three programs' first use ("first draw: MeshStandard in obstacles"; linked in the warm-up, not compiled here), the quality ladder stepping down, and the starting bike built in the frame of Play (17 ms, with 26 ms of formation update). Only the last is moved: on the title card, where no bikes ride, the starting number's own bikes are now built into the pool (`prebuildEra`), so that frame's "bike built" is gone and its formation update is 14 ms. The obstacle models, the body and the first uploads are still done in play: what comes first depends on the moment Play is pressed, and building for it at load needs a dry run of the road, which was not attempted.
+
 ### The pause screen's riders, built in play
 
 (Ed's laptop report, 2026-12-15, question 657: on a real graphics chip, `--frames 600 --bot --hitches`, the biggest stutter was one frame every few seconds spending 80 to 250 ms on "N× pause rider detail" and "pause riders (background)"; the worst, frame 291, 246.5 ms with 47 steps.)
