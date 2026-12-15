@@ -29,7 +29,7 @@ The budgets the checks hold the game to, and where it stands. Measured on 2026-1
 
 ### Fewer lens reads on short streaks (on since 2026-12-13; `?streak=full` for the old five reads)
 
-With the lens enabled (quality 2 or 3) and depth of field off, the lens reads three colour channels at five positions along the streak. The first green sample reuses the centre read. The adaptive streak (the default since 2026-12-13; `?streak=full` turns it off) samples each channel once where there is no streak. For a streak up to three render pixels long, it takes the start, middle and end, counting the middle twice. This keeps the same total weight, centre and variance along the streak with nine scene reads instead of fifteen. Longer streaks keep all five positions. A trial with three positions everywhere broke up thin neon at the edges. The bloom, flares, floating-number protection, grain and tone mapping stay in place.
+With the lens enabled (quality 3; quality 2 or 3 before question 657) and depth of field off, the lens reads three colour channels at five positions along the streak. The first green sample reuses the centre read. The adaptive streak (the default since 2026-12-13; `?streak=full` turns it off) samples each channel once where there is no streak. For a streak up to three render pixels long, it takes the start, middle and end, counting the middle twice. This keeps the same total weight, centre and variance along the streak with nine scene reads instead of fifteen. Longer streaks keep all five positions. A trial with three positions everywhere broke up thin neon at the edges. The bloom, flares, floating-number protection, grain and tone mapping stay in place.
 
 The URL selects the shader source once when the pass is made. Turning depth of field on still uses the original five disc taps in the same program. Lower quality levels skip the lens as before. `?streak=full` keeps the five-position streak.
 
@@ -64,9 +64,20 @@ Ed, 2026-12-13: "Merge and activate #415, #417 and #419 (not opt in)". The wet-r
 
 ### The quality ladder
 
-**The quality ladder** (Ed, 2026-12-07; `src/render/qualityLadder.ts`). The graphics quality is a ladder of five levels, cheapest first: *1x, no reflection or lens*; *1.5x, no reflection or lens*; *1.5x, no reflection*; *1.5x, everything*; *2x, everything* ("1.5x" is the pixel ratio; "reflection" the wet-road reflection; "lens" the lens pass with its grain, colour fringe, edge streak and flares).
+**The quality ladder** (Ed, 2026-12-07; `src/render/qualityLadder.ts`). The graphics quality is a ladder of six levels, cheapest first: *1x, no lens or reflection, light bloom*; *1.5x, no lens or reflection, light bloom*; *1.5x, no lens, light bloom*; *1.5x, everything, light bloom*; *1.5x, everything*; *2x, everything* ("1.5x" is the pixel ratio; "reflection" the wet-road reflection; "lens" the lens pass with its grain, colour fringe, edge streak and flares; "light bloom" the bloom from quarter resolution instead of half).
 
-Each step down gives up what shows least for what it saves: 2x over 1.5x is hard to see on a small screen, so it goes first; the reflection is the costliest effect (it draws the scene a second time); the lens is subtle; and 1x, which shows most on a phone's sharp screen, goes last.
+Each step down gives up what shows least for what it saves: 2x over 1.5x is hard to see on a small screen, so it goes first; then the bloom's sharpness, then the lens, then the reflection; and 1x, which shows most on a phone's sharp screen, goes last.
+
+**Reordered for weak GPUs** (Ed, 2026-12-15, question 657, fix 4). On his laptop's Intel graphics at a 3840×2160 canvas the passes took (median GPU time) scene 44.7 ms, bloom 21.1, lens 13.1, reflection 7.1, flare 2.6 (on its RTX 4060: 7.5, 1.3, 2.1, 2.7, 0.4), yet the ladder gave up the reflection first, the cheapest of the three since it went to a third of the size (2026-12-13). Now the first effect step is **light bloom** (`look.bloomLite`: the bloom's buffers from quarter resolution, so its blurs work on a quarter of the pixels; the glows a little softer, the flare streak a little dimmer), kept on every level below; then the **lens** goes, before the **reflection** (`look.quality` 2 is now *no lens*, the reflection kept; 1 *no lens or reflection*). Measured on SwiftShader at 1280×720 and 1.5 (a proxy: software rendering, every pass far slower than any GPU, but the shares similar), the bench's frame, median ms:
+
+| | reflection | bloom | lens (or plain output) | whole frame |
+| --- | ---: | ---: | ---: | ---: |
+| everything (before: the top two levels) | 46.6 | 107.0 | 197.0 | 927.7 |
+| everything, light bloom | 38.9 | 38.0 | 167.5 | 782.9 |
+| no lens, light bloom | 42.9 | 39.8 | 29.6 | 664.8 |
+| no lens or reflection, light bloom | 0.3 | 38.7 | 28.8 | 546.1 |
+
+Before, the first effect step (no reflection) saved about the reflection's 47 ms; light bloom saves about 145 ms, and each step after it about 120 ms. What a real weak GPU saves at each step is not measured here: SwiftShader's costs scale with pixels and instructions, a GPU's with fill rate, bandwidth and its own bottlenecks; the order follows Ed's Intel measurements. `?bloom=lite` and `?bloom=full` pin the bloom (with the quality pinned) for comparison.
 
 A screen with fewer pixels than a level asks for has that level capped (a desktop at 1x has three levels). Phones and tablets (a coarse pointer) start at *1.5x, everything*, desktops at the top.
 
@@ -119,7 +130,7 @@ Ed, 2026-12-14, question 640, of the count flagged by the memory check (120 to 1
 - **Shaders compiled in play**, against the rule. Up to five in a minute at the city's top end:
   - **The jump ramps' body and face.** A ramp's materials are marked to fade near the camera when the first ramp is made, and the mark is part of which shader they need. The warm-up compiled them unmarked (two programs never drawn) and the marked ones were compiled in play.
   - **An enemy rider's bike of the later eras**: its smoked glass is a see-through two-sided material, two programs. It belongs to the bike and goes with it, so the pair was compiled each time such a rider came and thrown away each time the last one left: the same two programs compiled again and again.
-  - **The plain output pass.** The last pass to the screen is the lens at quality 2 and over and the plain output below it; whichever was not in use at load was compiled the first time the quality ladder crossed 2, in play, on exactly the devices that are struggling.
+  - **The plain output pass.** The last pass to the screen is the lens at quality 3 (2 and over before question 657) and the plain output below it; whichever was not in use at load was compiled the first time the quality ladder crossed 2, in play, on exactly the devices that are struggling.
   - **A bike's trail**, from the title card: the first trail is made as play begins, and was compiled then.
 
 **What was done** (`View.warmUp`, `Ramps.warmUpSamples`, `Obstacles.warmUpSamples`; no visible change):

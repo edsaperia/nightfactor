@@ -14,7 +14,8 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `&score=30` | the starting score (*run*) | `main.ts` | [below](#useful-addresses) |
 | `&lanes=7` | the road's width at the start (*run*) | `main.ts` | [below](#useful-addresses) |
 | `&skip=200` | starts that many metres down the road (*run*) | `main.ts`, `sim/stages.ts` | [below](#useful-addresses) |
-| `&quality=3` | pins the graphics quality, 0 to 3 | `main.ts` | [below](#useful-addresses), [PERFORMANCE](PERFORMANCE.md) |
+| `&quality=3` | pins the graphics quality, 0 to 3 (3 everything, 2 no lens, 1 no lens or reflection, 0 the same at 1x; before question 657, 2 was no reflection) | `main.ts` | [below](#useful-addresses), [PERFORMANCE](PERFORMANCE.md) |
+| `?bloom=lite` | the bloom from quarter resolution (`look.bloomLite`, a step of the quality ladder), the quality pinned; `?bloom=full` from half, as on the top levels | `main.ts` | [PERFORMANCE](PERFORMANCE.md#the-quality-ladder) |
 | `&palette=steel` | one palette for the whole run (no drift) | `main.ts` | [LOOK](LOOK.md#palettes) |
 | `?notitle` | skips the title card | `main.ts` | [The whisper](#the-whisper) |
 | `?harness` | skips the title card and the loading screen (the scene harness) | `main.ts` | [The scene harness](#checking-a-visual-change-the-scene-harness) |

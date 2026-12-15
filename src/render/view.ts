@@ -98,6 +98,11 @@ export const look = {
   footShake: 1,
   /** the sky reflected in the river water (Ed, 2026-12-15, question 655; `?riversky=`, 0 to 1): 0 the water as before */
   riverSky: 1,
+  /**
+   * The bloom from quarter resolution instead of half (question 657, fix 4: on a weak GPU bloom costs far more than the
+   * reflection). Set by the quality ladder; `?bloom=lite` or `?bloom=full` pins it.
+   */
+  bloomLite: false,
   /** wet-road reflection strength; 0 = dry */
   wet: 0.6,
   /** edge streaking at speed, colour fringing, corner darkening, film grain */
@@ -1511,6 +1516,7 @@ export class View {
     this.ladder = new QualityLadder(levels, startLevel(levels, startRatio, look.quality));
     if (look.autoQuality) {
       look.quality = levels[this.ladder.level].quality;
+      look.bloomLite = !!levels[this.ladder.level].liteBloom;
       this.renderer.setPixelRatio(levels[this.ladder.level].ratio);
     }
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -2102,6 +2108,11 @@ export class View {
     this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(this.renderer.getPixelRatio());
     this.composer.setSize(w, h);
+    // Light bloom (a step of the quality ladder, question 657): its buffers from quarter resolution, not half.
+    if (look.bloomLite) {
+      const r = this.renderer.getPixelRatio();
+      this.bloom.setSize(Math.max(2, Math.round((w * r) / 2)), Math.max(2, Math.round((h * r) / 2)));
+    }
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     const ratio = this.renderer.getPixelRatio();
@@ -2111,7 +2122,8 @@ export class View {
   /** Render the scene as the road would mirror it, for the wet-road reflection. */
   private renderMirror(): void {
     const wet = this.world.wet;
-    if (look.quality < 3 || look.wet <= 0) {
+    // (the reflection from quality 2: the lens goes first, question 657)
+    if (look.quality < 2 || look.wet <= 0) {
       wet.uWet.value = 0;
       return;
     }
@@ -2161,7 +2173,9 @@ export class View {
     const level = this.ladder.levels[change.to];
     perfNote(`quality ${change.to > change.from ? 'up' : 'down'} to ${describeLevel(level)} (${change.why}: mean ${change.meanMs.toFixed(1)} ms, p95 ${change.p95Ms.toFixed(1)} ms)`);
     look.quality = level.quality;
-    if (level.ratio !== this.renderer.getPixelRatio()) {
+    const lite = !!level.liteBloom;
+    if (level.ratio !== this.renderer.getPixelRatio() || lite !== look.bloomLite) {
+      look.bloomLite = lite;
       this.renderer.setPixelRatio(level.ratio);
       this.resize();
     }
@@ -4993,7 +5007,8 @@ export class View {
 
     this.time += dt;
     const lens = this.lens.uniforms;
-    this.lens.enabled = look.quality >= 2;
+    // (the lens only at quality 3: on a weak GPU it costs about twice the reflection, so it goes first: question 657)
+    this.lens.enabled = look.quality >= 3;
     this.output.enabled = !this.lens.enabled;
     this.updateFocus(state, dist, leadSlot ? leadSlot.x : leadX, amount, dt);
     const dof = this.lens.enabled ? Math.max(0, look.dof) : 0;
