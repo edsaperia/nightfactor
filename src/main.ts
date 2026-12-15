@@ -167,6 +167,13 @@ if (params.has('quality')) {
   look.quality = Number(params.get('quality'));
   look.autoQuality = false;
 }
+// ?bloom=lite draws the bloom from quarter resolution (look.bloomLite, a step of the quality ladder: question 657), with
+// the quality pinned as ?quality= gives it (3 if not given); ?bloom=full the bloom from half, as before.
+if (params.get('bloom') === 'lite' || params.get('bloom') === 'full') {
+  look.bloomLite = params.get('bloom') === 'lite';
+  if (look.autoQuality) look.quality = 3;
+  look.autoQuality = false;
+}
 
 // The palette is always Ink and vermilion at first, and drifts slowly from one to the next for the whole
 // long run; it never jumps (Ed, 2026-12-06), not even at a wipeout. ?palette=steel (or the debug panel) pins one.

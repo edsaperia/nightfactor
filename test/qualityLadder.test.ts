@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LADDER, LADDER_TIMING as T, ladderFor, QualityLadder, startLevel } from '../src/render/qualityLadder';
+import { describeLevel, LADDER, LADDER_TIMING as T, ladderFor, QualityLadder, startLevel } from '../src/render/qualityLadder';
 
 /** Feed `seconds` of frames `ms` long, from `at` (ms); returns the clock after, and every change made. */
 function run(l: QualityLadder, at: number, seconds: number, ms: number) {
@@ -20,8 +20,16 @@ describe('the quality ladder', () => {
   });
 
   it('caps the pixel ratio at the screen and drops levels that come out the same', () => {
-    expect(ladderFor(1)).toEqual([{ ratio: 1, quality: 0 }, { ratio: 1, quality: 2 }, { ratio: 1, quality: 3 }]);
-    expect(ladderFor(1.5).map((l) => l.ratio)).toEqual([1, 1.5, 1.5, 1.5]);
+    expect(ladderFor(1)).toEqual([
+      { ratio: 1, quality: 0, liteBloom: true }, { ratio: 1, quality: 2, liteBloom: true }, { ratio: 1, quality: 3, liteBloom: true }, { ratio: 1, quality: 3 },
+    ]);
+    expect(ladderFor(1.5).map((l) => l.ratio)).toEqual([1, 1.5, 1.5, 1.5, 1.5]);
+  });
+
+  it('gives up, from the top: 2x, then the bloom\'s sharpness, then the lens, then the reflection, then 1.5x (question 657)', () => {
+    expect(ladderFor(3).slice().reverse().map(describeLevel)).toEqual([
+      '2x everything', '1.5x everything', '1.5x everything, light bloom', '1.5x no lens, light bloom', '1.5x no lens or reflection, light bloom', '1x no lens or reflection, light bloom',
+    ]);
   });
 
   it('starts phones at 1.5x with everything, and sharp desktops at 2x', () => {
@@ -31,9 +39,9 @@ describe('the quality ladder', () => {
   });
 
   it('steps down one level at a time while too slow, never below the bottom', () => {
-    const l = new QualityLadder(ladderFor(3), 4);
+    const l = new QualityLadder(ladderFor(3), 5);
     const { changes } = run(l, 0, 30, 1000 / 30);
-    expect(changes.map((c) => c.to)).toEqual([3, 2, 1, 0]);
+    expect(changes.map((c) => c.to)).toEqual([4, 3, 2, 1, 0]);
     expect(l.level).toBe(0);
   });
 
@@ -43,9 +51,9 @@ describe('the quality ladder', () => {
     const first = run(l, 0, 9.5, 17);
     expect(first.changes).toHaveLength(0);
     const { changes } = run(l, first.now, 60, 17);
-    expect(changes.map((c) => c.to)).toEqual([1, 2, 3, 4]);
+    expect(changes.map((c) => c.to)).toEqual([1, 2, 3, 4, 5]);
     expect(changes[0].why).toMatch(/smooth/);
-    expect(l.highestHeld).toBe(4);
+    expect(l.highestHeld).toBe(5);
   });
 
   it('does not step up on a merely passable frame rate', () => {
