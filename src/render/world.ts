@@ -543,6 +543,8 @@ export class World {
   private skyBlend!: THREE.MeshBasicMaterial;
   private skyMesh!: THREE.Mesh;
   private skyMix = { tSkyB: { value: null as THREE.Texture | null }, uSkyW: { value: 0 } };
+  /** the sky as the river water reflects it (river.ts WaterSky): the blend's two pictures, and its strength (`look.riverSky`, which the view copies in) */
+  readonly waterSky = { tSkyA: { value: null as THREE.Texture | null }, tSkyB: this.skyMix.tSkyB, uSkyW: this.skyMix.uSkyW, uWaterSky: { value: 1 } };
 
   /**
    * @param laneCount the most lanes the road can ever have: the scenery is
@@ -1150,7 +1152,8 @@ export class World {
     this.group.add(sky);
 
     // River crossings: made last (and quietly), hidden until one is in view.
-    this.rivers = new Rivers(this.roadHalfWidth, tints, this.wet, this.roadTex);
+    this.waterSky.tSkyA.value = this.sky.map;
+    this.rivers = new Rivers(this.roadHalfWidth, tints, this.wet, this.roadTex, this.waterSky);
     for (const o of this.rivers.noReflect) o.layers.set(NO_REFLECT);
     this.rivers.setUnderLayer(NO_REFLECT);
     this.rivers.group.name = 'river';
@@ -1719,6 +1722,7 @@ export class World {
     mat.map = skies.get(blend.from.id)!;
     this.skyMesh.material = mat;
     this.skyMix.tSkyB.value = skies.get(blend.to.id)!;
+    this.waterSky.tSkyA.value = mat.map;
     this.skyMix.uSkyW.value = blending ? blend.w : 0;
     // Everything is drawn relative to the bikes: on the road, or falling off a broken deck (`ride`).
     const here = ride ?? roadElevation(view.road, dist, view.aux, drops);

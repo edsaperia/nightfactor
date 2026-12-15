@@ -94,6 +94,8 @@ export const look = {
   shake: 1,
   /** the camera's jolt on a mech's heavy footfall (Ed, 2026-12-13; `?shake=`, 0 to 1): 0 none */
   footShake: 1,
+  /** the sky reflected in the river water (Ed, 2026-12-15, question 655; `?riversky=`, 0 to 1): 0 the water as before */
+  riverSky: 1,
   /** wet-road reflection strength; 0 = dry */
   wet: 0.6,
   /** edge streaking at speed, colour fringing, corner darkening, film grain */
@@ -4035,6 +4037,7 @@ export class View {
     }
     this.world.uneven.uUneven.value = look.uneven;
     this.world.deckThickness = look.deckThickness;
+    this.world.waterSky.uWaterSky.value = look.riverSky;
     this.obstacles.hazard = look.hazard;
     this.obstacles.hazardCalm = look.hazardCalm;
     this.obstacles.setLight({ highlight: look.obstacleHighlight, wash: look.obstacleWash, rim: look.obstacleRim, fill: look.obstacleFill, selfLit: look.obstacleSelfLit, whiteCap: look.obstacleWhiteCap });
