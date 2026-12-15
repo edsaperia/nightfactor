@@ -20,8 +20,9 @@
  * (src/render/labels.ts), while everything else leaves it at 1 or more. The bloom
  * pass adds its own alpha on top, so that is read back and taken off.
  *
- * Every read of the frame goes through `frameAt` (bloomFold.ts): the bloom is added there, at each read,
- * instead of by a blend over the whole frame before this pass (question 665).
+ * Every read of the frame goes through `frameAt` (bloomFold.ts), shared with the output pass's colour split. Here
+ * `uBloomAdd` stays 0: with the lens on, the bloom's blend over the frame is kept (a bloom read added to each of the
+ * lens's reads cost more than the blend: question 665), so `frameAt` is the plain read.
  */
 import * as THREE from 'three';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
