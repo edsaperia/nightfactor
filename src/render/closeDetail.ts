@@ -48,6 +48,8 @@ export interface DetailOptions {
   riderSeed?: number;
   /** each step's budget for the sculpting (ms) */
   stepMs?: number;
+  /** the clock that budget is read on (performance.now() unless given: the pause screen gives the wall clock) */
+  now?: () => number;
 }
 
 const isGlow = (m: THREE.Material | THREE.Material[]): boolean => !Array.isArray(m) && (m as THREE.MeshBasicMaterial).isMeshBasicMaterial === true;
@@ -548,7 +550,7 @@ export function* detailBike(bike: Bike, opts: DetailOptions = {}): Generator<boo
     return null;
   };
   const sculpted = bike.group.userData.noSculpt ? null : yield* (function* () {
-    const clock = new Clock(opts.stepMs ?? 2);
+    const clock = new Clock(opts.stepMs ?? 2, opts.now);
     const job = sculptRider(bike, { cell: opts.bodyCell ?? 0.011, gloveCell: opts.gloveCell ?? 0.005, bootCell: opts.bootCell ?? 0.008, seed: opts.riderSeed, energy: stats.energy, rubber: findRubber(), clock });
     for (;;) {
       detailPhase.name = 'sculpt';
