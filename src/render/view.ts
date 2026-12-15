@@ -23,7 +23,7 @@ import { factorise, MAX_SCORE } from '../sim/primes';
 import { guardedEnvironment, noteGraphics } from './graphicsHealth';
 import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
 import { Bursts } from './bursts';
-import type { DuelSound, FightEvent } from './duels';
+import { BIG, type DuelSound, type FightEvent } from './duels';
 import { hugeColours } from './hugeColours';
 import { PALETTES } from './palettes';
 import { aside, currentPalette, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
@@ -98,6 +98,11 @@ export const look = {
   footShake: 1,
   /** the sky reflected in the river water (Ed, 2026-12-15, question 655; `?riversky=`, 0 to 1): 0 the water as before */
   riverSky: 1,
+  /**
+   * The bloom from quarter resolution instead of half (question 657, fix 4: on a weak GPU bloom costs far more than the
+   * reflection). Set by the quality ladder; `?bloom=lite` or `?bloom=full` pins it.
+   */
+  bloomLite: false,
   /** wet-road reflection strength; 0 = dry */
   wet: 0.6,
   /** edge streaking at speed, colour fringing, corner darkening, film grain */
@@ -465,8 +470,10 @@ export const look = {
    * How pronounced the fights are (src/render/duels.ts `PRONOUNCED`, `RECOIL`; Ed, 2026-12-14, question 644: "Fights
    * need to be much more pronounced; brighter flash and recoil, heavier impact"): bigger, white-hot muzzle flashes with a
    * pool of light and hanging smoke, recoil and jolts of the whole machine, white-orange-smoke hits with sparks, chunks,
-   * an ember and a ring of dust, a small camera shake on a hit near the riders, faster shells, bolts and rockets. 1 by
-   * default, 0 the look before it (`?fights=`), up to 2.
+   * an ember and a ring of dust, a small camera shake on a hit near the riders, faster shells, bolts and rockets. Then
+   * made big (Ed, 2026-12-15: "they still feel weedy", question 658: "lets make them very big and dial it back if
+   * necessary"; duels.ts `BIG`): fireballs, shockwaves, lingering smoke, fire and embers, bigger flashes, a harder shake.
+   * 1 by default (big), 0.5 the pronounced look of 2026-12-14, 0 the look before either (`?fights=`), up to 2.
    */
   fights: 1,
   /**
@@ -1509,6 +1516,7 @@ export class View {
     this.ladder = new QualityLadder(levels, startLevel(levels, startRatio, look.quality));
     if (look.autoQuality) {
       look.quality = levels[this.ladder.level].quality;
+      look.bloomLite = !!levels[this.ladder.level].liteBloom;
       this.renderer.setPixelRatio(levels[this.ladder.level].ratio);
     }
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -1558,9 +1566,9 @@ export class View {
     this.rings.gateColor = this.hyperspace.gateColor();
     this.bursts = new Bursts(this.glowTex);
     // The fights' flashes are the impact effects' own, small (duels.ts); their sounds go to the audio (main.ts).
-    this.obstacles.duels.flash = (x, y, d, color, size, life, opts) => this.bursts.spawn(x, y, d, color, size, life, { core: opts?.core ?? 1.1, tall: opts?.tall });
+    this.obstacles.duels.flash = (x, y, d, color, size, life, opts) => this.bursts.spawn(x, y, d, color, size, life, { core: opts?.core ?? 1.1, tall: opts?.tall, grow: opts?.grow });
     // (the pronounced fights' sparks and chunks, and their rings of dust: look.fights, 2026-12-14)
-    this.obstacles.duels.shards = (x, y, d, color, count, size, glow, spread) => this.bursts.debris(x, y, d, color, count, 3, size, glow, spread);
+    this.obstacles.duels.shards = (x, y, d, color, count, size, glow, spread, linger) => this.bursts.debris(x, y, d, color, count, 3, size, glow, spread, linger);
     this.obstacles.duels.ring = (x, d, color, size, life) => this.bursts.ring(x, d, color, size, life);
     // (every step of a fight to the audio: Duels.onEvent; the old three sounds, onSound, no longer wired)
     this.obstacles.duels.onEvent = (e) => {
@@ -2100,6 +2108,11 @@ export class View {
     this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(this.renderer.getPixelRatio());
     this.composer.setSize(w, h);
+    // Light bloom (a step of the quality ladder, question 657): its buffers from quarter resolution, not half.
+    if (look.bloomLite) {
+      const r = this.renderer.getPixelRatio();
+      this.bloom.setSize(Math.max(2, Math.round((w * r) / 2)), Math.max(2, Math.round((h * r) / 2)));
+    }
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     const ratio = this.renderer.getPixelRatio();
@@ -2109,7 +2122,8 @@ export class View {
   /** Render the scene as the road would mirror it, for the wet-road reflection. */
   private renderMirror(): void {
     const wet = this.world.wet;
-    if (look.quality < 3 || look.wet <= 0) {
+    // (the reflection from quality 2: the lens goes first, question 657)
+    if (look.quality < 2 || look.wet <= 0) {
       wet.uWet.value = 0;
       return;
     }
@@ -2159,7 +2173,9 @@ export class View {
     const level = this.ladder.levels[change.to];
     perfNote(`quality ${change.to > change.from ? 'up' : 'down'} to ${describeLevel(level)} (${change.why}: mean ${change.meanMs.toFixed(1)} ms, p95 ${change.p95Ms.toFixed(1)} ms)`);
     look.quality = level.quality;
-    if (level.ratio !== this.renderer.getPixelRatio()) {
+    const lite = !!level.liteBloom;
+    if (level.ratio !== this.renderer.getPixelRatio() || lite !== look.bloomLite) {
+      look.bloomLite = lite;
       this.renderer.setPixelRatio(level.ratio);
       this.resize();
     }
@@ -4991,7 +5007,8 @@ export class View {
 
     this.time += dt;
     const lens = this.lens.uniforms;
-    this.lens.enabled = look.quality >= 2;
+    // (the lens only at quality 3: on a weak GPU it costs about twice the reflection, so it goes first: question 657)
+    this.lens.enabled = look.quality >= 3;
     this.output.enabled = !this.lens.enabled;
     this.updateFocus(state, dist, leadSlot ? leadSlot.x : leadX, amount, dt);
     const dof = this.lens.enabled ? Math.max(0, look.dof) : 0;
@@ -5243,8 +5260,11 @@ export class View {
    */
   private fightJolt(e: FightEvent): void {
     if (look.fights <= 0 || !e.type.endsWith('Hit')) return;
-    const near = 1 / (1 + (Math.max(0, e.ahead) / FIGHT_JOLT_REACH) ** 2);
-    const hard = FIGHT_JOLT * (e.impact ?? 0.5) * near * Math.min(1, look.fights);
+    // (look.fights 0.5 the shake as it was pronounced; above it, made big, stronger and reaching further: duels.ts BIG)
+    const K = look.fights * 2;
+    const B = Math.max(0, K - 1);
+    const near = 1 / (1 + (Math.max(0, e.ahead) / (FIGHT_JOLT_REACH + BIG.joltReach * B)) ** 2);
+    const hard = FIGHT_JOLT * (e.impact ?? 0.5) * near * Math.min(1, K) * (1 + BIG.jolt * B);
     const now = this.jolt * Math.exp(-this.joltT / 0.07);
     if (hard > now && hard > 0.02) {
       this.jolt = Math.min(1, hard);
