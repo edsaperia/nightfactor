@@ -193,8 +193,8 @@ export interface Bike {
 }
 
 export interface BikeOptions {
-  /** Choose the initial rider head without constructing a random one first. */
-  headSeed?: number;
+  /** A fixed initial head, or null when the caller sets the head before use. Omit for a random head. */
+  headSeed?: number | null;
   /** 0 = humble runabout, 1 = the most elaborate machine (from the prime: `primeTier`) */
   tier?: number;
   /** the era to draw it in (from the whole number); left out, the era the old ladder gave the tier */
@@ -757,7 +757,7 @@ export function nextPaint(): { paint: number; stripe: [number, number, number] }
   return { paint: PAINTS[Math.floor(dice(n, 0) * PAINTS.length)], stripe: [dice(n, 1), dice(n, 2), dice(n, 3)] };
 }
 
-export function buildBike(spec: BikeSpec, headSeed?: number): Bike {
+export function buildBike(spec: BikeSpec, headSeed?: number | null): Bike {
   const disposables: { dispose(): void }[] = [];
   const track = <T extends { dispose(): void }>(x: T): T => {
     disposables.push(x);
@@ -1820,7 +1820,10 @@ export function buildBike(spec: BikeSpec, headSeed?: number): Bike {
     // not move what a seeded run draws.
     quietly(() => buildHead(seed, close));
   };
-  setHead(headSeed ?? Math.floor(Math.random() * 1e9));
+  // Even when the rider supplies its own head next, keep the old random draw in place.
+  // The rider's head seed, trail and animation phase are chosen after the bike is built.
+  const initialHead = headSeed ?? Math.floor(Math.random() * 1e9);
+  if (headSeed !== null) setHead(initialHead);
   // (The starship riders' halo over the head was taken off: Ed, 2026-12-09.)
   // Each arm swings from its shoulder. [left, right] as seen from behind.
   const sleeve = (a: THREE.Vector3, b: THREE.Vector3, ra: number, rb: number, parent: THREE.Object3D, mat: THREE.Material = jacket) => {

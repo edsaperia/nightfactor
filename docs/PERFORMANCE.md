@@ -313,6 +313,12 @@ Measured on the two replays, before and after: live textures 328 and 402, now 17
 
 Measured on his replay, before and after: geometries 3,910 and 2,291, WebGL buffers 57 and 39 MB, obstacle models 89 and 49; textures unchanged (176). Charts in `frames/ios-crash-geometry/` on `frames-store`. The 133 audio contexts of that crash report are the music drawn ahead's bars (one OfflineAudioContext a bar, about 0.65 a second), with 4 held: released, as measured in Chromium before. The breadcrumb now also carries your riders, the bikes pooled (yours and enemy riders'), the obstacle visuals pooled, and the scene's shapes with their vertex and index data (`View.memoryReport`).
 
+### Build the rider's head once (2026-12-15)
+
+On leaving the title, a new bike used to build, batch and share a random head, then replace it with the rider's own before the first draw. `View.getBike` requests a deferred head for a new rider, a machine change or an era change. The caller immediately supplies the rider's seed. `headSeed: null` still consumes the initial random draw so the rider and later draws stay in sequence. The incoming respawn bike needs its initial head. Pool hits and the pinned warm-up samples keep their existing paths.
+
+In a Chromium build of the generator with a 390×844 touch viewport, fitting the starting 2 with its jacket and rider took a median 26.60 ms before and 21.45 ms after. Thirty paired seeds after three warm-up pairs, alternating order, 19 faster. These are CPU timings for construction with warm textures. They exclude upload, rendering and the rest of the first frame.
+
 ### Bike shapes shared between riders, and the models capped by size
 
 **Bike shapes shared between riders, and the models capped by size** (Ed's iPhone death of 2026-12-10, on build afa7c0b: a pack of twenty riders on 3^20 in the phase era, in the city at 153 m/s; 2,346 geometries, scene shapes 3,328 (26 MB), obstacle models 49 (21 MB)). Replayed with `node scripts/replay-mem.cjs CODE` on his build and on main, it reproduces (at the same metre: 2,382 and 2,074 geometries, 3,086 and 3,043 shapes, 26 and 24 MB, 21 and 22 MB of models).

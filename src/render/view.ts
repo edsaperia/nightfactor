@@ -936,11 +936,11 @@ export const bikeKey = (prime: number, era: Era): string => `${prime}/${era}`;
  * The bike for a prime in an era is always the same: the prime is its seed and sets its size, the era (from
  * the whole number) how futuristic it is (Ed, 2026-12-08, question 496).
  */
-export function bikeForPrime(prime: number, era: Era = 'today', share = false): Bike {
+export function bikeForPrime(prime: number, era: Era = 'today', share = false, headSeed?: number | null): Bike {
   // Built in the prime's colour in the page's first palette; Bike.recolour carries it onto the live one.
   // The game's riders share their shapes with every other bike of the same prime and era (geometryShare.ts).
   const base = livePrime(prime).baseColor;
-  const bike = generateBike(prime, { tier: primeTier(prime), era, neonColor: base.getHex(), paint: base.getHex(), share });
+  const bike = generateBike(prime, { tier: primeTier(prime), era, neonColor: base.getHex(), paint: base.getHex(), share, headSeed });
   bike.setJacket(String(prime), base);
   return bike;
 }
@@ -2495,7 +2495,7 @@ export class View {
       return;
     }
     if (!this.incoming) {
-      const bike = this.getBike(2, eraOf(2));
+      const bike = this.getBike(2, 'random', eraOf(2));
       const root = new THREE.Group();
       root.add(bike.group);
       this.scene.add(root);
@@ -2775,9 +2775,9 @@ export class View {
     this.spareRoots.push({ root: slot.root, label: slot.label, under: slot.under });
   }
 
-  private getBike(prime: number, era: Era = this.era): Bike {
+  private getBike(prime: number, head: 'random' | 'defer', era: Era = this.era): Bike {
     const pooled = this.bikePool.get(bikeKey(prime, era))?.pop();
-    const bike = pooled ?? bikeForPrime(prime, era, true);
+    const bike = pooled ?? bikeForPrime(prime, era, true, head === 'defer' ? null : undefined);
     this.primeOfBike.set(bike, prime);
     recolourBike(bike, prime);
     // A bike from the pool was out of the scene, so the number cache may have freed its jacket's texture: put it on again.
@@ -2847,7 +2847,7 @@ export class View {
   }
 
   private makeRider(slot: { root: THREE.Group }, prime: number, k: number, n: number, pop: number): Rider {
-    const bike = this.getBike(prime);
+    const bike = this.getBike(prime, 'defer');
     const head = Math.floor(Math.random() * 1e9);
     bike.setHead(head);
     const at = packPlace(k, n, bike.spec.scale, this.lane / this.t.laneWidth, packColumns(prime, bike.spec.scale, this.lane / this.t.laneWidth));
@@ -2874,7 +2874,7 @@ export class View {
         r.old = r.bike;
         r.old.setAssembly(1);
         r.morph = 0;
-        r.bike = this.getBike(prime);
+        r.bike = this.getBike(prime, 'defer');
         r.jacket = String(prime);
         r.bike.setHead(r.head);
         r.bike.setAssembly(0);
@@ -3004,7 +3004,7 @@ export class View {
     r.morphTime = this.era === 'figure' ? STREAM_TIME : MORPH_TIME;
     r.stream = this.era === 'figure' && !!r.old.streamAway;
     r.morph = 0;
-    r.bike = this.getBike(slot.prime);
+    r.bike = this.getBike(slot.prime, 'defer');
     r.bike.setHead(r.head);
     r.bike.setAssembly(0);
     // (a new bike wears its own prime: a jumped bike's number goes back on)

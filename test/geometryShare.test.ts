@@ -1,3 +1,4 @@
+import { makeRng, rand } from '../src/sim/rng';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 
@@ -22,6 +23,45 @@ function shapes(...roots: THREE.Object3D[]): Set<THREE.BufferGeometry> {
 }
 
 describe('shapes shared between bikes (geometryShare.ts)', () => {
+  it('skips the temporary head without changing the rider or subsequent random draws', () => {
+    const opts = { tier: primeTier(2), era: 'today' as const, share: true };
+    // Prime the shared textures before comparing the two construction paths.
+    generateBike(2, opts).dispose();
+    const before = shareReport().live;
+    const build = (defer: boolean) => {
+      const old = Math.random;
+      const rng = makeRng(42);
+      Math.random = () => rand(rng);
+      try {
+        const bike = generateBike(2, { ...opts, headSeed: defer ? null : undefined });
+        const initial = shapes(bike.faceAnchor.parent!).size;
+        const head = Math.floor(Math.random() * 1e9);
+        bike.setHead(head);
+        return { bike, initial, head, next: Math.random() };
+      } finally {
+        Math.random = old;
+      }
+    };
+    const a = build(false);
+    const b = build(true);
+    expect(a.initial).toBeGreaterThan(0);
+    expect(b.initial).toBe(0);
+    expect(b.head).toBe(a.head);
+    expect(b.next).toBe(a.next);
+    const visible = (bike: Bike) => {
+      const parts: THREE.BufferGeometry[] = [];
+      bike.group.traverseVisible((o) => { if (o instanceof THREE.Mesh) parts.push(o.geometry); });
+      return parts;
+    };
+    const first = visible(a.bike);
+    const second = visible(b.bike);
+    expect(second.length).toBe(first.length);
+    expect(second.every((shape, i) => shape === first[i])).toBe(true);
+    a.bike.dispose();
+    b.bike.dispose();
+    expect(shareReport().live).toBe(before);
+  });
+
   it('shares equal shapes, counts them, and frees one only when the last owner lets go', () => {
     const before = shareReport().live;
     const a = new THREE.Mesh(new THREE.BoxGeometry(1, 2, 3));
