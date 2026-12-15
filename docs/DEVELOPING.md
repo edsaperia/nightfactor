@@ -15,6 +15,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `&lanes=7` | the road's width at the start (*run*) | `main.ts` | [below](#useful-addresses) |
 | `&skip=200` | starts that many metres down the road (*run*) | `main.ts`, `sim/stages.ts` | [below](#useful-addresses) |
 | `&quality=3` | pins the graphics quality, 0 to 3 (3 everything, 2 no lens, 1 no lens or reflection, 0 the same at 1x; before question 657, 2 was no reflection) | `main.ts` | [below](#useful-addresses), [PERFORMANCE](PERFORMANCE.md) |
+| `?scale=0.75` | draws the picture at that share of the window's CSS pixels and holds it, as the quality ladder's levels below 1x do (0.85, 0.75, 0.6: question 665): quality 0 with the light bloom unless `?quality=` or `?bloom=` says otherwise; the browser stretches it to the window and the output pass sharpens it. `&sharpen=0.6` how hard (0 to 1; `look.upscaleSharpen`; 0 shows it unsharpened) | `main.ts`, `render/view.ts` | [PERFORMANCE](PERFORMANCE.md#the-quality-ladder), [LOOK](LOOK.md) |
 | `?bloom=lite` | the bloom from quarter resolution (`look.bloomLite`, a step of the quality ladder), the quality pinned; `?bloom=full` from half, as on the top levels | `main.ts` | [PERFORMANCE](PERFORMANCE.md#the-quality-ladder) |
 | `&palette=steel` | one palette for the whole run (no drift) | `main.ts` | [LOOK](LOOK.md#palettes) |
 | `?notitle` | skips the title card | `main.ts` | [The whisper](#the-whisper) |
