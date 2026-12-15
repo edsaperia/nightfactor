@@ -76,6 +76,19 @@ export function signCell(face: number, shape: SignShape): [number, number, numbe
  */
 export const LIGHT_KINDS = { steady: 0, failing: 3, dying: 4, running: 5 } as const;
 
+/**
+ * How a felled mech falls into the pose it lies in (Ed, 2026-12-15: "mechs that get hit and fall down in the distance"):
+ * the model as built is the wreck lying down; turned `angle` radians back about `axis` through `pivot` (its feet, in the
+ * model's frame) and lifted `sink` it stands, and turned forward again it falls. `height` is how tall it stands.
+ */
+export interface Fall {
+  pivot: V3;
+  axis: V3;
+  angle: number;
+  sink: number;
+  height: number;
+}
+
 export interface Model {
   geos: Partial<Record<Slot, THREE.BufferGeometry>>;
   /** every flame of the model, crossed sheets merged into one geometry (null: none) */
@@ -107,6 +120,8 @@ export interface Model {
   beacons?: V3[];
   /** a mech in its gait (mechKit.ts `gaitOf`; motion.ts `mechGait`): its hips' height (model units) and the gait's bits, for its footfalls (`gaitSteps`) */
   gait?: { hip: number; bits: number };
+  /** a felled mech: how to stand it back up and let it fall into the pose it lies in (`Fall`; obstacles.ts `stepFall`) */
+  fall?: Fall;
 }
 
 /**
@@ -291,6 +306,8 @@ export class Kit {
    * moving foot on its +x side, 2 the lifting grid, 4 it walks), packed into each of its gait parts as they are made.
    */
   gait: { hip: number; bits: number } | null = null;
+  /** a felled mech that can be seen falling (walkers.ts `fallenWalker`; `Model.fall`) */
+  fall: Fall | null = null;
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
   private e = new THREE.Euler();

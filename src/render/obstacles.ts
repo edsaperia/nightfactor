@@ -199,6 +199,14 @@ interface Visual {
   /** running cars only: its speed last frame, and how long its brake lights stay lit */
   lastV: number;
   braking: number;
+  /**
+   * a felled mech (Model.fall): seconds since the shot that fells it was fired (-1 standing yet, Infinity already
+   * down; NaN not decided), and whether it has landed (its thud made)
+   */
+  fallT?: number;
+  fallLanded?: boolean;
+  /** how far it has fallen (0 standing, 1 down), last frame: for its number's height */
+  fallQ?: number;
 }
 
 /**
@@ -256,6 +264,20 @@ interface Burnt {
 
 /** the most burnt models kept at once */
 const BURNT_MOST = 8;
+/**
+ * A felled mech's fall (`Obstacles.stepFalls`; Ed, 2026-12-15, question 659): it is shot `lead` seconds ahead of the
+ * riders, never nearer than `near` metres nor farther than `far`; the shot flies `flight` s, it staggers `stagger` s and
+ * topples over `topple` s. The shot comes from a live fighter on the road within `shooterReach` m, or from off to the side.
+ */
+const FALL = { lead: 3.2, near: 260, far: 420, flight: 0.4, stagger: 0.55, topple: 1.35, shooterReach: 160 };
+/** Scenery falls (`Obstacles.sceneFalls`): the share of scenery mechs felled at look.sceneFall 1, and how far ahead they are shot (m). */
+const SCENE_FALL = { share: 0.12, at: 330 };
+const FALL_ROCKET = new THREE.Color(2.2, 1.5, 0.7);
+const FALL_HOT = new THREE.Color(1.6, 1.55, 1.45);
+const FALL_FIRE = new THREE.Color(1.0, 0.55, 0.18);
+const FALL_SMOKE = new THREE.Color(0.18, 0.16, 0.15);
+const FALL_CHUNK = new THREE.Color(0.3, 0.28, 0.26);
+const FALL_DUST = new THREE.Color(0.34, 0.3, 0.25);
 /** metres behind the bikes (toward the camera and past it) a burnt model is let go */
 const BURNT_BEHIND = 15;
 /** seconds a burnt model is kept at most (stopped, the road never takes it behind the camera) */
@@ -663,6 +685,8 @@ export interface SceneryHolder {
    */
   fid?: number;
   partner?: number;
+  /** what it shows (roadside.ts: the scene's own key for the mech), for a scenery fall that lasts while it is in view (`Obstacles.sceneFalls`) */
+  key?: string;
 }
 
 /** A struck lane's cut has no glowing rim (`BurnCut.lane`). */
@@ -1224,6 +1248,98 @@ if (uWhiteCap > 0.0) {
     }
     this.duels.update(fighters, this.time.value, this.lastDt, this.lastFightDist);
     this.posed(fighters);
+    this.sceneFalls(this.lastDt, this.lastFightDist);
+  }
+
+  /**
+   * How often a scenery mech is felled (Ed, 2026-12-15, question 659: "You can add mechs falling as scenery beside the
+   * road or far off as well"; `look.sceneFall`, which the view copies in): 0 never; 1 about one in eight of the mechs
+   * beside the road or out by a river (`SCENE_FALL.share`), first seen beyond their fall; up to 4.
+   */
+  sceneFall = 1;
+  /** each scenery mech felled or chosen to fall (by its key): seconds since the shot (-1 not yet), which way it falls */
+  private sceneFallen = new Map<string, { t: number; yaw: number; landed: boolean; seen: number }>();
+  private sceneQ = new THREE.Quaternion();
+  private sceneAxis = new THREE.Vector3();
+
+  /**
+   * Scenery mechs felled now and then: drawing only, nothing to steer round. A live mech beside the road or out by a
+   * river, chosen by its key, first seen beyond `SCENE_FALL.at` metres, is shot from off to the side when it comes
+   * within it (the fight's flashes, as `stepFalls`), staggers and topples away from the road, its whole holder turned
+   * about its feet (after the fights rock it, `posed`; the roadside places it afresh each frame), and lies there smoking.
+   */
+  private sceneFalls(dt: number, dist: number): void {
+    const now = this.time.value;
+    for (const h of this.holders) {
+      const key = h.key;
+      if (!key || !h.group.visible || h.model?.fight?.kind !== 'mech') continue;
+      const ahead = -h.group.position.z;
+      let s = this.sceneFallen.get(key);
+      if (!s) {
+        let hash = 2166136261;
+        for (let i = 0; i < key.length; i++) hash = Math.imul(hash ^ key.charCodeAt(i), 16777619) >>> 0;
+        const chosen = (hash % 1000) / 1000 < SCENE_FALL.share * this.sceneFall && ahead > SCENE_FALL.at;
+        // (away from the road, a little along it either way)
+        const out = h.group.position.x >= 0 ? 1 : -1;
+        s = { t: chosen ? -1 : NaN, yaw: Math.atan2(out, (((hash >>> 10) % 100) / 100 - 0.5) * 1.2), landed: false, seen: now };
+        this.sceneFallen.set(key, s);
+      }
+      s.seen = now;
+      if (Number.isNaN(s.t)) continue;
+      if (s.t < 0) {
+        if (ahead > SCENE_FALL.at) continue;
+        s.t = 0;
+      } else s.t += dt;
+      const t = s.t;
+      let q = 0;
+      if (t >= FALL.flight) {
+        const u = t - FALL.flight;
+        if (u < FALL.stagger) q = -0.05 * Math.sin((Math.PI * u) / FALL.stagger) + 0.08 * Math.max(0, u / FALL.stagger - 0.5);
+        else {
+          const w = (u - FALL.stagger) / FALL.topple;
+          q = w >= 1 ? 1 : 0.04 + 0.96 * w * w;
+        }
+      }
+      const g = h.group;
+      const top = (h.model?.top ?? 8) * g.scale.y;
+      // tipped toward (sin yaw, cos yaw) about its feet, a quarter turn when down, lifted a little as it lies (its body's depth)
+      this.sceneAxis.set(Math.cos(s.yaw), 0, -Math.sin(s.yaw));
+      this.sceneQ.setFromAxisAngle(this.sceneAxis, (q * Math.PI) / 2);
+      g.quaternion.premultiply(this.sceneQ);
+      g.position.y += 0.12 * top * Math.max(0, Math.min(1, q));
+      const chestAt = (up: number) => ({ x: g.position.x + Math.sin(s!.yaw) * up * Math.sin((q * Math.PI) / 2), y: g.position.y + up * Math.cos((q * Math.PI) / 2), z: g.position.z + Math.cos(s!.yaw) * up * Math.sin((q * Math.PI) / 2) });
+      if (t - dt < FALL.flight) {
+        const c = chestAt(top * 0.7);
+        const side = g.position.x >= 0 ? 1 : -1;
+        const from = { x: c.x + side * 60, y: c.y + 25, z: c.z - 80 };
+        const a = Math.max(0, (t - dt) / FALL.flight);
+        const b = Math.min(1, t / FALL.flight);
+        for (let k = 0; k < 4; k++) {
+          const f = a + ((b - a) * (k + 1)) / 4;
+          this.duels.flash?.(from.x + (c.x - from.x) * f, from.y + (c.y - from.y) * f, dist - (from.z + (c.z - from.z) * f), FALL_ROCKET, 1.6, 0.25, { core: 1.4 });
+        }
+        if (t >= FALL.flight) {
+          this.duels.flash?.(c.x, c.y, dist - c.z, FALL_HOT, top * 0.6, 0.5, { core: 1.6 });
+          this.duels.flash?.(c.x, c.y, dist - c.z, FALL_FIRE, top * 1.0, 1.1, { core: 0.4 });
+          this.duels.shards?.(c.x, c.y, dist - c.z, FALL_FIRE, 20, 0.14, true, 14);
+        }
+      }
+      if (!s.landed && q >= 1) {
+        s.landed = true;
+        const m = chestAt(top * 0.45);
+        this.duels.flash?.(m.x, 1, dist - m.z, FALL_DUST, top * 1.1, 1.8, { core: 0, tall: 0.5 });
+        this.duels.ring?.(m.x, dist - m.z, FALL_DUST, top * 0.8, 1.0);
+        this.duels.shards?.(m.x, 1, dist - m.z, FALL_CHUNK, 14, 0.35, false, 10);
+      }
+      // (smoke rising from it as it lies, now and then)
+      if (s.landed && Math.floor(t * 3) !== Math.floor((t - dt) * 3)) {
+        const m = chestAt(top * 0.6);
+        this.duels.flash?.(m.x, top * 0.25 + 2, dist - m.z, FALL_SMOKE, top * 0.5, 2.2, { core: 0, tall: 1.6 });
+        this.duels.flash?.(m.x, top * 0.12, dist - m.z, FALL_FIRE, top * 0.18, 0.5, { core: 0.3 });
+      }
+    }
+    // (forget what has been out of view a while)
+    for (const [key, s] of this.sceneFallen) if (now - s.seen > 4) this.sceneFallen.delete(key);
   }
 
   /**
@@ -1773,6 +1889,173 @@ if (uWhiteCap > 0.0) {
     }
   }
 
+  /**
+   * How many of the felled mechs on the road are seen falling (Ed, 2026-12-15, question 659; `look.mechFall`, which the
+   * view copies in): 0 none, every one already down as before; 1 every one first seen beyond its fall.
+   */
+  mechFall = 1;
+  private fallQ = new THREE.Quaternion();
+  private fallAxis = new THREE.Vector3();
+  private fallP = new THREE.Vector3();
+  private fallV = new THREE.Vector3();
+  private fallOff = new THREE.Vector3();
+
+  /**
+   * The felled mechs falling (Ed, 2026-12-15, question 659: "replace these with mechs that get hit and fall down in the
+   * distance"): drawing only, the rules' obstacle is the fallen one throughout. One first seen beyond its fall distance
+   * (`FALL.at`, scaled to the speed so the fall reads) stands, a live mech, until it is that far ahead; a shell or rocket
+   * comes in from the nearest live fighter on the road or from off to the side, it staggers and topples, and it lies
+   * burning in exactly the pose and footprint the wreck has (its model as built, `Model.fall`), well before you reach it.
+   * One first seen nearer is simply down.
+   */
+  private stepFalls(dist: number, dt: number): void {
+    const speed = this.mechSpeed.value;
+    for (const [id, v] of this.live) {
+      const F = v.model?.fall;
+      const o = this.onRoad.get(id);
+      if (!F || !o) {
+        if (v.fallT !== undefined) this.standStill(v);
+        continue;
+      }
+      const ahead = o.d - dist;
+      // (its own distance, 260 to 420 m by its id and the speed: about three seconds before it)
+      const jitter = ((id * 2654435761) >>> 0) / 4294967296;
+      const at = Math.min(FALL.far, Math.max(FALL.near, speed * FALL.lead)) * (0.92 + 0.16 * jitter);
+      if (v.fallT === undefined || Number.isNaN(v.fallT)) {
+        const share = (((id * 40503) ^ 0x9e37) >>> 0) % 1000 / 1000;
+        v.fallT = this.mechFall > 0 && share < this.mechFall && ahead > at ? -1 : Infinity;
+        v.fallLanded = v.fallT === Infinity;
+      }
+      if (v.fallT < 0 && ahead <= at) v.fallT = 0;
+      else if (v.fallT >= 0 && Number.isFinite(v.fallT)) v.fallT += dt;
+      const t = v.fallT;
+      // How far it has fallen (0 standing, 1 down): the shot in flight, the stagger (rocked back by the hit, then
+      // forward), the topple (gathering speed as a falling thing does), and a small settle as it lands.
+      let q = 0;
+      if (t === Infinity) q = 1;
+      else if (t >= FALL.flight) {
+        const s = t - FALL.flight;
+        if (s < FALL.stagger) q = -0.05 * Math.sin((Math.PI * s) / FALL.stagger) + 0.08 * Math.max(0, s / FALL.stagger - 0.5);
+        else {
+          const u = (s - FALL.stagger) / FALL.topple;
+          q = u >= 1 ? 1 - 0.035 * Math.max(0, Math.sin(Math.min(1, (u - 1) * 3) * Math.PI)) : 0.04 + 0.96 * u * u;
+        }
+      }
+      this.pose(v, F, q);
+      v.fallQ = q;
+      if (t < 0 || t === Infinity) continue;
+      const sc = v.group.scale;
+      // The shot: from its shooter to its chest, a streak of flashes along the way; the hit as it lands.
+      const chest = this.fallPoint(v, F, F.height * 0.72);
+      if (t - dt < FALL.flight) {
+        const from = this.shooter(v, chest);
+        const a = Math.min(1, Math.max(0, (t - dt) / FALL.flight));
+        const b = Math.min(1, t / FALL.flight);
+        for (let k = 0; k < 4; k++) {
+          const f = a + ((b - a) * (k + 1)) / 4;
+          this.duels.flash?.(from.x + (chest.x - from.x) * f, from.y + (chest.y - from.y) * f, dist - (from.z + (chest.z - from.z) * f), FALL_ROCKET, 1.4, 0.25, { core: 1.4 });
+        }
+        if (t >= FALL.flight) {
+          const d = dist - chest.z;
+          this.duels.flash?.(chest.x, chest.y, d, FALL_HOT, 9 * sc.y, 0.5, { core: 1.6 });
+          this.duels.flash?.(chest.x, chest.y, d, FALL_FIRE, 16 * sc.y, 1.1, { core: 0.4 });
+          this.duels.flash?.(chest.x, chest.y + 3 * sc.y, d, FALL_SMOKE, 20 * sc.y, 2.6, { core: 0, tall: 1.4 });
+          this.duels.shards?.(chest.x, chest.y, d, FALL_FIRE, 24, 0.12, true, 14);
+          this.duels.shards?.(chest.x, chest.y, d, FALL_CHUNK, 14, 0.3, false, 9);
+          this.duels.onSound?.('thud', 1);
+        }
+      }
+      // Its landing: a thud (the camera's jolt and a footfall's sound, by how far), dust along its length, its fire lit.
+      const landAt = FALL.flight + FALL.stagger + FALL.topple;
+      if (!v.fallLanded && t >= landAt) {
+        v.fallLanded = true;
+        const head = this.fallPoint(v, F, F.height * 0.6);
+        const mid = this.fallPoint(v, F, F.height * 0.3);
+        for (const p of [mid, head]) {
+          this.duels.flash?.(p.x, 1, dist - p.z, FALL_DUST, 14 * sc.y, 1.6, { core: 0, tall: 0.5 });
+          this.duels.ring?.(p.x, dist - p.z, FALL_DUST, 10 * sc.y, 0.9);
+        }
+        this.duels.shards?.(head.x, 1, dist - head.z, FALL_CHUNK, 18, 0.35, false, 10);
+        const c = this.camera;
+        this.footfalls.push({ obstacle: o, size: F.height * sc.y * 0.6, x: mid.x, d: dist - mid.z, distance: Math.hypot(mid.x - c.x, mid.z - c.z), stomp: false });
+      }
+    }
+  }
+
+  /** A point of a falling mech, `up` model units above its feet along its body as it is now (world). */
+  private fallPoint(v: Visual, F: NonNullable<Model['fall']>, up: number): THREE.Vector3 {
+    const p = this.fallV.set(F.pivot[0], F.pivot[1] + up, F.pivot[2]);
+    // (its body turned as far as it has fallen: as its parts are, `pose`)
+    const mesh = v.parts.paint!;
+    p.applyQuaternion(mesh.quaternion).add(mesh.position);
+    v.group.updateMatrix();
+    return p.applyMatrix4(v.group.matrix);
+  }
+
+  /** Where the shot that fells it comes from (world): the nearest live fighter on the road, or off to one side, high. */
+  private shooter(v: Visual, to: THREE.Vector3): THREE.Vector3 {
+    let best: Visual | null = null;
+    let near = FALL.shooterReach;
+    for (const w of this.live.values()) {
+      if (w === v || !w.model?.fight || !w.group.visible || w.model.fall) continue;
+      const d = Math.hypot(w.group.position.x - to.x, w.group.position.z - to.z);
+      if (d < near && d > 12) {
+        near = d;
+        best = w;
+      }
+    }
+    if (best) {
+      const g = best.group;
+      return this.fallP.set(g.position.x, g.position.y + (best.model!.top * 0.7) * g.scale.y, g.position.z);
+    }
+    const side = to.x >= 0 ? 1 : -1;
+    return this.fallP.set(to.x + side * 70, to.y + 22, to.z - 90);
+  }
+
+  /** Stand a felled mech `q` of the way through its fall (0 standing, 1 lying as built): its parts turned about its feet. */
+  private pose(v: Visual, F: NonNullable<Model['fall']>, q: number): void {
+    this.fallAxis.set(F.axis[0], F.axis[1], F.axis[2]);
+    this.fallQ.setFromAxisAngle(this.fallAxis, F.angle * (q - 1));
+    // (turned about its feet: p' = R (p - pivot) + pivot, lifted out of the tarmac it is sunk into while it stands)
+    const off = this.fallOff.set(F.pivot[0], F.pivot[1], F.pivot[2]).applyQuaternion(this.fallQ).negate();
+    off.x += F.pivot[0];
+    off.y += F.pivot[1] + F.sink * Math.max(0, 1 - q);
+    off.z += F.pivot[2];
+    const down = q >= 1;
+    for (const slot of SLOTS) {
+      const m = v.parts[slot];
+      if (!m) continue;
+      m.quaternion.copy(this.fallQ);
+      m.position.copy(off);
+    }
+    // Its fire and its ember lamps only once it is down (a live mech standing is not burning).
+    if (v.flame) {
+      v.flame.visible = down && !!v.model?.flames;
+      v.flame.quaternion.copy(this.fallQ);
+      v.flame.position.copy(off);
+    }
+    if (v.parts.glow) v.parts.glow.visible = down && !!v.model?.geos.glow;
+  }
+
+  /** Put a visual's parts back as built (it no longer wears a felled mech). */
+  private standStill(v: Visual): void {
+    v.fallT = undefined;
+    v.fallLanded = undefined;
+    v.fallQ = undefined;
+    for (const slot of SLOTS) {
+      const m = v.parts[slot];
+      if (!m) continue;
+      m.quaternion.identity();
+      m.position.set(0, 0, 0);
+    }
+    if (v.flame) {
+      v.flame.quaternion.identity();
+      v.flame.position.set(0, 0, 0);
+      v.flame.visible = !!v.model?.flames;
+    }
+    if (v.parts.glow) v.parts.glow.visible = !!v.model?.geos.glow;
+  }
+
   /** where the camera stood last frame (world), for how near a footfall is: set by the view */
   readonly camera = new THREE.Vector3(0, 3, 8);
 
@@ -2000,6 +2283,8 @@ if (uWhiteCap > 0.0) {
         v.group.visible = true;
         v.lastLane = o.lane;
         v.gaitTau = NaN;
+        // (a visual that wore a felled mech, put back as built: a felled mech of its own decides its fall afresh)
+        if (v.fallT !== undefined) this.standStill(v);
         // (one that is a ghost before it is ever drawn never shows)
         v.ghost = o.ghost ? 1 : 0;
         v.lean = 0;
@@ -2058,7 +2343,8 @@ if (uWhiteCap > 0.0) {
         v.group.scale.set(fixed ? OBSTACLE_SCALE : hz > 0 ? wide : across, OBSTACLE_SCALE * sy, OBSTACLE_SCALE);
         if (fixed) v.stretch.x = 1;
         // The number keeps its size; so do the glow over the model and the pool under it (below).
-        if (v.model) this.placeLabel(v, drawnTop(v.model));
+        // (a felled mech still standing, or falling, carries its number over its head: `stepFalls`)
+        if (v.model) this.placeLabel(v, drawnTop(v.model) + (v.model.fall && v.fallQ !== undefined ? Math.max(0, v.model.fall.height - drawnTop(v.model)) * Math.max(0, Math.min(1, 1 - v.fallQ)) : 0));
         else if (v.bareTop) {
           // A lane showing only its number takes the top of the lane drawing the piece, so every number across a
           // giant, a titan or a two-lane machine floats at one height (its own number may build a lower model:
@@ -2114,6 +2400,7 @@ if (uWhiteCap > 0.0) {
     this.lastFightDist = dist;
 
     this.stepMechs(dist);
+    this.stepFalls(dist, dt);
 
     // Real lights go to whatever lit thing is nearest the bikes (the nearest few, ties to the first met,
     // as a stable sort would have them, without making a list each frame).

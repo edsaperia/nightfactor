@@ -38,6 +38,9 @@ const SCENES = [
   // approach"): their torsos swing round toward the riders, or sweep, or spin.
   { name: 'approach', query: 'mechface=toward', hold: false, shots: EVERY(18, 15), stand: [[-2, 200, 50030], [2, 215, 50031], [-1, 235, 50032], [1, 250, 50033], [-2, 262, 50034]] },
   { name: 'approachaway', query: 'mechface=away', hold: false, shots: EVERY(18, 15), stand: [[-2, 200, 50040], [2, 215, 50041], [-1, 235, 50042], [1, 250, 50043]] },
+  // A felled mech two lanes wide 520 m ahead, ridden toward: stood up, shot and toppling about 300 m out (obstacles.ts
+  // `stepFalls`; Ed, 2026-12-15, question 659). With ?mechfall=0 it is down from the start.
+  { name: 'fall', query: 'concept=felled', hold: false, shots: EVERY(20, 30), stand: [[-1, 520, 80001, true]] },
   // Ed's concepts (mechConcepts.ts; with --query concept=bastion, hunker, hunch or stilt): two in one lane, one over two
   // lanes and one over three, held 34 to 100 m ahead; `concepts79` two at 79 (the egg walker: concept=ovoid).
   { name: 'concepts', query: '', hold: true, shots: [20, 60], stand: [[-2, 34, 70001], [2, 42, 70002], [-1, 62, 70003, 2], [-1, 96, 70004, 3]] },
