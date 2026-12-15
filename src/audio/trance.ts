@@ -8,7 +8,7 @@
  * - **The hook**, one strong idea used hard: three written candidates (TRANCE_HOOKS) for Ed to pick from, each a two-bar
  *   motif over each chord of the progression, played two ways: slow and held in a breakdown (as strings over pads), fast
  *   and gated in a drop (the lead synth's own gate).
- * - **The progression**: A minor, F, C, G (two bars each, an eight-bar loop): uplifting, in hyperspace's key.
+ * - **The progression**: A minor, F, D minor, E minor (two bars each, an eight-bar loop): minor, in hyperspace's key.
  * - **The groove**: four on the floor (Ed's kick, rest, hat, hat), a rolling bass in the gaps between the kicks, a
  *   driving sixteenth riff on the chord's notes, supersaw pads, all pumping to the kick.
  * - **The arrangement** (TRANCE_SECTIONS), a loop of sections at the music's own tempo (Ed: about 167): a drop where the
@@ -31,12 +31,15 @@ export interface TranceChord {
   bass: number;
 }
 
-/** A minor, F, C, G: two bars each. */
+/**
+ * A minor, F, D minor, E minor: two bars each (Ed, 2026-12-15: "more sparse, more minor"; it was A minor, F, C, G, two of
+ * them bright major chords). Three minor chords of four, darker; F the one lift.
+ */
 export const TRANCE_PROGRESSION: readonly TranceChord[] = [
   { name: 'Am', root: 57, tones: [0, 3, 7], bass: 33 },
   { name: 'F', root: 53, tones: [0, 4, 7], bass: 29 },
-  { name: 'C', root: 60, tones: [0, 4, 7], bass: 36 },
-  { name: 'G', root: 55, tones: [0, 4, 7], bass: 31 },
+  { name: 'Dm', root: 50, tones: [0, 3, 7], bass: 38 },
+  { name: 'Em', root: 52, tones: [0, 3, 7], bass: 28 },
 ];
 
 /** A note of a motif: [sixteenth in its two bars (0 to 31), length in sixteenths, MIDI]. */
@@ -50,14 +53,15 @@ export interface TranceHook {
 }
 
 // (MIDI as written, an octave above where it sounds: A4 69, C5 72, D5 74, E5 76, F5 77, G5 79, A5 81; B4 71, G4 67)
-// Restraint (Ed, 2026-12-15: "these melodies are too busy; start again with more restraint"): two or three notes to each
-// two-bar chord, held, with room after them. In a drop the lead's own gate makes the long notes drive.
-const R1 = [0, 8, 16];
-const L1 = [6, 6, 12];
-const R2 = [0, 4, 20];
-const L2 = [3, 10, 10];
-const R3 = [0, 16];
-const L3 = [14, 14];
+// Restraint (Ed, 2026-12-15: "these melodies are too busy; start again with more restraint"; then "more sparse, more
+// minor"): one or two notes to each two-bar chord, held, leaning on the minor (C over A minor, F over D minor, G over E
+// minor), with room after them. In a drop the lead's own gate makes the long notes drive.
+const R1 = [0, 16];
+const L1 = [12, 12];
+const R2 = [0, 4];
+const L2 = [4, 22];
+const R3 = [0];
+const L3 = [28];
 /**
  * The lead's range (Ed, 2026-12-12: "The lead melody goes too high"; his take's lowest and highest allowed notes, A3 to E5):
  * the hooks are written an octave up for reading and sound an octave down (Ed, 2026-12-15: "please move it down an
@@ -68,36 +72,39 @@ export const TRANCE_HIGH = 76;
 const sounding = (m: number) => (m - 12 < TRANCE_LOW ? m : m - 12);
 const motif = (rhythm: number[], lengths: number[], notes: number[]): MotifNote[] => notes.map((m, i) => [rhythm[i], lengths[i], sounding(m)] as const);
 
-/** The three candidates (Ed, 2026-12-15: "I compose 3, you pick"; then "start again with more restraint"), written an octave above where they sound. */
+/**
+ * The three candidates (Ed, 2026-12-15: "I compose 3, you pick"; "start again with more restraint"; "more sparse, more
+ * minor"), written an octave above where they sound.
+ */
 export const TRANCE_HOOKS: readonly TranceHook[] = [
   {
-    name: 'Rise',
-    about: 'two notes stepping down, then one held: the top note following each chord',
+    name: 'Lament',
+    about: 'two long notes to a chord, falling onto its minor third',
     motifs: [
-      motif(R1, L1, [76, 74, 72]),
-      motif(R1, L1, [77, 76, 72]),
-      motif(R1, L1, [79, 76, 72]),
-      motif(R1, L1, [74, 71, 74]),
+      motif(R1, L1, [76, 72]),
+      motif(R1, L1, [77, 72]),
+      motif(R1, L1, [77, 74]),
+      motif(R1, L1, [76, 71]),
     ],
   },
   {
-    name: 'Call',
-    about: 'a short call of two notes, a rest, and one long answer a bar later',
+    name: 'Sigh',
+    about: 'a short note falling onto a long one, once a chord',
     motifs: [
-      motif(R2, L2, [69, 72, 76]),
-      motif(R2, L2, [69, 72, 77]),
-      motif(R2, L2, [67, 72, 76]),
-      motif(R2, L2, [67, 71, 74]),
+      motif(R2, L2, [72, 69]),
+      motif(R2, L2, [72, 69]),
+      motif(R2, L2, [77, 74]),
+      motif(R2, L2, [79, 76]),
     ],
   },
   {
-    name: 'Anthem',
-    about: 'one long note a bar, falling to the chord: the barest',
+    name: 'Drone',
+    about: 'one note held across each chord: the barest',
     motifs: [
-      motif(R3, L3, [81, 76]),
-      motif(R3, L3, [81, 77]),
-      motif(R3, L3, [79, 76]),
-      motif(R3, L3, [79, 74]),
+      motif(R3, L3, [76]),
+      motif(R3, L3, [76]),
+      motif(R3, L3, [77]),
+      motif(R3, L3, [76]),
     ],
   },
 ];

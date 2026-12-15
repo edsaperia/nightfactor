@@ -25,8 +25,8 @@ describe('the starfield trance (Ed, 2026-12-15: an uplifting trance, a written a
     for (let k = 0; k < TRANCE_SECTIONS.length; k++) expect(tranceSection(tranceSectionStart(k))).toEqual({ index: k, bar: 0 });
   });
 
-  it('changes chord every two bars, A minor, F, C, G, from the start of each section', () => {
-    expect([0, 2, 4, 6, 8].map((i) => tranceChord(i).name)).toEqual(['Am', 'F', 'C', 'G', 'Am']);
+  it('changes chord every two bars, A minor, F, D minor, E minor ("more minor"), from the start of each section', () => {
+    expect([0, 2, 4, 6, 8].map((i) => tranceChord(i).name)).toEqual(['Am', 'F', 'Dm', 'Em', 'Am']);
     expect(tranceChord(tranceSectionStart(2)).name).toBe('Am');
   });
 
@@ -59,19 +59,25 @@ describe('the starfield trance (Ed, 2026-12-15: an uplifting trance, a written a
       expect(slow).toHaveLength(h.motifs[0].length);
       expect(slow.every(([, , , held]) => held)).toBe(true);
       expect(slow.map(([, , n]) => n)).toEqual(h.motifs[0].map((x) => x[2]));
-      // (held long: each at least a half bar)
-      expect(slow.every(([, l]) => l >= 8)).toBe(true);
+      // (held long: each at least a bar)
+      expect(slow.every(([, l]) => l >= 14)).toBe(true);
     }
   });
 });
 
 describe('with restraint (Ed, 2026-12-15: "these melodies are too busy; start again with more restraint")', () => {
-  it('has at most three notes to a two-bar chord, each at least a dotted quarter long, with room after them', () => {
+  it('has at most two notes to a two-bar chord ("more sparse"), each at least a quarter long, with room after them', () => {
     for (const h of TRANCE_HOOKS) for (const m of h.motifs) {
-      expect(m.length).toBeLessThanOrEqual(3);
-      for (const [, l] of m) expect(l).toBeGreaterThanOrEqual(3);
+      expect(m.length).toBeLessThanOrEqual(2);
+      for (const [, l] of m) expect(l).toBeGreaterThanOrEqual(4);
       const sounding = m.reduce((a, [, l]) => a + l, 0);
       expect(sounding).toBeLessThanOrEqual(28);
     }
+  });
+});
+
+describe('more minor (Ed, 2026-12-15: "more sparse, more minor")', () => {
+  it('has three minor chords of four', () => {
+    expect(TRANCE_PROGRESSION.filter((c) => c.tones[1] === 3).map((c) => c.name)).toEqual(['Am', 'Dm', 'Em']);
   });
 });
