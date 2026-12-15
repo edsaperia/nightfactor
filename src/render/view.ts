@@ -2,6 +2,7 @@
  * Draws the simulation. It reads the state and listens to events; it never
  * changes the rules. Swap anything in here without touching src/sim.
  */
+import { FrameJudge } from './qualityHold';
 import { watchGpuMemory, type GpuMemory } from './gpuMemory';
 import { shareReport } from './geometryShare';
 import { GameBodies, type BodyCandidate } from './gameBodies';
@@ -1470,11 +1471,18 @@ export class View {
   /** the stretches of road where something tall stands, reused each frame (clearance.ts) */
   private tallBuf: TallSpan[] = [];
   private lastFrameAt = 0;
+  /** which frames the ladder judges: the hold lets go if it never ends, and a long gap is left out only after a pause (qualityHold.ts) */
+  private frameJudge = new FrameJudge();
+  /** Something stopped the game (a pause, a hidden tab, lost graphics): the next long gap says nothing of the device. */
+  markFrameGap(): void {
+    this.frameJudge.markGap();
+  }
   /** the graphics quality, stepping down and back up (src/render/qualityLadder.ts) */
   private ladder!: QualityLadder;
   /** frames are judged for the ladder from this time on (ms; main sets it once loading and the warm-up are over) */
   private judgeFrom = Infinity;
   /** set by main each frame: slow motion or a hit-stop, whose frames say nothing about the device */
+  /** a hit-stop or slow motion: the ladder holds off judging (main.ts); the warm-up holds it too, on its own (qualityHold.ts) */
   qualityHold = false;
   /**
    * Draw the picture (the GPU passes) as well as updating everything. Only the scene harness (`?harness`,
@@ -2135,15 +2143,17 @@ export class View {
    */
   private adaptQuality(): void {
     const now = performance.now();
-    const real = this.lastFrameAt ? now - this.lastFrameAt : 0;
+    const gap = this.lastFrameAt ? now - this.lastFrameAt : 0;
     this.lastFrameAt = now;
-    if (real <= 0 || real >= 500) return;
+    // (a long gap only after a pause, a hidden tab or lost graphics is left out, and counts as LONG_COUNTS: qualityHold.ts)
+    const real = this.frameJudge.judged(gap);
+    if (real === null) return;
     if (this.timeNextFrame) {
       this.timeNextFrame = false;
-      this.ladder.noteNextFrame(real);
-      if (real > 50) perfNote(`after the quality change: a ${real.toFixed(0)} ms frame`);
+      this.ladder.noteNextFrame(gap);
+      if (gap > 50) perfNote(`after the quality change: a ${gap.toFixed(0)} ms frame`);
     }
-    if (!look.autoQuality || now < this.judgeFrom || this.qualityHold) return;
+    if (!look.autoQuality || now < this.judgeFrom || this.frameJudge.holding(this.qualityHold, this.warming, now)) return;
     const change = this.ladder.sample(now, real);
     if (!change) return;
     const level = this.ladder.levels[change.to];

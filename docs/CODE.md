@@ -120,6 +120,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   puzzleColours.ts  the puzzle field's blue, red and hot pink
   skirtShape.ts  the poles' skirts' shape and shader piece, shared by the ribbon, the lane dots and the rings
   ribbonWidth.ts the wider ribbon: the drawn lane's width in hyperspace, eased with the void (drawing only; view.ts `lane`)
+  qualityHold.ts  which frames the quality ladder judges: a beat's hold lets go after 4 s on end, beats count down in real time, a long gap left out only after a pause (question 657; pure, test/qualityHold.test.ts)
   paintEdges.ts  where the road's paint takes the road's edges from: the blend of the samples either side, or the nearer one where the width jumps, so the paint steps instead of sweeping across the lanes (question 643; GLSL and its TypeScript twin, test/forkPaint.test.ts)
   runupPattern.ts  where the run-up's chevrons fall and how bright they are (pure functions, tested; its length is the rules', src/sim/rampRunup.ts)
   pauseScene.ts  the pause screen's picture: the frozen game blurred, and the peak's riders posed in front of it (only while paused)
@@ -211,6 +212,9 @@ src/obstacleMix.ts  The obstacle mix and the road's width as options (Ed, questi
 src/tunePanel.ts   The options panel over play: each option with − and +, the named sets, "copy options" (`?tune`, O, the pause screen's options link).
 src/loadProfile.ts  The load profile: each phase of the load timed (performance.mark/measure), the shader compiles charged to their
                programs, the summary line for the debug text. Summary and breakdown pure, tested in test/loadProfile.test.ts.
+src/wallClock.ts The wall clock, for time-boxing work that is never drawn in play (the pause screen's riders built in the
+               background): the bench's real clock where the bench holds performance.now() still; tested in
+               test/wallClock.test.ts.
 src/crashLog.ts  The crash report: a breadcrumb in localStorage every few seconds of play, a clean exit marked when the page is
                hidden or closed, and the last 3 sessions that ended otherwise (iOS killing the page) in the debug text. Pure
                but for `startCrashLog`; tested in test/crashLog.test.ts.

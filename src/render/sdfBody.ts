@@ -256,15 +256,20 @@ export class Field {
   }
 }
 
-/** Says when a step has run long enough (performance.now(), so it is wall time). */
+/**
+ * Says when a step has run long enough: by `performance.now()`, or by the clock given (the pause screen's riders give
+ * the wall clock, src/wallClock.ts, which the bench does not hold still).
+ */
 export class Clock {
-  private start = performance.now();
-  constructor(readonly budget: number) {}
+  private start: number;
+  constructor(readonly budget: number, private readonly now: () => number = () => performance.now()) {
+    this.start = now();
+  }
   due(): boolean {
-    return performance.now() - this.start > this.budget;
+    return this.now() - this.start > this.budget;
   }
   reset(): void {
-    this.start = performance.now();
+    this.start = this.now();
   }
 }
 

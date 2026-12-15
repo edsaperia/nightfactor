@@ -74,7 +74,14 @@ If the frames average slower than 45 a second over 90 frames (45 just after step
 
 After 10 s **smooth** (the frames averaging at least 55 a second, 95 in 100 under 25 ms and hardly any over 50 ms) it tries the level **up**; a level that had to be left is not tried again for 20 s, then 40, 80 and so on up to 10 minutes (the **back-off**).
 
-Only real frame times count: nothing until 2 s after the loading screen has gone (after the warm-up), nothing in slow motion or a hit-stop, and a gap of half a second or more (a pause, a hidden tab) is skipped; for a second after a change nothing is judged. `?quality=3` pins the quality and stops it.
+Only real frame times count: nothing until 2 s after the loading screen has gone, nothing during the warm-up, nothing in slow motion or a hit-stop, and nothing across a pause, a hidden tab or lost graphics; for a second after a change nothing is judged. `?quality=3` pins the quality and stops it.
+
+**The ladder judges play** (Ed, 2026-12-15, question 657; `src/render/qualityHold.ts`, `test/qualityHold.test.ts`). On Ed's laptop (Intel graphics, 2560×1440 at 1.5) the game ran at 6 to 8 frames a second for 40 to 60 s after Play with no step down, the hold reading on the whole time; on the title card the ladder had stepped down within 6 s. Two safeguards, and one fault fixed:
+- A **beat's hold** (a hit-stop, slow motion) lets go after 4 s of real time on end (`HOLD_MAX`): the longest real beat, the wipeout's slow motion and hit-stop, is about 1.6 s, so one that outlasts it is stuck and the device is judged again. The warm-up holds for as long as it lasts (its frames are slow on purpose).
+- A hit-stop and slow motion **count down in real time** (`beatElapsed`), never backwards: they counted down by the game's step, capped at 0.1 s a frame, so on a slow device a beat held the ladder several times its length (at 2 frames a second a 1.4 s slow motion held it for 7 s). At 60 frames a second nothing changes.
+- **A device too slow to draw two frames a second is judged**: every gap of half a second or more was taken for a pause and skipped, so such a device was never judged and never stepped down (SwiftShader at 2560×1440 and 1.5, 0.4 frames a second, stayed at the top for minutes). Now a long gap is left out only just after a pause, a hidden tab or lost graphics (`markFrameGap`), and a long gap that is judged counts as 250 ms (`LONG_COUNTS`), so one hitch on a smooth device cannot carry a block over the line on its own. On a real clock that device now steps down after its first 30 frames.
+
+What held Ed's ride was not reproduced here: real-clock runs on SwiftShader at about 8 frames a second (640×360) stepped down within seconds, the hold on only through wipeouts. The safeguards make the ladder judge play whatever it was. Phones: the same rules apply; a phone at the bottom of the ladder (Ed's iPhone sits at quality 0) has nowhere further to go, but any device whose hold stuck would have stayed where it started.
 
 ### Reading the perf report
 
@@ -451,6 +458,22 @@ Every cone of a column carries its own number (Ed, 2026-12-14), each its own spr
 ### Markets
 
 **Markets** (LOOK.md, *Markets*; `src/render/market.ts`, batched by `src/render/coneColumns.ts`) add no shader program: the stalls in the road are drawn a batch per design per market (up to eight designs), their first row's numbers floated as sprites, and the pavements' stalls, cables and bulbs built once per market as one mesh per material. The designs are boxes with few spheres: the first version's round produce (24 spheres a stall) on some sixty pavement stalls drew 1.37 million triangles. The bench at 30 (`market=near`, 200 frames after 120, the market in view for most of them, medians): 721 draw calls and 493,167 triangles (with the cables and lights reaching 55 m to each side and the lit cables), against 714 and 296,437 with no market (`market=0`); programs alive 117 both. The lit cables' running light is one more light kind in the obstacles' lights shader (`LIGHT_KINDS.running`), the same program. Sound: four more one-off renders with the other takes (a stall going over, and the market's air), none per bar; the air plays as one looping node and its gain only while a market is near (seen in the built game: started once on the way into a market and stopped past it; one AudioContext).
+
+### The pause screen's riders, built in play
+
+(Ed's laptop report, 2026-12-15, question 657: on a real graphics chip, `--frames 600 --bot --hitches`, the biggest stutter was one frame every few seconds spending 80 to 250 ms on "N× pause rider detail" and "pause riders (background)"; the worst, frame 291, 246.5 ms with 47 steps.)
+
+The pause screen's detailed riders are built in the background of play (`PauseScene.prebuild`, `src/render/pauseScene.ts`) so that a pause opens with them ready: in the browser's idle time, or within what is left of the frame's build budget. That time-box read `performance.now()`, which the bench holds still within a frame so that every run draws the same frames. So on the bench the time never ran out: the building did its cap of 48 steps in one frame, and each step of the sculpting, whose own 2 ms clock never came due either, ran long. In play the clock moves and the same code stopped at its budget: on a real clock here (SwiftShader, 50 s of play) the worst frame's share was 7 ms.
+
+Now the building's clocks read the wall clock (`src/wallClock.ts`: the bench's `realNow` where the bench is, `performance.now()` everywhere else; only for work never drawn in play, so the bench's frames stay the same from run to run), and a frame of play gives the building 4 ms at most (`SLICE`). `node scripts/bench.cjs --bot --hitches --frames 600`, before and after (SwiftShader):
+
+| | before | after |
+| --- | --- | --- |
+| frame 291 | 348.5 ms (47× pause rider detail 329 ms) | under 50 ms, not listed |
+| the pause riders' worst frame | 337 ms | 9 ms |
+| frames over 50 ms | 9 | 7 (none from the pause riders) |
+
+What is left is a whole bike built as one piece (6 to 20 ms here): in idle time with 12 ms to spare, or, where the page is never idle, in a frame at most every half second. Opening pause is unchanged: 297 ms before and 282 ms after for `open()` here, on a page too busy to have prebuilt anything (the riders then build while the headlights come, 12 ms a frame, as before). With `--hitches` the bench now reports `pauseRiders` (frames, worst, total) and lists a problem when one frame of play gives them over 25 ms. The game's own "rider bodies" notes on the bench (40 to 116 ms) are time-boxed on the same held clock and are probably overstated the same way; they are drawn in play, so they were left on the bench's clock.
 
 ## Z-fighting
 
