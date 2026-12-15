@@ -125,6 +125,24 @@ Measured on the software renderer (SwiftShader, this container; not a real GPU) 
 
 The scene and bloom fall with the pixels, as on the Intel. The sharpening makes the output pass about 2.4 times as dear at the same size: on the Intel, where the plain output pass was 3.5 to 4 ms at 1x, that is perhaps 1 to 2 ms more at 0.6x. That's a guess; the laptop will measure it through issue #494.
 
+**It remembers the level a device held** (after the laptop's report 4, issue #494). On Intel graphics every visit started at the top (1.5x with everything, 90 to 100 ms of the GPU) and took about 27 s and 7 steps to reach 0.6x, so the first half minute ran at 5 to 30 frames a second. Now a level held for `heldFor` (10 s of judged play) is written to localStorage under the graphics renderer's name and the screen's size and sharpness (`src/render/qualityMemory.ts`). The next visit starts there if that is below where it would start, and never above it; then it climbs or steps down as ever, with #485's play-only judging and #490's medians. Another GPU or another monitor has another key, and starts afresh. Storage refused or full: it starts as before. A pinned `?quality=` or `?scale=` neither reads nor writes it.
+
+### CPU and GPU adding up (2026-12-15)
+
+The laptop's report 4 (issue #494, Intel UHD at 2505x1343, real clock): frames follow the JavaScript's time **plus** the GPU's, not the larger. At 0.75x, 14 ms of GPU and 11 of JavaScript made 25 ms, two vsyncs a frame. At 0.6x, 8.5 + 9.5 made frames flip between one vsync and two. Something might be making the CPU wait for the GPU every frame.
+
+**Counted on SwiftShader** (`node scripts/gl-sync.cjs --query "notitle&seed=3&scale=0.75" --bot`, 15 s, every WebGL call that hands data back or can wait, frame by frame, with its stack):
+- **No `readPixels`, `getError`, `finish`, `flush`, fence or query read in play at all.** The game's own GPU timer queries are only the bench's and the laptop's.
+- `getParameter`: about 6 a frame, but in only 13 of 83 frames. Every one is the graphics-memory tally (`gpuMemory.ts`) asking which buffer or texture is bound when one is uploaded (a trail's or a label's new data). Chrome answers binding queries from the page's own record, without asking the GPU process.
+- One shader program linked in play (`getProgramInfoLog`, `getProgramParameter`, `getActiveUniform`, in one frame): three.js's check of a program met for the first time. It makes the CPU wait, but once, not every frame (the laptop's report 2 also saw it).
+- `texSubImage2D` from a canvas: in 4 frames of 83, at most 2.5 ms (a number's texture painted anew).
+
+So no call in the frame makes the CPU wait for the GPU every frame. The guess is the browser's own pipeline: with one frame in flight (as Chrome on D3D11 with a flip swap chain may allow), the next frame's JavaScript can't start until the last frame's GPU work is done. That isn't anything the game does.
+
+**What the laptop should time to confirm**:
+1. `/overlap.html?js=9&gpu=8` on the Intel at Ed's size (and `&scale=0.6`). The page spends 9 ms of JavaScript and 8 ms of GPU a frame and reads nothing back, and says whether the frame follows the sum or the larger. If the sum, it's the browser or the driver: then try `&desync=1` (a low-latency canvas), the built-in panel against the external monitor, and Edge and Chrome against Playwright's Chromium.
+2. `node scripts/gl-sync.cjs --url https://nightf.actor/ --gpu intel --query "notitle&seed=3&scale=0.75" --size 2505x1343@1.5 --bot`: the same count on the real Intel. Look for any call whose time is in milliseconds rather than microseconds.
+
 ### Savings at every level that change nothing on the screen (2026-12-15)
 
 Ed, 2026-12-15, question 665 ("All three now"), part (b), after the GPU audit of question 664 (fill-bound at Ed's size: about 9 ms of Intel GPU per megapixel; issue #494, REPORT 1). Measured with `bench.cjs --auto --real-budgets --passes` and the scene harness under SwiftShader (software rendering: its times are proportions, not GPU times).
