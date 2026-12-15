@@ -562,7 +562,32 @@ Measured (SwiftShader throughout; none of this was run on a real graphics chip):
 
 On the software renderer the frame a pause opens in is still over a second on a real clock (1.3 s before, 1.1 to 1.3 s after, at 640x360): there it is drawing (the frame copied and blurred, read back, the environment map prefiltered), not linking, and a graphics chip does that in milliseconds; only Ed's laptop can say what is left there. A formation the player reaches after the load is compiled aside when it is first shown, the headlights waiting meanwhile, as before; with the first fix that no longer holds the page.
 
-**The first seconds after Play** (the same question; real clock, SwiftShader, 640x360, the perf notes of the first 3 s): an obstacle's model built at its first sight (4 models, 42 to 78 ms in all, and their buffers uploaded), the rider's body sculpted 2 ms at a time (50 to 86 ms over 10 to 17 frames), holograms drawn, three programs' first use ("first draw: MeshStandard in obstacles"; linked in the warm-up, not compiled here), the quality ladder stepping down, and the starting bike built in the frame of Play (17 ms, with 26 ms of formation update). Only the last is moved: on the title card, where no bikes ride, the starting number's own bikes are now built into the pool (`prebuildEra`), so that frame's "bike built" is gone and its formation update is 14 ms. The obstacle models, the body and the first uploads are still done in play: what comes first depends on the moment Play is pressed, and building for it at load needs a dry run of the road, which was not attempted.
+**The first seconds after Play** (the same question; real clock, SwiftShader, 640x360, the perf notes of the first 3 s): an obstacle's model built at its first sight (4 models, 42 to 78 ms in all, and their buffers uploaded), the rider's body sculpted 2 ms at a time (50 to 86 ms over 10 to 17 frames), holograms drawn, three programs' first use ("first draw: MeshStandard in obstacles"; linked in the warm-up, not compiled here), the quality ladder stepping down, and the starting bike built in the frame of Play (17 ms, with 26 ms of formation update). At first only the last was moved: on the title card, where no bikes ride, the starting number's own bikes are built into the pool (`prebuildEra`), so that frame's "bike built" is gone. The rest followed with the rehearsal, below.
+
+### The first seconds, rehearsed behind the loading screen
+
+(Ed, 2026-12-15, question 663's follow-up: "If necessary, Building obstacles during the loading screen is ok I think". His Intel laptop's first 3 s after Play had frames of 0.2 to 0.4 s.)
+
+What the first 3 s after Play did (real clock, SwiftShader, 640x360, the perf notes): four obstacle models built at first sight and their buffers uploaded, the rider's body sculpted 2 ms at a time over 10 to 17 frames, holograms drawn, and two or three shader programs compiled and linked at their first draw ("first draw: MeshStandard in obstacles": variants the warm-up's samples do not cover, so shaders were being compiled in play after all).
+
+Now, after the pause screen's warm-up, the load's `rehearsal` phase (`rehearseStart` in `src/main.ts`, `View.rehearse`): a copy of the run (`structuredClone` of the state, `startPlay`) is ridden for 6 s with no input, and every half second of it is drawn for real, at full size, behind the loading screen, with the frame's build budgets lifted (`Obstacles.unbudgeted`). Whatever the first seconds would have built, uploaded or linked is done there. Then `View.endRehearsal` resets the view onto the real run (as a restart does); the models in their cache, the bikes in their pool and what the graphics card was sent stay. The real run's state is never touched, so a replay is as before. The frame of Play still leaps the bike in, as it did.
+
+Which obstacles: the ones this run's own first seconds bring (the copy shares its seed and its dice), 5 to 7 models. Not the whole catalogue: the mechs, walls and big machines of later numbers are still built when first seen, within the frame's budget, as before.
+
+Where it runs: with a loading screen and the title card after it, where the full warm-up runs. So not on an iPhone (compile only at load: `npm run mem` as a phone is unchanged), not on the bench or the frame scripts (their frames are as before), not in a replay or the tutorial, and not with `?norehearsal`. `battlebike.rehearsal` says what it did.
+
+Measured (SwiftShader, a real clock; nothing on a real graphics chip), `main` with the pause screen's warm-up against this:
+
+| | before | after |
+| --- | --- | --- |
+| the first 3 s after Play, worst frame (640x360, two runs each) | 733 and 933 ms | 167 and 183 ms |
+| in those 3 s: obstacle models built, rider-body slices, programs first drawn | 4, 10 to 11, 2 to 3 | 0, 0, 0 |
+| geometries uploaded in those 3 s | 45 to 47 | 2 to 4 |
+| the load, 1280x720, `load-profile.cjs` | 21.5 s | 30.2 s: `rehearsal` 13.3 s (12 frames) |
+
+The median frame is unchanged (100 ms: the software renderer's drawing) and the quality ladder still steps down in those seconds here. The rehearsal's 13 s is twelve full-size frames on a software renderer at about a second each; a graphics chip draws them in a fraction of that, and only Ed's laptop can say how long.
+
+Memory, with the full warm-up forced on the memory check's phone (`mem-check.cjs --query '?warm…'`, peak over the first minute): the warm-up alone 83 MB of graphics memory, 104 MB of heap, 121 programs; with the pause screen's warm-up 110 MB, 126 MB, 164 programs over two contexts (so that warm-up is 27 MB and 22 MB, which a first pause would otherwise allocate); with the rehearsal as well 113 MB, 119 MB, 167 programs (3 MB and three programs, the ones that used to be compiled in play). Building every model at load was not tried: the catalogue's models are let go when long unused, to hold memory down.
 
 ### The pause screen's riders, built in play
 

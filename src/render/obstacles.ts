@@ -751,6 +751,9 @@ export function struckLanes(before: ReadonlyMap<number, Obstacle>, present: Read
   return out;
 }
 
+/** the building a rehearsal's frame may do beside the obstacles (the rider's body, bikes ahead), ms */
+const REHEARSAL_ROOM = 60;
+
 export class Obstacles {
   readonly group = new THREE.Group();
   private spare = new Map<ObstacleKind, Visual[]>();
@@ -1634,8 +1637,14 @@ if (uWhiteCap > 0.0) {
 
   /** What is left of this frame's build budget (ms), for building in the background (the pause screen's riders). */
   buildRoom(): number {
-    return Math.max(0, BUILD_BUDGET - this.buildSpent);
+    return this.unbudgeted ? REHEARSAL_ROOM : Math.max(0, BUILD_BUDGET - this.buildSpent);
   }
+
+  /**
+   * No frame budget for building: every model asked for is built in the frame that asks. Only for the rehearsal behind
+   * the loading screen (src/render/view.ts, rehearse), where a long frame costs nothing.
+   */
+  unbudgeted = false;
 
   /** Charge work done elsewhere (building a scenery mech, roadside.ts) to this frame's build budget, from `t0`. */
   spendBuild(t0: number): void {
@@ -1644,7 +1653,7 @@ if (uWhiteCap > 0.0) {
 
   /** Whether this frame may build another model. */
   private canBuild(): boolean {
-    return this.buildSpent < BUILD_BUDGET;
+    return this.unbudgeted || this.buildSpent < BUILD_BUDGET;
   }
 
   /** Count what building took (since `t0`) against this frame's budget. */
