@@ -84,6 +84,29 @@ import { shareBloomBlurs, shareUnder } from './programShare';
 import { foldBloomBlend, frameGlsl } from './bloomFold';
 import { begin as loadBegin, count as loadCount, end as loadEnd } from '../loadProfile';
 
+/**
+ * A contrast-adaptive sharpen (after AMD's CAS, as FSR 1's RCAS is), for the picture drawn below 1x (question 665): the
+ * pixel and its four neighbours; each colour channel pulled away from its neighbours by as much as their spread allows
+ * without overshoot, judged on the colours squashed into 0..1 (c / (1 + c)), as the buffer is HDR before tone mapping.
+ * Four more reads a pixel, at the smaller size, in the pass that runs anyway: no pass of its own.
+ */
+const SHARPEN_GLSL = /* glsl */ `
+uniform float uSharpen;
+uniform vec2 uTexel;
+vec3 sharpened( sampler2D tex, vec2 uv, vec3 e ) {
+  vec3 b = texture2D( tex, uv + vec2( 0.0, uTexel.y ) ).rgb;
+  vec3 d = texture2D( tex, uv - vec2( uTexel.x, 0.0 ) ).rgb;
+  vec3 f = texture2D( tex, uv + vec2( uTexel.x, 0.0 ) ).rgb;
+  vec3 h = texture2D( tex, uv - vec2( 0.0, uTexel.y ) ).rgb;
+  vec3 sb = b / ( 1.0 + b ), sd = d / ( 1.0 + d ), se = e / ( 1.0 + e ), sf = f / ( 1.0 + f ), sh = h / ( 1.0 + h );
+  vec3 mn = min( se, min( min( sb, sd ), min( sf, sh ) ) );
+  vec3 mx = max( se, max( max( sb, sd ), max( sf, sh ) ) );
+  vec3 amp = sqrt( clamp( min( mn, 1.0 - mx ) / max( mx, vec3( 1e-4 ) ), 0.0, 1.0 ) );
+  vec3 w = -amp / mix( 8.0, 5.0, clamp( uSharpen, 0.0, 1.0 ) );
+  return max( ( e + ( b + d + f + h ) * w ) / ( 1.0 + 4.0 * w ), vec3( 0.0 ) );
+}
+`;
+
 export const look = {
   /** the crystal trees in hyperspace (Ed, 2026-12-12: "great - ship it"; ?crystals=0 off; src/render/grove.ts) */
   crystals: true,
@@ -162,6 +185,13 @@ export const look = {
    */
   quality: 3,
   autoQuality: true,
+  /**
+   * How hard the picture is sharpened when drawn below 1x (the quality ladder's lowest levels: question 665), 0 to 1: a
+   * contrast-adaptive sharpen (after AMD's CAS) in the output pass, as the picture is drawn, before the browser stretches it.
+   */
+  upscaleSharpen: 0.6,
+  /** ?scale=0.75: the picture drawn at this share of the window's CSS pixels, pinned (0 = the ladder's or the screen's) */
+  renderScale: 0,
   /**
    * Wet-road target as a fraction of each scene dimension: a third (Ed, 2026-12-13, activating #415 for everyone).
    * `?mirror=half` for half, as before.
@@ -1532,6 +1562,8 @@ export class View {
       look.bloomLite = !!levels[this.ladder.level].liteBloom;
       this.renderer.setPixelRatio(levels[this.ladder.level].ratio);
     }
+    // (?scale=: the picture drawn at that share of the window, whatever the ladder would choose)
+    if (look.renderScale > 0) this.renderer.setPixelRatio(look.renderScale);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     try {
       // (should its shaders not link, the bikes go without reflections and the debug text says so: graphicsHealth.ts)
@@ -1613,16 +1645,27 @@ export class View {
     this.composer.addPass(this.lens);
     // The riders' chromatic aberration (CA_GLSL) in the plain output pass too, so it is there below the lens level.
     // It reads the frame as the lens does (frameAt): with the bloom added there, its blend over the frame skipped (bloomFold.ts).
+    // Below 1x the picture is sharpened as it is drawn, before the browser stretches it to the window (SHARPEN_GLSL): the
+    // scene's colour only, before the bloom is added, so the glow is not sharpened.
     Object.assign(this.output.uniforms, {
       uCA: { value: 0 }, uCARect: { value: new THREE.Vector4() }, uCA2: { value: 0 }, uCA2Rect: { value: new THREE.Vector4() },
+      uSharpen: { value: 0 }, uTexel: { value: new THREE.Vector2(1, 1) },
       tBloom: { value: this.bloom.renderTargetsHorizontal[0].texture }, uBloomAdd: { value: 0 },
     });
     this.output.material.fragmentShader = this.output.material.fragmentShader
-      .replace('uniform sampler2D tDiffuse;', `uniform sampler2D tDiffuse;\n${frameGlsl(false)}\n${CA_GLSL}`)
-      .replace('gl_FragColor = texture2D( tDiffuse, vUv );', 'gl_FragColor = frameAt( vUv );\n\t\t\tif ( uCA > 0.0 || uCA2 > 0.0 ) gl_FragColor.rgb += caSplit( vUv, gl_FragColor.rgb );');
+      .replace('uniform sampler2D tDiffuse;', `uniform sampler2D tDiffuse;\n${frameGlsl(false)}\n${CA_GLSL}\n${SHARPEN_GLSL}`)
+      .replace('gl_FragColor = texture2D( tDiffuse, vUv );', [
+        'gl_FragColor = texture2D( tDiffuse, vUv );',
+        '\t\t\tif ( uSharpen > 0.0 ) gl_FragColor.rgb = sharpened( tDiffuse, vUv, gl_FragColor.rgb );',
+        '\t\t\tif ( uBloomAdd > 0.0 ) gl_FragColor += texture2D( tBloom, vUv );',
+        '\t\t\tif ( uCA > 0.0 || uCA2 > 0.0 ) gl_FragColor.rgb += caSplit( vUv, gl_FragColor.rgb );',
+      ].join('\n'));
     this.composer.addPass(this.output);
-    // The bloom's blend over the whole frame is left to the lens or the output pass, whichever reads the frame (bloomFold.ts).
-    this.bloomFolded = foldBloomBlend(this.bloom, () => this.bloom.enabled);
+    // Below the lens level the bloom's blend over the whole frame is left to the output pass, which reads the frame once
+    // (bloomFold.ts). The lens reads the frame up to fifteen times a pixel, and a bloom read added to each cost more than
+    // the blend saved (the bench, SwiftShader: lens 749 to 1335 ms against bloom 160 to 90 at 2505x1343 and 1.5), so with
+    // the lens on the blend stays.
+    this.bloomFolded = foldBloomBlend(this.bloom, () => this.bloom.enabled && !this.lens.enabled);
     this.camera.layers.enable(NO_REFLECT);
     this.mirrorCam.matrixAutoUpdate = false;
 
@@ -2137,6 +2180,9 @@ export class View {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     const ratio = this.renderer.getPixelRatio();
+    // (drawn below 1x, smaller than the window: sharpened in the output pass, the step to the next pixel across the picture)
+    this.output.uniforms.uSharpen.value = ratio < 1 ? look.upscaleSharpen : 0;
+    (this.output.uniforms.uTexel.value as THREE.Vector2).set(1 / Math.max(1, Math.round(w * ratio)), 1 / Math.max(1, Math.round(h * ratio)));
     this.mirrorTarget.setSize(Math.max(4, Math.floor(w * ratio * look.mirrorScale)), Math.max(4, Math.floor(h * ratio * look.mirrorScale)));
   }
 
@@ -5100,9 +5146,9 @@ export class View {
     this.lens.enabled = look.quality >= 3;
     this.output.enabled = !this.lens.enabled;
     this.frameDepth(this.lens.enabled);
-    const bloomAdd = this.bloomFolded && this.bloom.enabled ? 1 : 0;
-    lens.uBloomAdd.value = bloomAdd;
-    this.output.uniforms.uBloomAdd.value = bloomAdd;
+    // (the bloom added by the output pass, its blend skipped, below the lens level: bloomFold.ts; the lens's own stays 0)
+    lens.uBloomAdd.value = 0;
+    this.output.uniforms.uBloomAdd.value = this.bloomFolded && this.bloom.enabled && !this.lens.enabled ? 1 : 0;
     this.updateFocus(state, dist, leadSlot ? leadSlot.x : leadX, amount, dt);
     const dof = this.lens.enabled ? Math.max(0, look.dof) : 0;
     lens.uDof.value = dof;

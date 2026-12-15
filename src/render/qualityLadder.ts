@@ -19,6 +19,12 @@
  *                                  a little softer; kept light on every level below
  *   1.5x, everything
  *   2x, everything              - 2x over 1.5x is hard to see on a small screen, so it goes first
+ * Below the bottom (Ed, 2026-12-15, question 665: "All three now", part (a); on his laptop's Intel graphics at
+ * 2505x1343 the frame is bound by the pixels drawn, about 9 ms of the GPU a million, and even 1x was 3.4 million, 30 ms):
+ *   0.85x, 0.75x, 0.6x           - the picture drawn at that share of the window's CSS pixels and stretched to it by the
+ *                                  browser, sharpened as it is drawn (look.upscaleSharpen, a CAS in the output pass); the
+ *                                  HUD and the dial are the page's own, so they stay sharp. Only a device that cannot hold
+ *                                  the frame at 1x gets there: a softer picture, not a slower one.
  * A screen with fewer pixels to the inch than a level asks for (a desktop at 1x) has that level capped,
  * and levels that come out the same are dropped.
  *
@@ -27,7 +33,7 @@
  */
 
 export interface Level {
-  /** the renderer's pixel ratio */
+  /** the renderer's pixel ratio (below 1, the picture is drawn smaller than the window and stretched to it, sharpened) */
   ratio: number;
   /** look.quality: 3 everything, 2 no lens pass, 1 no wet-road reflection either, 0 the same at 1x (question 657) */
   quality: number;
@@ -37,6 +43,9 @@ export interface Level {
 
 /** Cheapest first. */
 export const LADDER: readonly Level[] = [
+  { ratio: 0.6, quality: 0, liteBloom: true },
+  { ratio: 0.75, quality: 0, liteBloom: true },
+  { ratio: 0.85, quality: 0, liteBloom: true },
   { ratio: 1, quality: 0, liteBloom: true },
   { ratio: 1.5, quality: 1, liteBloom: true },
   { ratio: 1.5, quality: 2, liteBloom: true },
