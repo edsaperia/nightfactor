@@ -18,7 +18,7 @@ import * as THREE from 'three';
 import { calmShare, HAZARD_CALM } from './hazardCalm';
 import { footDistance, kindForLevel, OBSTACLE_SCALE, OBSTACLE_SHAPE, stackHeight, trioParts, type LadderKind, type Obstacle, type ObstacleKind, type Wall } from '../sim/sim';
 import { tuning } from '../sim/tuning';
-import { columnModel, dressFor, dressReady } from './obstacleCatalogue';
+import { columnModel, dressFor, dressReady, stageDress } from './obstacleCatalogue';
 import { ConeColumns } from './coneColumns';
 import { MarketScenery } from './market';
 import { budgetNow, perfNote } from '../perf';
@@ -1679,6 +1679,17 @@ if (uWhiteCap > 0.0) {
           return;
         }
         const t0 = budgetNow();
+        // A variant's model in two frames, its parts and then their merging (obstacleCatalogue.ts, stageDress): it wears
+        // only its number meanwhile, far off in the haze where it joined the road. (A rider's bike, and everything in the
+        // rehearsal behind the loading screen, at once.)
+        if (v.kind !== 'rider' && !this.unbudgeted && !stageDress(o, v.pairHere, wall, this.peer)) {
+          this.built(t0);
+          if (v.model || v.oid !== -2) {
+            this.unclothe(v, level, OBSTACLE_SHAPE[v.kind].height);
+            v.oid = -2;
+          }
+          return;
+        }
         this.dress(v, o, level);
         this.built(t0);
         return;
