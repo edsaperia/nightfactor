@@ -73,7 +73,7 @@ describe('a rift (Ed: "glow red if you don\'t have a formation that spans them")
 });
 
 /** Ride the strip from 2^35; what was laid and what happened. */
-function ride(seed: number, seconds: number, tt: Tuning = t, steer?: (s: SimState) => SimEvent[]) {
+function ride(seed: number, seconds: number, tt: Tuning = t) {
   const s = createState(seed, tt);
   const kinds: string[] = [];
   let fork: SimState['fork'] = null;
@@ -87,7 +87,7 @@ function ride(seed: number, seconds: number, tt: Tuning = t, steer?: (s: SimStat
     }
     for (const r of s.rifts ?? []) rifts.set(r.id, `${Math.round(r.d0)}:${r.left}-${r.right}`);
     for (const r of s.ramps) if (r.arch && !lone.includes(r.id) && !(s.fork && Math.abs(s.fork.d - t.archBefore - r.d) < 1)) lone.push(r.id);
-    const ev = step(s, steer ? steer(s) : [], tt);
+    const ev = step(s, [], tt);
     for (const e of ev) if (e.type === 'forcedOff' && e.rift) falls.push(e);
   }
   return { s, kinds, rifts: [...rifts.values()], lone, falls };

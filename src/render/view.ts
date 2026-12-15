@@ -2,6 +2,7 @@
  * Draws the simulation. It reads the state and listens to events; it never
  * changes the rules. Swap anything in here without touching src/sim.
  */
+import { Aurora } from './aurora';
 import { FrameJudge } from './qualityHold';
 import { watchGpuMemory, type GpuMemory } from './gpuMemory';
 import { shareReport } from './geometryShare';
@@ -1060,6 +1061,10 @@ export class View {
   private rings: RingRows;
   /** a shape row's lanes marked on the ribbon (the puzzle field) */
   private rowLanes = new RowLanes();
+  /** the breathers' aurora over the zeta range (rules 31; aurora.ts) */
+  private readonly aurora = new Aurora();
+  /** the music's beat position (beats; below 0 none), set each frame by main.ts for the aurora's pulse */
+  beat = -1;
   private bursts: Bursts;
   /** spare bike models, by prime */
   private bikePool = new Map<string, Bike[]>();
@@ -1305,7 +1310,9 @@ export class View {
    * by prime, with the branch not taken: when their lane goes, they ride on up that branch, out of sight with it.
    */
   private forkLost = new Map<number, AuxRoad>();
-  private departing: { slot: Slot; d: number; v: number; branch: AuxRoad; cut?: number; motes?: number }[] = [];
+  private departing: { slot: Slot; d: number; v: number; branch: AuxRoad | null; cut?: number; motes?: number }[] = [];
+  /** riders fallen into a rift this step (rules 31): they sink into it, coming apart, where they were */
+  private riftLost = new Set<number>();
   private wrecks = new Wrecks();
   private sideRoads: readonly AuxRoad[] = [];
   /** the state being drawn this frame, for where its obstacles stand (placeObstacle) */
@@ -1621,7 +1628,7 @@ export class View {
       this.onFight?.(e);
     };
     this.brokenDecks = new BrokenDecks(this.t.laneWidth);
-    this.scene.add(this.obstacles.group, this.ramps.group, this.walls.group, this.runups.group, this.rings.group, this.rowLanes.group, this.bursts.group, this.wrecks.group);
+    this.scene.add(this.obstacles.group, this.ramps.group, this.walls.group, this.runups.group, this.rings.group, this.rowLanes.group, this.bursts.group, this.wrecks.group, this.aurora.mesh);
     this.scene.add(this.brokenDecks.group);
     this.scene.add(this.headlights.cones, this.tailGlow);
     this.scene.add(this.times.mesh, this.equals.mesh);
@@ -2366,6 +2373,7 @@ export class View {
         // The road is closing on the lane the bikes are in: no lingering in it.
         this.shoved = SHOVE_TIGHT;
       }
+      else if (e.type === 'forcedOff' && e.rift) this.riftLost.add(e.prime);
       else if (e.type === 'forcedOff' && e.fork) {
         // Left on the branch not taken: no wreck, it rides on up that branch (placeDeparting).
         const branch = [...state.aux].reverse().find((a) => a.kind === 'split');
@@ -3257,11 +3265,14 @@ export class View {
       const branch = this.forkLost.get(gone.number);
       // (a figure of light comes apart as it is cut away: LOSS; Ed, 2026-12-14)
       if (branch && state.alive) this.departing.push({ slot: gone, d: state.dist, v: state.speed, branch, ...(LOSS.on > 0 && this.era === 'figure' ? { cut: 0, motes: 0 } : {}) });
+      // (fallen into a rift: it sinks into it where it was and comes apart, as one cut away at a split does)
+      else if (this.riftLost.has(gone.number) && state.alive) this.departing.push({ slot: gone, d: state.dist, v: state.speed, branch: null, cut: 0, motes: 0 });
       else if (this.lostPrimes.has(gone.number) || !state.alive) this.wipeOutSlot(gone, state, n++ % 2 ? -1 : 1);
       else this.leavers.push({ slot: gone, t: 0 });
     }
     this.lostPrimes.clear();
     this.forkLost.clear();
+    this.riftLost.clear();
     this.hitPrimes.clear();
     this.slots = next as Slot[];
     return true;
@@ -4413,6 +4424,18 @@ export class View {
       this.laneToX, this.lift, (x, ahead) => this.hyperspace.skirtAt(x, ahead),
     );
     // (with arches, your road as you are lined up for it, past a fork not yet taken, as the strip draws it)
+    // (a breather's aurora, in the mountains: coming in as it nears, gone as it ends; rules 31, aurora.ts)
+    let auroraWant = 0;
+    for (const b of state.breathers ?? []) {
+      if (b.setpiece !== 'aurora') continue;
+      const inK = THREE.MathUtils.smoothstep(dist, b.d0 - 500, b.d0 + 100);
+      const outK = 1 - THREE.MathUtils.smoothstep(dist, b.d1 - 250, b.d1 + 50);
+      auroraWant = Math.max(auroraWant, inK * outK);
+    }
+    this.aurora.update(dt, auroraWant * this.hyperspace.here, this.beat, this.camera);
+    // (the rifts, and the lanes your bikes are steering for: the rules' own reading, for their red: rowLanes.ts)
+    this.rowLanes.rifts = state.rifts ?? [];
+    this.rowLanes.steerLanes = state.factors.map((_, i) => state.lead + state.facing * i);
     this.rowLanes.update(this.t.hyperspacePuzzle, this.t.hyperspaceArches ? roads.road : state.road, state.hyperspace, state.ramps, state.factors.map((_, i) => state.leadX + state.facing * i), dist, state.speed, dt, this.lane, this.laneToX, this.lift, this.t.hyperspaceArches, undefined, this.t.hyperspaceArches ? this.exitRowAt : undefined);
     // the lane dots on the side ribbons as the strip drew them this frame (the branch not taken, the roads merging in)
     if (this.t.hyperspaceArches) this.rowLanes.addSides(this.t.hyperspacePuzzle, this.hyperspace.sides, dist);
@@ -4886,7 +4909,7 @@ export class View {
     for (let i = this.departing.length - 1; i >= 0; i--) {
       const g = this.departing[i];
       g.d += g.v * dt;
-      const away = this.world.awayShift(g.branch, g.d);
+      const away = g.branch ? this.world.awayShift(g.branch, g.d) : 0;
       const back = dist - g.d;
       if (away === null || back < -DEPART_GONE || back > ARRIVE_FROM) {
         this.releaseSlot(g.slot);
@@ -4894,8 +4917,10 @@ export class View {
         continue;
       }
       const slot = g.slot;
-      const ahead = this.world.awayShift(g.branch, g.d + 2) ?? away;
-      const y = sideRoadElevation(g.branch, g.d, this.drops) - this.elevation;
+      const ahead = g.branch ? this.world.awayShift(g.branch, g.d + 2) ?? away : away;
+      // (into a rift: down into it, faster and faster)
+      const sink = g.branch ? 0 : 7 * (g.cut ?? 0) * (g.cut ?? 0);
+      const y = g.branch ? sideRoadElevation(g.branch, g.d, this.drops) - this.elevation : this.lift(g.d) - sink;
       slot.root.position.set(slot.x + away, y, back);
       // Turned to follow the branch's bend (and leaning into it).
       const yaw = Math.atan2(ahead - away, 2);
@@ -5188,6 +5213,7 @@ export class View {
       holdWipe: Math.abs(this.laneShift) > 0.05,
       // (with arches the starfield is shown whole from the transition, its stars winking in one by one there, not faded
       // in as a field; only going back below it does it fade: Ed, 2026-12-13, STARS in hyperspace.ts)
+      breathers: state.breathers,
       vortexShare: this.t.hyperspaceArches ? (state.score >= this.t.starfieldAt ? 1 : this.backdropMix(state.speed)) : 1,
       starStage: this.t.hyperspaceArches ? starStage(state.score, this.t.starfieldAt) : undefined,
       bendAt: this.t.hyperspaceArches ? this.splitBend : undefined,

@@ -1319,6 +1319,8 @@ function frame(now: number): void {
   audio.setHyperspace(view.hyperspace.musicOn(state.dist));
   // The starfield lead (Ed, 2026-12-12): with arches, over hyperspace's music while the number is at or past the starfield.
   audio.setStarfield(tuning.hyperspaceArches && state.score >= tuning.starfieldAt && view.hyperspace.musicOn(state.dist));
+  // (the breathers' aurora pulses on the music's beat: rules 31, aurora.ts)
+  view.beat = audio.beatPhase();
   // ?winkloop=4: the starfield's stars wink in again every 4 seconds, for looking
   if (winkLoop > 0) {
     winkLoopT += dt;

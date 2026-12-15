@@ -15,6 +15,7 @@
  */
 import * as THREE from 'three';
 import type { Ramp, RoadSegment } from '../sim/sim';
+import { riftTakes, type Rift } from '../sim/encounters';
 import { quietly } from './colors';
 import { CHEVRON_AFTER, CHEVRON_LEAD } from '../sim/shapeRows';
 import { MAX_SING, SKIRT_GLSL, SKIRT_HEIGHT, THIN_IN, THIN_OUT } from './hyperspace';
@@ -256,6 +257,74 @@ void main() {
 }
 `;
 
+/**
+ * A rift (rules 31; Ed, 2026-12-15: "long fissures of one or two lane widths in the middle of a straight, which glow red
+ * if you don't have a formation that spans them"): a dark jagged crack laid on the ribbon along its lanes, tapering at
+ * its ends, a faint cool glow down in it; red, its rim burning, while it would take riders of yours (vTint.w, eased).
+ * vP.y: metres from its far end; vBefore: its length.
+ */
+const RIFT_FRAG = /* glsl */ `
+uniform float uTime, uWidth;
+varying vec2 vP;
+varying vec4 vTint;
+varying float vFade, vDepth, vBefore, vGrow, vTag;
+float rh(float n) { return fract(sin(n) * 43758.5453); }
+float rn(float x) { float i = floor(x), f = fract(x); return mix(rh(i), rh(i + 1.0), f * f * (3.0 - 2.0 * f)); }
+void main() {
+  float L = max(vBefore, 1.0);
+  float u = vP.y;
+  float ends = smoothstep(0.0, 14.0, u) * smoothstep(0.0, 14.0, L - u);
+  float halfW = 0.5 * uWidth * (0.4 + 0.3 * rn(u * 0.11 + vTag)) * ends;
+  float x = vP.x - (rn(u * 0.7 + 3.1 * vTag) - 0.5) * 0.12 * uWidth;
+  float a = abs(x);
+  float fw = max(fwidth(vP.x), 1e-4);
+  float inside = 1.0 - smoothstep(halfW - fw, halfW + fw, a);
+  float rim = exp(-pow((a - halfW) / max(0.12 * uWidth, fw), 2.0)) * ends;
+  float red = clamp(vTint.w, 0.0, 1.0);
+  float churn = 0.6 + 0.4 * rn(u * 0.25 - uTime * 3.0);
+  vec3 deep = mix(vec3(0.18, 0.26, 0.7), vec3(1.0, 0.1, 0.04), red);
+  vec3 col = deep * (inside * (0.12 + 1.6 * red) * churn + rim * (0.25 + 4.0 * red));
+  float cover = max(inside * 0.94, rim * (0.5 + 0.4 * red));
+  cover *= vFade * smoothstep(1.0, 4.0, vDepth);
+  gl_FragColor = vec4(col, clamp(cover, 0.0, 1.0));
+  if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0);
+}
+`;
+
+/**
+ * A rift's red light rising out of it while it would take riders of yours (Ed: "I like the idea that the red glow looks
+ * like red light rays coming out of the rift upwards"): thin upright quads standing in the crack, brightest at their
+ * foot, flickering, added to what is behind (no depth written). aRay: x its phase, y its strength (the rift's red).
+ */
+const RAY_VERT = /* glsl */ `
+attribute vec2 aRay;
+varying vec2 vUv;
+varying vec2 vRay;
+void main() {
+  vUv = uv;
+  vRay = aRay;
+  vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * mvPosition;
+}
+`;
+const RAY_FRAG = /* glsl */ `
+uniform float uTime;
+varying vec2 vUv;
+varying vec2 vRay;
+void main() {
+  float across = 1.0 - abs(vUv.x * 2.0 - 1.0);
+  float up = pow(1.0 - vUv.y, 1.6);
+  float flick = 0.65 + 0.35 * sin(uTime * 9.0 + vRay.x * 6.2831) * sin(uTime * 3.7 + vRay.x * 17.0);
+  vec3 col = vec3(1.0, 0.16, 0.07) * across * up * flick * vRay.y * 3.0;
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
+/** the most rays drawn at once, and how far apart along a rift (metres) */
+const MAX_RAYS = 360;
+const RAY_GAP = 7;
+/** the most rift pieces drawn */
+const MAX_RIFT_PIECES = 160;
+
 interface Strip { mesh: THREE.InstancedMesh; mat: THREE.ShaderMaterial; info: THREE.InstancedBufferAttribute; extra: THREE.InstancedBufferAttribute; tint: THREE.InstancedBufferAttribute; n: number; max: number }
 
 function stripMesh(max: number, frag: string, uniforms: Record<string, THREE.IUniform>, name: string, blending: THREE.Blending = THREE.AdditiveBlending): Strip {
@@ -301,7 +370,7 @@ const WRAP = 4736;
  */
 function addLine(st: Strip, m4: THREE.Matrix4, x: number, dNear: number, dFar: number, dist: number, fade: number,
   along: (d: number) => number, before: number, grownAt: number, lift: (d: number) => number, tag = 0, xAt?: (d: number) => number,
-  fadeAt?: (d: number) => number, tint?: THREE.Color): void {
+  fadeAt?: (d: number) => number, tint?: THREE.Color, scaleX = 1, tintW = 1): void {
   for (let far = dFar; far > dNear + 0.01 && st.n < st.max; far -= PIECE) {
     const near = Math.max(dNear, far - PIECE);
     const n = st.n++;
@@ -310,6 +379,7 @@ function addLine(st: Strip, m4: THREE.Matrix4, x: number, dNear: number, dFar: n
     // (a line that runs across as it goes, a side road's curving away or sliding in: sheared, x following z, so it
     // slants from its far end's place to its near end's rather than standing in steps)
     if (xAt) m4.elements[8] = (xAt(near) - xAt(far)) / Math.max(1e-3, far - near);
+    if (scaleX !== 1) m4.elements[0] = scaleX;
     st.mesh.setMatrixAt(n, m4);
     const info = st.info.array as Float32Array;
     const extra = st.extra.array as Float32Array;
@@ -320,8 +390,18 @@ function addLine(st: Strip, m4: THREE.Matrix4, x: number, dNear: number, dFar: n
     extra[n * 2] = lift(near) - yFar;
     extra[n * 2 + 1] = Number.isNaN(grownAt) ? tag : Math.max(1e-3, far - grownAt);
     const t = st.tint.array as Float32Array;
-    if (tint) { t[n * 4] = tint.r; t[n * 4 + 1] = tint.g; t[n * 4 + 2] = tint.b; t[n * 4 + 3] = 1; } else t[n * 4 + 3] = 0;
+    if (tint) { t[n * 4] = tint.r; t[n * 4 + 1] = tint.g; t[n * 4 + 2] = tint.b; t[n * 4 + 3] = tintW; } else t[n * 4 + 3] = 0;
   }
+}
+
+/** The parts of [a, b] (metres along) a lane line at edge `e` is drawn over: all of it but where a rift lies across that edge. */
+function outside(a: number, b: number, rifts: readonly Rift[], e: number): [number, number][] {
+  let parts: [number, number][] = [[a, b]];
+  for (const r of rifts) {
+    if (e < r.left - 0.5 - 1e-6 || e > r.right + 0.5 + 1e-6 || r.d1 <= a || r.d0 >= b) continue;
+    parts = parts.flatMap(([p, q]): [number, number][] => (r.d1 <= p || r.d0 >= q ? [[p, q]] : [...(r.d0 > p ? [[p, r.d0] as [number, number]] : []), ...(r.d1 < q ? [[r.d1, q] as [number, number]] : [])]));
+  }
+  return parts;
 }
 
 /** A lane line's identity for its beads (LANE_FRAG): its lane edge (or its line on a side road) and which road, 0 yours. */
@@ -388,9 +468,32 @@ export class RowLanes {
     uWidth: { value: 3 },
   }, 'jump chevrons', THREE.NormalBlending);
   private readonly m4 = new THREE.Matrix4();
+  /** the rifts (rules 31): their cracks, laid on the ribbon as the lines are, and their red rays */
+  private readonly riftStrip = stripMesh(MAX_RIFT_PIECES, RIFT_FRAG, { uTime: { value: 0 }, uWidth: { value: 3 } }, 'rifts', THREE.NormalBlending);
+  private readonly rays = quietly(() => {
+    const geo = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
+    const ray = new THREE.InstancedBufferAttribute(new Float32Array(MAX_RAYS * 2), 2);
+    geo.setAttribute('aRay', ray);
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: RAY_VERT, fragmentShader: RAY_FRAG, uniforms: { uTime: { value: 0 } },
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    });
+    const mesh = new THREE.InstancedMesh(geo, mat, MAX_RAYS);
+    mesh.count = 0;
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 3;
+    mesh.layers.set(NO_REFLECT);
+    mesh.name = 'rift rays';
+    return { mesh, mat, ray };
+  });
+  /** the rifts as the rules laid them, and the lanes your bikes are steering for (view.ts, each frame before update) */
+  rifts: readonly Rift[] = [];
+  steerLanes: readonly number[] = [];
+  /** each rift's red, eased (by its id) */
+  private riftRed = new Map<number, number>();
   /** ride over the poles' skirts: the ribbon's own skirt uniforms, by reference (view.ts) */
   useSkirts(u: { uSing: THREE.IUniform; uSingN: THREE.IUniform }): void {
-    for (const st of [this.lanes, this.chevrons]) Object.assign(st.mat.uniforms, u);
+    for (const st of [this.lanes, this.chevrons, this.riftStrip]) Object.assign(st.mat.uniforms, u);
   }
   private seen = new Map<number, number>();
   /** how many of the lane pieces are your road's (the rest are the side ribbons'), for checking */
@@ -398,7 +501,7 @@ export class RowLanes {
   private time = 0;
 
   constructor() {
-    this.group.add(this.lanes.mesh, this.chevrons.mesh);
+    this.group.add(this.lanes.mesh, this.chevrons.mesh, this.riftStrip.mesh, this.rays.mesh);
   }
 
   /**
@@ -415,6 +518,55 @@ export class RowLanes {
     this.time += dt;
     this.updateLanes(on, road, strips, dist, laneToX, lift, outer, bend, exitAt);
     this.updateChevrons(ramps, bikeLanes, dist, speed, dt, laneWidth, laneToX, lift);
+    this.updateRifts(dist, dt, laneWidth, laneToX, lift);
+  }
+
+  /**
+   * The rifts (rules 31): each crack over its lanes from its start to its end, and while it would take riders of yours
+   * as the formation steers now (riftTakes, the rules' own test, never another), red, with rays rising out of it.
+   */
+  private updateRifts(dist: number, dt: number, laneWidth: number, laneToX: (lane: number) => number, lift: (d: number) => number): void {
+    const st = this.riftStrip;
+    st.n = 0;
+    st.mat.uniforms.uTime.value = this.time;
+    st.mat.uniforms.uWidth.value = laneWidth;
+    this.rays.mat.uniforms.uTime.value = this.time;
+    const red = new Map<number, number>();
+    let nRays = 0;
+    const rayArr = this.rays.ray.array as Float32Array;
+    const c = this.tintTmp.setRGB(1, 0.2, 0.1);
+    for (const r of this.rifts) {
+      if (r.d1 < dist - BEHIND || r.d0 > dist + RING_SHOW) continue;
+      const want = r.d1 > dist && riftTakes(this.steerLanes, r).length > 0 ? 1 : 0;
+      const was = this.riftRed.get(r.id) ?? want;
+      const k = was + (want - was) * Math.min(1, dt * 6);
+      red.set(r.id, k);
+      const w = r.right - r.left + 1;
+      const x = laneToX((r.left + r.right) / 2);
+      const near = Math.max(r.d0, dist - BEHIND);
+      const far = Math.min(r.d1, dist + RING_SHOW);
+      if (far > near) addLine(st, this.m4, x, near, far, dist, 1, (d) => r.d1 - d, r.d1 - r.d0, NaN, lift, (r.id % 97) + 1, undefined, undefined, c, w, k);
+      // the rays, while red: one every RAY_GAP metres along it, each at its own place across and its own height
+      if (k > 0.02) {
+        for (let d = Math.ceil(near / RAY_GAP) * RAY_GAP; d < far && nRays < MAX_RAYS; d += RAY_GAP) {
+          const h = Math.sin(d * 12.9898 + r.id * 78.233) * 43758.5453;
+          const q = h - Math.floor(h);
+          const ends = Math.min(1, (d - r.d0) / 14, (r.d1 - d) / 14);
+          if (ends <= 0) continue;
+          const xr = x + (q - 0.5) * 0.6 * w * laneWidth;
+          this.m4.makeScale(1 + 1.2 * q, (6 + 10 * ((q * 7.31) % 1)) * ends, 1).setPosition(xr, lift(d) + LINE_RISE, -(d - dist));
+          this.rays.mesh.setMatrixAt(nRays, this.m4);
+          rayArr[nRays * 2] = q;
+          rayArr[nRays * 2 + 1] = k;
+          nRays++;
+        }
+      }
+    }
+    this.riftRed = red;
+    this.rays.mesh.count = nRays;
+    this.rays.mesh.instanceMatrix.needsUpdate = nRays > 0;
+    this.rays.ray.needsUpdate = nRays > 0;
+    finish(st);
   }
 
   private updateLanes(on: boolean, road: readonly RoadSegment[], strips: readonly { from: number; to: number; wipe?: boolean }[], dist: number,
@@ -457,7 +609,10 @@ export class RowLanes {
             // (bent with the road where a split's halves curve apart: each piece slants from end to end)
             const x0 = laneToX(e);
             // (`before`, unused by a lane line, carries its identity, its lane edge, for its beads' own places: LANE_FRAG)
-            addLine(st, this.m4, x0, a, b, dist, fade, (d) => -(d % WRAP), lineSeed(e, 0), fresh ? seg.d : NaN, lift, 0, bend ? (d) => x0 + bend(d) : undefined, fadeAt);
+            // (over a rift the dots stop: Ed, 2026-12-15, "Over a rift, the lane dots stop")
+            for (const [pa, pb] of outside(a, b, this.rifts, e)) {
+              addLine(st, this.m4, x0, pa, pb, dist, fade, (d) => -(d % WRAP), lineSeed(e, 0), fresh ? seg.d : NaN, lift, 0, bend ? (d) => x0 + bend(d) : undefined, fadeAt);
+            }
           }
         }
       }

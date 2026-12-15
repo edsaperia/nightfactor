@@ -159,6 +159,8 @@ export function marginAlpha(dm: number, bright: number): number {
 }
 /** metres down the road a barrel roll is placed, seen coming */
 const ROLL_AHEAD = 700;
+/** a breather's barrel roll lasts at least this many seconds of riding (Ed's comfortable roll, 2026-12-08: 4.4 s) */
+const BREATH_ROLL_SECONDS = 4.4;
 /**
  * The shortest a barrel roll is drawn, in metres: its turn, eased in and out, peaks at 1.5 × 2π over its length, so at
  * most ROLL_RATE rad a metre (with the twist's wander on top, at most about 0.009), wherever on the screen it is seen.
@@ -1727,6 +1729,8 @@ export interface HyperspaceScene {
   holdWipe?: boolean;
   /** how much of the vortex is drawn (1 all; with arches it comes in with the bikes' speed, the starfield phase: view.ts backdropMix) */
   vortexShare?: number;
+  /** the breathers' calm straights (rules 31): a barrel roll through each one in the starfield */
+  breathers?: readonly { d0: number; d1: number; setpiece: 'aurora' | 'roll' }[];
   /** with arches: how far the number is from the transition to the ceiling, 0 to 1, on the log scale (the stars wink in and streak: STARS) */
   starStage?: number;
   /** the floor alone: how far it stands off the strip's swing at d (view.ts floorBend: straight on while a split is ahead) */
@@ -1974,6 +1978,12 @@ export class Hyperspace {
   private speed = 0;
   /** barrel rolls placed along the road: where each starts, how long it is, and how far it has eased in (0 to 1) */
   private rolls: { d: number; full: number; length: number; dir: 1 | -1; morph: number; cancel?: boolean }[] = [];
+  /**
+   * A starfield breather's barrel roll (rules 31; Ed, 2026-12-15: "Starfield setpiece can be a barrel roll"): one whole
+   * turn of the ribbon, and the view with it, through the breather's calm straight, over at least BREATH_ROLL_SECONDS of
+   * riding (Ed's comfortable roll, 2026-12-08), eased in and out as every roll is. By the breather's start.
+   */
+  private breathRolls = new Map<number, { d: number; length: number; dir: 1 | -1; morph: number }>();
   /** the stretches round forks where the twist holds still, and how much twist distance is held behind them */
   private holds: { fork: number; a: number; b: number; morph: number }[] = [];
   private heldBehind = 0;
@@ -2245,6 +2255,7 @@ export class Hyperspace {
     this.wipeAt = -1;
     this.wipeKey = '';
     this.rolls = [];
+    this.breathRolls.clear();
     this.dives = [];
     this.holds = [];
     this.heldBehind = 0;
@@ -2829,6 +2840,18 @@ export class Hyperspace {
     // and it's not just dodging and reaction speed. Let's reintroduce them one by one"): each of the shape's parts
     // scaled by p.gentle (0 none, 1 as in the city's hyperspace); rolls and dives only where it is above 0.
     const g = p.flat ? p.gentle ?? NO_SHAPE : FULL_SHAPE;
+    // (a starfield breather's barrel roll: placed as the breather comes within ROLL_AHEAD, whatever the puzzle shape's own
+    // rolls, centred in it; forgotten once behind)
+    for (const b of p.breathers ?? []) {
+      if (b.setpiece !== 'roll' || this.breathRolls.has(b.d0) || b.d0 - dist > ROLL_AHEAD + 300) continue;
+      const span = b.d1 - b.d0;
+      const length = Math.min(span * 0.85, Math.max(BREATH_ROLL_SECONDS * p.speed, span * 0.7));
+      this.breathRolls.set(b.d0, { d: b.d0 + (span - length) / 2, length, dir: Math.sin(b.d0 * 0.013) > 0 ? 1 : -1, morph: 0 });
+    }
+    for (const [k, r] of this.breathRolls) {
+      if (r.d + r.length < dist - 200) this.breathRolls.delete(k);
+      else r.morph = Math.min(1, r.morph + p.dt / 0.5);
+    }
     if (!(g.roll > 0)) this.rolls = [];
     if (!(g.dive > 0)) this.dives = [];
     this.rolls = this.rolls.filter((r) => r.d + r.length > dist - 100 && !(r.cancel && r.morph <= 0));
@@ -2913,6 +2936,7 @@ export class Hyperspace {
       const { envIn, envOut } = envAt(d);
       let roll = 0;
       for (const r of this.rolls) roll += r.dir * r.morph * Math.PI * 2 * smooth(r.d, r.d + r.length, d);
+      for (const r of this.breathRolls.values()) roll += r.dir * r.morph * Math.PI * 2 * smooth(r.d, r.d + r.length, d);
       const inside = envIn * (turned(twistS(d)) * g.twist + roll);
       return wipe * (inside + (level - inside) * (1 - envOut));
     };

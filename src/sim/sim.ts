@@ -1363,6 +1363,8 @@ function prove(s: SimState, events: SimEvent[], how: 'reached' | 'pushed'): void
  */
 /** with arches, the least the strip's road runs on whole between a merge and the next split (metres; a fork is never planned nearer a change of the road) */
 const ARCH_SETTLE = 200;
+/** metres from a gauntlet's split to its merge (rules 31): sooner than archMergeMin, still past the true Y's 250 m */
+const GAUNTLET_MERGE = [300, 420];
 function planRoad(s: SimState, t: Tuning): void {
   if (t.hyperspace && t.hyperspaceLanes && !t.hyperspaceArches) planLanes(s, t);
   if (t.forks && !s.fork && s.nextForkD < s.dist + t.spawnAhead + 300) {
@@ -1432,6 +1434,9 @@ function planRoad(s: SimState, t: Tuning): void {
         archMerge = Math.min(range(s.rng, t.archMergeMin, t.archMergeMax), gap - ARCH_SETTLE);
         s.forkGap = gap - archMerge;
         if (enc && enc !== 'split') s.forkGap = Math.max(ARCH_SETTLE, straightLength(s, t, enc));
+        // (a gauntlet's merges sooner: splits and merges in a row, Ed: "many splits and merges in a row with no runs or
+        // arches"; the branch not taken still out of sight first, about 250 m, a true Y)
+        if (enc === 'gauntlet') archMerge = range(s.enc!.rng, GAUNTLET_MERGE[0], GAUNTLET_MERGE[1]);
       }
       // One branch ramps up or down a level; which, and which way, is the fork's own business.
       const up = road.level >= TOP_LEVEL ? false : road.level <= 0 ? true : chance(s.rng, 0.5);
