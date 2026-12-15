@@ -273,7 +273,6 @@ const FALL = { lead: 3.6, near: 200, far: 400, flight: 0.4, stagger: 0.55, toppl
 /** Scenery falls (`Obstacles.sceneFalls`): the share of scenery mechs felled at look.sceneFall 1, and how far ahead they are shot (m). */
 const SCENE_FALL = { share: 0.12, at: 330 };
 const FALL_ROCKET = new THREE.Color(2.2, 1.5, 0.7);
-const FALL_HOT = new THREE.Color(1.6, 1.55, 1.45);
 const FALL_FIRE = new THREE.Color(1.0, 0.55, 0.18);
 const FALL_SMOKE = new THREE.Color(0.18, 0.16, 0.15);
 const FALL_CHUNK = new THREE.Color(0.3, 0.28, 0.26);
@@ -1319,9 +1318,7 @@ if (uWhiteCap > 0.0) {
           this.duels.flash?.(from.x + (c.x - from.x) * f, from.y + (c.y - from.y) * f, dist - (from.z + (c.z - from.z) * f), FALL_ROCKET, 1.6, 0.25, { core: 1.4 });
         }
         if (t >= FALL.flight) {
-          this.duels.flash?.(c.x, c.y, dist - c.z, FALL_HOT, top * 0.6, 0.5, { core: 1.6 });
-          this.duels.flash?.(c.x, c.y, dist - c.z, FALL_FIRE, top * 1.0, 1.1, { core: 0.4 });
-          this.duels.shards?.(c.x, c.y, dist - c.z, FALL_FIRE, 20, 0.14, true, 14);
+          this.duels.blast(c.x, c.y, dist - c.z, Math.max(4, c.y), g.position.x);
         }
       }
       if (!s.landed && q >= 1) {
@@ -1956,12 +1953,8 @@ if (uWhiteCap > 0.0) {
           this.duels.flash?.(from.x + (chest.x - from.x) * f, from.y + (chest.y - from.y) * f, dist - (from.z + (chest.z - from.z) * f), FALL_ROCKET, 1.4, 0.25, { core: 1.4 });
         }
         if (t >= FALL.flight) {
-          const d = dist - chest.z;
-          this.duels.flash?.(chest.x, chest.y, d, FALL_HOT, 9 * sc.y, 0.5, { core: 1.6 });
-          this.duels.flash?.(chest.x, chest.y, d, FALL_FIRE, 16 * sc.y, 1.1, { core: 0.4 });
-          this.duels.flash?.(chest.x, chest.y + 3 * sc.y, d, FALL_SMOKE, 20 * sc.y, 2.6, { core: 0, tall: 1.4 });
-          this.duels.shards?.(chest.x, chest.y, d, FALL_FIRE, 24, 0.12, true, 14);
-          this.duels.shards?.(chest.x, chest.y, d, FALL_CHUNK, 14, 0.3, false, 9);
+          // (the fights' own explosion made big: fireball, shockwave, chunks, embers, smoke column; duels.ts `blast`)
+          this.duels.blast(chest.x, chest.y, dist - chest.z, Math.max(6, chest.y * 1.5), v.group.position.x);
           this.duels.onSound?.('thud', 1);
         }
       }

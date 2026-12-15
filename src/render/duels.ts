@@ -924,6 +924,19 @@ export class Duels {
    * seconds. Fire in white, yellow and orange; red only in the dying embers and glow (the hazard is red). Its size
    * across (m), for the event.
    */
+  /**
+   * A shell's hit made big anywhere, at (x across, y up, d along the road), on a target whose chest is `size` m up: the
+   * fights' own explosion (`explode`), at least as big as made big at 1 whatever look.fights is. For a felled mech's
+   * fall (obstacles.ts `stepFalls`, `sceneFalls`; Ed, 2026-12-15, question 659), with a ring on the ground at `ground`
+   * across. Returns the fireball's size (m).
+   */
+  blast(x: number, y: number, d: number, size: number, ground = x): number {
+    const s = { kind: 'shell', tsize: size, at: NaN } as unknown as Shot;
+    const F = this.explode(s, x, y, d, Math.max(1, this.B), true);
+    this.groundRing(ground, d, SHOCK, BIG.shock, BIG.shockLife);
+    return F;
+  }
+
   private explode(s: Shot, hx: number, hy: number, hd: number, B: number, lead: boolean): number {
     const b = Math.min(1, B);
     const grow = 1 + 0.35 * (B - 1);
