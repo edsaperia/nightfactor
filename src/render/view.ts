@@ -39,6 +39,7 @@ import { ARCH_POLY_SECONDS, ringScale, RingRows, rowMid, sidesOf } from './rings
 import { RowLanes } from './rowLanes';
 import { PUZZLE_BLUE } from './puzzleColours';
 import { bend, BEND_START, installBend, keepUntwisted, nearFade, setOnRoad, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP, updateBend, voidCam, voidFade, voidZone } from './bend';
+import { fitJoins } from './curveAway';
 import { followRoll, Hyperspace, starStage, THIN_IN, THIN_OUT } from './hyperspace';
 import { groveX } from './groveX';
 import { Grove, groveDim } from './grove';
@@ -3994,6 +3995,8 @@ export class View {
     }
     this.rowsNow = state.obstacles;
     const roads = roadView(state);
+    // (your own branch coming in, as the branch not taken's joining road, drawn only as your road: curveAway.ts fitJoins, question 647)
+    roads.aux = fitJoins(roads.aux, roads.road);
     this.sideRoads = roads.aux;
     let drops = (this.drops = this.dropPlanner.update(state, this.t, look.drops, dt));
     // Hyperspace: no broken deck anywhere near it (Ed, 2026-12-07; the rules keep river crossings away, planCrossings,
