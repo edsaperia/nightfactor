@@ -49,13 +49,15 @@ export interface TranceHook {
   motifs: readonly (readonly MotifNote[])[];
 }
 
-// (MIDI: A4 69, C5 72, D5 74, E5 76, F5 77, G5 79, A5 81; B4 71, G4 67)
-const R1 = [0, 3, 6, 8, 10, 12, 16, 19, 22, 24];
-const L1 = [3, 3, 2, 2, 2, 4, 3, 3, 2, 8];
-const R2 = [0, 2, 4, 8, 10, 12, 16, 18, 20, 22, 24];
-const L2 = [2, 2, 4, 2, 2, 4, 2, 2, 2, 2, 8];
-const R3 = [0, 6, 12, 16, 22, 28];
-const L3 = [6, 6, 4, 6, 6, 4];
+// (MIDI as written, an octave above where it sounds: A4 69, C5 72, D5 74, E5 76, F5 77, G5 79, A5 81; B4 71, G4 67)
+// Restraint (Ed, 2026-12-15: "these melodies are too busy; start again with more restraint"): two or three notes to each
+// two-bar chord, held, with room after them. In a drop the lead's own gate makes the long notes drive.
+const R1 = [0, 8, 16];
+const L1 = [6, 6, 12];
+const R2 = [0, 4, 20];
+const L2 = [3, 10, 10];
+const R3 = [0, 16];
+const L3 = [14, 14];
 /**
  * The lead's range (Ed, 2026-12-12: "The lead melody goes too high"; his take's lowest and highest allowed notes, A3 to E5):
  * the hooks are written an octave up for reading and sound an octave down (Ed, 2026-12-15: "please move it down an
@@ -66,36 +68,36 @@ export const TRANCE_HIGH = 76;
 const sounding = (m: number) => (m - 12 < TRANCE_LOW ? m : m - 12);
 const motif = (rhythm: number[], lengths: number[], notes: number[]): MotifNote[] => notes.map((m, i) => [rhythm[i], lengths[i], sounding(m)] as const);
 
-/** The three candidates (Ed, 2026-12-15: "I compose 3, you pick"), written an octave above where they sound. */
+/** The three candidates (Ed, 2026-12-15: "I compose 3, you pick"; then "start again with more restraint"), written an octave above where they sound. */
 export const TRANCE_HOOKS: readonly TranceHook[] = [
   {
     name: 'Rise',
-    about: 'a question that climbs, its top note following each chord, answered by a leap',
+    about: 'two notes stepping down, then one held: the top note following each chord',
     motifs: [
-      motif(R1, L1, [76, 76, 74, 72, 74, 76, 72, 74, 76, 81]),
-      motif(R1, L1, [77, 77, 76, 72, 76, 77, 72, 76, 77, 81]),
-      motif(R1, L1, [79, 79, 76, 72, 76, 79, 76, 79, 81, 79]),
-      motif(R1, L1, [74, 74, 71, 67, 71, 74, 79, 74, 71, 74]),
+      motif(R1, L1, [76, 74, 72]),
+      motif(R1, L1, [77, 76, 72]),
+      motif(R1, L1, [79, 76, 72]),
+      motif(R1, L1, [74, 71, 74]),
     ],
   },
   {
     name: 'Call',
-    about: 'quick pairs calling up the chord and stepping down to rest, syncopated',
+    about: 'a short call of two notes, a rest, and one long answer a bar later',
     motifs: [
-      motif(R2, L2, [69, 72, 76, 69, 72, 76, 79, 76, 74, 72, 71]),
-      motif(R2, L2, [69, 72, 77, 69, 72, 77, 79, 77, 76, 74, 72]),
-      motif(R2, L2, [67, 72, 76, 67, 72, 76, 79, 76, 74, 72, 74]),
-      motif(R2, L2, [67, 71, 74, 67, 71, 74, 79, 77, 76, 74, 76]),
+      motif(R2, L2, [69, 72, 76]),
+      motif(R2, L2, [69, 72, 77]),
+      motif(R2, L2, [67, 72, 76]),
+      motif(R2, L2, [67, 71, 74]),
     ],
   },
   {
     name: 'Anthem',
-    about: 'long dotted notes falling and rising again, a held, aching line',
+    about: 'one long note a bar, falling to the chord: the barest',
     motifs: [
-      motif(R3, L3, [81, 79, 76, 72, 74, 76]),
-      motif(R3, L3, [77, 76, 72, 69, 72, 77]),
-      motif(R3, L3, [76, 74, 72, 67, 72, 76]),
-      motif(R3, L3, [74, 72, 71, 67, 71, 74]),
+      motif(R3, L3, [81, 76]),
+      motif(R3, L3, [81, 77]),
+      motif(R3, L3, [79, 76]),
+      motif(R3, L3, [79, 74]),
     ],
   },
 ];
@@ -137,7 +139,7 @@ export function tranceChord(i: number): TranceChord {
 
 /**
  * The hook's notes in bar `i`: [sixteenth in the bar, length, MIDI, held]. Fast (`slow` false): the motif as written, the
- * lead's gate making it drive. Slow: the motif's first four notes as half notes, held (a breakdown's strings).
+ * lead's gate making it drive. Slow: the motif's notes spread across its two bars, held (a breakdown's strings).
  */
 export function hookNotes(hook: TranceHook, i: number, slow: boolean): [number, number, number, boolean][] {
   const { bar } = tranceSection(i);
@@ -145,10 +147,12 @@ export function hookNotes(hook: TranceHook, i: number, slow: boolean): [number, 
   const half = bar % 2;
   const m = hook.motifs[chordIndex];
   if (slow) {
-    return m.slice(0, 4)
-      .map((n, k) => [k * 8, 8, n[2], true] as [number, number, number, boolean])
-      .filter(([s]) => Math.floor(s / 16) === half)
-      .map(([s, l, n, h]) => [s % 16, l, n, h]);
+    // (each of the motif's notes held across its share of the two bars, a little gap before the next)
+    const share = 32 / m.length;
+    return m
+      .map((n, k) => [Math.round(k * share), Math.max(4, Math.round(share) - 2), n[2], true] as [number, number, number, boolean])
+      .filter(([st]) => Math.floor(st / 16) === half)
+      .map(([st, l, n, h]) => [st % 16, l, n, h]);
   }
   return m.filter((n) => Math.floor(n[0] / 16) === half).map((n) => [n[0] % 16, n[1], n[2], false]);
 }

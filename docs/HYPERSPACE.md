@@ -201,7 +201,12 @@ Ed, 2026-12-12: "a more defined transition between mountains and starfield, like
 **The starfield trance, to try** (Ed, 2026-12-15: "I want this to be an uplifting trance track influences by Tiesto's Adagio for Strings and Darude's Sandstorm. I'm happy with the lead synth sound, and the sound palette in general. I think it should transition smoothly from the mountains music. I think we should explore a 4 on the floor beat. Work on this so far has been disappointing. It seems I'm not very good at designing generative melodies, and it was hard to develop longer compositions that built up as effectively as the two references. Can you rethink from scratch how we can approach this task?"). His choices: the tempo stays at about 167; three written hooks to pick from; a private player page first; a loop of sections. Not in the game yet (`MusicSettings.starTrance` 0): heard in the music player ([DEVELOPING](DEVELOPING.md#the-music-player-playerhtml)).
 
 The rethink: not a generator but **a written arrangement, as data** (`src/audio/trance.ts`), so it can be refined bar by bar. The references build through arrangement more than melody: one strong idea, shown slow and then fast, and layers coming in and out. It uses influences only; no melody, riff or sound is copied from either track.
-- **The hook:** three candidates (`TRANCE_HOOKS`: *Rise*, *Call*, *Anthem*), each a two-bar motif over each chord. Fast and gated in a drop (the lead synth's own gate); slow and held in the breakdown, its first four notes as half notes, like strings over pads.
+- **The hook:** three candidates (`TRANCE_HOOKS`), each a two-bar motif over each chord, written **with restraint** (Ed, 2026-12-15, of the first three: "these melodies are too busy; start again with more restraint"): two or three notes to each two-bar chord, held, with room after them.
+  - *Rise:* two notes stepping down, then one held.
+  - *Call:* a short call of two notes, a rest, and one long answer a bar later.
+  - *Anthem:* one long note a bar, falling to the chord.
+
+  In a drop the lead's own gate makes the long notes drive. In the breakdown the notes are spread across the chord's two bars and held, like strings over pads.
 - **The progression:** A minor, F, C, G, two bars each, in hyperspace's key.
 - **The groove:**
   - four on the floor: a kick each beat, a rest, two hats, an open hat from the main part on, a clap on 2 and 4;

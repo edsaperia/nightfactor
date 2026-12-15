@@ -48,7 +48,7 @@ describe('the starfield trance (Ed, 2026-12-15: an uplifting trance, a written a
     }
   });
 
-  it('plays each hook fast in a drop (as written, gated) and slow in a breakdown (held half notes)', () => {
+  it('plays each hook fast in a drop (as written, gated) and slow in a breakdown (its notes held across the chord)', () => {
     const drop = tranceSectionStart(0);
     const down = tranceSectionStart(2);
     for (const h of TRANCE_HOOKS) {
@@ -56,9 +56,22 @@ describe('the starfield trance (Ed, 2026-12-15: an uplifting trance, a written a
       expect(fast).toHaveLength(h.motifs[0].length);
       expect(fast.every(([, , , held]) => !held)).toBe(true);
       const slow = [...hookNotes(h, down, true), ...hookNotes(h, down + 1, true)];
-      expect(slow.map(([s, l]) => [s, l])).toEqual([[0, 8], [8, 8], [0, 8], [8, 8]]);
+      expect(slow).toHaveLength(h.motifs[0].length);
       expect(slow.every(([, , , held]) => held)).toBe(true);
-      expect(slow.map(([, , n]) => n)).toEqual(h.motifs[0].slice(0, 4).map((x) => x[2]));
+      expect(slow.map(([, , n]) => n)).toEqual(h.motifs[0].map((x) => x[2]));
+      // (held long: each at least a half bar)
+      expect(slow.every(([, l]) => l >= 8)).toBe(true);
+    }
+  });
+});
+
+describe('with restraint (Ed, 2026-12-15: "these melodies are too busy; start again with more restraint")', () => {
+  it('has at most three notes to a two-bar chord, each at least a dotted quarter long, with room after them', () => {
+    for (const h of TRANCE_HOOKS) for (const m of h.motifs) {
+      expect(m.length).toBeLessThanOrEqual(3);
+      for (const [, l] of m) expect(l).toBeGreaterThanOrEqual(3);
+      const sounding = m.reduce((a, [, l]) => a + l, 0);
+      expect(sounding).toBeLessThanOrEqual(28);
     }
   });
 });
