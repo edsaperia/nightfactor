@@ -83,6 +83,29 @@ import { TextureCache } from './textureCache';
 import { shareBloomBlurs, shareUnder } from './programShare';
 import { begin as loadBegin, count as loadCount, end as loadEnd } from '../loadProfile';
 
+/**
+ * A contrast-adaptive sharpen (after AMD's CAS, as FSR 1's RCAS is), for the picture drawn below 1x (question 665): the
+ * pixel and its four neighbours; each colour channel pulled away from its neighbours by as much as their spread allows
+ * without overshoot, judged on the colours squashed into 0..1 (c / (1 + c)), as the buffer is HDR before tone mapping.
+ * Four more reads a pixel, at the smaller size, in the pass that runs anyway: no pass of its own.
+ */
+const SHARPEN_GLSL = /* glsl */ `
+uniform float uSharpen;
+uniform vec2 uTexel;
+vec3 sharpened( sampler2D tex, vec2 uv, vec3 e ) {
+  vec3 b = texture2D( tex, uv + vec2( 0.0, uTexel.y ) ).rgb;
+  vec3 d = texture2D( tex, uv - vec2( uTexel.x, 0.0 ) ).rgb;
+  vec3 f = texture2D( tex, uv + vec2( uTexel.x, 0.0 ) ).rgb;
+  vec3 h = texture2D( tex, uv - vec2( 0.0, uTexel.y ) ).rgb;
+  vec3 sb = b / ( 1.0 + b ), sd = d / ( 1.0 + d ), se = e / ( 1.0 + e ), sf = f / ( 1.0 + f ), sh = h / ( 1.0 + h );
+  vec3 mn = min( se, min( min( sb, sd ), min( sf, sh ) ) );
+  vec3 mx = max( se, max( max( sb, sd ), max( sf, sh ) ) );
+  vec3 amp = sqrt( clamp( min( mn, 1.0 - mx ) / max( mx, vec3( 1e-4 ) ), 0.0, 1.0 ) );
+  vec3 w = -amp / mix( 8.0, 5.0, clamp( uSharpen, 0.0, 1.0 ) );
+  return max( ( e + ( b + d + f + h ) * w ) / ( 1.0 + 4.0 * w ), vec3( 0.0 ) );
+}
+`;
+
 export const look = {
   /** the crystal trees in hyperspace (Ed, 2026-12-12: "great - ship it"; ?crystals=0 off; src/render/grove.ts) */
   crystals: true,
@@ -161,6 +184,13 @@ export const look = {
    */
   quality: 3,
   autoQuality: true,
+  /**
+   * How hard the picture is sharpened when drawn below 1x (the quality ladder's lowest levels: question 665), 0 to 1: a
+   * contrast-adaptive sharpen (after AMD's CAS) in the output pass, as the picture is drawn, before the browser stretches it.
+   */
+  upscaleSharpen: 0.6,
+  /** ?scale=0.75: the picture drawn at this share of the window's CSS pixels, pinned (0 = the ladder's or the screen's) */
+  renderScale: 0,
   /**
    * Wet-road target as a fraction of each scene dimension: a third (Ed, 2026-12-13, activating #415 for everyone).
    * `?mirror=half` for half, as before.
@@ -1527,6 +1557,8 @@ export class View {
       look.bloomLite = !!levels[this.ladder.level].liteBloom;
       this.renderer.setPixelRatio(levels[this.ladder.level].ratio);
     }
+    // (?scale=: the picture drawn at that share of the window, whatever the ladder would choose)
+    if (look.renderScale > 0) this.renderer.setPixelRatio(look.renderScale);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     try {
       // (should its shaders not link, the bikes go without reflections and the debug text says so: graphicsHealth.ts)
@@ -1608,9 +1640,11 @@ export class View {
     this.composer.addPass(this.lens);
     // The riders' chromatic aberration (CA_GLSL) in the plain output pass too, so it is there below the lens level.
     Object.assign(this.output.uniforms, { uCA: { value: 0 }, uCARect: { value: new THREE.Vector4() }, uCA2: { value: 0 }, uCA2Rect: { value: new THREE.Vector4() } });
+    // (and below 1x, the picture sharpened as it is drawn, before the browser stretches it to the window: SHARPEN_GLSL)
+    Object.assign(this.output.uniforms, { uSharpen: { value: 0 }, uTexel: { value: new THREE.Vector2(1, 1) } });
     this.output.material.fragmentShader = this.output.material.fragmentShader
-      .replace('uniform sampler2D tDiffuse;', `uniform sampler2D tDiffuse;\n${CA_GLSL}`)
-      .replace('gl_FragColor = texture2D( tDiffuse, vUv );', 'gl_FragColor = texture2D( tDiffuse, vUv );\n\t\t\tif ( uCA > 0.0 || uCA2 > 0.0 ) gl_FragColor.rgb += caSplit( tDiffuse, vUv, gl_FragColor.rgb );');
+      .replace('uniform sampler2D tDiffuse;', `uniform sampler2D tDiffuse;\n${CA_GLSL}\n${SHARPEN_GLSL}`)
+      .replace('gl_FragColor = texture2D( tDiffuse, vUv );', 'gl_FragColor = texture2D( tDiffuse, vUv );\n\t\t\tif ( uSharpen > 0.0 ) gl_FragColor.rgb = sharpened( tDiffuse, vUv, gl_FragColor.rgb );\n\t\t\tif ( uCA > 0.0 || uCA2 > 0.0 ) gl_FragColor.rgb += caSplit( tDiffuse, vUv, gl_FragColor.rgb );');
     this.composer.addPass(this.output);
     this.camera.layers.enable(NO_REFLECT);
     this.mirrorCam.matrixAutoUpdate = false;
@@ -2126,6 +2160,9 @@ export class View {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     const ratio = this.renderer.getPixelRatio();
+    // (drawn below 1x, smaller than the window: sharpened in the output pass, the step to the next pixel across the picture)
+    this.output.uniforms.uSharpen.value = ratio < 1 ? look.upscaleSharpen : 0;
+    (this.output.uniforms.uTexel.value as THREE.Vector2).set(1 / Math.max(1, Math.round(w * ratio)), 1 / Math.max(1, Math.round(h * ratio)));
     this.mirrorTarget.setSize(Math.max(4, Math.floor(w * ratio * look.mirrorScale)), Math.max(4, Math.floor(h * ratio * look.mirrorScale)));
   }
 
