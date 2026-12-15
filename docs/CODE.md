@@ -119,6 +119,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   puzzleColours.ts  the puzzle field's blue, red and hot pink
   skirtShape.ts  the poles' skirts' shape and shader piece, shared by the ribbon, the lane dots and the rings
   ribbonWidth.ts the wider ribbon: the drawn lane's width in hyperspace, eased with the void (drawing only; view.ts `lane`)
+  qualityHold.ts  which frames the quality ladder judges: a beat's hold lets go after 4 s on end, beats count down in real time, a long gap left out only after a pause (question 657; pure, test/qualityHold.test.ts)
   paintEdges.ts  where the road's paint takes the road's edges from: the blend of the samples either side, or the nearer one where the width jumps, so the paint steps instead of sweeping across the lanes (question 643; GLSL and its TypeScript twin, test/forkPaint.test.ts)
   runupPattern.ts  where the run-up's chevrons fall and how bright they are (pure functions, tested; its length is the rules', src/sim/rampRunup.ts)
   pauseScene.ts  the pause screen's picture: the frozen game blurred, and the peak's riders posed in front of it (only while paused)
