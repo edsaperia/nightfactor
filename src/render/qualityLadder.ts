@@ -7,13 +7,17 @@
  * a phone at the bottom for good, though it held 58 frames a second there.
  *
  * The levels, cheapest first, and why in this order (each step down gives up what shows least for what
- * it saves):
- *   1x, no reflection or lens   - the bottom: everything at the screen's lowest sharpness
- *   1.5x, no reflection or lens - the lens pass (grain, fringe, edge streak, flares) is subtle; 1x on a
+ * it saves; reordered for weak GPUs, Ed, 2026-12-15, question 657, fix 4: on his laptop's Intel graphics at 4K
+ * the bloom took 21 ms, the lens 13 and the wet-road reflection, at a third of the size since 2026-12-13, 7):
+ *   1x, no lens or reflection, light bloom - the bottom: everything at the screen's lowest sharpness; 1x on a
  *                                  phone's sharp screen is the most visible loss of all, so it goes last
- *   1.5x, no reflection         - the lens back
- *   1.5x, everything            - the wet-road reflection: the costliest effect (it draws the scene a
- *                                  second time), so it is the first effect to go
+ *   1.5x, no lens or reflection, light bloom - the wet-road reflection: it draws the scene a second time, and
+ *                                  shows (the wet road is the city's look), so it goes after the lens
+ *   1.5x, no lens, light bloom  - the lens pass (grain, fringe, edge streak, flares): about twice the reflection's
+ *                                  cost on a weak GPU and the more subtle, so it goes before it
+ *   1.5x, everything, light bloom - the bloom from quarter resolution, not half: most of the bloom's cost for a glow
+ *                                  a little softer; kept light on every level below
+ *   1.5x, everything
  *   2x, everything              - 2x over 1.5x is hard to see on a small screen, so it goes first
  * A screen with fewer pixels to the inch than a level asks for (a desktop at 1x) has that level capped,
  * and levels that come out the same are dropped.
@@ -25,23 +29,26 @@
 export interface Level {
   /** the renderer's pixel ratio */
   ratio: number;
-  /** look.quality: 3 everything, 2 no wet-road reflection, 1 no lens pass either, 0 the same at 1x */
+  /** look.quality: 3 everything, 2 no lens pass, 1 no wet-road reflection either, 0 the same at 1x (question 657) */
   quality: number;
+  /** the bloom from quarter resolution, not half (look.bloomLite; question 657) */
+  liteBloom?: boolean;
 }
 
 /** Cheapest first. */
 export const LADDER: readonly Level[] = [
-  { ratio: 1, quality: 0 },
-  { ratio: 1.5, quality: 1 },
-  { ratio: 1.5, quality: 2 },
+  { ratio: 1, quality: 0, liteBloom: true },
+  { ratio: 1.5, quality: 1, liteBloom: true },
+  { ratio: 1.5, quality: 2, liteBloom: true },
+  { ratio: 1.5, quality: 3, liteBloom: true },
   { ratio: 1.5, quality: 3 },
   { ratio: 2, quality: 3 },
 ];
 
 /** A level in words, for the perf report. */
 export function describeLevel(l: Level): string {
-  const what = l.quality >= 3 ? 'everything' : l.quality === 2 ? 'no reflection' : 'no reflection or lens';
-  return `${l.ratio}x ${what}`;
+  const what = l.quality >= 3 ? 'everything' : l.quality === 2 ? 'no lens' : 'no lens or reflection';
+  return `${l.ratio}x ${what}${l.liteBloom ? ', light bloom' : ''}`;
 }
 
 /** The ladder for a screen of this device pixel ratio: no level sharper than the screen, none twice. */
@@ -52,8 +59,8 @@ export function ladderFor(dpr: number): Level[] {
     // Quality 0 and 1 differ only in the ratio, so at the same ratio they are the same level.
     const quality = l.quality === 0 && ratio > 1 ? 1 : l.quality;
     const last = out[out.length - 1];
-    if (last && last.ratio === ratio && Math.max(1, last.quality) === Math.max(1, quality)) continue;
-    out.push({ ratio, quality });
+    if (last && last.ratio === ratio && Math.max(1, last.quality) === Math.max(1, quality) && !!last.liteBloom === !!l.liteBloom) continue;
+    out.push(l.liteBloom ? { ratio, quality, liteBloom: true } : { ratio, quality });
   }
   return out;
 }
@@ -81,21 +88,25 @@ export interface Change {
 }
 
 export const LADDER_TIMING = {
-  /** too slow: a block of this many frames averaging over 1/45 s steps down */
+  /** too slow: a block of this many frames whose median is over 1/45 s steps down (the median since question 657) */
   block: 90,
   slowMs: 1000 / 45,
   /** just after stepping up, the first blocks are shorter, so a level that proves too much goes quickly */
   trialBlock: 45,
   trialMs: 5000,
-  /** far too slow: this many frames averaging over 1/30 s steps down at once */
+  /** far too slow: this many frames whose median is over 1/30 s steps down at once */
   heavyBlock: 30,
   heavyMs: 1000 / 30,
-  /** smooth: this long (ms of judged frames) with the mean, the 95th percentile and the long frames all comfortable */
+  /** smooth: this long (ms of judged frames) with the median, the third quartile and the long frames all comfortable */
+  // (smoothMeanMs is the median's bound and smoothP95Ms the third quartile's since question 657; names kept)
   smoothFor: 10000,
   smoothMeanMs: 1000 / 55,
   smoothP95Ms: 25,
-  /** at most this share of the frames over 50 ms */
-  smoothLongShare: 0.01,
+  /**
+   * at most this share of the frames over 50 ms (CPU hitches, a number change rebuilding bikes and riders, come a few a
+   * second early in a ride and say nothing of the GPU: question 657, 2026-12-15; it was 0.01)
+   */
+  smoothLongShare: 0.15,
   /** frames left unjudged after a change (the resize, new buffers) */
   settleMs: 1000,
   /** a level that failed is not tried again for this long, doubled each time it fails, up to the cap */
@@ -106,6 +117,15 @@ export const LADDER_TIMING = {
 };
 
 const mean = (xs: readonly number[]): number => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
+/** The middle frame: what the GPU's load sets, which a few long JavaScript hitches do not move (question 657). */
+function median(xs: readonly number[]): number {
+  return quantile(xs, 0.5);
+}
+function quantile(xs: readonly number[], q: number): number {
+  if (!xs.length) return 0;
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.floor(s.length * q))];
+}
 function p95(xs: readonly number[]): number {
   if (!xs.length) return 0;
   const s = [...xs].sort((a, b) => a - b);
@@ -163,12 +183,14 @@ export class QualityLadder {
 
     // Down: far too slow at once; too slow over a block (a shorter one just after stepping up).
     const heavy = this.block.slice(-t.heavyBlock);
-    if (heavy.length >= t.heavyBlock && mean(heavy) > t.heavyMs) return this.down(now, 'far too slow', heavy);
+    // (judged on the median, not the mean: a fast GPU with CPU hitches, bikes rebuilt at a number change, kept dropping to
+    // the bottom on Ed's RTX 4060, its frames 16 ms with 100 ms spikes; a steadily slow GPU raises the median: question 657)
+    if (heavy.length >= t.heavyBlock && median(heavy) > t.heavyMs) return this.down(now, 'far too slow', heavy);
     const size = now < this.trialUntil ? t.trialBlock : t.block;
     if (this.block.length >= size) {
       const block = this.block;
       this.block = [];
-      if (mean(block) > t.slowMs) return this.down(now, now < this.trialUntil ? 'too slow after stepping up' : 'too slow', block);
+      if (median(block) > t.slowMs) return this.down(now, now < this.trialUntil ? 'too slow after stepping up' : 'too slow', block);
     }
 
     // Up: a long smooth stretch, the level above not backed off. Looked at once a second.
@@ -176,7 +198,9 @@ export class QualityLadder {
       this.lastUpCheck = now;
       const r = this.recent;
       const long = r.filter((x) => x > 50).length / r.length;
-      if (mean(r) <= t.smoothMeanMs && p95(r) <= t.smoothP95Ms && long <= t.smoothLongShare && now >= this.retryAt[this.level + 1]) {
+      // (the median and the third quartile, not the mean and the 95th percentile: hitches of the CPU do not hold a fast GPU
+      // down; a level that proves too much is caught by the shorter blocks just after stepping up)
+      if (median(r) <= t.smoothMeanMs && quantile(r, 0.75) <= t.smoothP95Ms && long <= t.smoothLongShare && now >= this.retryAt[this.level + 1]) {
         return this.change(now, this.level + 1, `smooth for ${Math.round(t.smoothFor / 1000)} s`, r);
       }
     }
