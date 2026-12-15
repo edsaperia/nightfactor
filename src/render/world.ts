@@ -17,6 +17,7 @@ import { PALETTES, type Palette } from './palettes';
 import { OKLAB_GLSL } from './remap';
 import { City, gateIndex } from './city';
 import { Batch, meshesUnder } from './batch';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { fillEdgeGaps } from './edgeFill';
 import { RAMP_LENGTH, RAMP_START, roadElevation, sideRoadElevation } from './elevation';
 import { DROP, farSide, NO_DROPS, type DropPlan, type Drops } from './drops';
@@ -57,6 +58,9 @@ const LAMP_OUT = 0.55;
 const LAMP_DIM = 0.2;
 /** the lamps fade near the camera over this many times the obstacles' distances (`cinematic.nearFade`, 3 m: so from 9 m, gone within 3.6 m) */
 const LAMP_NEAR_REACH = 3;
+/** a hidden lamp's instance (worldToInstances), and the one being placed */
+const LAMP_HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
+const lampM = new THREE.Matrix4();
 const STREET_LIGHTS = 3;
 /** The road's edges are baked into a strip of samples that shaders read. */
 export const EDGE_SAMPLES = 293;
@@ -535,6 +539,9 @@ export class World {
   deckThickness = 0;
   private roadLength = ROAD_AHEAD + ROAD_BEHIND;
   private lamps: THREE.Group[] = [];
+  /** every lamp's pole and arm, and its head, one instanced draw a side each (lamp i is instance i; `lampsToInstances`) */
+  private lampPoles: THREE.InstancedMesh[] = [];
+  private lampHeads: THREE.InstancedMesh[] = [];
   private streetLights: THREE.PointLight[] = [];
   readonly roadHalfWidth: number;
   /** colours that follow the live palette (copied again when it changes) */
@@ -942,6 +949,35 @@ export class World {
     const pierGeo = new THREE.BoxGeometry(1, 1, 1);
     pierGeo.translate(0, -0.5, 0);
     const pierMat = new THREE.MeshStandardMaterial({ color: 0x24222b, roughness: 0.9 });
+    // The poles (each with its arm) and the heads, every lamp's at once: one instanced draw a side for each (question
+    // 676, Ed, 2026-12-15: "Yes, ≤1 shade is fine"; they were a draw each, about 32 a pass). Each lamp's post keeps its
+    // place, lean and visibility as before (dressLamp, updateLamp), and `lampsToInstances` copies them each frame; a
+    // head's colour (its brightness, a dead lamp's dark glass) is its instance's colour. Lamp i is instance i.
+    this.lampPoles = [-1, 1].map((side) => {
+      const pole = poleGeo.clone().translate(0, LAMP_HEIGHT / 2, 0);
+      const arm = armGeo.clone().translate(-side * 1.5, LAMP_HEIGHT, 0);
+      const mesh = new THREE.InstancedMesh(mergeGeometries([pole, arm], false)!, poleMat, LAMP_COUNT);
+      pole.dispose();
+      arm.dispose();
+      return mesh;
+    });
+    this.lampHeads = [-1, 1].map((side) => {
+      const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      const mesh = new THREE.InstancedMesh(headGeo.clone().translate(-side * 2.9, LAMP_HEIGHT - 0.1, 0), mat, LAMP_COUNT);
+      mesh.setColorAt(0, new THREE.Color(0, 0, 0));
+      return mesh;
+    });
+    for (const mesh of [...this.lampPoles, ...this.lampHeads]) {
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      if (mesh.instanceColor) mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+      for (let i = 0; i < LAMP_COUNT; i++) mesh.setMatrixAt(i, LAMP_HIDDEN);
+      // (each instance stands where its lamp does: nothing to cull by the mesh's own place)
+      mesh.frustumCulled = false;
+      mesh.name = 'street lamps (instanced)';
+      fadeNearCamera(mesh, LAMP_NEAR_REACH);
+      fadeFromFarMist(mesh);
+      this.group.add(mesh);
+    }
     for (let i = 0; i < LAMP_COUNT; i++) {
       const pair = new THREE.Group();
       const parts: LampPart[] = [];
@@ -949,18 +985,12 @@ export class World {
         const x = side * (this.roadHalfWidth + 0.7);
         const post = new THREE.Group();
         post.position.x = x;
-        const pole = new THREE.Mesh(poleGeo, poleMat);
-        pole.position.set(0, LAMP_HEIGHT / 2, 0);
-        const arm = new THREE.Mesh(armGeo, poleMat);
-        arm.position.set(-side * 1.5, LAMP_HEIGHT, 0);
-        const head = new THREE.Mesh(headGeo, headMat.clone());
-        head.position.set(-side * 2.9, LAMP_HEIGHT - 0.1, 0);
+        // (the pole, its arm and the head are drawn instanced, above: the head's material is kept for its colour)
+        const head = { material: headMat.clone(), position: new THREE.Vector3(-side * 2.9, LAMP_HEIGHT - 0.1, 0) };
         const halo = new THREE.Sprite(haloMat.clone());
         halo.position.copy(head.position);
         halo.scale.setScalar(5);
-        post.add(pole, arm, head, halo);
-        // The pole and its arm are one mesh (see batch.ts).
-        new Batch(post, [pole, arm]).show(true);
+        post.add(halo);
         // The camera follows the bikes to the edge lanes, beside the lamps: a lamp it comes close to dissolves, as the
         // obstacles do (nearFade in bend.ts), but from three times as far, as a pole is off the edge of the screen before it
         // comes within the obstacles' distance. Its pool of light on the road stays.
@@ -1199,6 +1229,30 @@ export class World {
       p.poolMat.color.copy(p.colors.pool).multiplyScalar(glow);
     }
     return total;
+  }
+
+  /** Lamp i's two posts as instances i of the instanced poles and heads: where each stands (its pair's place and its own), or hidden. */
+  private lampToInstances(i: number): void {
+    const pair = this.lamps[i];
+    pair.updateMatrix();
+    for (const part of this.lampParts[i]) {
+      const j = part.side < 0 ? 0 : 1;
+      const pole = this.lampPoles[j];
+      const head = this.lampHeads[j];
+      if (!pair.visible || !part.post.visible) {
+        pole.setMatrixAt(i, LAMP_HIDDEN);
+        head.setMatrixAt(i, LAMP_HIDDEN);
+      } else {
+        part.post.updateMatrix();
+        lampM.multiplyMatrices(pair.matrix, part.post.matrix);
+        pole.setMatrixAt(i, lampM);
+        head.setMatrixAt(i, lampM);
+        head.setColorAt(i, part.head.color);
+      }
+      pole.instanceMatrix.needsUpdate = true;
+      head.instanceMatrix.needsUpdate = true;
+      if (head.instanceColor) head.instanceColor.needsUpdate = true;
+    }
   }
 
   /** Set one gantry up as item `item`: which of its signs are up, whether its light works, now and then not there at all. */
@@ -1886,6 +1940,7 @@ export class World {
       const gone = (edges.length > 0 && inGap(D, 26, 10)) || onCut(D, 3);
       lampBright.set(item, gone ? 0 : bright * place.glow);
       this.lamps[i].visible = !gone && standing;
+      this.lampToInstances(i);
       // (The decks bring their own piers.)
       pier.visible = height > 1 && !gone && standing && !onRiver(D, 0, 0) && this.deckThickness <= 0;
       pier.position.y = -0.4;
