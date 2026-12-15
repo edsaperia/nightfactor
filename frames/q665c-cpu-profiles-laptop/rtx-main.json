@@ -1,0 +1,650 @@
+{
+ "name": "rtx-main",
+ "dist": "../bench-runs/dist-main",
+ "ratio": 1,
+ "errors": [],
+ "base": {
+  "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Laptop GPU (0x000028A0) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "px": [
+   2505,
+   1343
+  ],
+  "fps": 60.1,
+  "gapMed": 16.7,
+  "low1": 59.2,
+  "jsMed": 4.3,
+  "jsP95": 10.3
+ },
+ "counters": {
+  "dbg": [
+   [
+    "[object WebGLProgram]",
+    true,
+    false
+   ],
+   [
+    "[object WebGLProgram]",
+    true,
+    false
+   ],
+   [
+    "[object WebGLProgram]",
+    true,
+    false
+   ]
+  ],
+  "frames": 239,
+  "perFrame": {
+   "bindFramebuffer": 15,
+   "clear": 15,
+   "bindBuffer": 8.9,
+   "bufferSubData": 6.2,
+   "bufferSubData bytes": 67054,
+   "useProgram": 139.2,
+   "uniform calls": 1825.7,
+   "uniformMatrix4fv": 822.2,
+   "uniform bytes": 27679.4,
+   "uniform2f": 82.1,
+   "activeTexture": 99.5,
+   "bindTexture": 204.3,
+   "depthMask": 24.3,
+   "bindVertexArray": 330.4,
+   "drawElements": 374,
+   "uniform3f": 369.4,
+   "uniform4fv": 69.1,
+   "uniform3fv": 54,
+   "uniform4f": 17.9,
+   "uniformMatrix3fv": 191.7,
+   "drawArrays": 44.9,
+   "uniform1f": 193.2,
+   "enable": 29.2,
+   "disable": 29.2,
+   "drawElementsInstanced": 2.3,
+   "texSubImage2D": 3.8,
+   "texSubImage2D bytes": 8958.8,
+   "blendFuncSeparate": 29.5,
+   "uniform1i": 5.1,
+   "uniform1fv": 21,
+   "bufferData": 1.4,
+   "bufferData bytes": 5099.5
+  },
+  "uniformsByFn": {
+   "uniform4fv": {
+    "calls": 69.00000000000001,
+    "bytes": 12605
+   },
+   "uniform3fv": {
+    "calls": 53.900000000000006,
+    "bytes": 7452
+   },
+   "uniform1fv": {
+    "calls": 21,
+    "bytes": 900
+   },
+   "uniformMatrix4fv": {
+    "calls": 822.3000000000002,
+    "bytes": 3290
+   },
+   "uniformMatrix3fv": {
+    "calls": 191.50000000000006,
+    "bytes": 765
+   },
+   "uniform3f": {
+    "calls": 368.19999999999925,
+    "bytes": 1472
+   },
+   "uniform1f": {
+    "calls": 193.70000000000005,
+    "bytes": 777
+   },
+   "uniform2f": {
+    "calls": 84.10000000000001,
+    "bytes": 336
+   },
+   "uniform1i": {
+    "calls": 5,
+    "bytes": 20
+   },
+   "uniform4f": {
+    "calls": 18.4,
+    "bytes": 74
+   }
+  },
+  "topUniforms": [
+   {
+    "program": "id26",
+    "fn": "uniform4fv",
+    "uniform": "uBolt[0]",
+    "callsPerFrame": 1,
+    "bytesPerFrame": 640
+   },
+   {
+    "program": "id16",
+    "fn": "uniform3fv",
+    "uniform": "uCityPal[0]",
+    "callsPerFrame": 4,
+    "bytesPerFrame": 624
+   },
+   {
+    "program": "id20",
+    "fn": "uniform3fv",
+    "uniform": "uCityPal[0]",
+    "callsPerFrame": 4,
+    "bytesPerFrame": 624
+   },
+   {
+    "program": "id23",
+    "fn": "uniform3fv",
+    "uniform": "uCityPal[0]",
+    "callsPerFrame": 4,
+    "bytesPerFrame": 624
+   },
+   {
+    "program": "id22",
+    "fn": "uniform3fv",
+    "uniform": "uCityPal[0]",
+    "callsPerFrame": 3,
+    "bytesPerFrame": 468
+   },
+   {
+    "program": "id41",
+    "fn": "uniform1fv",
+    "uniform": "gaussianOffsets[0]",
+    "callsPerFrame": 10,
+    "bytesPerFrame": 440
+   },
+   {
+    "program": "id41",
+    "fn": "uniform1fv",
+    "uniform": "gaussianWeights[0]",
+    "callsPerFrame": 10,
+    "bytesPerFrame": 440
+   },
+   {
+    "program": "id96",
+    "fn": "uniform3fv",
+    "uniform": "uGrafInk[0]",
+    "callsPerFrame": 3.5,
+    "bytesPerFrame": 421
+   },
+   {
+    "program": "id79",
+    "fn": "uniform3fv",
+    "uniform": "uCityPal[0]",
+    "callsPerFrame": 2,
+    "bytesPerFrame": 312
+   },
+   {
+    "program": "id57",
+    "fn": "uniformMatrix4fv",
+    "uniform": "modelViewMatrix",
+    "callsPerFrame": 65.6,
+    "bytesPerFrame": 262
+   },
+   {
+    "program": "id57",
+    "fn": "uniformMatrix4fv",
+    "uniform": "modelMatrix",
+    "callsPerFrame": 65.6,
+    "bytesPerFrame": 262
+   },
+   {
+    "program": "id16",
+    "fn": "uniform4fv",
+    "uniform": "uCityGaps[0]",
+    "callsPerFrame": 4,
+    "bytesPerFrame": 256
+   },
+   {
+    "program": "id8",
+    "fn": "uniform3fv",
+    "uniform": "uGrafInk[0]",
+    "callsPerFrame": 2,
+    "bytesPerFrame": 240
+   },
+   {
+    "program": "id57",
+    "fn": "uniformMatrix3fv",
+    "uniform": "normalMatrix",
+    "callsPerFrame": 59.4,
+    "bytesPerFrame": 238
+   },
+   {
+    "program": "id59",
+    "fn": "uniformMatrix4fv",
+    "uniform": "modelViewMatrix",
+    "callsPerFrame": 54.8,
+    "bytesPerFrame": 219
+   },
+   {
+    "program": "id44",
+    "fn": "uniform4fv",
+    "uniform": "uHeadPos[0]",
+    "callsPerFrame": 1,
+    "bytesPerFrame": 208
+   },
+   {
+    "program": "id44",
+    "fn": "uniform4fv",
+    "uniform": "uHeadDir[0]",
+    "callsPerFrame": 1,
+    "bytesPerFrame": 208
+   },
+   {
+    "program": "id44",
+    "fn": "uniform4fv",
+    "uniform": "uHeadRight[0]",
+    "callsPerFrame": 1,
+    "bytesPerFrame": 208
+   },
+   {
+    "program": "id45",
+    "fn": "uniform4fv",
+    "uniform": "uHeadPos[0]",
+    "callsPerFrame": 1,
+    "bytesPerFrame": 208
+   },
+   {
+    "program": "id45",
+    "fn": "uniform4fv",
+    "uniform": "uHeadDir[0]",
+    "callsPerFrame": 1,
+    "bytesPerFrame": 208
+   },
+   {
+    "program": "id45",
+    "fn": "uniform4fv",
+    "uniform": "uHeadRight[0]",
+    "callsPerFrame": 1,
+    "bytesPerFrame": 208
+   },
+   {
+    "program": "id49",
+    "fn": "uniform4fv",
+    "uniform": "uHeadPos[0]",
+    "callsPerFrame": 1,
+    "bytesPerFrame": 208
+   },
+   {
+    "program": "id49",
+    "fn": "uniform4fv",
+    "uniform": "uHeadDir[0]",
+    "callsPerFrame": 1,
+    "bytesPerFrame": 208
+   },
+   {
+    "program": "id49",
+    "fn": "uniform4fv",
+    "uniform": "uHeadRight[0]",
+    "callsPerFrame": 1,
+    "bytesPerFrame": 208
+   },
+   {
+    "program": "id7",
+    "fn": "uniform4fv",
+    "uniform": "uHeadPos[0]",
+    "callsPerFrame": 1,
+    "bytesPerFrame": 208
+   }
+  ],
+  "programsUsed": 120
+ },
+ "profile": {
+  "frames": 582,
+  "fps": 58.2,
+  "topSelf": [
+   {
+    "k": "(idle) | ",
+    "ms": 3047,
+    "perFrame": 5.24
+   },
+   {
+    "k": "(program) | ",
+    "ms": 531,
+    "perFrame": 0.91
+   },
+   {
+    "k": "Br.renderBufferDirect | three/build/three.module.js:17023",
+    "ms": 374,
+    "perFrame": 0.64
+   },
+   {
+    "k": "updateMatrixWorld | three/build/three.core.js:13071",
+    "ms": 311,
+    "perFrame": 0.53
+   },
+   {
+    "k": "setProgram | three/build/three.module.js:18220",
+    "ms": 289,
+    "perFrame": 0.5
+   },
+   {
+    "k": "setValueM4 | three/build/three.module.js:5066",
+    "ms": 286,
+    "perFrame": 0.49
+   },
+   {
+    "k": "upload | three/build/three.module.js:5941",
+    "ms": 275,
+    "perFrame": 0.47
+   },
+   {
+    "k": "update | three/build/three.module.js:3920",
+    "ms": 227,
+    "perFrame": 0.39
+   },
+   {
+    "k": "renderObject | three/build/three.module.js:17991",
+    "ms": 222,
+    "perFrame": 0.38
+   },
+   {
+    "k": "projectObject | three/build/three.module.js:17696",
+    "ms": 187,
+    "perFrame": 0.32
+   },
+   {
+    "k": "bindVertexArray | ",
+    "ms": 185,
+    "perFrame": 0.32
+   },
+   {
+    "k": "refreshUniformsCommon | three/build/three.module.js:14907",
+    "ms": 175,
+    "perFrame": 0.3
+   },
+   {
+    "k": "uniformMatrix4fv | ",
+    "ms": 161,
+    "perFrame": 0.28
+   },
+   {
+    "k": "getBindingState | three/build/three.module.js:1680",
+    "ms": 135,
+    "perFrame": 0.23
+   },
+   {
+    "k": "setValue | three/build/three.module.js:5925",
+    "ms": 112,
+    "perFrame": 0.19
+   },
+   {
+    "k": "render | src/render/view.ts:4288",
+    "ms": 110,
+    "perFrame": 0.19
+   },
+   {
+    "k": "Sp.e.onBeforeRender | src/render/programShare.ts:87",
+    "ms": 108,
+    "perFrame": 0.19
+   },
+   {
+    "k": "setValueV3f | three/build/three.module.js:4941",
+    "ms": 107,
+    "perFrame": 0.18
+   },
+   {
+    "k": "setValue | three/build/three.module.js:5790",
+    "ms": 94,
+    "perFrame": 0.16
+   },
+   {
+    "k": "uniform3f | ",
+    "ms": 90,
+    "perFrame": 0.16
+   },
+   {
+    "k": "skipHidden | src/render/uploadOnce.ts:78",
+    "ms": 88,
+    "perFrame": 0.15
+   },
+   {
+    "k": "needsUpdate | three/build/three.module.js:1759",
+    "ms": 83,
+    "perFrame": 0.14
+   },
+   {
+    "k": "multiplyMatrices | three/build/three.core.js:10564",
+    "ms": 82,
+    "perFrame": 0.14
+   },
+   {
+    "k": "setValueT1 | three/build/three.module.js:5309",
+    "ms": 77,
+    "perFrame": 0.13
+   },
+   {
+    "k": "refreshFogUniforms | three/build/three.module.js:14794",
+    "ms": 69,
+    "perFrame": 0.12
+   },
+   {
+    "k": "setValueM3 | three/build/three.module.js:5039",
+    "ms": 59,
+    "perFrame": 0.1
+   },
+   {
+    "k": "setup | three/build/three.module.js:1623",
+    "ms": 57,
+    "perFrame": 0.1
+   },
+   {
+    "k": "setValueV1f | three/build/three.module.js:4900",
+    "ms": 56,
+    "perFrame": 0.1
+   },
+   {
+    "k": "update | three/build/three.module.js:4360",
+    "ms": 55,
+    "perFrame": 0.1
+   },
+   {
+    "k": "drawElements | ",
+    "ms": 54,
+    "perFrame": 0.09
+   }
+  ],
+  "groups": [
+   {
+    "k": "(idle)",
+    "ms": 3047,
+    "perFrame": 5.24
+   },
+   {
+    "k": "three: other render internals",
+    "ms": 2131,
+    "perFrame": 3.66
+   },
+   {
+    "k": "three: uniform uploads",
+    "ms": 1808,
+    "perFrame": 3.11
+   },
+   {
+    "k": "(program)",
+    "ms": 531,
+    "perFrame": 0.91
+   },
+   {
+    "k": "three: setProgram",
+    "ms": 325,
+    "perFrame": 0.56
+   },
+   {
+    "k": "updateMatrixWorld",
+    "ms": 316,
+    "perFrame": 0.54
+   },
+   {
+    "k": "three: bindings",
+    "ms": 313,
+    "perFrame": 0.54
+   },
+   {
+    "k": "three: state",
+    "ms": 155,
+    "perFrame": 0.27
+   },
+   {
+    "k": "WebGL draw/upload calls",
+    "ms": 144,
+    "perFrame": 0.25
+   },
+   {
+    "k": "other",
+    "ms": 139,
+    "perFrame": 0.24
+   },
+   {
+    "k": "game: src/render/view.ts:4288",
+    "ms": 110,
+    "perFrame": 0.19
+   },
+   {
+    "k": "game: src/render/programShare.ts:87",
+    "ms": 108,
+    "perFrame": 0.19
+   },
+   {
+    "k": "game: src/render/uploadOnce.ts:78",
+    "ms": 88,
+    "perFrame": 0.15
+   },
+   {
+    "k": "game: src/render/world.ts:1239",
+    "ms": 37,
+    "perFrame": 0.06
+   },
+   {
+    "k": "game: src/main.ts:1168",
+    "ms": 33,
+    "perFrame": 0.06
+   },
+   {
+    "k": "game: src/render/world.ts:1789",
+    "ms": 31,
+    "perFrame": 0.05
+   },
+   {
+    "k": "game: src/render/view.ts:4633",
+    "ms": 28,
+    "perFrame": 0.05
+   },
+   {
+    "k": "game: src/render/world.ts:1569",
+    "ms": 27,
+    "perFrame": 0.05
+   },
+   {
+    "k": "game: src/render/world.ts:1708",
+    "ms": 24,
+    "perFrame": 0.04
+   },
+   {
+    "k": "game: src/render/obstacles.ts:2239",
+    "ms": 23,
+    "perFrame": 0.04
+   },
+   {
+    "k": "GC",
+    "ms": 22,
+    "perFrame": 0.04
+   },
+   {
+    "k": "game: src/render/world.ts:1369",
+    "ms": 20,
+    "perFrame": 0.03
+   },
+   {
+    "k": "game: src/render/uploadOnce.ts:60",
+    "ms": 20,
+    "perFrame": 0.03
+   },
+   {
+    "k": "game: src/render/view.ts:3537",
+    "ms": 11,
+    "perFrame": 0.02
+   },
+   {
+    "k": "game: src/hud.ts:897",
+    "ms": 11,
+    "perFrame": 0.02
+   },
+   {
+    "k": "game: src/render/bursts.ts:309",
+    "ms": 11,
+    "perFrame": 0.02
+   },
+   {
+    "k": "game: src/render/world.ts:1185",
+    "ms": 11,
+    "perFrame": 0.02
+   },
+   {
+    "k": "game: src/render/geometryShare.ts:39",
+    "ms": 10,
+    "perFrame": 0.02
+   },
+   {
+    "k": "game: src/render/geometryShare.ts:49",
+    "ms": 10,
+    "perFrame": 0.02
+   },
+   {
+    "k": "game: src/render/world.ts:1754",
+    "ms": 10,
+    "perFrame": 0.02
+   },
+   {
+    "k": "game: src/render/city.ts:1609",
+    "ms": 9,
+    "perFrame": 0.01
+   },
+   {
+    "k": "game: src/render/world.ts:1344",
+    "ms": 9,
+    "perFrame": 0.01
+   },
+   {
+    "k": "game: src/render/city.ts:703",
+    "ms": 8,
+    "perFrame": 0.01
+   },
+   {
+    "k": "game: src/render/director.ts:406",
+    "ms": 8,
+    "perFrame": 0.01
+   },
+   {
+    "k": "game: src/render/wrecks.ts:68",
+    "ms": 7,
+    "perFrame": 0.01
+   },
+   {
+    "k": "game: src/render/wreckRest.ts:34",
+    "ms": 7,
+    "perFrame": 0.01
+   },
+   {
+    "k": "game: src/sim/sim.ts:2529",
+    "ms": 7,
+    "perFrame": 0.01
+   },
+   {
+    "k": "game: src/sim/sim.ts:1113",
+    "ms": 7,
+    "perFrame": 0.01
+   },
+   {
+    "k": "game: src/dial.ts:281",
+    "ms": 6,
+    "perFrame": 0.01
+   },
+   {
+    "k": "game: src/render/uploadOnce.ts:31",
+    "ms": 6,
+    "perFrame": 0.01
+   }
+  ]
+ }
+}
