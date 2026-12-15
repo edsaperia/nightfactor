@@ -454,12 +454,32 @@ const BUILDERS: Record<BridgeKind, (P: Parts, W: number, L: number, r: Rng, shap
 /** each kind's lights in one of the palette's neons */
 const NEON_OF: Record<BridgeKind, number> = { suspension: 0, cableStayed: 2, arch: 4, causeway: 1, truss: 3, drawbridge: 2 };
 
-/** The water's shader: dark, lifting towards the haze at a glancing angle, rippling, and mirroring the scene where the wet-road reflection is drawn. */
-function waterMaterial(wet: { tMirror: { value: THREE.Texture | null }; uMirrorView: { value: THREE.Matrix4 }; uWet: { value: number } }, colors: { deep: THREE.Color; sky: THREE.Color }, time: { value: number }): THREE.MeshBasicMaterial {
+/**
+ * The sky as the water sees it (World): the palette's sky picture (`tSkyA`) and, while the palette drifts, the next one's
+ * (`tSkyB`, by `uSkyW`), as the sky plane draws them; and how strongly the water reflects it (`uWaterSky`, look.riverSky: 0 none).
+ */
+export interface WaterSky {
+  tSkyA: { value: THREE.Texture | null };
+  tSkyB: { value: THREE.Texture | null };
+  uSkyW: { value: number };
+  uWaterSky: { value: number };
+}
+
+/**
+ * The water's shader: dark, lifting towards the haze at a glancing angle, rippling, reflecting the sky (Ed, 2026-12-15:
+ * the sky plane's own picture, looked up where the rippled reflection points, mixed in by Fresnel), and mirroring the
+ * scene where the wet-road reflection is drawn.
+ */
+function waterMaterial(
+  wet: { tMirror: { value: THREE.Texture | null }; uMirrorView: { value: THREE.Matrix4 }; uWet: { value: number } },
+  colors: { deep: THREE.Color; sky: THREE.Color },
+  time: { value: number },
+  sky: WaterSky,
+): THREE.MeshBasicMaterial {
   const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: true });
   mat.onBeforeCompile = (shader) => {
     applyBend(shader);
-    Object.assign(shader.uniforms, wet, { uDeep: { value: colors.deep }, uSkyCol: { value: colors.sky }, uTime: time });
+    Object.assign(shader.uniforms, wet, sky, { uDeep: { value: colors.deep }, uSkyCol: { value: colors.sky }, uTime: time });
     shader.vertexShader = shader.vertexShader
       .replace('void main() {', 'uniform mat4 uMirrorView;\nvarying vec4 vWaterMirror;\nvarying vec3 vWaterWorld;\nvoid main() {')
       .replace('#include <project_vertex>', `#include <project_vertex>
@@ -472,6 +492,10 @@ function waterMaterial(wet: { tMirror: { value: THREE.Texture | null }; uMirrorV
         uniform vec3 uDeep;
         uniform vec3 uSkyCol;
         uniform float uTime;
+        uniform sampler2D tSkyA;
+        uniform sampler2D tSkyB;
+        uniform float uSkyW;
+        uniform float uWaterSky;
         varying vec4 vWaterMirror;
         varying vec3 vWaterWorld;
         float waterHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
@@ -490,6 +514,19 @@ function waterMaterial(wet: { tMirror: { value: THREE.Texture | null }; uMirrorV
           vec2 ripple = vec2(waterNoise(p * vec2(0.05, 0.22) + vec2(uTime * 0.15, 0.0)), waterNoise(p * vec2(0.21, 0.07) - vec2(0.0, uTime * 0.2))) - 0.5;
           float chop = waterNoise(p * 0.6 + uTime * 0.4);
           vec3 col = mix(uDeep, uSkyCol, graze * 0.75 + chop * 0.05);
+          if (uWaterSky > 0.0) {
+            // The sky in the water: the view reflected off the rippled surface, followed out to the sky plane (World: 420 m
+            // tall from 20 m below the road, 520 m ahead), and that point of its picture read; more of it at a glancing angle.
+            vec3 n = normalize(vec3(ripple.x * 0.35, 1.0, ripple.y * 0.5 + (chop - 0.5) * 0.08));
+            vec3 r = reflect(-toEye, n);
+            float t = (-520.0 - vWaterWorld.z) / min(r.z, -0.02);
+            float v = clamp((vWaterWorld.y + t * max(r.y, 0.0) + 20.0) / 420.0, 0.0, 1.0);
+            vec2 suv = vec2(0.5, v);
+            vec3 skyRefl = texture2D(tSkyA, suv).rgb;
+            if (uSkyW > 0.0) skyRefl = mix(skyRefl, texture2D(tSkyB, suv).rgb, uSkyW);
+            float fres = 0.04 + 0.96 * pow(1.0 - clamp(dot(n, toEye), 0.0, 1.0), 5.0);
+            col = mix(col, skyRefl, clamp(uWaterSky * (0.06 + 0.9 * fres), 0.0, 1.0));
+          }
           if (uWet > 0.0) {
             vec2 muv = vWaterMirror.xy / vWaterMirror.w * 0.5 + 0.5 + ripple * vec2(0.012, 0.03);
             vec3 refl = texture2D(tMirror, muv).rgb + texture2D(tMirror, muv + vec2(0.0, 0.012)).rgb + texture2D(tMirror, muv + vec2(0.0, 0.026)).rgb;
@@ -532,6 +569,7 @@ export class Rivers {
     tints: Tints,
     wet: { tMirror: { value: THREE.Texture | null }; uMirrorView: { value: THREE.Matrix4 }; uWet: { value: number } },
     roadTex?: THREE.Texture,
+    sky: WaterSky = { tSkyA: { value: null }, tSkyB: { value: null }, uSkyW: { value: 0 }, uWaterSky: { value: 0 } },
   ) {
     const L = RIVER.length;
     const W = roadHalfWidth;
@@ -570,7 +608,7 @@ export class Rivers {
       const waterGeo = new THREE.PlaneGeometry(QUAY_REACH * 2, L + 4, 56, 24);
       waterGeo.rotateX(-Math.PI / 2);
       waterGeo.translate(0, 0, -L / 2);
-      const water = new THREE.Mesh(waterGeo, waterMaterial(wet, this.waterColors, this.time));
+      const water = new THREE.Mesh(waterGeo, waterMaterial(wet, this.waterColors, this.time, sky));
       water.frustumCulled = false;
       water.name = 'water';
       water.visible = false;

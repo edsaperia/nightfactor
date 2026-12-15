@@ -96,6 +96,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?deck=0` | the flyovers' deck thickness | `main.ts` | [below](#useful-addresses) |
 | `?drops=0` | broken decks as a share of the usual | `main.ts` | [below](#useful-addresses) |
 | `?rivers=0` | river crossings as a share of the usual | `main.ts` | [below](#useful-addresses) |
+| `?riversky=0` | the sky reflected in the river water, 0 to 1 (`look.riverSky`; 0 the water as before) | `main.ts` | [LOOK](LOOK.md) |
 | `?join=portal` | every joining road that can is that kind (`gap`, `crumbled`) | `main.ts` | [LOOK](LOOK.md#lighting-the-city-the-road-and-the-lens) |
 | `?cityfade=0` | towers grow out of the ground, as before the mist | `main.ts` | [LOOK](LOOK.md#lighting-the-city-the-road-and-the-lens) |
 | `?nearfade=0` | the near fade off | `main.ts` | [GLOSSARY](GLOSSARY.md) |
