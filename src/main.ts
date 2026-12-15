@@ -1408,7 +1408,9 @@ function frame(now: number): void {
     // (Never held up for long by either: a slow device starts with what it has compiled.)
     const warmed = Promise.race([warm, new Promise((resolve) => setTimeout(resolve, 8000))])
       // (then the pause screen's own warm-up, with its own patience: Ed, question 663, the loading may be longer)
-      .then(() => (pauseWarmWanted ? warmPause() : undefined));
+      .then(() => (pauseWarmWanted ? warmPause() : undefined))
+      // (then the first seconds of the ride, rehearsed: Ed, question 663)
+      .then(() => (rehearsalWanted() ? rehearseStart() : undefined));
     // ('next frame': the wait from everything ready to the frame that says so; long when the graphics card is still busy)
     void Promise.all([warmed, Promise.race([fonts, patience])]).then(() => begin('next frame')).then(() =>
       requestAnimationFrame(() => {
@@ -1426,6 +1428,44 @@ let firstFrame = false;
 /** the high score's riders get this long to be built behind the loading screen (ms); the rest are built in play, as before */
 const PAUSE_WARM_MS = 3000;
 let pauseWarmWanted = false;
+/**
+ * The first seconds of the ride rehearsed behind the loading screen (src/render/view.ts, rehearse): a copy of the run,
+ * play begun, ridden with no hand on it for REHEARSE_SECONDS and drawn every REHEARSE_STEP of them. What it builds and
+ * sends to the graphics card is what the first seconds after Play would have. Only where a loading screen hides it and
+ * the title card follows (not the bench, a replay or the tutorial), where the full warm-up runs (not an iPhone:
+ * memory), and not with ?norehearsal.
+ */
+const REHEARSE_SECONDS = 6;
+const REHEARSE_STEP = 0.5;
+const rehearsalWanted = () => warmUpMode(params) === 'full' && loadingShowing() && mode === 'title' && tutorial === null && replay === null && !params.has('norehearsal');
+/** what the rehearsal did (for the checks: battlebike.rehearsal) */
+let rehearsal: { ms: number; frames: number; models: number; rode: number } | null = null;
+async function rehearseStart(): Promise<void> {
+  begin('rehearsal');
+  const t0 = performance.now();
+  let frames = 0;
+  const seen = new Set<number>();
+  try {
+    const ghost = structuredClone(state);
+    startPlay(ghost, tuning);
+    const from = ghost.dist;
+    for (let t = 0; t < REHEARSE_SECONDS && ghost.alive; t += REHEARSE_STEP) {
+      for (let k = 0; k < Math.round(REHEARSE_STEP / STEP); k++) step(ghost, [], tuning);
+      for (const o of ghost.obstacles) seen.add(o.id);
+      // (aside: nothing it makes draws on the run's random numbers)
+      quietly(() => view.rehearse(ghost, REHEARSE_STEP));
+      frames++;
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    }
+    rehearsal = { ms: 0, frames, models: seen.size, rode: Math.round(ghost.dist - from) };
+  } catch (err) {
+    console.warn('The first seconds could not be rehearsed:', err);
+  } finally {
+    quietly(() => view.endRehearsal(state));
+  }
+  if (rehearsal) rehearsal.ms = performance.now() - t0;
+  end('rehearsal');
+}
 /** what the pause screen's warm-up did (for the checks: battlebike.pauseWarm) */
 let pauseWarm: WarmReport | null = null;
 async function warmPause(): Promise<void> {
@@ -1712,6 +1752,10 @@ crashes = startCrashLog(
   /** the pause screen, for automated checks */
   get pauseScene() {
     return pauseScene;
+  },
+  /** what the rehearsal of the first seconds behind the loading screen did (null: it did not run) */
+  get rehearsal() {
+    return rehearsal;
   },
   /** what the pause screen's warm-up behind the loading screen did (null: it did not run) */
   get pauseWarm() {
