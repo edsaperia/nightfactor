@@ -8,6 +8,7 @@ import { shareReport } from './geometryShare';
 import { GameBodies, type BodyCandidate } from './gameBodies';
 import { setModelLane } from './obstacleKit';
 import * as THREE from 'three';
+import { skipHidden, trackRenderer } from './uploadOnce';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -1547,6 +1548,8 @@ export class View {
     // The number caches (holograms, labels, jackets) never free what this scene still holds (src/render/textureCache.ts).
     TextureCache.roots.add(this.scene);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    // (the shared uniform tables uploaded once per program per render: uploadOnce.ts, question 665)
+    trackRenderer(this.renderer);
     // (the graphics memory held, estimated from the uploads, for the crash report: src/render/gpuMemory.ts)
     this.gpuMemory = watchGpuMemory(this.renderer.getContext());
     // Phones and tablets (a coarse pointer) start at 1.5x: much cheaper, and hard to tell apart on a
@@ -1605,6 +1608,8 @@ export class View {
     this.runups = new RunUps(this.t.laneWidth);
     this.rings = new RingRows(this.t.laneWidth);
     this.rowLanes.useSkirts(this.hyperspace.skirtUniforms());
+    // (an arch's chevrons light with the arch, from the rings' own state of it: rowLanes.ts ARCHCHEV)
+    this.rowLanes.arches = this.rings.archLights;
     // (?lanesolid=1: the lane dots as thick solid lines, for checking)
     if (typeof location !== "undefined" && /[?&]lanesolid=1/.test(location.search)) this.rowLanes.solid = true;
     this.rings.useSkirts(this.hyperspace.skirtUniforms());
@@ -5188,6 +5193,8 @@ export class View {
     pt = perfSlow(pt, 'bikes and camera');
     // In the void there is no wet road to reflect anything: the reflection pass is skipped.
     const draw = this.drawFrames && !holdPicture;
+    // (hidden things skip the matrix walk: uploadOnce.ts skipHidden, question 665)
+    if (draw) skipHidden(this.scene);
     if (this.hyperspace.here < 0.6 && draw) this.renderMirror();
     pt = perfSlow(pt, 'reflection pass', 12);
     const twisted = this.twistCamera(dt);

@@ -27,6 +27,7 @@
  * before (three.js and the bike generator both draw on Math.random).
  */
 import * as THREE from 'three';
+import { trackRenderer } from './uploadOnce';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -437,6 +438,7 @@ export class PauseScene {
       const pixels = this.readCity(renderer);
       if (!this.riders) {
         this.riders = new THREE.WebGLRenderer({ canvas: this.canvas, alpha: true, antialias: false, premultipliedAlpha: true });
+        trackRenderer(this.riders);
         this.riders.setClearColor(0, 0);
         this.riders.toneMapping = THREE.ACESFilmicToneMapping;
         this.riders.shadowMap.enabled = true;
