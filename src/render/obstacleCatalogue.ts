@@ -237,7 +237,7 @@ function scoutOf(k: Kit, H: number, b: number, rng: Rng): MachineBuilt {
 /** The scouts' heights against their class's box: 5.3 units at 37 to 46 (the truck box), 6.5 at 47 to 61, 7.2 at 67 to 97. */
 const SCOUT = 2.6;
 const SCOUT_INDUSTRY = 1.8;
-const SCOUT_BUILDS = (b: number) => ['as found', 'another pose', 'burning'][b % 3];
+const SCOUT_BUILDS = (b: number) => ['as found', 'another pose', 'once burning, now as found'][b % 3];
 
 /**
  * A siege mech (mechs.ts `siegeMech`; the siege class, Ed 2026-12-10, question 567): the two- and three-lane mechs and
@@ -388,7 +388,7 @@ function felledOf(k: Kit, box: Box, lanes: 2 | 3, b: number, rng: Rng): MachineB
 /** Each heavy mech design as a one-lane titan, for the garage (garage.html?catalogue&page=mechs). */
 export const MECH_VARIANTS: Variant[] = MECH_DESIGNS.map((d) => ({
   ...machine(`mech-${d}`, MECH_NAMES[d], 'titan', 1, 0, (k, box, b, rng) => heavyMech(k, rng, { H: box.H * 1.7, b: b % 3, design: d, toward: b >= 3 })),
-  builds: 6, buildName: (b: number) => ['as found', 'other pose', 'burning', 'facing you', 'facing you, other pose', 'facing you, burning'][b], tallness: 2.0,
+  builds: 6, buildName: (b: number) => ['as found', 'other pose', 'once burning, now as found', 'facing you', 'facing you, other pose', 'facing you, once burning'][b], tallness: 2.0,
 }));
 
 /**

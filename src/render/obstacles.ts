@@ -269,7 +269,7 @@ const BURNT_MOST = 8;
  * riders, never nearer than `near` metres nor farther than `far`; the shot flies `flight` s, it staggers `stagger` s and
  * topples over `topple` s. The shot comes from a live fighter on the road within `shooterReach` m, or from off to the side.
  */
-const FALL = { lead: 3.2, near: 260, far: 420, flight: 0.4, stagger: 0.55, topple: 1.35, shooterReach: 160 };
+const FALL = { lead: 3.6, near: 200, far: 400, flight: 0.4, stagger: 0.55, topple: 1.35, shooterReach: 160 };
 /** Scenery falls (`Obstacles.sceneFalls`): the share of scenery mechs felled at look.sceneFall 1, and how far ahead they are shot (m). */
 const SCENE_FALL = { share: 0.12, at: 330 };
 const FALL_ROCKET = new THREE.Color(2.2, 1.5, 0.7);
@@ -1918,7 +1918,7 @@ if (uWhiteCap > 0.0) {
         continue;
       }
       const ahead = o.d - dist;
-      // (its own distance, 260 to 420 m by its id and the speed: about three seconds before it)
+      // (its own distance, 200 to 400 m by its id and the speed: about three and a half seconds before it)
       const jitter = ((id * 2654435761) >>> 0) / 4294967296;
       const at = Math.min(FALL.far, Math.max(FALL.near, speed * FALL.lead)) * (0.92 + 0.16 * jitter);
       if (v.fallT === undefined || Number.isNaN(v.fallT)) {
