@@ -202,6 +202,26 @@ export function planJoin(q: JoinQuery): JoinPlan {
   return { kind, start, reach, length, clear: [lo, hi], gate };
 }
 
+/**
+ * The side roads as they are drawn: a joining road that lies over your road just before it merges, on your level, is
+ * your own branch coming in, and is drawn as your branch, which is to say not drawn again on top of it (Ed, 2026-12-15,
+ * question 647). At a fork the branch not taken has a joining road on its inner side that stands for the branch you
+ * took, and the rules plan its width on their own: at Ed's seed 18711 (30,506 m) it was −6…−1 while your branch was
+ * −5…−1, so it failed `joinsRoad`, was taken for the other branch's road and swung in across your lanes with its
+ * hatched seam and barrier. (Clipped to your branch it still slid in as a road of its own beside the bikes: a joining
+ * road is drawn sliding in from the side, curveAway.ts and World.bake.) A road that really comes in from the side never
+ * lies over your road before the merge, and the branch not taken is a split, so neither changes. Only the drawing: the
+ * rules' side roads are untouched.
+ */
+export function fitJoins(aux: readonly AuxRoad[], road: readonly RoadSegment[]): AuxRoad[] {
+  return aux.filter((a) => {
+    if (a.kind !== 'join') return true;
+    let before: RoadSegment | undefined;
+    for (const r of road) if (r.d < a.d) before = r;
+    return !before || before.level !== a.level || a.left > before.right || a.right < before.left;
+  });
+}
+
 /** Whether joining road `a` merges into `road` (your road as drawn), rather than into the branch you did not take. */
 export function joinsRoad(a: AuxRoad, road: readonly RoadSegment[]): boolean {
   const wide = road.find((r) => r.d === a.d);

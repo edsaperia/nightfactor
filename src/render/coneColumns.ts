@@ -243,7 +243,7 @@ export class ConeColumns {
       l.text = text;
       l.danger = threat;
       const c = threat ? hazardHolo : livePrime(o.level);
-      setHologram(l.sprite, text, c.baseColor, threat, c.holoRemap);
+      setHologram(l.sprite, text, c.baseColor, threat, c.holoRemap, threat);
     }
     l.lit = litNow;
     if (threat) setHologramLit(l.sprite, litNow);

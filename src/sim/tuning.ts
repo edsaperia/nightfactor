@@ -24,6 +24,13 @@ export const tuning = {
    * 2026-12-11, question 604). It stands in for forkMajority. Off for codes made before rules 21 (the majority's, as before).
    */
   forkLarger: true,
+  /**
+   * At a fork, the branch not taken's joining road, where it comes in on the side of yours, is your branch coming back,
+   * with your branch's lanes (Ed, 2026-12-15, question 648; rules 30). Only that side road: the road you ride is as
+   * planned. Off, its width the fork's own draw, as before rules 30 (it could be a lane wider than your branch: seed
+   * 18711). Not in the strip with arches. The drawing leaves it out anyway (fitJoins, question 647).
+   */
+  joinsFromBranch: true,
   /** metres to the first fork, and from each merge to the next fork: at least, and at most */
   firstForkDist: 700,
   forkMinGap: 700,

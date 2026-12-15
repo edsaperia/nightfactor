@@ -804,7 +804,7 @@ function leaveTitle(withTutorial: boolean): void {
 }
 /** Play or Tutorial pressed while the title warm was still going: which, until it is done. */
 let leavingFor: boolean | null = null;
-const stillWhileReadying = params.get('warmStill') === '1';
+const stillWhileReadying = params.get('warmStill') !== '0';
 for (const [id, withTutorial] of [['play', false], ['learn', true]] as const) {
   const button = document.getElementById(id)!;
   button.addEventListener('pointerdown', (e) => e.stopPropagation());
