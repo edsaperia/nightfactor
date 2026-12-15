@@ -208,11 +208,11 @@ The debug panel itself opens with `/#debug` (a hash, not a switch).
 ### The music player (`/player.html`)
 
 Ed, 2026-12-15: "I'd also like a music player (artifact, or even in the game itself unlocked after you win?) where I can pick and adjust a speed and hear the relevant music play"; he chose a private page first, the game later. One slider for the number, from 2 to the ceiling, drives the game's own music engine as a run does:
-- the speed and tempo of that number, and drum & bass where it changes up;
+- the speed and tempo of that number, and drum & bass (Liquid) where it changes up, its gear on as the game has it (`Music.dnbEnabled`; Ed: "the music player doesn't have the liquid phase", it was off at first);
 - hyperspace past ten billion (`tuning.hyperspaceEnter`);
 - the starfield past `tuning.starfieldAt`.
 
-It shows the number in words, where you are, the speed and the tempo playing. *Go to the mountains* and *Go to the starfield* jump there. For the starfield you choose today's music or the trance with one of its three hooks (`MusicSettings.starTrance`), and can jump to any of its sections (`Music.tranceJump`), the one playing marked.
+It shows the number in words, where you are, the speed and the tempo playing. *Go to drum & bass*, *Go to the mountains* and *Go to the starfield* jump there; the city's label says which gear is playing. For the starfield you choose today's music or the trance with one of its three hooks (`MusicSettings.starTrance`), and can jump to any of its sections (`Music.tranceJump`), the one playing marked.
 
 `npm run build:playerlab` makes it one self-contained file (`dist-playerlab/player.html`). `musicLab.render` takes `tranceFrom` (`Music.tranceFrom`) to start the trance at a section, for clips.
 

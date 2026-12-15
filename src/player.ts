@@ -8,7 +8,7 @@
  */
 import { masterLimiter } from './audio/masterLimiter';
 import { Music } from './audio/music';
-import { defaultMusicSettings, speedOfNumber, targetBpm } from './audio/tempo';
+import { defaultMusicSettings, numberOfSpeed, speedOfNumber, switchSpeedOf, targetBpm } from './audio/tempo';
 import { TRANCE_HOOKS, TRANCE_SECTIONS } from './audio/trance';
 import { speedFeel } from './sim/sim';
 import { tuning } from './sim/tuning';
@@ -38,6 +38,10 @@ function start(): void {
     lim.output.connect(ctx.destination);
     const m = new Music(ctx, master);
     m.settings = { ...defaultMusicSettings(), starTrance: trance };
+    // (as the game sets it, audio.ts: the drum & bass gear, Liquid, where it changes up; Ed: "the music player doesn't have
+    // the liquid phase")
+    m.dnbEnabled = true;
+    m.tempoFollowsSpeed = true;
     music = m;
     apply();
     m.start();
@@ -70,7 +74,13 @@ function apply(): void {
   if (!music) $('bpm').textContent = String(Math.round(n >= HYPER ? 167.5 : targetBpm(defaultMusicSettings(), v, 'synth')));
   const where = $('where');
   where.className = 'where ' + (n >= STAR ? 'star' : n >= HYPER ? 'hyper' : 'city');
-  where.textContent = n >= STAR ? `The starfield · ${trance ? `trance, hook ${TRANCE_HOOKS[trance - 1].name}` : "today's music"}` : n >= HYPER ? 'Hyperspace · the mountains' : 'The city';
+  where.textContent = n >= STAR ? `The starfield · ${trance ? `trance, hook ${TRANCE_HOOKS[trance - 1].name}` : "today's music"}` : n >= HYPER ? 'Hyperspace · the mountains' : `The city · ${cityGear()}`;
+}
+
+/** The city's music playing now: the synthwave, or drum & bass (Liquid) past where it changes up. */
+function cityGear(): string {
+  const gear = music && ctx ? music.playingAt(ctx.currentTime).gear : 'synth';
+  return gear === 'dnb' ? 'drum & bass (Liquid)' : 'synthwave';
 }
 
 /** The number as a person would say it, past a million: "12 trillion", "4.5 quadrillion". */
@@ -103,6 +113,8 @@ const jumpTo = (to: number) => {
 };
 $('toStar').addEventListener('click', () => jumpTo(Math.round(STAR * 1.2)));
 $('toHyper').addEventListener('click', () => jumpTo(Math.round(HYPER * 1.5)));
+// (twice the number where the city's music changes up to drum & bass, Liquid: switchSpeedOf, as the game has it)
+$('toDnb').addEventListener('click', () => jumpTo(Math.max(3, Math.round(numberOfSpeed(switchSpeedOf(defaultMusicSettings())) * 2))));
 $('start').addEventListener('click', () => (playing ? pause() : start()));
 document.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
@@ -125,7 +137,11 @@ document.addEventListener('click', (e) => {
 /** The section playing, shown as it plays. */
 function tick(): void {
   requestAnimationFrame(tick);
-  if (music && ctx && playing) $('bpm').textContent = String(Math.round(music.playingAt(ctx.currentTime).bpm));
+  if (music && ctx && playing) {
+    $('bpm').textContent = String(Math.round(music.playingAt(ctx.currentTime).bpm));
+    // (the gear changes up a bar or two after the number passes it: the label follows what plays)
+    if (n < HYPER) $('where').textContent = `The city · ${cityGear()}`;
+  }
   const kind = music?.tranceSection;
   const playingStar = n >= STAR && trance > 0 && kind;
   const name = playingStar ? TRANCE_SECTIONS.find((s) => s.kind === kind)?.name : null;
