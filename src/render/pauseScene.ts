@@ -444,7 +444,8 @@ export class PauseScene {
         this.glowTex = glowTexture();
       }
       this.riders.toneMappingExposure = renderer.toneMappingExposure;
-      this.riders.setPixelRatio(this.lighter >= 2 ? 1 : renderer.getPixelRatio());
+      // (never below 1x: the game's lowest levels draw smaller than the window, question 665, but the pause stands still)
+      this.riders.setPixelRatio(this.lighter >= 2 ? 1 : Math.max(1, renderer.getPixelRatio()));
       this.riders.setSize(window.innerWidth, window.innerHeight, false);
       this.makeEnvironment(pixels);
       this.ensureComposer(this.riders);
