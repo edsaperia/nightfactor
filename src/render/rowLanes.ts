@@ -351,12 +351,14 @@ const WHITE = new THREE.Color(1, 1, 1);
 /**
  * How one side's chevrons look, from the arch's own state (rings.ts ArchLight; never worked out again here): `dim` until
  * that half of the arch lights (its edge lane held, nothing of yours beyond it), then `lit` in the arch's colour with the
- * arch's flash as it lights; `hazard` on a side the formation overlaps across the split, as the arch glows; `flare`, white,
- * on both sides once both halves are lit (the arch will pay, the +1 white).
+ * arch's flash as it lights; `flare`, white, on both sides once both halves are lit (the arch will pay, the +1 white). Never
+ * the hazard colour: on a side the formation overlaps across the split they stay dim (Ed, 2026-12-15).
  */
-export function archChevronLook(fill: number, side: 'left' | 'right', flashL = 0, flashR = 0): { state: 'dim' | 'lit' | 'hazard' | 'flare'; flash: number } {
+export function archChevronLook(fill: number, side: 'left' | 'right', flashL = 0, flashR = 0): { state: 'dim' | 'lit' | 'flare'; flash: number } {
   const code = fill - 3;
-  if (code >= 4) return { state: (side === 'left' ? code & 4 : code & 8) ? 'hazard' : 'dim', flash: 0 };
+  // (never the hazard colour: Ed, 2026-12-15, "I don't think the chevrons should go red if you're crossing the split";
+  // a side the formation overlaps is not lit, so its chevrons stay dim while the arch's half glows the hazard colour)
+  if (code >= 4) return { state: 'dim', flash: 0 };
   if (code === 3) return { state: 'flare', flash: Math.max(flashL, flashR) };
   const lit = side === 'left' ? code === 1 : code === 2;
   return { state: lit ? 'lit' : 'dim', flash: lit ? (side === 'left' ? flashL : flashR) : 0 };
@@ -371,8 +373,6 @@ function toLum(out: THREE.Color, c: THREE.Color, lum: number): THREE.Color {
 export class RowLanes {
   /** the arches' states as the rings drew them this frame (rings.ts archLights; view.ts hands it over) */
   arches: ReadonlyMap<number, ArchLight> | null = null;
-  /** the hazard colour, for a side the formation overlaps (view.ts sets it from the palette) */
-  readonly hazard = new THREE.Color(1, 0.2, 0.1);
   private readonly tintTmp = new THREE.Color();
   // Three.js ids draw on Math.random: everything here is made quietly, so a seeded run is otherwise unchanged.
   readonly group = quietly(() => new THREE.Group());
@@ -561,7 +561,6 @@ export class RowLanes {
       const look = archChevronLook(light?.fill ?? 3, side, light?.flashL ?? 0, light?.flashR ?? 0);
       const c = this.tintTmp;
       if (look.state === 'dim') c.copy(PLUS_GREY).multiplyScalar(ARCHCHEV.dim);
-      else if (look.state === 'hazard') toLum(c, this.hazard, ARCHCHEV_LIT);
       else if (look.state === 'flare') c.copy(WHITE).multiplyScalar(ARCHCHEV_FLARE * (1 + 0.5 * look.flash));
       else toLum(c, this.tintTmp.copy(light?.color ?? WHITE).lerp(WHITE, 0.35), ARCHCHEV_LIT * (1 + ARCHCHEV_FLASH * look.flash));
       addLine(st, this.m4, laneToX(lane), near, far, dist, fade, (d) => r.d - d, before, NaN, lift, 0, undefined, undefined, c);

@@ -18,13 +18,11 @@ describe('archChevronLook', () => {
     expect(archChevronLook(6, 'left').state).toBe('flare');
     expect(archChevronLook(6, 'right').state).toBe('flare');
   });
-  it('takes the hazard colour on a side the formation overlaps across the split, nothing lit', () => {
-    expect(archChevronLook(3 + 4, 'left').state).toBe('hazard');
-    expect(archChevronLook(3 + 4, 'right').state).toBe('dim');
-    expect(archChevronLook(3 + 8, 'right').state).toBe('hazard');
-    expect(archChevronLook(3 + 8, 'left').state).toBe('dim');
-    expect(archChevronLook(3 + 12, 'left').state).toBe('hazard');
-    expect(archChevronLook(3 + 12, 'right').state).toBe('hazard');
+  it('never takes the hazard colour: an overlapped side stays dim (Ed, 2026-12-15)', () => {
+    for (const fill of [3 + 4, 3 + 8, 3 + 12]) {
+      expect(archChevronLook(fill, 'left').state).toBe('dim');
+      expect(archChevronLook(fill, 'right').state).toBe('dim');
+    }
   });
 });
 
