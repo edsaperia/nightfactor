@@ -38,7 +38,7 @@ import { numberFontLoaded } from './render/font';
 import { loadAgain, loadFrameDrawn, loadHold, loadingShowing, loadReady } from './loading';
 import { Ending, HANDOVER_AT, PROVED_SHOW_S, PROVED_WORD, rememberProved, SHRINK_S, VOICE_MUSIC, VoiceCue } from './ending';
 import { MAX_SCORE } from './sim/primes';
-import { PauseScene } from './render/pauseScene';
+import { PauseScene, type WarmReport } from './render/pauseScene';
 import { graphicsNotes, rendererLabel } from './render/graphicsHealth';
 import { BUILD, buildDefaults, changedSettings, debugLines, MIX_KEYS, replayBlockers, snapshotSettings } from './debugLine';
 import { deviceNow, appleWebKit, musicDrawnAhead } from './deviceInfo';
@@ -1406,12 +1406,18 @@ function frame(now: number): void {
         warm = shadersIn.then(() => end('shaders'));
         warmDone = all;
       } else warm = all.then(() => end('shaders'));
+      // Then the pause screen, opened once behind the loading screen, so the first pause links no shader and builds no
+      // rider (Ed, 2026-12-15, question 663; src/render/pauseScene.ts, warm). Where the full warm-up runs (not on an
+      // iPhone, which only compiles: memory), and not with ?plainpause or ?nopausewarm.
+      pauseWarmWanted = how === 'full' && !params.has('plainpause') && !params.has('nopausewarm');
     }
     const fonts = Promise.all([numberFontLoaded, titleFontLoaded]);
     void fonts.then(() => end('fonts'));
     const patience = new Promise((resolve) => setTimeout(resolve, 4000));
     // (Never held up for long by either: a slow device starts with what it has compiled.)
-    const warmed = Promise.race([warm, new Promise((resolve) => setTimeout(resolve, 8000))]);
+    const warmed = Promise.race([warm, new Promise((resolve) => setTimeout(resolve, 8000))])
+      // (then the pause screen's own warm-up, with its own patience: Ed, question 663, the loading may be longer)
+      .then(() => (pauseWarmWanted ? warmPause() : undefined));
     // ('next frame': the wait from everything ready to the frame that says so; long when the graphics card is still busy)
     void Promise.all([warmed, Promise.race([fonts, patience])]).then(() => begin('next frame')).then(() =>
       requestAnimationFrame(() => {
@@ -1426,6 +1432,28 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 let firstFrame = false;
+/** the high score's riders get this long to be built behind the loading screen (ms); the rest are built in play, as before */
+const PAUSE_WARM_MS = 3000;
+let pauseWarmWanted = false;
+/** what the pause screen's warm-up did (for the checks: battlebike.pauseWarm) */
+let pauseWarm: WarmReport | null = null;
+async function warmPause(): Promise<void> {
+  begin('pause screen');
+  try {
+    pauseScene ??= makePauseScene();
+    // A frame at a time, so the loading screen keeps moving and the compiling, done aside, has time to finish; without a
+    // loading screen (the bench, the frame scripts) all in one go.
+    pauseWarm = await pauseScene.warm(view.renderer, hud.shownPeak(state), {
+      budgetMs: PAUSE_WARM_MS,
+      frame: loadingShowing() ? () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())) : undefined,
+      // (bounded as it is: the riders' building by its budget, the drawing by a dozen frames once they are compiled)
+      alive: () => true,
+    });
+  } catch (err) {
+    console.warn('The pause screen could not be warmed up:', err);
+  }
+  end('pause screen');
+}
 /** The load's report once the loading screen has handed over (src/loadProfile.ts), and this browser's last one before. */
 let loadFinished: LoadReport | null = null;
 function finishLoad(): void {
@@ -1693,6 +1721,10 @@ crashes = startCrashLog(
   /** the pause screen, for automated checks */
   get pauseScene() {
     return pauseScene;
+  },
+  /** what the pause screen's warm-up behind the loading screen did (null: it did not run) */
+  get pauseWarm() {
+    return pauseWarm;
   },
   /** the nearest riders' sculpted bodies in play, for the checks (src/render/gameBodies.ts) */
   get gameBodies() {

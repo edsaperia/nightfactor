@@ -304,7 +304,7 @@ function watchDraws(r: THREE.WebGLRenderer): void {
     const prog = (r.properties.get(material) as { currentProgram?: { id: number } }).currentProgram;
     if (prog) {
       const target = r.getRenderTarget();
-      const into = !target ? 'the screen' : target.depthTexture ? 'the scene' : 'a buffer';
+      const into = !target ? 'the screen' : target.depthTexture || target.texture.name === 'frame' ? 'the scene' : 'a buffer';
       const key = `${prog.id}|${into}|${material.blending}|${material.side}|${material.transparent}|${material.depthWrite}|${material.depthTest}`;
       if (!drawn.has(key)) {
         drawn.add(key);

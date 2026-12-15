@@ -125,6 +125,21 @@ Measured on the software renderer (SwiftShader, this container; not a real GPU) 
 
 The scene and bloom fall with the pixels, as on the Intel. The sharpening makes the output pass about 2.4 times as dear at the same size: on the Intel, where the plain output pass was 3.5 to 4 ms at 1x, that is perhaps 1 to 2 ms more at 0.6x. That's a guess; the laptop will measure it through issue #494.
 
+### Savings at every level that change nothing on the screen (2026-12-15)
+
+Ed, 2026-12-15, question 665 ("All three now"), part (b), after the GPU audit of question 664 (fill-bound at Ed's size: about 9 ms of Intel GPU per megapixel; issue #494, REPORT 1). Measured with `bench.cjs --auto --real-budgets --passes` and the scene harness under SwiftShader (software rendering: its times are proportions, not GPU times).
+
+- **The bloom added by the output pass** (`src/render/bloomFold.ts`, `test/bloomFold.test.ts`). UnrealBloomPass ended by blending its glow over the whole frame, a full-size pass reading and writing every pixel of the half-precision frame: about 16 bytes a pixel, 54 MB a frame at 2505x1343 (the bottom level on Ed's laptop), 121 MB at 1.5x that, 34 MB at 1920x1080. Below the lens level (quality 0 to 2, and every level below 1x) that blend is skipped and the output pass, which reads the frame once anyway, adds the bloom with one more read of the quarter-size bloom buffer. On the Intel a plain full-screen pass cost 3.5 to 4 ms at 2505x1343 (the output pass, REPORT 1), so this should save about 3 ms there and about 9 ms at 1.5x: an estimate; the laptop will time it through #494.
+  - With the lens on (quality 3) the blend stays: the lens reads the frame up to fifteen times a pixel, and a bloom read added to each made the lens far dearer than the blend it saved (bench, 2505x1343@1.5: lens 749 to 1335 ms against bloom 160 to 90).
+  - The sum is not rounded to half precision as the buffer stored it: rounding by arithmetic in the output pass's GLSL 1 cost more than the blend (output 54 to 155 ms). Unrounded, about one pixel in sixty differs from before by one level of 255 (q0 and q2, 16 frames at 1280x720: at most 1.9% of pixels, never by more than 1); q3 is byte-identical.
+  - Below 1x the sharpening (#495) is done on the scene's colour before the bloom is added, so the glow is not sharpened: the dark ring the sharpening drew round bright lamps at 0.6x is gone (the only visible change; up to 190 levels at those few pixels).
+  - SwiftShader, bloom plus output pass, median ms, before and after: 0.6x (2505x1343@1.5) 75.9 to 67.9; 1x 125.3 to 114.6; 1.5x quality 2 270.9 to 251.9; 1920x1080 quality 0 78.2 to 71.2. The whole frame moves with the scene pass's noise.
+- **The frame's depth as a texture only with the lens** (`View.frameDepth`). Only the lens's depth of field reads it; below quality 3 the composer's two buffers have a plain depth buffer. The buffers are made again when the lens comes or goes (a change of quality level). No bytes a frame are saved (the same depth format); what a GPU gains (depth compression on a buffer never read back) is not measured here. Byte-identical frames.
+- **The reflection's buffer let go below quality 2** (`View.renderMirror`): 3 MB at 2505x1343 (6.7 MB at 1.5x, plus its depth), made again the first frame it is drawn. Memory only. Switching between quality 0 and 3 twelve times leaves no texture, framebuffer or renderbuffer behind.
+- **Tried and dropped: a lighter colour buffer** (R11G11B10F, half the bytes of the frame) below the lens level: 30 to 60% of the pixels changed, up to 35 levels, in contour bands across the road and sky. RGBA8 after tone mapping is not possible (the bloom works on the colour before tone mapping).
+- **Fewer bloom mips: not done.** At the light bloom the chain's two smallest mips (79x42 and 40x21 at 2505x1343) are under 5% of the chain's work, itself about 1 ms on the Intel once the blend is gone; dropping them would lose the widest haze for nothing measurable.
+- **No per-frame uploads to remove.** The audit's 25 to 40 `bufferData` and one `generateMipmap` a frame were the scene harness skipping the shader warm-up (first draws); over 150 frames of play after the first 30 there are none (10 `bufferSubData` and 5 texture rows a frame: the zeta range's).
+
 ### Reading the perf report
 
 **Reading the perf report** (what the copied report says, line by line):
@@ -522,6 +537,32 @@ Every cone of a column carries its own number (Ed, 2026-12-14), each its own spr
 ### Markets
 
 **Markets** (LOOK.md, *Markets*; `src/render/market.ts`, batched by `src/render/coneColumns.ts`) add no shader program: the stalls in the road are drawn a batch per design per market (up to eight designs), their first row's numbers floated as sprites, and the pavements' stalls, cables and bulbs built once per market as one mesh per material. The designs are boxes with few spheres: the first version's round produce (24 spheres a stall) on some sixty pavement stalls drew 1.37 million triangles. The bench at 30 (`market=near`, 200 frames after 120, the market in view for most of them, medians): 721 draw calls and 493,167 triangles (with the cables and lights reaching 55 m to each side and the lit cables), against 714 and 296,437 with no market (`market=0`); programs alive 117 both. The lit cables' running light is one more light kind in the obstacles' lights shader (`LIGHT_KINDS.running`), the same program. Sound: four more one-off renders with the other takes (a stall going over, and the market's air), none per bar; the air plays as one looping node and its gain only while a market is near (seen in the built game: started once on the way into a market and stopped past it; one AudioContext).
+
+### The pause screen, warmed behind the loading screen
+
+(Ed, 2026-12-15, question 663: "I think the initial loading screen can afford to be longer, especially if it means later stutters are avoided." His laptop on the live site, a real clock: opening pause stalled 0.36 s then 0.93 s on the RTX 4060 and 1.35 s then 0.95 s on the Intel UHD; a profile showed about 1.7 s waiting on `getProgramInfoLog` in `pauseScene.render`, and 0.43 s in `makeEnvironment` at every opening.)
+
+Three causes, each fixed in `src/render/pauseScene.ts`:
+
+- **The riders' programs were compiled for the wrong place.** `assemble` compiled the scene aside (`compileAsync`) with the canvas as the target, but the riders are drawn into the picture's buffer, and three.js makes a different program for each (a buffer's is not tone mapped and is in the working colour space). So the compiled ones were never used, and every program the riders are drawn with was linked at their first frame, the page waiting. Now it compiles with the picture's buffer set (`compileForBuffer`).
+- **The environment map's programs were linked again at every pause.** Its prefilter (three's `PMREMGenerator`), its little scene of street lights and three's conversion of the city's picture to a cube were made and disposed each time, and three gives a shader a new identity whenever its last material is disposed. They are made once and kept (`makeEnvRig`; the cube is put together as three does it, with the same shader, box, camera and size). With the warm-up off the pause screen's picture is pixel for pixel the same as before (frames 300 and 600 of `bench.cjs --pause`, 0 pixels differ).
+- **Nothing was linked before the first pause.** Behind the loading screen (`PauseScene.warm`, the load's `pause screen` phase) the starting number's riders are built, the screen is opened as a pause opens it (its own context made, the blur's and the reflections' programs linked) and drawn 64 pixels square, unseen: the whole ride-in with shadows, and again without (the lighter setting `govern` falls back to). Every program the screen's context links is kept for the life of the page (`keepPrograms`: counted as used once more as it is made, so three never lets it go): about 45 for a formation.
+
+Where it runs: wherever the full warm-up does, so not on an iPhone (which only compiles at load, for memory: `npm run mem`, run as a phone, is unchanged, one context), and not with `?plainpause` or `?nopausewarm`. The second graphics context is therefore made at load on a desktop where it was made at the first pause; its memory at load was not measured.
+
+Measured (SwiftShader throughout; none of this was run on a real graphics chip):
+
+| | before | after |
+| --- | --- | --- |
+| `bench.cjs --pause --real-budgets`, the pause's first frame, JavaScript | 120 to 136 ms | 15 to 21 ms |
+| the frame the riders arrive in (scene harness, 3 riders) | 230 ms | 7 ms |
+| programs linked by a pause: the game's context, the pause screen's | 3, 30 to 40 | 0, 0 (starting numbers 30, 30030 and 1,000,003, and after 12 s of the bench's rider) |
+| programs linked by a second pause (real clock) | 4 to 11 | 0 |
+| the load, real clock, 1280x720, `load-profile.cjs` | 12.1 s | 18.2 s: `pause screen` 4.8 s, and 1.9 s more of `hold` |
+
+On the software renderer the frame a pause opens in is still over a second on a real clock (1.3 s before, 1.1 to 1.3 s after, at 640x360): there it is drawing (the frame copied and blurred, read back, the environment map prefiltered), not linking, and a graphics chip does that in milliseconds; only Ed's laptop can say what is left there. A formation the player reaches after the load is compiled aside when it is first shown, the headlights waiting meanwhile, as before; with the first fix that no longer holds the page.
+
+**The first seconds after Play** (the same question; real clock, SwiftShader, 640x360, the perf notes of the first 3 s): an obstacle's model built at its first sight (4 models, 42 to 78 ms in all, and their buffers uploaded), the rider's body sculpted 2 ms at a time (50 to 86 ms over 10 to 17 frames), holograms drawn, three programs' first use ("first draw: MeshStandard in obstacles"; linked in the warm-up, not compiled here), the quality ladder stepping down, and the starting bike built in the frame of Play (17 ms, with 26 ms of formation update). Only the last is moved: on the title card, where no bikes ride, the starting number's own bikes are now built into the pool (`prebuildEra`), so that frame's "bike built" is gone and its formation update is 14 ms. The obstacle models, the body and the first uploads are still done in play: what comes first depends on the moment Play is pressed, and building for it at load needs a dry run of the road, which was not attempted.
 
 ### The pause screen's riders, built in play
 
