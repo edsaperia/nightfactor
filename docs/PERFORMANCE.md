@@ -64,7 +64,7 @@ Ed, 2026-12-13: "Merge and activate #415, #417 and #419 (not opt in)". The wet-r
 
 ### The quality ladder
 
-**The quality ladder** (Ed, 2026-12-07; `src/render/qualityLadder.ts`). The graphics quality is a ladder of six levels, cheapest first: *1x, no lens or reflection, light bloom*; *1.5x, no lens or reflection, light bloom*; *1.5x, no lens, light bloom*; *1.5x, everything, light bloom*; *1.5x, everything*; *2x, everything* ("1.5x" is the pixel ratio; "reflection" the wet-road reflection; "lens" the lens pass with its grain, colour fringe, edge streak and flares; "light bloom" the bloom from quarter resolution instead of half).
+**The quality ladder** (Ed, 2026-12-07; `src/render/qualityLadder.ts`). The graphics quality is a ladder of nine levels (six until question 665 added three below 1x: below), cheapest first: *1x, no lens or reflection, light bloom*; *1.5x, no lens or reflection, light bloom*; *1.5x, no lens, light bloom*; *1.5x, everything, light bloom*; *1.5x, everything*; *2x, everything* ("1.5x" is the pixel ratio; "reflection" the wet-road reflection; "lens" the lens pass with its grain, colour fringe, edge streak and flares; "light bloom" the bloom from quarter resolution instead of half).
 
 Each step down gives up what shows least for what it saves: 2x over 1.5x is hard to see on a small screen, so it goes first; then the bloom's sharpness, then the lens, then the reflection; and 1x, which shows most on a phone's sharp screen, goes last.
 
@@ -95,6 +95,24 @@ Only real frame times count: nothing until 2 s after the loading screen has gone
 What held Ed's ride turned out to be the test itself (the coordinator, from Ed's laptop session, 2026-12-15): its scripts started straight in play, so the Space they sent to press Play paused the game. Run with the real flow, the ladder steps down in play, before and after the change; the safeguards above stay, as the fixes for very slow devices are right.
 
 **The GPU's load, not the CPU's hitches** (Ed, 2026-12-15, question 657). On the laptop's RTX 4060, which draws the bench's frame in about 16 ms, the ladder fell to the bottom within about 8 s and never climbed back in a minute: the judged means (40 to 58 ms, 95th percentile 55 to 178 ms) came from the JavaScript stutters early in a ride (number changes rebuilding bikes and riders), which no lower quality helps. The decisions are now on the **median** frame (down: of the block; up: the median and the third quartile, with up to 15% of frames over 50 ms allowed), so a fast GPU with a 100 ms hitch every tenth frame stays at the top and climbs back to it, while a steadily slow GPU raises the median and steps down as before, and a very slow one too (`test/qualityLadder.test.ts`). A level that proves too much after stepping up is still caught by the shorter blocks that follow. Not checked: a real-clock run on the RTX (SwiftShader cannot be a fast GPU), nor whether the laptop's built-in screen, driven by the Intel chip, slowed the RTX's frames.
+
+**Below 1x** (Ed, 2026-12-15, question 665: "All three now", part (a)). On his laptop's Intel graphics at 2505x1343 CSS (1.5x) the frame is bound by the pixels drawn (issue #494, report 1, measured with the GPU's timer queries on a real clock): about 9 ms of the GPU a million pixels, with a floor of 3 to 4 ms. The bottom level, 1x, draws 3.36 million: 30 ms. So three levels now sit below it, at quality 0 with the light bloom: the picture drawn at 0.85, 0.75 and 0.6 of the window's CSS pixels (`LADDER` in `src/render/qualityLadder.ts`; the renderer's pixel ratio below 1). The browser stretches the canvas to the window, and the output pass sharpens the picture as it draws it (a contrast-adaptive sharpen, `SHARPEN_GLSL` in `src/render/view.ts`, `look.upscaleSharpen` 0.6). That's four more texture reads a pixel at the smaller size, in the pass that runs anyway. Its uniform is 0 at 1x and above, and the program is the same at every level: compiled at load, no new pass, no new program (112 alive, as before).
+
+- **The ladder reaches them on its own**, by the same rules as every level (#490's medians, #485's judging of play only). It never starts below 1x. A phone at 58 frames a second at 0.6x climbs back one level per smooth stretch.
+- **On the model of Ed's Intel** (`test/qualityLadder.test.ts`): 1x is 33 ms and 0.85x 25 ms (too slow, a median over 1/45 s), and 0.75x is 20 ms. At 0.75x the ladder holds: about 50 frames a second, neither too slow to step down nor smooth enough to step up. 0.6x would be about 14 ms, but the ladder only goes there if 0.75x proves too slow; 60 frames a second on that machine is the remaining work of question 665's parts (b) and (c).
+- `?scale=0.75` pins a level and `&sharpen=0` turns the sharpening off ([DEVELOPING](DEVELOPING.md)).
+
+Measured on the software renderer (SwiftShader, this container; not a real GPU) at 2505x1343@1.5, `bench.cjs --auto --passes --frames 150 --query "scale=..."`, median ms per frame:
+
+| level | scene | bloom | output | whole frame | share of 1x |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1x | 822 | 59 | 45 | 771 | 1.00 |
+| 0.85x | 611 | 43 | 81 | 629 | 0.82 |
+| 0.75x | 515 | 35 | 65 | 524 | 0.68 |
+| 0.6x | 340 | 22 | 41 | 358 | 0.46 |
+| 0.6x, not sharpened | 337 | 22 | 17 | 317 | 0.41 |
+
+The scene and bloom fall with the pixels, as on the Intel. The sharpening makes the output pass about 2.4 times as dear at the same size: on the Intel, where the plain output pass was 3.5 to 4 ms at 1x, that is perhaps 1 to 2 ms more at 0.6x. That's a guess; the laptop will measure it through issue #494.
 
 ### Reading the perf report
 

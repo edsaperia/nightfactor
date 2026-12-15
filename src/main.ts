@@ -168,6 +168,18 @@ if (params.has('quality')) {
   look.quality = Number(params.get('quality'));
   look.autoQuality = false;
 }
+// ?scale=0.75 draws the picture at that share of the window's CSS pixels and holds it there, as the quality ladder's levels
+// below 1x do (question 665), at quality 0 with the light bloom unless ?quality= or ?bloom= says otherwise; ?sharpen=0.6
+// sets how hard such a picture is sharpened (0 to 1; look.upscaleSharpen).
+if (Number(params.get('scale')) > 0) {
+  look.renderScale = Math.min(2, Number(params.get('scale')));
+  if (look.autoQuality) {
+    look.quality = 0;
+    look.bloomLite = true;
+  }
+  look.autoQuality = false;
+}
+if (params.has('sharpen') && Number.isFinite(Number(params.get('sharpen')))) look.upscaleSharpen = Math.max(0, Math.min(1, Number(params.get('sharpen'))));
 // ?bloom=lite draws the bloom from quarter resolution (look.bloomLite, a step of the quality ladder: question 657), with
 // the quality pinned as ?quality= gives it (3 if not given); ?bloom=full the bloom from half, as before.
 if (params.get('bloom') === 'lite' || params.get('bloom') === 'full') {
