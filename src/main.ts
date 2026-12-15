@@ -1416,18 +1416,8 @@ function frame(now: number): void {
     const warmed = Promise.race([warm, new Promise((resolve) => setTimeout(resolve, 8000))])
       // (then the pause screen's own warm-up, with its own patience: Ed, question 663, the loading may be longer)
       // (behind the loading screen only where no title card follows; with one, behind the title card: finishLoad)
-      .then(() => {
-        if (!pauseWarmWanted) return undefined;
-        if (!warmLater) return warmPause(false);
-        // (the game's own three programs of a pause now, whatever becomes of the rest behind the title card)
-        try {
-          pauseScene ??= makePauseScene();
-          pauseScene.warmBackdrop(view.renderer);
-        } catch (err) {
-          console.warn('The pause screen could not be warmed up:', err);
-        }
-        return undefined;
-      })
+      // (behind the loading screen, not the title card: Ed, 2026-12-15, question 677, "In the loading screen")
+      .then(() => (pauseWarmWanted ? warmPause() : undefined))
       // (then the first seconds of the ride, rehearsed: Ed, question 663)
       .then(() => (rehearsalWanted() ? rehearseStart() : undefined));
     // ('next frame': the wait from everything ready to the frame that says so; long when the graphics card is still busy)
@@ -1488,23 +1478,17 @@ async function rehearseStart(): Promise<void> {
 }
 /** what the pause screen's warm-up did (for the checks: battlebike.pauseWarm) */
 let pauseWarm: WarmReport | null = null;
-/**
- * `behindTitle`: on the title card, once the title warm is done, and only while the title card is up (Ed's laptop,
- * 2026-12-15, issue #494: behind the loading screen it took the Intel chip 13 s of a 40 s load). Play does not wait for
- * it: pressed before it is done, the warm-up stops where it is, and what it had not linked is linked at the first pause
- * (the programs it did link are kept, and the riders' own are compiled aside either way).
- */
-async function warmPause(behindTitle: boolean): Promise<void> {
+async function warmPause(): Promise<void> {
   begin('pause screen');
   try {
     pauseScene ??= makePauseScene();
-    // A frame at a time, so the screen keeps moving and the compiling, done aside, has time to finish; without a
-    // loading screen or title card (the bench, the frame scripts) all in one go.
+    // A few frames apart, so the loading screen keeps moving and the compiling, done aside, has time to finish; without
+    // a loading screen (the bench, the frame scripts) all in one go.
     pauseWarm = await pauseScene.warm(view.renderer, hud.shownPeak(state), {
       budgetMs: PAUSE_WARM_MS,
-      frame: behindTitle || loadingShowing() ? () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())) : undefined,
+      frame: loadingShowing() ? () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())) : undefined,
       // (bounded as it is: the riders' building by its budget, the drawing by a few frames once they are compiled)
-      alive: () => !behindTitle || (mode === 'title' && leavingFor === null),
+      alive: () => true,
     });
   } catch (err) {
     console.warn('The pause screen could not be warmed up:', err);
@@ -1526,8 +1510,6 @@ function finishLoad(): void {
     titleWarmed = true;
     const r = titleWarmDone();
     if (r) saveLoad(r);
-    // Then the pause screen's warm-up, while the title card is still up (it stops if Play is pressed: warmPause).
-    if (pauseWarmWanted && mode === 'title' && leavingFor === null) void warmPause(true);
   });
 }
 /** The load's line kept for the crash report and the next page's debug text; the whole breakdown with `?loadprofile`. */

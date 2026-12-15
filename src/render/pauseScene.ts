@@ -41,7 +41,7 @@ import { eraOf, type Era } from './bikeLadder';
 import { poseFormation, type PosedRider } from './posePlan';
 import { frameFormation } from './poseFrame';
 import { detailBike, detailPhase, type DetailStats } from './closeDetail';
-import { rideFrame, RIDE_FROM, RIDE_STAGGER, waitingDistance } from './rideIn';
+import { rideFrame, rideTime, RIDE_FROM, RIDE_STAGGER, waitingDistance } from './rideIn';
 import { perfEnd, perfStart } from '../perf';
 import { TextureCache } from './textureCache';
 
@@ -313,6 +313,26 @@ export function pauseRatio(game: number, width: number, height: number, least = 
   return least ? Math.min(capped, PAUSE_FLOOR) : capped;
 }
 
+/** a slow device's riders while they ride in: this share of the standing pixel ratio, and never below this */
+export const RIDE_SOFT = 0.6;
+export const RIDE_FLOOR = 0.5;
+/** the time the pixel ratio comes back up in once the riders have stopped (seconds), and in how many steps */
+export const RIDE_SHARPEN = 0.5;
+const RIDE_STEPS = 4;
+
+/**
+ * The pause screen's pixel ratio `stopped` seconds after the last rider stopped (negative while they are riding in or
+ * still awaited): `standing` (pauseRatio), but on a `slow` device softer while they are moving, and back up in steps
+ * over `RIDE_SHARPEN` s once they have stopped.
+ */
+export function rideRatio(standing: number, slow: boolean, stopped: number): number {
+  if (!slow) return standing;
+  const soft = Math.min(standing, Math.max(RIDE_FLOOR, standing * RIDE_SOFT));
+  if (stopped < 0) return soft;
+  const k = Math.min(1, Math.ceil((stopped / RIDE_SHARPEN) * RIDE_STEPS + 1e-9) / RIDE_STEPS);
+  return soft + (standing - soft) * k;
+}
+
 export class PauseScene {
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(30, 1, 0.1, 400);
@@ -568,7 +588,8 @@ export class PauseScene {
       }
       this.riders.toneMappingExposure = renderer.toneMappingExposure;
       // (never below 1x: the game's lowest levels draw smaller than the window, question 665, but the pause stands still)
-      this.riders.setPixelRatio(this.warming ? 1 : pauseRatio(renderer.getPixelRatio(), window.innerWidth, window.innerHeight, this.lighter >= 2));
+      this.shownRatio = this.warming ? 1 : this.ratioNow(-1);
+      this.riders.setPixelRatio(this.shownRatio);
       this.riders.shadowMap.autoUpdate = true;
       // (the warm-up behind the loading screen draws small: the programs are the same at any size, the buffers are not)
       if (this.warming) this.riders.setSize(WARM_SIZE, WARM_SIZE, false);
@@ -1023,6 +1044,16 @@ export class PauseScene {
 
     const u = (this.composite!.material as THREE.ShaderMaterial).uniforms;
     u.uFade.value = this.fade * this.fade * (3 - 2 * this.fade);
+    // The pixel ratio for this moment of the ride-in (softer while a slow device's riders are moving: ratioNow).
+    if (!this.warming) {
+      const ratio = this.ratioNow(this.ready ? this.rideT : -1);
+      if (Math.abs(ratio - this.shownRatio) > 0.001) {
+        this.shownRatio = ratio;
+        this.riders.setPixelRatio(ratio);
+        this.riders.setSize(w, h, false);
+        this.ensureComposer(this.riders);
+      }
+    }
     // (a struggling device: once every rider stands, their shadows are kept as last drawn: `govern`)
     this.riders.shadowMap.autoUpdate = !(this.lighter >= 1 && !this.warming && this.rideT > STANDING);
     this.composer.render(dt);
@@ -1053,28 +1084,21 @@ export class PauseScene {
   private warmCancelled = false;
 
   /**
-   * The game's own side of a pause, once, behind the loading screen: the frame copied, blurred and shown, and read back
-   * small for the reflections. Three programs in the game's context, linked here and not at the first pause (which is
-   * where they are linked if the rest of the warm-up, behind the title card, was cut short by Play).
+   * The riders' pixel ratio `t` seconds into the ride-in (negative: still waiting for them). Standing, `pauseRatio`. On a
+   * slow device (the game itself drawing below 1x, or this screen found slow: `govern`) they are drawn softer while
+   * they ride in (Ed, 2026-12-15, question 678: "pause screen riders can be lower quality while they drive up?"), and
+   * come up to the standing ratio in a few steps as they stop, so no one jump shows.
    */
-  warmBackdrop(renderer: THREE.WebGLRenderer): void {
-    quietly(() => {
-      const size = renderer.getDrawingBufferSize(new THREE.Vector2());
-      const snapshot = new THREE.FramebufferTexture(size.x, size.y);
-      this.snapshot?.dispose();
-      this.snapshot = snapshot;
-      renderer.copyFramebufferToTexture(snapshot);
-      this.ensureTargets(size);
-      this.blurBackground(renderer, size);
-      this.showBackground();
-      this.readCity(renderer);
-    });
-    this.blurA?.dispose();
-    this.blurB?.dispose();
-    this.blurA = this.blurB = null;
-    this.snapshot?.dispose();
-    this.snapshot = null;
+  private ratioNow(t: number): number {
+    const main = this.main;
+    if (!main) return 1;
+    const standing = pauseRatio(main.getPixelRatio(), window.innerWidth, window.innerHeight, this.lighter >= 2);
+    const slow = this.lighter >= 1 || main.getPixelRatio() < 1;
+    // (the last rider to set off is the leader: every rider has stopped a stagger each after the ride's own time)
+    const stopAt = rideTime(this.from) + RIDE_STAGGER * Math.max(0, this.posed.length - 1);
+    return rideRatio(standing, slow, t < 0 ? -1 : t - stopAt);
   }
+  private shownRatio = 1;
 
   /** How many shader programs this screen's own context holds (for the checks: none should be new at a pause). */
   get programCount(): number {
@@ -1185,11 +1209,7 @@ export class PauseScene {
     // First the shadows stop being drawn afresh once the riders stand (`render`: the last ones drawn stay, and the riders
     // only breathe). They used to go altogether, which made every lit program a different one, compiled then and there,
     // or a second set to warm up ahead. Then the fewest pixels allowed.
-    if (this.lighter >= 2 && this.riders && this.main) {
-      this.riders.setPixelRatio(pauseRatio(this.main.getPixelRatio(), window.innerWidth, window.innerHeight, true));
-      this.riders.setSize(window.innerWidth, window.innerHeight, false);
-      this.ensureComposer(this.riders);
-    }
+    // (the pixel ratio follows in `render`: ratioNow)
   }
   private frameTimes: number[] = [];
   /** how far the pause screen has been lightened on this device (0 not at all, 1 no shadows, 2 also 1x) */

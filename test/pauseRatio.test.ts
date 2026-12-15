@@ -28,3 +28,32 @@ describe('the pixel ratio the pause screen\'s riders are drawn at', () => {
     expect(pauseRatio(1, 2505, 1343, true)).toBe(PAUSE_FLOOR);
   });
 });
+
+import { RIDE_FLOOR, RIDE_SHARPEN, RIDE_SOFT, rideRatio } from '../src/render/pauseScene';
+
+describe('the pause screen\'s pixel ratio while the riders ride in', () => {
+  it('is the standing ratio throughout on a device that keeps up', () => {
+    for (const t of [-1, -0.1, 0, 0.2, 5]) expect(rideRatio(1, false, t)).toBe(1);
+  });
+
+  it('is softer on a slow device while they are moving, never below the floor nor above the standing ratio', () => {
+    expect(rideRatio(1, true, -1)).toBeCloseTo(RIDE_SOFT, 6);
+    expect(rideRatio(0.79, true, -0.5)).toBeCloseTo(RIDE_FLOOR, 6);
+    expect(rideRatio(0.75, true, -0.5)).toBe(RIDE_FLOOR);
+    expect(rideRatio(0.45, true, -0.5)).toBe(0.45);
+  });
+
+  it('comes back up in steps once they have stopped, each step small, and ends on the standing ratio', () => {
+    const seen = new Set<number>();
+    let last = rideRatio(0.79, true, -0.01);
+    for (let t = 0; t <= RIDE_SHARPEN + 0.2; t += 1 / 60) {
+      const r = rideRatio(0.79, true, t);
+      expect(r).toBeGreaterThanOrEqual(last - 1e-9);
+      expect(r - last).toBeLessThan(0.1);
+      last = r;
+      seen.add(Math.round(r * 1000));
+    }
+    expect(last).toBeCloseTo(0.79, 6);
+    expect(seen.size).toBe(4);
+  });
+});
