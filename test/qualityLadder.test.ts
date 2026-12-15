@@ -73,7 +73,7 @@ describe('the quality ladder', () => {
     expect(retry.changes.map((c) => c.to)).toEqual([1]);
     // It fails again: the back-off doubles.
     const again = run(l, retry.now, 4, 1000 / 30);
-    expect(l.retryTime(1) - again.changes[0].at).toBe(T.backOffMs * 2);
+    expect(l.retryTime(1) - again.changes[0].at).toBeCloseTo(T.backOffMs * 2, 6);
   });
 
   it('judges nothing while a change settles', () => {
@@ -92,5 +92,42 @@ describe('the quality ladder', () => {
     expect(changes[0].nextMs).toBe(-1);
     l.noteNextFrame(55);
     expect(l.log[l.log.length - 1].nextMs).toBe(55);
+  });
+});
+
+describe('the GPU\'s load, not the CPU\'s hitches (Ed, 2026-12-15, question 657)', () => {
+  /** Frames of `ms`, with a `hitch` ms frame every `every`th: a fast GPU whose JavaScript now and then stalls. */
+  const hitchy = (l: QualityLadder, from: number, seconds: number, ms: number, hitch: number, every: number) => {
+    let now = from;
+    let i = 0;
+    const changes = [];
+    while (now < from + seconds * 1000) {
+      const f = ++i % every === 0 ? hitch : ms;
+      now += f;
+      const c = l.sample(now, f);
+      if (c) changes.push(c);
+    }
+    return { now, changes };
+  };
+
+  it('a fast GPU with periodic 100 ms CPU hitches stays at the top (Ed\'s RTX 4060 dropped to the bottom in 8 s)', () => {
+    const l = new QualityLadder(ladderFor(3), ladderFor(3).length - 1);
+    // 16 ms frames, a 100 ms hitch every tenth (the judged means were 40 to 58 ms, p95 up to 178): a minute
+    const { changes } = hitchy(l, 0, 60, 16, 100, 10);
+    expect(changes).toEqual([]);
+    expect(l.level).toBe(ladderFor(3).length - 1);
+  });
+
+  it('and climbs back once smooth, hitches and all, from wherever it was', () => {
+    const l = new QualityLadder(ladderFor(3), 0);
+    const { changes } = hitchy(l, 0, 90, 16, 100, 10);
+    expect(changes.map((c) => c.to)).toEqual(ladderFor(3).map((_, i) => i).slice(1));
+  });
+
+  it('a steadily slow GPU still steps down, and a very slow one too (the gaps over 500 ms counted as 250, #485)', () => {
+    const slow = new QualityLadder(ladderFor(3), ladderFor(3).length - 1);
+    expect(hitchy(slow, 0, 30, 40, 40, 1).changes.length).toBeGreaterThan(0);
+    const verySlow = new QualityLadder(ladderFor(3), ladderFor(3).length - 1);
+    expect(hitchy(verySlow, 0, 300, 250, 250, 1).changes.length).toBeGreaterThan(0);
   });
 });

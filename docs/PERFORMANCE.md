@@ -70,9 +70,9 @@ Each step down gives up what shows least for what it saves: 2x over 1.5x is hard
 
 A screen with fewer pixels than a level asks for has that level capped (a desktop at 1x has three levels). Phones and tablets (a coarse pointer) start at *1.5x, everything*, desktops at the top.
 
-If the frames average slower than 45 a second over 90 frames (45 just after stepping up, so a level that proves too much goes quickly; or slower than 30 a second over any 30), it steps **down** one level.
+If the middle frame (the median) of 90 frames is slower than 1/45 s (of 45 just after stepping up, so a level that proves too much goes quickly; or slower than 1/30 s over any 30), it steps **down** one level.
 
-After 10 s **smooth** (the frames averaging at least 55 a second, 95 in 100 under 25 ms and hardly any over 50 ms) it tries the level **up**; a level that had to be left is not tried again for 20 s, then 40, 80 and so on up to 10 minutes (the **back-off**).
+After 10 s **smooth** (the median frame at least 55 a second, three in four under 25 ms, and no more than 15% over 50 ms) it tries the level **up**; a level that had to be left is not tried again for 20 s, then 40, 80 and so on up to 10 minutes (the **back-off**).
 
 Only real frame times count: nothing until 2 s after the loading screen has gone, nothing during the warm-up, nothing in slow motion or a hit-stop, and nothing across a pause, a hidden tab or lost graphics; for a second after a change nothing is judged. `?quality=3` pins the quality and stops it.
 
@@ -81,7 +81,9 @@ Only real frame times count: nothing until 2 s after the loading screen has gone
 - A hit-stop and slow motion **count down in real time** (`beatElapsed`), never backwards: they counted down by the game's step, capped at 0.1 s a frame, so on a slow device a beat held the ladder several times its length (at 2 frames a second a 1.4 s slow motion held it for 7 s). At 60 frames a second nothing changes.
 - **A device too slow to draw two frames a second is judged**: every gap of half a second or more was taken for a pause and skipped, so such a device was never judged and never stepped down (SwiftShader at 2560×1440 and 1.5, 0.4 frames a second, stayed at the top for minutes). Now a long gap is left out only just after a pause, a hidden tab or lost graphics (`markFrameGap`), and a long gap that is judged counts as 250 ms (`LONG_COUNTS`), so one hitch on a smooth device cannot carry a block over the line on its own. On a real clock that device now steps down after its first 30 frames.
 
-What held Ed's ride was not reproduced here: real-clock runs on SwiftShader at about 8 frames a second (640×360) stepped down within seconds, the hold on only through wipeouts. The safeguards make the ladder judge play whatever it was. Phones: the same rules apply; a phone at the bottom of the ladder (Ed's iPhone sits at quality 0) has nowhere further to go, but any device whose hold stuck would have stayed where it started.
+What held Ed's ride turned out to be the test itself (the coordinator, from Ed's laptop session, 2026-12-15): its scripts started straight in play, so the Space they sent to press Play paused the game. Run with the real flow, the ladder steps down in play, before and after the change; the safeguards above stay, as the fixes for very slow devices are right.
+
+**The GPU's load, not the CPU's hitches** (Ed, 2026-12-15, question 657). On the laptop's RTX 4060, which draws the bench's frame in about 16 ms, the ladder fell to the bottom within about 8 s and never climbed back in a minute: the judged means (40 to 58 ms, 95th percentile 55 to 178 ms) came from the JavaScript stutters early in a ride (number changes rebuilding bikes and riders), which no lower quality helps. The decisions are now on the **median** frame (down: of the block; up: the median and the third quartile, with up to 15% of frames over 50 ms allowed), so a fast GPU with a 100 ms hitch every tenth frame stays at the top and climbs back to it, while a steadily slow GPU raises the median and steps down as before, and a very slow one too (`test/qualityLadder.test.ts`). A level that proves too much after stepping up is still caught by the shorter blocks that follow. Not checked: a real-clock run on the RTX (SwiftShader cannot be a fast GPU), nor whether the laptop's built-in screen, driven by the Intel chip, slowed the RTX's frames.
 
 ### Reading the perf report
 
