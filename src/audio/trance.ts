@@ -56,9 +56,17 @@ const R2 = [0, 2, 4, 8, 10, 12, 16, 18, 20, 22, 24];
 const L2 = [2, 2, 4, 2, 2, 4, 2, 2, 2, 2, 8];
 const R3 = [0, 6, 12, 16, 22, 28];
 const L3 = [6, 6, 4, 6, 6, 4];
-const motif = (rhythm: number[], lengths: number[], notes: number[]): MotifNote[] => notes.map((m, i) => [rhythm[i], lengths[i], m] as const);
+/**
+ * The lead's range (Ed, 2026-12-12: "The lead melody goes too high"; his take's lowest and highest allowed notes, A3 to E5):
+ * the hooks are written an octave up for reading and sound an octave down (Ed, 2026-12-15: "please move it down an
+ * octave"); a note that would fall under A3 stays up (only the G4s).
+ */
+export const TRANCE_LOW = 57;
+export const TRANCE_HIGH = 76;
+const sounding = (m: number) => (m - 12 < TRANCE_LOW ? m : m - 12);
+const motif = (rhythm: number[], lengths: number[], notes: number[]): MotifNote[] => notes.map((m, i) => [rhythm[i], lengths[i], sounding(m)] as const);
 
-/** The three candidates (Ed, 2026-12-15: "I compose 3, you pick"). */
+/** The three candidates (Ed, 2026-12-15: "I compose 3, you pick"), written an octave above where they sound. */
 export const TRANCE_HOOKS: readonly TranceHook[] = [
   {
     name: 'Rise',
@@ -100,7 +108,7 @@ export const TRANCE_SECTIONS: readonly { kind: TranceSectionKind; name: string; 
   { kind: 'breakdown', name: 'Breakdown', bars: 16 },
   { kind: 'build', name: 'Build', bars: 8 },
   { kind: 'drop2', name: 'Drop again', bars: 16 },
-  { kind: 'peak', name: 'Peak (the hook an octave up too)', bars: 16 },
+  { kind: 'peak', name: 'Peak (the hook doubled an octave down)', bars: 16 },
 ];
 /** after the last section, back to this one (the breakdown) */
 export const TRANCE_LOOP_FROM = 2;
@@ -214,9 +222,9 @@ export class TranceGear {
     else if (kind === 'build') this.lead.play(p, hookNotes(h, i, false), sound, 0.2 + 0.8 * ((bar + 1) / 8), 0.35 + 0.55 * (bar / 8));
     else {
       this.lead.play(p, hookNotes(h, i, false), sound, 1, 1);
-      // the peak: the hook an octave up as well, softer
+      // the peak: the hook doubled an octave down as well, softer, under it (not up: Ed's range tops out at E5)
       if (kind === 'peak' || (kind === 'main' && bar >= 8)) {
-        this.lead.play(p, hookNotes(h, i, false).map(([s, l, n, held]) => [s, l, n + 12, held]), sound, 1, 0.45);
+        this.lead.play(p, hookNotes(h, i, false).map(([s, l, n, held]) => [s, l, n - 12, held]), sound, 1, 0.45);
       }
     }
     // the drops: a crash and a boom on their first downbeat

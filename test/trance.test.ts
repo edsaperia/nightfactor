@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultMusicSettings, parseMusicSettings } from '../src/audio/tempo';
-import { hookNotes, TRANCE_HOOKS, TRANCE_LOOP_FROM, TRANCE_PROGRESSION, TRANCE_SECTIONS, tranceChord, tranceSection, tranceSectionStart } from '../src/audio/trance';
+import { hookNotes, TRANCE_HIGH, TRANCE_HOOKS, TRANCE_LOW, TRANCE_LOOP_FROM, TRANCE_PROGRESSION, TRANCE_SECTIONS, tranceChord, tranceSection, tranceSectionStart } from '../src/audio/trance';
 
 /** A natural minor's notes (A B C D E F G), as pitch classes. */
 const A_MINOR = [9, 11, 0, 2, 4, 5, 7];
@@ -30,7 +30,7 @@ describe('the starfield trance (Ed, 2026-12-15: an uplifting trance, a written a
     expect(tranceChord(tranceSectionStart(2)).name).toBe('Am');
   });
 
-  it('has three hooks of its own, each a motif over every chord, in A minor, its notes within the lead\'s range', () => {
+  it('has three hooks of its own, each a motif over every chord, in A minor, within Ed\'s range for the lead (A3 to E5)', () => {
     expect(TRANCE_HOOKS).toHaveLength(3);
     expect(new Set(TRANCE_HOOKS.map((h) => JSON.stringify(h.motifs))).size).toBe(3);
     for (const h of TRANCE_HOOKS) {
@@ -40,8 +40,9 @@ describe('the starfield trance (Ed, 2026-12-15: an uplifting trance, a written a
           expect(s).toBeGreaterThanOrEqual(0);
           expect(s + l).toBeLessThanOrEqual(32);
           expect(A_MINOR).toContain(n % 12);
-          expect(n).toBeGreaterThanOrEqual(64);
-          expect(n).toBeLessThanOrEqual(84);
+          // (Ed's range for the lead, A3 to E5: "please move it down an octave")
+          expect(n).toBeGreaterThanOrEqual(TRANCE_LOW);
+          expect(n).toBeLessThanOrEqual(TRANCE_HIGH);
         }
       }
     }

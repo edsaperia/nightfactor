@@ -212,15 +212,15 @@ The rethink: not a generator but **a written arrangement, as data** (`src/audio/
   The bed pumps to the kick.
 - **The sections** (`TRANCE_SECTIONS`), a loop at the music's own tempo:
   - *drop* where the starfield begins: the crash, everything in (16 bars);
-  - *main*, the hook an octave up too in its last 8 (16);
+  - *main*, the hook doubled an octave down in its last 8 (16);
   - *breakdown*: no kick, pads opening, the slow hook, the riff creeping in (16);
   - *build*: a snare roll from quarters to thirty-seconds, a riser, the riff's filter opening, a beat of silence (8);
   - *drop again* (16);
-  - *peak*: the hook an octave up as well (16);
+  - *peak*: the hook doubled an octave down as well, softer (16);
   - then back to the breakdown.
 
   The breakdown goes in quieter, so the music's compressor (−10 dB, 8:1) does not press it up to the drop's level. Measured: 2.4 dB under the drop, rising through its 16 bars.
-- **The lead synth** is unchanged (`StarLead.play` plays written notes; a held note is one envelope).
+- **The lead synth** is Ed's harsh take, unchanged (`StarLead.play` plays written notes; a held note is one envelope). **In his range** (Ed, 2026-12-15, asked whether it was the same lead: "please move it down an octave"): the hooks sound an octave below where they are written, A3 to A4, inside his take's A3 to E5 (`TRANCE_LOW`, `TRANCE_HIGH`); a note that would fall under A3 stays up (the G4s). The main part's last 8 bars and the peak double the hook an octave down, softly, instead of up: that doubling goes to G2, below the melody's range, as a supporting layer.
 - **Not yet:**
   - the smooth hand-over from the mountains (the kick fading in under the breakbeat in the last bars before the transition);
   - in the game, which waits on Ed's pick;
