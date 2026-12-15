@@ -1,0 +1,32 @@
+city-desktop-0060.png                         max   0  differing 0.000%
+city-desktop-0180.png                         max   0  differing 0.000%
+city-desktop-0300.png                         max   0  differing 0.000%
+city-phone-0060.png                           max   0  differing 0.000%
+city-phone-0180.png                           max   0  differing 0.000%
+city-phone-0300.png                           max   8  differing 0.001%
+fork-desktop-0060.png                         max  43  differing 0.000%
+fork-desktop-0180.png                         max   0  differing 0.000%
+fork-desktop-0300.png                         max   0  differing 0.000%
+fork-phone-0060.png                           max   0  differing 0.000%
+fork-phone-0180.png                           max   0  differing 0.000%
+fork-phone-0300.png                           max   1  differing 0.000%
+hyperspace-desktop-0060.png                   max  38  differing 0.000%
+hyperspace-desktop-0180.png                   max   0  differing 0.000%
+hyperspace-desktop-0300.png                   max   0  differing 0.000%
+hyperspace-phone-0060.png                     max   0  differing 0.000%
+hyperspace-phone-0180.png                     max   0  differing 0.000%
+hyperspace-phone-0300.png                     max   0  differing 0.000%
+wall-desktop-0060.png                         max   0  differing 0.000%
+wall-desktop-0180.png                         max  49  differing 0.000%
+wall-desktop-0300.png                         max   0  differing 0.000%
+wall-phone-0060.png                           max   0  differing 0.000%
+wall-phone-0180.png                           max   0  differing 0.000%
+wall-phone-0300.png                           max   0  differing 0.000%
+WORST 49 frames 24 identical 19
+custom-desktop-0600.png                       max   0  differing 0.000%
+custom-desktop-0900.png                       max   0  differing 0.000%
+custom-desktop-1200.png                       max   0  differing 0.000%
+custom-phone-0600.png                         max   5  differing 0.001%
+custom-phone-0900.png                         max  23  differing 0.001%
+custom-phone-1200.png                         max   0  differing 0.000%
+WORST 23 frames 6 identical 4
