@@ -35,6 +35,9 @@
  *   --eval "code"     run this JavaScript in the page once the game has started (e.g. "battlebike.look.paletteStep = 15")
  *   --hitches         turn on the perf overlay's notes (?perf, overlay hidden) and list every frame whose JavaScript took over
  *                     50 ms, with what happened in it (models built, shaders compiled...), from the first frame on
+ *   --real-budgets    let the game's own work budgets (a rider's body sculpted 2 ms at a time, the frame's build budget, the
+ *                     bikes built ahead) read the real clock, as they do in play; without it the harness's still clock makes
+ *                     every budget endless and that work lands in one frame (perf.ts budgetNow). Frames then vary run to run
  *   --bot             a simple rider: a swipe up every 1.5 s and a lane change now and then (its own dice), so the
  *                     number climbs and new obstacles, walls and bikes keep arriving
  *
@@ -83,6 +86,7 @@ function args() {
     else if (k === '--auto') o.auto = true;
     else if (k === '--grove') o.grove = true;
     else if (k === '--hitches') o.hitches = true;
+    else if (k === '--real-budgets') o.realBudgets = true;
     else if (k === '--alloc') o.alloc = true;
     else if (k === '--eval') o.eval = v();
     else if (k === '--bot') o.bot = true;
@@ -163,6 +167,8 @@ function harness() {
   const H = (window.__bench = {
     frame: 0,
     realNow,
+    // (--real-budgets: the game's own work budgets read the real clock, as in play: perf.ts budgetNow)
+    realBudgets: !!window.__benchRealBudgets,
     async waitForGrove() {
       const deadline = realNow() + 30000;
       while (window.battlebike.view.grove?.building) {
@@ -584,6 +590,7 @@ async function main() {
   if (o.fps) await page.addInitScript((fps) => { window.__benchFps = fps; }, o.fps);
   if (o.bot) await page.addInitScript(() => { window.__benchBot = true; });
   if (o.hitches) await page.addInitScript(() => { window.__benchHitches = true; });
+  if (o.realBudgets) await page.addInitScript(() => { window.__benchRealBudgets = true; });
   await page.addInitScript(harness);
   // The loading screen waits on frames and a worker the harness cannot hold: skip it (index.html honours this).
   await page.addInitScript(() => { window.__noLoader = true; });

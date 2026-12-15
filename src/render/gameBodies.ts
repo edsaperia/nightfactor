@@ -17,6 +17,7 @@ import type { Bike } from './bike';
 import { aside } from './colors';
 import { applyGameBody, remergeGameBody, sculptGameBody, type GameBody } from './riderBody';
 import { Clock } from './sdfBody';
+import { budgetNow } from '../perf';
 
 /** how many riders, nearest the camera, get a body */
 export const BODY_RIDERS = 3;
@@ -63,19 +64,19 @@ export class GameBodies {
   update(riders: BodyCandidate[], spare: (key: string) => readonly Bike[], room: number): void {
     this.spent = 0;
     if (!this.enabled) return;
-    const t0 = performance.now();
+    const t0 = budgetNow();
     const nearest = [...riders].sort((a, b) => a.dist - b.dist).slice(0, BODY_RIDERS);
     aside(() => {
       // Sculpting the next one wanted.
       if (!this.job) {
         const want = nearest.find((c) => !this.cache.has(c.key) && !this.none.has(c.key) && !c.bike.group.userData.gameBody);
-        if (want) this.job = { key: want.key, run: sculptGameBody(want.bike, { cell: BODY_CELL, clock: new Clock(2) }) };
+        if (want) this.job = { key: want.key, run: sculptGameBody(want.bike, { cell: BODY_CELL, clock: new Clock(2, budgetNow) }) };
       }
       let guard = 0;
-      while (this.job && room - (performance.now() - t0) > 1 && guard++ < 400) {
-        const s0 = performance.now();
+      while (this.job && room - (budgetNow() - t0) > 1 && guard++ < 400) {
+        const s0 = budgetNow();
         const r = this.job.run.next();
-        const ms = performance.now() - s0;
+        const ms = budgetNow() - s0;
         this.stats.buildMs += ms;
         this.stats.steps++;
         this.stats.worstStep = Math.max(this.stats.worstStep, ms);
@@ -104,24 +105,24 @@ export class GameBodies {
         for (const bike of targets) {
           // (a bike not drawn yet, new on the road this frame, has never been seen either)
           if (bike.group.userData.gameBody || !(riderHidden(bike) || !this.seen.has(bike))) continue;
-          const a0 = performance.now();
+          const a0 = budgetNow();
           if (applyGameBody(bike, body)) {
             this.stats.applied++;
             this.remerge.push(bike);
           }
-          this.stats.worstApply = Math.max(this.stats.worstApply, performance.now() - a0);
+          this.stats.worstApply = Math.max(this.stats.worstApply, budgetNow() - a0);
         }
       }
       // Merging again what a body left as parts (the same picture, fewer draws): one a frame.
-      while (this.remerge.length && performance.now() - t0 < room) {
-        const m0 = performance.now();
+      while (this.remerge.length && budgetNow() - t0 < room) {
+        const m0 = budgetNow();
         if (!remergeGameBody(this.remerge[0])) this.remerge.shift();
-        this.stats.worstRemerge = Math.max(this.stats.worstRemerge, performance.now() - m0);
+        this.stats.worstRemerge = Math.max(this.stats.worstRemerge, budgetNow() - m0);
         break;
       }
     });
     for (const c of riders) this.seen.add(c.bike);
-    this.spent = performance.now() - t0;
+    this.spent = budgetNow() - t0;
   }
   /** the bikes drawn so far */
   private seen = new WeakSet<Bike>();

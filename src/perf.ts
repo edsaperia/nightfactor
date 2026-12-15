@@ -40,6 +40,21 @@ const clock: () => number = (() => {
   return real ? () => real() : () => performance.now();
 })();
 
+/**
+ * The clock the game's own work budgets read (a body sculpted 2 ms at a time, the frame's build budget, the bikes built
+ * ahead): `performance.now`, but under the bench's harness, which stands it still between frames so that its frames come
+ * out the same each run, the real clock when the bench asks for it (`--real-budgets`, `__bench.realBudgets`). With the
+ * clock stood still every budget is endless, and work the game spreads over frames in play is all done in one: the
+ * "rider bodies" stutters of 40 to 110 ms in the bench's reports (2026-12-15, question 657) were that.
+ */
+export function budgetNow(): number {
+  return budgetReal ? budgetReal() : performance.now();
+}
+const budgetReal: (() => number) | null = (() => {
+  const w = typeof window === 'undefined' ? undefined : (window as unknown as { __bench?: { realNow?: () => number; realBudgets?: boolean } });
+  return w?.__bench?.realBudgets && w.__bench.realNow ? w.__bench.realNow : null;
+})();
+
 // --- What happened this frame ------------------------------------------------------------------------
 /** what happened in the frame under way: label → [count, ms] */
 const happened = new Map<string, [number, number]>();

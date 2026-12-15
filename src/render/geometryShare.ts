@@ -55,7 +55,7 @@ function sameArray(a: Arr, b: Arr): boolean {
 }
 
 /** A key for the shape's layout and contents, or null where it cannot be shared. */
-function keyOf(g: THREE.BufferGeometry): string | null {
+export function keyOf(g: THREE.BufferGeometry): string | null {
   if (Object.keys(g.morphAttributes).length) return null;
   const names = Object.keys(g.attributes).sort();
   let h1 = 0x811c9dc5, h2 = 0x9747b28c;

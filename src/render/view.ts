@@ -76,7 +76,7 @@ import { keepApart, keepApartFrom, LOOSE, looseOffset, looseWander } from './pac
 import { unroll } from './unroll';
 import { FlockDrop, flockCap, flockFree, rippleDelay, flockLength, flockLong, flockLoose, flockTraits, FLOCK, packRoom, softRoom } from './flock';
 import { riderLean, riderSwingLanes, type RiderTraits, riderTraits, spreadPacks, varietyAmount, varietyReflex } from './riderVariety';
-import { perf, perfEnd, perfNote, perfSlow, perfStart } from '../perf';
+import { budgetNow, perf, perfEnd, perfNote, perfSlow, perfStart } from '../perf';
 import { describeLevel, ladderFor, QualityLadder, startLevel } from './qualityLadder';
 import { otherBranchOf } from './otherBranch';
 import { TextureCache } from './textureCache';
@@ -659,6 +659,8 @@ const STREAM_TIME = 1.0;
 const TILT_EASE = 0.6;
 /** the most bikes of one prime built ahead of a change of era (a longer pack builds the rest at the change) */
 const PREBUILD_MOST = 12;
+/** the most bikes built ahead for the number one swipe up (each one held is a whole bike in the pool) */
+const AHEAD_MOST = 4;
 /** Bikes kept in the pool for each prime and era not being built ahead for, and how many primes and eras before the unused are forgotten. */
 const POOL_EACH = 2;
 const POOL_KEYS = 10;
@@ -1030,6 +1032,8 @@ export class View {
   private bursts: Bursts;
   /** spare bike models, by prime */
   private bikePool = new Map<string, Bike[]>();
+  /** bikes built ahead (prebuildEra) not yet ridden: no rider body goes onto them in the pool (gameBodies) */
+  private readonly builtAhead = new WeakSet<Bike>();
   /**
    * the era the formation is drawn in: the number's (`numberEra`, with a little hysteresis: bikeLadder.ts
    * nextEra), or in hyperspace `figure`, the riders as figures of light (lightFigure.ts)
@@ -1047,7 +1051,7 @@ export class View {
   private prebuilding = false;
   private prebuildSpent = 0;
   /** the bikes wanted ready for it (worked out once per number) */
-  private prebuildWant: { prime: number; era: Era; n: number }[] = [];
+  private prebuildWant: { prime: number; era: Era; n: number; ahead?: boolean }[] = [];
   private prebuildKey = '';
   /** the sculpted bodies of the nearest riders (src/render/gameBodies.ts) */
   readonly gameBodies = new GameBodies();
@@ -2817,17 +2821,27 @@ export class View {
   }
 
   private getBike(prime: number, head: 'random' | 'defer', era: Era = this.era): Bike {
-    const pooled = this.bikePool.get(bikeKey(prime, era))?.pop();
+    // (the pool's own bikes first, as they always were taken, and only then one built ahead, which stands in for a bike
+    // built now: so the riders come out of the pool as they did before anything was built ahead)
+    const list = this.bikePool.get(bikeKey(prime, era));
+    let pooled: Bike | undefined;
+    if (list?.length) {
+      let i = list.length - 1;
+      while (i >= 0 && this.builtAhead.has(list[i])) i--;
+      pooled = list.splice(i >= 0 ? i : list.length - 1, 1)[0];
+    }
     const bike = pooled ?? bikeForPrime(prime, era, true, head === 'defer' ? null : undefined);
     this.primeOfBike.set(bike, prime);
     recolourBike(bike, prime);
     // A bike from the pool was out of the scene, so the number cache may have freed its jacket's texture: put it on again.
     if (pooled) bike.setJacket(String(prime), livePrime(prime).baseColor);
+    this.builtAhead.delete(bike);
     return bike;
   }
 
   /** Hand a bike model back, ready to be used again. */
   private putBike(bike: Bike): void {
+    this.builtAhead.delete(bike);
     bike.group.removeFromParent();
     bike.group.position.set(0, 0, 0);
     bike.setAssembly(1);
@@ -2960,9 +2974,12 @@ export class View {
   /**
    * As the number nears an era's boundary (bikeLadder.ts eraAhead), build that era's bikes for the
    * formation's primes ahead of time, one a frame and only with room in the frame's build budget, so the
-   * change itself takes them from the pool rather than building the whole formation in one frame.
+   * change itself takes them from the pool rather than building the whole formation in one frame. And at any
+   * number, the bikes of the number one swipe up, AHEAD_MOST of them at most:
+   * every change of number used to build its new primes' bikes in the frame of the swipe, 60 to 145 ms on Ed's
+   * laptop (2026-12-15, question 657).
    */
-  private prebuildEra(state: SimState): void {
+  private prebuildEra(state: SimState, changed = false): void {
     this.prebuildSpent = 0;
     // In hyperspace: the bikes the riders will re-form into as they leave it, in the number's era.
     const era = this.era === 'figure' ? this.numberEra : eraAhead(state.score, this.era);
@@ -2970,16 +2987,19 @@ export class View {
     // down that puts every bike back into its primes: those machines are built ahead too, so a long pack of 2s
     // (Ed's 4^16 refactored to 2^32, 2026-12-10) does not build every rider in the frame of the swipe.
     const refactor = this.era !== 'figure' && this.slots.some((sl) => sl.jumped);
-    this.prebuilding = !!era || refactor;
+    // (in hyperspace a swipe brings figures of light, built at once: they are cheap)
+    const ahead = this.era !== 'figure';
+    this.prebuilding = !!era || refactor || ahead;
     if (!this.prebuilding || !state.alive) return;
     // What to have ready: the formation's own primes in the coming era, and the bikes of the numbers one
     // swipe either way in the era each would bring (across a boundary every prime changes: 99 to 100).
     if (this.prebuildKey !== `${state.score}/${this.era}/${era}/${refactor}`) {
       this.prebuildKey = `${state.score}/${this.era}/${era}/${refactor}`;
-      const want = new Map<string, { prime: number; era: Era; n: number }>();
-      const add = (prime: number, e: Era, n: number) => {
+      const want = new Map<string, { prime: number; era: Era; n: number; ahead?: boolean }>();
+      const add = (prime: number, e: Era, n: number, ahead = false) => {
         const key = bikeKey(prime, e);
-        want.set(key, { prime, era: e, n: Math.max(n, want.get(key)?.n ?? 0) });
+        const had = want.get(key);
+        want.set(key, { prime, era: e, n: Math.max(n, had?.n ?? 0), ahead: ahead && (!had || !!had.ahead) });
       };
       if (era) {
         for (const slot of this.slots) add(slot.prime, era, slot.power);
@@ -2999,20 +3019,44 @@ export class View {
           if (f.e > riding) add(f.p, e, f.e - riding);
         }
       }
+      // (the number one swipe up, the way most swipes go, in the era it would bring: its primes past what the formation
+      // already rides in that era, which stays as it is, and no more than AHEAD_MOST bikes; one swipe down builds at
+      // the change, as before)
+      if (ahead) {
+        let room = AHEAD_MOST;
+        for (const next of [state.score + 1]) {
+          if (next < 2 || next > MAX_SCORE) continue;
+          const e = nextEra(next, this.era);
+          for (const f of factorise(next)) {
+            const riding = e === this.era ? this.slots.filter((sl) => !sl.jumped && sl.prime === f.p).reduce((c, sl) => c + sl.power, 0) : 0;
+            const n = Math.min(room, f.e - riding);
+            if (n <= 0) continue;
+            add(f.p, e, n, true);
+            room -= n;
+          }
+        }
+      }
       this.prebuildWant = [...want.values()];
     }
-    if (this.buildRoom() < 1) return;
+    // (never in the frame the formation changed: that frame has built or fetched its own bikes already)
+    if (changed || this.buildRoom() < 1) return;
     for (const w of this.prebuildWant) {
       const key = bikeKey(w.prime, w.era);
       const pool = this.bikePool.get(key) ?? [];
       if (pool.length >= Math.min(PREBUILD_MOST, w.n)) continue;
-      const t0 = performance.now();
-      const bike = aside(() => bikeForPrime(w.prime, w.era, true));
+      const t0 = budgetNow();
+      // (head-less, as a bike built at the change is: the rider takes its own head when it rides, getBike and makeRider)
+      // (all of it aside: nothing drawn on the run's random numbers, so what is on the screen is as without it)
+      const bike = aside(() => {
+        const b = bikeForPrime(w.prime, w.era, true, null);
+        recolourBike(b, w.prime);
+        return b;
+      });
+      if (w.ahead) this.builtAhead.add(bike);
       this.primeOfBike.set(bike, w.prime);
-      recolourBike(bike, w.prime);
       pool.push(bike);
       this.bikePool.set(key, pool);
-      this.prebuildSpent = performance.now() - t0;
+      this.prebuildSpent = budgetNow() - t0;
       return;
     }
   }
@@ -4354,8 +4398,10 @@ export class View {
         this.bodyCandidates.push({ bike: r.bike, key: bikeKey(slot.prime, r.bike.spec.era), dist: this.bodyProbe.distanceTo(this.camera.position) });
       }
     }
-    this.gameBodies.update(this.bodyCandidates, (key) => this.bikePool.get(key) ?? [], this.obstacles.buildRoom());
-    this.prebuildEra(state);
+    // (a bike built ahead for the next number, never yet ridden, takes no body in the pool: it rides in as one built at
+    // the change would, so building ahead changes nothing on the screen)
+    this.gameBodies.update(this.bodyCandidates, (key) => (this.bikePool.get(key) ?? []).filter((b) => !this.builtAhead.has(b)), this.obstacles.buildRoom());
+    this.prebuildEra(state, rebuilt);
     pt = perfSlow(pt, 'rider bodies');
 
     // --- Bikes --------------------------------------------------------------

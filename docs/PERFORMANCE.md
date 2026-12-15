@@ -291,7 +291,7 @@ The audit had counted 35. `OPAQUE` (transparency and blending), `FLIP_SIDED` and
 
 `node scripts/bench.cjs` measures a frame on the software renderer (Chromium with SwiftShader) under a deterministic harness: a fixed 60 Hz clock, seeded `Math.random`, `?seed=3&score=30&skip=800&quality=3`, so the same build always draws the same frames. It reports draw calls, triangles, shader programs, textures and render targets per frame, the JavaScript time (`--profile` splits it by source file), the time of each render pass (`--passes`), a restart (`--restart`), which parts of the scene cost the most (`--ablate`), what each draw call drew (`--breakdown`), and the quality's own steps on a slow clock (`--auto --fps 20`). `--size phone` is 390x844 at 2x; `--shots 12,120,360` saves those frames, and `node scripts/pixdiff.cjs a.png b.png diff.png` compares two.
 
-`--hitches` turns on the overlay's notes and lists every frame whose JavaScript took over 50 ms with what happened in it, `--bot` rides (a swipe up every 1.5 s, a lane change now and then, its own dice) so new things keep arriving, `--alloc` says which source files, lines and call stacks allocate the most memory a frame, and `--eval "code"` runs a line in the page once the game has started (`battlebike.look.paletteStep = 15`, say). Timings on a software renderer are a proxy for a real graphics chip, not a measurement of one.
+`--hitches` turns on the overlay's notes and lists every frame whose JavaScript took over 50 ms with what happened in it (with `--real-budgets` the game's own time budgets read the real clock, as in play: below, *A change of number*), `--bot` rides (a swipe up every 1.5 s, a lane change now and then, its own dice) so new things keep arriving, `--alloc` says which source files, lines and call stacks allocate the most memory a frame, and `--eval "code"` runs a line in the page once the game has started (`battlebike.look.paletteStep = 15`, say). Timings on a software renderer are a proxy for a real graphics chip, not a measurement of one.
 
 ### The speed check
 
@@ -354,6 +354,26 @@ Measured on his replay, before and after: geometries 3,910 and 2,291, WebGL buff
 On leaving the title, a new bike used to build, batch and share a random head, then replace it with the rider's own before the first draw. `View.getBike` requests a deferred head for a new rider, a machine change or an era change. The caller immediately supplies the rider's seed. `headSeed: null` still consumes the initial random draw so the rider and later draws stay in sequence. The incoming respawn bike needs its initial head. Pool hits and the pinned warm-up samples keep their existing paths.
 
 In a Chromium build of the generator with a 390×844 touch viewport, fitting the starting 2 with its jacket and rider took a median 26.60 ms before and 21.45 ms after. Thirty paired seeds after three warm-up pairs, alternating order, 19 faster. These are CPU timings for construction with warm textures. They exclude upload, rendering and the rest of the first frame.
+
+### A change of number: the next number's bikes built ahead (2026-12-15)
+
+Ed's laptop report (question 657, fix 3): with `--bot --hitches`, every change of number built its new primes' bikes, the formation and the riders' bodies in one frame, 60 to 145 ms ("6× bike built 84, formation update 100, rider bodies 34"). Measured on a real clock first, as the coordinator asked.
+
+- **"Rider bodies" was mostly the bench's clock.** The harness stands `performance.now` still within a frame, and a body is sculpted 2 ms at a time by that clock (`Clock` in `sdfBody.ts`), as is the frame's build budget. So on the bench every budget was endless, and a whole body, 40 to 110 ms, was sculpted in one frame. In play it is 4 to 5 ms a frame. `bench.cjs --real-budgets` lets the game's own budgets read the real clock, as in play (`budgetNow` in `src/perf.ts`: the body's `Clock`, `GameBodies`, the obstacles' build budget, the roadside's models, the bikes built ahead). Without it the bench's frames stay the same from run to run, and these budgets stay endless there. The pause screen's riders, which the puzzle builder's `wallNow` covers, are another case of the same thing.
+- **The bikes were real.** A bike costs 10 to 30 ms to build here (`generateBike`; about a quarter of it the go-faster stripes' rays, a sixth sharing its shapes), and a bike for a prime already ridden costs as much as the first. A swipe from 31 to 32 built four 2s in its frame.
+- **Now the bikes of the number one swipe up are built ahead**, one a frame, in what is left of the frame's build budget and never in the frame the formation changes. Up to 4 bikes are built (`AHEAD_MOST`), headless and aside from the run's random numbers, as the era's bikes were already (`prebuildEra` in `src/render/view.ts`). Taking a bike from the pool, the pool's own bikes go first and a bike built ahead after them, and no rider's body goes onto one built ahead while it waits (`builtAhead`). So the riders come out as they would have without it. A swipe down builds at the change, as before.
+- **Stripes are laid once for each bodywork** (`stripes.ts`, kept by everything the rays see) and copied to the next bike of the same prime and era.
+
+`node scripts/bench.cjs --frames 600 --bot --hitches --real-budgets`, two runs each, change frames being the 8 frames in which the number changed (JavaScript per frame, ms):
+
+| | change frame, median | change frame, worst | frames over 33 ms | over 50 ms |
+| --- | --- | --- | --- | --- |
+| before (this branch with nothing built ahead and the stripe cache off) | 32 to 35 | 67 to 73 | 6, 7 | 3, 3 |
+| after | 23, 24 | 34 to 43 | 6, 7 | 2, 2 |
+
+The frames that build a bike ahead take 18 to 36 ms, one bike each. The cost moves to frames where nothing else is changing, rather than coming all at once in the frame of the swipe. On the bench's still clock, as in Ed's report, the change frames went from a median of 76 to 87 ms to 50. What is left of a change is mostly the new riders' heads (`setHead`, about 2.5 ms each) and their first upload to the graphics card.
+
+The picture: with nothing built ahead, frames at 30, 1,000 and 65,536 with swipes up and down are byte for byte those of main. With it, a bike built ahead draws its small random details (which way its parts fly in, its tail light's pick) from the quiet generator at the moment it is built, as every bike does, so those details fall differently. The bikes, riders and everything else are the same.
 
 ### Bike shapes shared between riders, and the models capped by size
 

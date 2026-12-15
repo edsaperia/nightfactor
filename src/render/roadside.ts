@@ -18,6 +18,7 @@
  * its draw calls (paint, metal, lights, graffiti) only while it is in view, at most `most` mechs at once. Models are built
  * within the obstacles' build budget while still far off in the haze (beyond `spawn`), or the scene is not shown.
  */
+import { budgetNow } from '../perf';
 import * as THREE from 'three';
 import { inHyperspace, OBSTACLE_SCALE, type SimState } from '../sim/sim';
 import { itemHash, itemSigned } from './uneven';
@@ -385,7 +386,7 @@ export class Roadside {
     const have = this.models.get(key);
     if (have) return have;
     if (this.obstacles.buildRoom() <= 0) return null;
-    const t0 = performance.now();
+    const t0 = budgetNow();
     // (a parked tank: the catalogue's own, sound, as the road draws it: its build 0 or 1, facing away or toward)
     const model = m.tank ? variantModel(TANKS.find((v) => v.id === m.tank)!, m.build, 'industry', m.variation) : variantModel(ROADSIDE_MECH, m.build, 'titan', m.variation);
     this.obstacles.spendBuild(t0);
