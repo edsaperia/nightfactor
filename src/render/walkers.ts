@@ -41,6 +41,7 @@ import { chevrons, FADED, fire, lamp, LX, OLIVE } from './obstacleKit';
 import { missileLook, ownColours } from './missiles';
 import { ARCH_CLEAR, MACHINE, type MachineBuilt } from './bigMachines';
 import { arm, bell, block, FACTIONS, gaitOf, head, laneTracks, legKind, livery, outer, part, sole, warningBeacon, type Faction, type Frame } from './mechs';
+import { upright } from './mechKit';
 import type { MotionKind } from './motion';
 
 export type WalkerLanes = 2 | 3 | 4 | 5;
@@ -161,7 +162,9 @@ export function walkerMech(k: Kit, rng: Rng, spec: WalkerSpec): MachineBuilt & {
   const n = spec.lanes;
   const H = spec.H ?? WALKER_HEIGHT[n];
   const s = H / 10;
-  const { b, col, design } = spec;
+  const { col, design } = spec;
+  // (a felled walker may burn; a standing one never does: `upright`)
+  const b = spec.fallen ? spec.b : upright(spec.b);
   const toward = !!spec.toward;
   const tracks = design === 'tracker';
   const look = spec.faction ? FACTIONS[spec.faction] : null;
@@ -393,11 +396,21 @@ export function fallenWalker(k: Kit, rng: Rng, spec: Omit<WalkerSpec, 'fallen'>,
   // The turn that lays it down: face down (its front to the road, its head away along -z), on its back, or on its side
   // (turned a quarter about its height, then laid along the road); `head` turns it end for end.
   const lay = new THREE.Matrix4();
+  // (and the axis and angle of that quarter turn, end for end with it: how it falls, `Kit.fall`)
+  let axis: V3 = [1, 0, 0];
+  let angle = how === 'face' ? -Math.PI / 2 : Math.PI / 2;
   if (how === 'face') lay.makeRotationX(-Math.PI / 2);
   else if (how === 'back') lay.makeRotationX(Math.PI / 2);
   // (on its side it lies across its lanes, its height from one edge of them to the other, its head to the left or right)
-  else lay.makeRotationZ(head * Math.PI / 2);
-  if (head < 0 && how !== 'side') lay.premultiply(new THREE.Matrix4().makeRotationY(Math.PI));
+  else {
+    lay.makeRotationZ(head * Math.PI / 2);
+    axis = [0, 0, 1];
+    angle = head * Math.PI / 2;
+  }
+  if (head < 0 && how !== 'side') {
+    lay.premultiply(new THREE.Matrix4().makeRotationY(Math.PI));
+    axis = [-1, 0, 0];
+  }
   // Its real outline laid down (paint and metal: what it is made of, lights and flames aside).
   const probe = new Kit(1);
   draw(probe);
@@ -406,13 +419,19 @@ export function fallenWalker(k: Kit, rng: Rng, spec: Omit<WalkerSpec, 'fallen'>,
   const hi = new THREE.Vector3(-Infinity, -Infinity, -Infinity);
   const v = new THREE.Vector3();
   const laid: Float32Array[] = [];
+  // (and how tall it stood, for its fall: `Kit.fall`)
+  let rawLo = Infinity;
+  let rawHi = -Infinity;
   for (const g of [geos.paint, geos.metal]) {
     if (!g) continue;
     const src = g.index ? g.toNonIndexed() : g;
     const p = src.attributes.position;
     const out = new Float32Array(p.count * 3);
     for (let i = 0; i < p.count; i++) {
-      v.set(p.getX(i), p.getY(i), p.getZ(i)).applyMatrix4(lay);
+      v.set(p.getX(i), p.getY(i), p.getZ(i));
+      rawLo = Math.min(rawLo, v.y);
+      rawHi = Math.max(rawHi, v.y);
+      v.applyMatrix4(lay);
       out[i * 3] = v.x;
       out[i * 3 + 1] = v.y;
       out[i * 3 + 2] = v.z;
@@ -451,6 +470,7 @@ export function fallenWalker(k: Kit, rng: Rng, spec: Omit<WalkerSpec, 'fallen'>,
   k.trim = 0.5;
   k.frameMatrix(m, () => draw(k));
   const top = height - sink;
+  k.fall = { pivot: [at.x, at.y, at.z], axis, angle, sink, height: (rawHi - rawLo) * scale };
   // Its reactor still burning on its torso (where the torso has come to lie), an ember glow, more fire when it burns.
   const c = new THREE.Vector3(...core).applyMatrix4(m);
   const s = ((spec.H ?? WALKER_HEIGHT[n]) / 10) * scale;

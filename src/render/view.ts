@@ -98,6 +98,10 @@ export const look = {
   footShake: 1,
   /** the sky reflected in the river water (Ed, 2026-12-15, question 655; `?riversky=`, 0 to 1): 0 the water as before */
   riverSky: 1,
+  /** felled mechs seen falling (Ed, 2026-12-15, question 659; `?mechfall=`, 0 to 1): the share first seen standing, shot and toppling; 0 all already down */
+  mechFall: 1,
+  /** scenery mechs beside the road or far off now and then hit and falling (Ed, 2026-12-15, question 659; `?scenefall=`): 0 none, 1 the usual, up to 4 */
+  sceneFall: 1,
   /**
    * The bloom from quarter resolution instead of half (question 657, fix 4: on a weak GPU bloom costs far more than the
    * reflection). Set by the quality ladder; `?bloom=lite` or `?bloom=full` pins it.
@@ -4223,6 +4227,8 @@ export class View {
     this.obstacles.mechMotion.value = look.mechMotion;
     this.obstacles.mechTrack.value = look.mechTrack;
     this.obstacles.duels.share = look.duels;
+    this.obstacles.mechFall = look.mechFall;
+    this.obstacles.sceneFall = look.sceneFall;
     this.obstacles.duels.strength = look.fights;
     // (crossfire: more from the military stage up; at 1, ?crossfire=often, every pair that can)
     this.obstacles.duels.cross = look.crossfire >= 1 ? 1 : look.crossfire * (state.score >= 1e5 ? 1 : 0.6);

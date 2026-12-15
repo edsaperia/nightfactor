@@ -166,7 +166,9 @@ const lightOf = (s: CarSpec): THREE.Color => (s.damage?.burnt ? new THREE.Color(
 const BURN = (b: number): string => ['', ', other pose', ', burning'][b] ?? '';
 /** A big machine as a variant: its builder, its class, its lanes; three builds (as found, another pose, burning). */
 function machine(id: string, name: string, cls: MachineClass, lanes: 1 | 2 | 3, weight: number, build: (k: Kit, box: Box, b: number, rng: Rng) => MachineBuilt): Variant {
-  return { id, name, classes: [cls], lanes, weight, builds: 3, buildName: (b) => BURN(b).replace(/^, /, '') || 'as found', build: (k, box, b, rng) => build(k, box, b, rng) };
+  // (a standing mech's burning build stands as found since 2026-12-15: mechKit.ts `upright`)
+  const name3 = (b: number): string => (b === 2 && /mech/.test(name) && !/felled/.test(name) ? 'as found (was on fire)' : BURN(b).replace(/^, /, '') || 'as found');
+  return { id, name, classes: [cls], lanes, weight, builds: 3, buildName: name3, build: (k, box, b, rng) => build(k, box, b, rng) };
 }
 
 /**
@@ -237,7 +239,7 @@ function scoutOf(k: Kit, H: number, b: number, rng: Rng): MachineBuilt {
 /** The scouts' heights against their class's box: 5.3 units at 37 to 46 (the truck box), 6.5 at 47 to 61, 7.2 at 67 to 97. */
 const SCOUT = 2.6;
 const SCOUT_INDUSTRY = 1.8;
-const SCOUT_BUILDS = (b: number) => ['as found', 'another pose', 'burning'][b % 3];
+const SCOUT_BUILDS = (b: number) => ['as found', 'another pose', 'as found (was on fire)'][b % 3];
 
 /**
  * A siege mech (mechs.ts `siegeMech`; the siege class, Ed 2026-12-10, question 567): the two- and three-lane mechs and
@@ -388,7 +390,7 @@ function felledOf(k: Kit, box: Box, lanes: 2 | 3, b: number, rng: Rng): MachineB
 /** Each heavy mech design as a one-lane titan, for the garage (garage.html?catalogue&page=mechs). */
 export const MECH_VARIANTS: Variant[] = MECH_DESIGNS.map((d) => ({
   ...machine(`mech-${d}`, MECH_NAMES[d], 'titan', 1, 0, (k, box, b, rng) => heavyMech(k, rng, { H: box.H * 1.7, b: b % 3, design: d, toward: b >= 3 })),
-  builds: 6, buildName: (b: number) => ['as found', 'other pose', 'burning', 'facing you', 'facing you, other pose', 'facing you, burning'][b], tallness: 2.0,
+  builds: 6, buildName: (b: number) => ['as found', 'other pose', 'as found (was on fire)', 'facing you', 'facing you, other pose', 'facing you (was on fire)'][b], tallness: 2.0,
 }));
 
 /**
@@ -2193,6 +2195,7 @@ export function variantModel(variant: Variant, build: number, cls: SizeClass, va
   model = {
     ...geo, top: built.top,
     gait: k.gait ? { hip: k.gait.hip, bits: k.gait.bits } : undefined,
+    fall: k.fall ?? undefined,
     light: built.light ?? k.flameColor ?? NEUTRAL.clone(),
     lightPower: built.lightPower ?? (k.flameColor ? 55 : 22),
     flickers: !!k.flameColor,

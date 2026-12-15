@@ -534,6 +534,7 @@ export class Roadside {
       if (this.showing[i] && !keys.has(this.showing[i]!)) {
         this.showing[i] = null;
         this.holders[i].fid = this.holders[i].partner = undefined;
+        this.holders[i].key = undefined;
         this.obstacles.dressScenery(this.holders[i], null);
       }
     }
@@ -550,6 +551,7 @@ export class Roadside {
       const foe = fids.get(w.key);
       // (a scene's own fighting pairs stage their fights the same way: Obstacles.fight)
       h.fid = foe?.fid ?? w.fid;
+      h.key = w.key;
       h.partner = foe?.partner ?? w.partner;
       if (foe && this.road.some((r) => r.id === foe.partner)) this.partners.set(foe.partner, foe.fid);
       h.group.position.copy(w.at);

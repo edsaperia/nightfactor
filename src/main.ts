@@ -474,6 +474,10 @@ if (params.has('ripple')) look.ripple = Number(params.get('ripple')) || 0;
 if (params.has('shake')) look.footShake = Math.max(0, Math.min(1, Number(params.get('shake')) || 0));
 // ?riversky=0 leaves the sky out of the river water (look.riverSky, 0 to 1; Ed, 2026-12-15).
 if (params.has('riversky')) look.riverSky = Math.max(0, Math.min(1, Number(params.get('riversky')) || 0));
+// ?mechfall=0 leaves every felled mech already down (look.mechFall, the share seen falling, 0 to 1); ?scenefall=0 no
+// scenery mech is ever felled, 4 four times as often (look.sceneFall). Ed, 2026-12-15, question 659.
+if (params.has('mechfall')) look.mechFall = Math.max(0, Math.min(1, Number(params.get('mechfall')) || 0));
+if (params.has('scenefall')) look.sceneFall = Math.max(0, Math.min(4, Number(params.get('scenefall')) || 0));
 // ?mechmotion=0 stands the heavy mechs still (src/render/motion.ts); a share between.
 if (params.has('mechmotion')) look.mechMotion = Number(params.get('mechmotion')) || 0;
 // ?roadside=0 draws no mechs beside the road (src/render/roadside.ts); ?roadside=often two and a half times as many scenes; a number scales them.
@@ -2209,6 +2213,8 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'zetaRange', 0, 1, 0.05).name('zeta range (sky)');
   looks.add(look, 'rivers', 0, 1, 0.05).name('rivers (bridge crossings)');
   looks.add(look, 'riverSky', 0, 1, 0.05).name('rivers: sky in the water');
+  looks.add(look, 'mechFall', 0, 1, 0.05).name('felled mechs seen falling');
+  looks.add(look, 'sceneFall', 0, 4, 0.1).name('scenery mechs felled (how often)');
   looks.add(look, 'deckThickness', 0, 3, 0.05).name('deck thickness (flyovers, m)');
   looks.add(look, 'sky', 0, 1, 0.05).name('sky (sun, moon, stars, storm)');
   looks.add(look, 'hyperLead', 0, 1, 0.05).name('hyperspace lead-in (horizon)');
