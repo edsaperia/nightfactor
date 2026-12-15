@@ -165,6 +165,11 @@ export class QualityLadder {
     this.retryAt = levels.map(() => -Infinity);
   }
 
+  /** Whether the level now has been held, run on for `heldFor` of judged time (to be remembered: qualityMemory.ts). */
+  get heldNow(): boolean {
+    return this.here >= this.t.heldFor;
+  }
+
   /** When a level that failed may be tried again (ms on the caller's clock; -Infinity: any time). */
   retryTime(level: number): number {
     return this.retryAt[level] ?? -Infinity;
