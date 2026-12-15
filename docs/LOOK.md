@@ -42,6 +42,16 @@ The wet road is a real reflection: the scene is drawn a second time, upside down
 
 The lens (`src/render/lens.ts`) is one full-screen pass at the end. It also carries a **depth of field**, off by default since Ed asked for no blur in the distance (2026-12-06); at the *depth of field* slider's 1 the lead bike is in focus and the far city a little soft, read from the scene's depth buffer, reusing the reads the edge streak already makes, so it adds no pass. On a near miss the focus pulls briefly to the obstacle just passed; on the crane-up at the top of a climb it pulls out to the city below. The road ahead is never blurred out to `dofClear` metres (110), and nor are the floating numbers. **Widescreen flares** are thin horizontal streaks from bright lights above the horizon (streetlamps, signs, far tail lights), each in its own light's colour, made by two small passes at a sixteenth of the width; they are never drawn across a floating number. The floating numbers are found by the frame's alpha, which their sprites cut. In the debug panel's Look folder, *depth of field*, *focus pulls* and *flares* at 0 switch each off, and the picture is then exactly as it was without them. All of it goes with the lens pass at quality 1 and below.
 
+## The camera's sight line
+
+Ed, 2026-12-15: "On wide screens the camera can get very low in some situations, to the extent that your formation blocks the road ahead. How can we find these and prevent this from happening?"; question 654: "It's fine for this to happen during jumps and drawbridges so you can leave these out"; question 656: the floor, "including climbs". Camera only; no rule changes.
+
+- **What it was.** On a landscape screen (any aspect past about 1.4; the rig knows only portrait or landscape, so 1920x1080, 2560x1080 and 1440x900 frame alike) the camera rides about 2.2 m up and 3.5 m behind a lone bike, looking down 2 to 3 degrees, lower still in the narrow and speed moods (-0.55 m, -0.45 m) and on climbs to an upper level (it sits back down the slope looking up it). A rider standing 2.3 m or more, as most do with their machines, then hid its own lane from about 60 m on; two or three bikes hid the lanes where they converge behind them. A sweep of the bench's bot (`scripts/sight-sweep.cjs`: seeds 1 to 3, five city starts and two in hyperspace, 60 s each) flagged 4.3% of the frames on every landscape size (54 times for a quarter of a second or more) and 0.4% on a phone held upright, whose camera never sat below 3 m.
+- **The floor** (`cinematic.sightFloor`, 60; `sightFloorLift` in `src/render/view.ts`, the formula `sightFloor` in `src/render/sightLine.ts`). After the director's moods and moves, the camera never sits below the height whose straight line to the road 60 m ahead, 0.5 m over it in the formation's lanes, clears every settled rider's top by `cinematic.sightMargin` (0.25 m). A rider's top is its model's true top, measured once from its vertices (a helmet's crest or a machine's fin stands up to a tenth over its nominal height). Settled: no machine changing, not leaving the formation, at least 2.5 m ahead of the camera (a bike riding in past the camera or flying apart into its next machine is over in half a second, and the camera does not bob for it). It rises to the floor over about a quarter of a second and settles back over about a second; the aim is left where it was, so the camera looks a little further down. It follows the road's height 60 m ahead, so on a climb it rises with the road (Ed, question 656), which overrides some of the climb's look up the slope.
+- **Not during** jumps (a bike in the air, the new 2's leap, or a ramp in the formation's lanes within 1.2 s of riding), drawbridges (within 160 m), or the wipeout's side shot (Ed, question 654).
+- **What it does elsewhere.** On a phone held upright nothing: the camera is already above it. In landscape a lone ordinary bike's camera sits about 2.75 m up (from about 2.2 m), a big machine's higher; the narrow and speed moods are capped by it. In hyperspace it seldom binds (the camera already rides 1.5 m higher, `hyperLift`), and the wider ribbon's framing, the bikes their size on screen, is as before.
+- **To check**: `npm run sight` (`scripts/sight-check.cjs`; [DEVELOPING](DEVELOPING.md)); `?sightfloor=0` off, `?sightfloor=80` the road 80 m ahead; the debug panel's Camera folder.
+
 ## The bikes
 
 Each prime always gets the same bike in each era: the prime is the generator's seed. **Bikes in two dimensions** (Ed, 2026-12-08, question 496: "smashing power is the size of the bike, and speed is how futuristic it is"; `src/render/bikeLadder.ts`, the new eras' bodies in `src/render/bikeFuture.ts`):
@@ -817,7 +827,21 @@ Below 2.5 m drawn nothing leaves the mech's lanes at any moment (legs move only 
 
   At 250 m a shell's boom lands 0.15 s after its flash.
 - **The music dips** a few dB under a big hit (`fightDuck`): a shell, its hit or a rocket's blast within 90 m, up to 4 dB (5 at heaviest), less the further off, for about a quarter second as it lands, through its own gain after the music's (`GameAudio.musicDuck`).
-- **Strength:** `?fights=` (`GameAudio.fightStrength`, shared with the look builder's knob): 0 the sound before #447's weight; 1 as made; up to 1.5, the weight and loudness more.
+- **Made very big** (Ed, 2026-12-15: "I am now seeing fights, but they still feel weedy"; question 658: "2 - lets make them very big and dial it back if necessary"). A fourth style, ***Very big***, is now the game's (`FIGHT_STYLE` 3; *Heavy* was the game's from #470). It is twice as loud and has twice heavy's weight layer, scaled by each shot's `FightEvent.impact` (the look builder's: a tank's shell 1, a rocket 0.8, a laser 0.5, a bolt 0.35). An explosion (a shell's hit, a rocket's blast) also leaves an aftermath (`fightAftermath`):
+  - a long rolling boom, and its echo down the street;
+  - debris coming down: metal pinging, chunks thudding;
+  - a burning crackle for the lingering wreck, out to about 3 s.
+
+  The music dips up to 7 dB within 150 m (`fightDuck`), never more than 8 (`FIGHT_DUCK_MAX`). The 0.15 s delay cap stays.
+
+  Measured with the music muted, near (30 m), heavy → very big:
+  - a shell's energy is +3.3 dB (loudest 50 ms 0.57 → 0.88);
+  - its hit's is +6.0 dB, audible 0.64 → 1.27 s;
+  - a rocket's blast's is +4.0 dB, audible 0.74 → 1.18 s;
+  - a laser's is +3.4 dB, a bolt's +4.2 dB.
+
+  **`?fights=0.5` of very big is heavy's level**, within about 1 dB of energy for every weapon, so Ed can dial it back. Nodes synthesised (very big): a shell's hit 121, a rocket's blast 114 (the aftermath), everything else as heavy. In play those are takes, 5 nodes each, now up to 4.1 s long. They are synthesised only before the takes are ready, or at a `?fights=` other than 1 (at most six fight sounds at once). Memory with the longer takes: gpu 82, heap 100 MB (`npm run mem`, within budget).
+- **Strength:** `?fights=` (`GameAudio.fightStrength`, shared with the look builder's knob): 0 the sound before #447's weight; 0.5 about heavy; 1 as made (very big); up to 1.5, the weight, loudness and dip more.
 - **Nodes, synthesised** (as before / heavy):
 
   | sound | nodes |
