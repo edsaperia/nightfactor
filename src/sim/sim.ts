@@ -261,6 +261,11 @@ export interface Fork {
    * is taken the corridor is moved to lie round the road it makes (rebaseCorridor; Ed, 2026-12-11).
    */
   free?: boolean;
+  /**
+   * The joining road of the branch not taken, where it comes in on the side of yours, is your branch coming back, with
+   * your branch's lanes (rules 30, tuning.joinsFromBranch; forkSideRoads). Set when a city fork is planned.
+   */
+  joinsFromBranch?: boolean;
 }
 export interface RoadJoin {
   side: -1 | 1;
@@ -1429,6 +1434,8 @@ function planRoad(s: SimState, t: Tuning): void {
         rampTo: road.level + (up ? 1 : -1),
         joins: { left: joinFor(road.left, boundary), right: joinFor(boundary + 1, road.right) },
       };
+      // (rules 30: the branch not taken's inner joining road drawn as the branch you take; not in the strip with arches)
+      if (t.joinsFromBranch && !arched) s.fork.joinsFromBranch = true;
       if (!t.forkMajority) s.fork.byLead = true;
       else if (t.forkLarger) s.fork.byLarger = true;
       if (arched) s.fork.free = true;
@@ -1550,7 +1557,15 @@ export function headingFor(s: SimState): 'left' | 'right' {
  */
 function forkSideRoads(f: Fork, heading: 'left' | 'right'): AuxRoad[] {
   const all = forkBranches(f);
-  return [all[heading].other, all[heading].joining, all[heading === 'left' ? 'right' : 'left'].joining];
+  const other = heading === 'left' ? 'right' : 'left';
+  let theirs = all[other].joining;
+  // The branch not taken's joining road, where it comes in on the side of yours and on your level, is your branch coming
+  // back: it has your branch's lanes (Ed, 2026-12-15, question 648; rules 30). Its width was the fork's own draw for
+  // that branch, and a lane wider it lay half off your branch (seed 18711). (On another level it is a road of its own,
+  // over or under yours, and stays as drawn.) Only the side road: the road you ride is as planned.
+  const inner = theirs.side === (other === 'right' ? -1 : 1) && theirs.level === all[heading].road.level;
+  if (f.joinsFromBranch && inner) theirs = { ...theirs, left: all[heading].road.left, right: all[heading].road.right };
+  return [all[heading].other, all[heading].joining, theirs];
 }
 
 /**
