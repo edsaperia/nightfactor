@@ -29,6 +29,7 @@
  * another and land on it, never at the riders nor at anything else. The same table, flashes and tracers as the duels.
  */
 import * as THREE from 'three';
+import { uploadOnce } from './uploadOnce';
 import type { Fight } from './obstacleModels';
 import { DUEL_FIRE, DUEL_HIT, DUEL_SLOTS, DUEL_TANK_REACH, duelBeat, duelTwist, emptyDuels, type Duel, type DuelTable } from './motion';
 
@@ -547,6 +548,11 @@ export class DuelFx {
 export class Duels {
   readonly table: DuelTable = emptyDuels();
   readonly fx = new DuelFx();
+  constructor() {
+    // (the table uploaded once per program per render, and not at all while no one fights: uploadOnce.ts, question 665)
+    uploadOnce(this.table.a, () => this.table.n.value < 0.5);
+    uploadOnce(this.table.b, () => this.table.n.value < 0.5);
+  }
   /** the share of the pairs that fight (`look.duels`: 0 none) */
   share = 0.35;
   /** the share of the armed machines' other neighbours they trade shots with (`look.crossfire`: 0 none) */
