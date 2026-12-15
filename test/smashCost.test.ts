@@ -452,7 +452,7 @@ describe('the fights made heavier (Ed, 2026-12-14, question 644: "much more pron
       const before = ctx.nodes;
       sfx.fight(kind, 0.8, 30, 'tank', style);
       // (very big's blasts carry their aftermath: synthesised only until the takes are ready, or at another strength)
-      const most = style >= 3 && (kind === 'shellHit' || kind === 'rocketHit') ? 140 : style === 4 ? 100 : 80;
+      const most = style >= 3 && (kind === 'shellHit' || kind === 'rocketHit') ? 140 : style === 4 && kind === 'shell' ? 140 : style === 4 ? 100 : 80;
       expect(ctx.nodes - before, `${kind} style ${style}`).toBeLessThan(most);
     }
     await prepareSfxTakes(0);

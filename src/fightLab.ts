@@ -99,6 +99,9 @@ const FIGHTS: Record<string, (d: number) => Step[]> = {
     [0, 'aim', 0, d, 'tank'],
     ...[0.6, 2.4, 4.2].flatMap((t, i): Step[] => [[t, 'shell', 0.45, i % 2 ? d + 8 : d, 'tank'], [t, 'shellHit', 0.45, i % 2 ? d : d + 8, 'tank'], [t, 'jolt', 0, i % 2 ? d : d + 8, 'tank']]),
   ],
+  // (Ed, 2026-12-15: the firing sound now what was the impact, the impact a deeper smash: each alone)
+  'Cannon firing, alone': (d) => [[0, 'shell', 0.45, d, 'tank']],
+  'Shell striking, alone': (d) => [[0, 'shellHit', 0.45, d, 'tank']],
   'Laser duel': (d) => [
     [0, 'aim', 0.4, d, 'mech'],
     ...[0.5, 1.6, 2.5, 3.7].flatMap((t, i): Step[] => [[t, 'laser', 0.4, i % 2 ? d + 10 : d, 'mech'], [t + 0.12, 'laserHit', 0.4, i % 2 ? d : d + 10, 'mech'], [t + 0.12, 'jolt', 0.4, i % 2 ? d : d + 10, 'mech']]),
@@ -110,6 +113,11 @@ const FIGHTS: Record<string, (d: number) => Step[]> = {
   'Bolt burst': (d) => [
     [0, 'burst', 0.35, d, 'mech'],
     ...Array.from({ length: 6 }, (_, k): Step[] => [[k * 0.09, 'bolt', 0.35, d, 'mech'], [k * 0.09 + 0.06, 'boltHit', 0.35, d + 10, 'mech']]).flat(),
+  ],
+  // (Ed, 2026-12-15: "the salvos should be three times longer": 18 bolts; the drawing decides how many, the sound follows)
+  'Bolt burst, three times longer': (d) => [
+    [0, 'burst', 0.35, d, 'mech'],
+    ...Array.from({ length: 18 }, (_, k): Step[] => [[k * 0.09, 'bolt', 0.35, d, 'mech'], [k * 0.09 + 0.06, 'boltHit', 0.35, d + 10, 'mech']]).flat(),
   ],
   'Blows and a block': (d) => [
     [0, 'blow', 0.6, d, 'mech'],

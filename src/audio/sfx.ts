@@ -1343,9 +1343,45 @@ export class Sfx {
       this.tone('sine', body * 4.4 * p, body, len * 0.45, 0.5, 0.004);
       this.burst(len * 0.7, 1100, 60, 'lowpass', 1, 0.8, 0.002);
     });
-    // the tail rolling off the buildings: the body again, darker, a street's slapbacks later
+    this.warTail(s, k);
+  }
+
+  /** The tail rolling off the buildings: the body again, darker, at a street's slapbacks, and a long low roll. */
+  private warTail(s: number, k: number): void {
     for (const [at, lvl] of [[0.17, 0.6], [0.36, 0.38], [0.62, 0.22]]) this.burst(0.7 + 0.4 * s, 600, 70, 'lowpass', lvl * k, 0.8, at);
     this.burst(2.6 + 0.8 * s, 240, 35, 'lowpass', 0.55 * k, 0.7, 0.1);
+  }
+
+  /**
+   * A shell striking its target (Ed, 2026-12-15: "something that sounds more like the obstacle smash sound but deeper"):
+   * the bikes' smash (smashNow) built again an octave and more lower, the crack, the crunch in quick tearing stages, the
+   * body breaking up, panels and frame ringing, glass and bits; under it a driven low body, then the war tail off the
+   * buildings and debris coming down. Our own, as the smash is.
+   */
+  private deepSmash(s: number, k: number): void {
+    const r = () => this.rand();
+    const p = 0.95 + r() * 0.1;
+    const size = 1.6 + 0.8 * s;
+    this.burst(0.035, 9000, 2400, 'highpass', 0.9 * k);
+    this.tone('square', 900 * p, 90, 0.06, 0.28 * k);
+    // the crunch, lower: tearing stages one after another
+    for (let i = 0; i < 6; i++) {
+      const centre = (330 + r() * 1300) * p;
+      this.burst(0.06 + r() * 0.09, centre * 1.6, centre * 0.45, 'bandpass', (1.5 - i * 0.12) * k, 2.5, i * (0.03 + r() * 0.025));
+    }
+    this.burst(0.45 + 0.2 * size, 2800, 110, 'lowpass', 1.1 * k, 0.8, 0.01);
+    // panels and frame ringing, deep
+    this.clang((170 / size) * p * 1.6, 0.55 + 0.1 * size, 0.24 * k);
+    this.clang((290 / size) * p * 1.6, 0.35, 0.15 * k, 0.05);
+    this.shatter(10, 0.4, 0.06 * k, 0.03);
+    // the low body under it, driven, and the boom
+    // (under the crunch, not over it: measured, a body at 1.1 left the smash's crunch unheard)
+    this.driven(4, 0.6 * k, () => {
+      this.tone('sine', 90 * p, 24, 0.9 + 0.3 * s, 1);
+      this.burst(0.5, 900, 50, 'lowpass', 0.9, 0.8, 0.005);
+    });
+    this.warTail(s, 0.5 * k);
+    this.clatter(6, 0.9, 0.08 * k);
   }
 
   /**
@@ -1363,14 +1399,20 @@ export class Sfx {
     const p = 0.95 + r() * 0.1;
     switch (kind) {
       case 'shell':
-        // BOOM: the deepest, longest body
-        this.blast(s, k, 34 - 6 * s, 1.5 + 0.5 * s, 0.8);
-        this.clatter(5, 1.4, 0.03 * k);
+        // BOOM, the cannon firing (Ed, 2026-12-15: "the current firing sound should be replaced by the current impact
+        // sound"): what was the shell's hit, the blast with its crunch of steel and its aftermath
+        this.blast(s, k, 38 - 6 * s, 1.2 + 0.4 * s, 1);
+        this.driven(3, 0.3 * k, () => this.clang((150 - 40 * s) * p, 0.6, 0.6, 0.01));
+        this.fightAftermath(s, 0.8 * k);
         break;
       case 'shellHit':
+        // the shell striking (Ed: "something that sounds more like the obstacle smash sound but deeper")
+        // (3 dB over a bike's smash: a shell striking is the bigger)
+        this.deepSmash(s, 1.4 * k);
+        break;
       case 'rocketHit':
         // the blast on the target, its armour crunching, debris and the wreck burning after
-        this.blast(s, k, kind === 'shellHit' ? 38 - 6 * s : 42 - 6 * s, 1.2 + 0.4 * s, 1);
+        this.blast(s, k, 42 - 6 * s, 1.2 + 0.4 * s, 1);
         this.driven(3, 0.3 * k, () => this.clang((150 - 40 * s) * p, 0.6, 0.6, 0.01));
         this.fightAftermath(s, 0.8 * k);
         break;

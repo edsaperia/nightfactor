@@ -845,9 +845,10 @@ Below 2.5 m drawn nothing leaves the mech's lanes at any moment (legs move only 
     - a tail rolling off the buildings: the body again, darker, at the street's slapbacks (0.17, 0.36 and 0.62 s) and a long low roll;
     - for a hit, steel crunching, debris and the wreck burning (`fightAftermath`).
   - **The characters:**
-    - **cannon:** a deep BOOM, its body from about 75 Hz down to 15, 1.5 to 2 s long;
+    - **cannon:** a deep BOOM. Since Ed's listen (2026-12-15: "I think currently the tank shells have a "firing sound" and an "impact sound"; the current firing sound should be replaced by the current impact sound, and the current impact sound should be replaced by something that sounds more like the obstacle smash sound but deeper"), its firing is what was its hit: the blast, a crunch of steel and the aftermath (body from about 75 Hz down, 1.2 to 1.6 s);
+    - **a shell striking** (`deepSmash`): the bikes' obstacle smash (`smashNow`) built again more than an octave lower. It has the crack, the crunch in tearing stages, the body breaking up, panels ringing, and glass and bits, under a driven low body, with the war tail and debris; 3 dB over a bike's smash. Its first quarter second centres on 418 Hz, against the bike smash's 1,031;
     - **laser:** *bvvvvvvt*, a sustained beam about 0.55 s long: a low saw and square drone near 50 to 66 Hz with harmonics, through the clip, its level swung at about 35 Hz after the clip so it growls (measured: 34 Hz, a swing of 0.6), a crackle on top, a bass drop and a zap at its end;
-    - **bolt:** a sharp electric snap with a driven thump;
+    - **bolt:** a sharp electric snap with a driven thump, one for every bolt the drawing fires (Ed, 2026-12-15: "bolts are good (though I think the salvos should be three times longer)": how many bolts a burst has is the drawing's, `src/render/duels.ts`, 3 to 6 today; the sound follows, and 18 in a row measured clean under the six-voice limit);
     - **blow:** a car-wreck crash of metal on metal: a crack, a driven thump, panels tearing, steel ringing, bits and glass falling;
     - **block:** a clang over a thump.
   - **Distance:** near is overwhelming, far is a dull thud (the distance low-pass closes faster, 300 Hz + 15 kHz·e^(−d/70)). The delay is still capped at 0.15 s (`fightLag`, the moment the body lands for the look builder's shake).
@@ -857,7 +858,9 @@ Below 2.5 m drawn nothing leaves the mech's lanes at any moment (legs move only 
     | --- | --- | --- | --- |
     | cannon's boom | 39.0 dB, loud for 1.16 s | 24.4 dB, 1.33 s | 36.5 dB, 0.62 s |
     | rocket's blast | 39.4 dB | 24.6 dB | 36.6 dB |
-    | shell's hit | 35.6 dB | 21.0 dB | |
+    | shell's hit, as first made | 35.6 dB | 21.0 dB | |
+    | cannon firing, now (was the hit) | 38.2 dB | 23.4 dB | |
+    | shell striking, now (the deeper smash) | about 31 dB | 13.6 dB | |
     | laser beam | 30.4 dB, 0.87 s | 15.8 dB | 15.8 dB, 0.29 s |
     | blow | 30.5 dB | | 31.4 dB |
     | bolt | 21.0 dB | | 13.2 dB |
@@ -867,8 +870,9 @@ Below 2.5 m drawn nothing leaves the mech's lanes at any moment (legs move only 
 
     | sound | nodes |
     | --- | --- |
-    | shell | 40 |
-    | its hit, a rocket's blast | 103 |
+    | shell (now the blast) | 103 |
+    | its hit (the deeper smash) | 104 |
+    | a rocket's blast | 103 |
     | blow | 57 |
     | laser | 40 |
     | block | 21 |
