@@ -79,6 +79,7 @@ import { FlockDrop, flockCap, flockFree, rippleDelay, flockLength, flockLong, fl
 import { riderLean, riderSwingLanes, type RiderTraits, riderTraits, spreadPacks, varietyAmount, varietyReflex } from './riderVariety';
 import { budgetNow, perf, perfEnd, perfNote, perfSlow, perfStart } from '../perf';
 import { describeLevel, ladderFor, QualityLadder, startLevel } from './qualityLadder';
+import { qualityKey, readRemembered, remember, rememberedStart } from './qualityMemory';
 import { otherBranchOf } from './otherBranch';
 import { TextureCache } from './textureCache';
 import { shareBloomBlurs, shareUnder } from './programShare';
@@ -107,6 +108,16 @@ vec3 sharpened( sampler2D tex, vec2 uv, vec3 e ) {
   return max( ( e + ( b + d + f + h ) * w ) / ( 1.0 + 4.0 * w ), vec3( 0.0 ) );
 }
 `;
+
+/** The graphics renderer's name (unmasked where the browser allows), read once: the key for the remembered quality level. */
+function rendererName(gl: WebGLRenderingContext | WebGL2RenderingContext): string {
+  try {
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    return String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+  } catch {
+    return 'unknown';
+  }
+}
 
 export const look = {
   /** the crystal trees in hyperspace (Ed, 2026-12-12: "great - ship it"; ?crystals=0 off; src/render/grove.ts) */
@@ -1530,6 +1541,9 @@ export class View {
   }
   /** the graphics quality, stepping down and back up (src/render/qualityLadder.ts) */
   private ladder!: QualityLadder;
+  /** where the level this device holds is remembered (qualityMemory.ts), and the level last written there */
+  private qualityKey = '';
+  private rememberedLevel = -1;
   /** frames are judged for the ladder from this time on (ms; main sets it once loading and the warm-up are over) */
   private judgeFrom = Infinity;
   /** set by main each frame: slow motion or a hit-stop, whose frames say nothing about the device */
@@ -1559,7 +1573,11 @@ export class View {
     this.renderer.setPixelRatio(startRatio);
     // The ladder it steps down and back up (2x only after a long smooth stretch on a phone).
     const levels = ladderFor(window.devicePixelRatio || 1);
-    this.ladder = new QualityLadder(levels, startLevel(levels, startRatio, look.quality));
+    // (from the level this device last held, if lower: on Intel graphics every visit used to start at the top and
+    // take half a minute to come down; keyed by the renderer and the screen: qualityMemory.ts)
+    this.qualityKey = qualityKey(rendererName(this.renderer.getContext()), screen?.width ?? 0, screen?.height ?? 0, window.devicePixelRatio || 1);
+    const usual = startLevel(levels, startRatio, look.quality);
+    this.ladder = new QualityLadder(levels, look.autoQuality ? rememberedStart(levels, readRemembered(this.qualityKey), usual) : usual);
     if (look.autoQuality) {
       look.quality = levels[this.ladder.level].quality;
       look.bloomLite = !!levels[this.ladder.level].liteBloom;
@@ -2292,6 +2310,11 @@ export class View {
     }
     if (!look.autoQuality || now < this.judgeFrom || this.frameJudge.holding(this.qualityHold, this.warming, now)) return;
     const change = this.ladder.sample(now, real);
+    // (a level held is remembered for the next visit on this device: qualityMemory.ts)
+    if (this.ladder.heldNow && this.rememberedLevel !== this.ladder.level) {
+      this.rememberedLevel = this.ladder.level;
+      remember(this.qualityKey, this.ladder.levels[this.ladder.level]);
+    }
     if (!change) return;
     const level = this.ladder.levels[change.to];
     perfNote(`quality ${change.to > change.from ? 'up' : 'down'} to ${describeLevel(level)} (${change.why}: mean ${change.meanMs.toFixed(1)} ms, p95 ${change.p95Ms.toFixed(1)} ms)`);
@@ -2551,8 +2574,7 @@ export class View {
         const c = primeColor(e.prime);
         this.bursts.spawn(x, 1.0, e.obstacle.d, c, e.lostBike ? 12 : 9, 0.5);
         this.bursts.spawn(x, 1.6, e.obstacle.d, WRECKAGE, 6, 0.6, { tall: 2.2 });
-        this.bursts.ring(x, e.obstacle.d, c, e.lostBike ? 10 : 7, 0.55);
-        this.bursts.ring(x, e.obstacle.d, WRECKAGE, 5, 0.35);
+        // (no ring on the ground: Ed, 2026-12-15, "remove ground circles on collisions with obstacles")
         this.bursts.debris(x, 0.8, e.obstacle.d, c, e.lostBike ? 30 : 18, state.speed * 0.6, 0.15);
         this.bursts.debris(x, 0.6, e.obstacle.d, WRECKAGE, 14, state.speed * 0.9, 0.12);
       } else if (e.type === 'jump' && e.ramp.ring) {
