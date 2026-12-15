@@ -2135,6 +2135,10 @@ function keep(key: string, m: Model): void {
   cachedBytes += b;
 }
 
+/** every variant model's key ever built this page, and how many builds were of one built before and let go since (for the checks) */
+const everBuilt = new Set<string>();
+let rebuilt = 0;
+
 const tooMany = () => models.size > KEEP || cachedBytes > KEEP_MB * 1048576;
 
 /**
@@ -2163,8 +2167,8 @@ function evict(): void {
 }
 
 /** The cached models (variants and the huge ladder) and their vertex and index data, MB: for the crash report. */
-export function catalogueStats(): { models: number; mb: number } {
-  return { models: models.size, mb: cachedBytes / 1048576 };
+export function catalogueStats(): { models: number; mb: number; built: number; rebuilt: number } {
+  return { models: models.size, mb: cachedBytes / 1048576, built: everBuilt.size + rebuilt, rebuilt };
 }
 
 /** The model of a variant's build for a class, built once and shared (and let go once long unused). */
@@ -2175,11 +2179,44 @@ const hugeKey = (level: number, v: number): string => {
   return `huge:${kind === 'spire' ? level : kind === 'stack' ? 1000 + hugeStackHeight(level) : 2000 + primeIndex(level)}:${v}`;
 };
 
+/**
+ * A model built in two frames (Ed's laptop, 2026-12-15, issue #494: the slow frames are what keep the ride off 60, and a
+ * model built whole in one frame, up to 27 ms, was the commonest of them; about one new model a second is built in
+ * play). An obstacle joins the road far ahead, in the haze, wearing only its number until its model is ready, so a
+ * frame's wait is not seen. `stageDress` asks for an obstacle's model in stages: the first call makes the variant's
+ * parts and keeps them, the next merges them into the model (the two halves of the work, about three to two). Any
+ * other caller still gets the whole model at once, finishing one half made if there is one.
+ */
+const STAGED = { staged: true };
+let staging = false;
+const halfMade = new Map<string, () => Model>();
+/** half-made models kept at most (an obstacle gone before its model was finished leaves one): the oldest is finished */
+const HALF_MADE = 6;
+
+/** An obstacle's model, a stage a call: true once it is ready (then `dressFor` gives it at once). */
+export function stageDress(o: Obstacle, partnerHere: boolean, wall: Wall | undefined, peer?: Peer): boolean {
+  staging = true;
+  try {
+    dressFor(o, partnerHere, wall, peer);
+    return true;
+  } catch (err) {
+    if (err === STAGED) return false;
+    throw err;
+  } finally {
+    staging = false;
+  }
+}
+
 export function variantModel(variant: Variant, build: number, cls: SizeClass, variation = 0, tier = 0): Model {
   const key = variantKey(variant, build, cls, variation, tier);
   lastAsked.set(key, ++asks);
   let model = models.get(key);
   if (model) return model;
+  const finish = halfMade.get(key);
+  if (finish) {
+    halfMade.delete(key);
+    return finish();
+  }
   evict();
   const t0 = perfStart();
   // (its dice from its key as it was before the walkers: the old models' `:old` keeps them apart in the cache only)
@@ -2191,25 +2228,41 @@ export function variantModel(variant: Variant, build: number, cls: SizeClass, va
   const base = build % variant.builds;
   const skew = turnFor(Math.floor(build / variant.builds), build, variation);
   const built = variant.build(k, box, base, rng, skew);
-  const geo = k.build();
-  model = {
-    ...geo, top: built.top,
-    gait: k.gait ? { hip: k.gait.hip, bits: k.gait.bits } : undefined,
-    fall: k.fall ?? undefined,
-    light: built.light ?? k.flameColor ?? NEUTRAL.clone(),
-    lightPower: built.lightPower ?? (k.flameColor ? 55 : 22),
-    flickers: !!k.flameColor,
-    debris: new THREE.Color(built.debris),
-    lanes: variant.lanes,
-    fixedWidth: variant.lanes >= 2,
-    front: box.L,
-    halfWidth: box.W,
-    name: variant.name + (variant.buildName ? `, ${variant.buildName(base)}` : '') + (built.note ? `, ${built.note}` : '') + (skew ? `, turned ${Math.round((skew * 180) / Math.PI)}°` : ''),
-    bomp: variant.bomp,
+  const merge = (from: number): Model => {
+    const geo = k.build();
+    const made: Model = {
+      ...geo, top: built.top,
+      gait: k.gait ? { hip: k.gait.hip, bits: k.gait.bits } : undefined,
+      fall: k.fall ?? undefined,
+      light: built.light ?? k.flameColor ?? NEUTRAL.clone(),
+      lightPower: built.lightPower ?? (k.flameColor ? 55 : 22),
+      flickers: !!k.flameColor,
+      debris: new THREE.Color(built.debris),
+      lanes: variant.lanes,
+      fixedWidth: variant.lanes >= 2,
+      front: box.L,
+      halfWidth: box.W,
+      name: variant.name + (variant.buildName ? `, ${variant.buildName(base)}` : '') + (built.note ? `, ${built.note}` : '') + (skew ? `, turned ${Math.round((skew * 180) / Math.PI)}°` : ''),
+      bomp: variant.bomp,
+    };
+    keep(key, made);
+    if (everBuilt.has(key)) rebuilt++;
+    else everBuilt.add(key);
+    perfEnd(from, 'obstacle model built');
+    return made;
   };
-  keep(key, model);
-  perfEnd(t0, 'obstacle model built');
-  return model;
+  if (staging) {
+    // The parts are made: the merging is the next call's.
+    perfEnd(t0, 'obstacle model parts');
+    halfMade.set(key, () => merge(perfStart()));
+    if (halfMade.size > HALF_MADE) {
+      const [oldest, finishOldest] = halfMade.entries().next().value!;
+      halfMade.delete(oldest);
+      finishOldest();
+    }
+    throw STAGED;
+  }
+  return merge(t0);
 }
 
 

@@ -589,6 +589,44 @@ The median frame is unchanged (100 ms: the software renderer's drawing) and the 
 
 Memory, with the full warm-up forced on the memory check's phone (`mem-check.cjs --query '?warm…'`, peak over the first minute): the warm-up alone 83 MB of graphics memory, 104 MB of heap, 121 programs; with the pause screen's warm-up 110 MB, 126 MB, 164 programs over two contexts (so that warm-up is 27 MB and 22 MB, which a first pause would otherwise allocate); with the rehearsal as well 113 MB, 119 MB, 167 programs (3 MB and three programs, the ones that used to be compiled in play). Building every model at load was not tried: the catalogue's models are let go when long unused, to hold memory down.
 
+### Programs linked in play, and the slow frames
+
+(The laptop's REPORT 2, issue #494, 2026-12-15, Intel UHD on `main` 839d756: `getProgramInfoLog` at 0.39 ms a frame over 10 s of city riding, so whole programs were still being linked in play; and JavaScript at a median of 8.6 ms a frame but 34.7 ms at the 95th percentile. Ed: "we should keep doing optimisations until it runs well".)
+
+**Programs.** Every program the game's renderer makes is now logged as it is made (`src/perf.ts`, `perfLinks`, `battlebike.perf.links()`): when, the material's type, three's cache key, what in the scene draws with it, and whether the game was in play (the loading over, off the title card, not paused). It is always on and costs nothing until a program is made; it also sees a program made again after three let it go, which the count of programs alive does not. Three places report it: the bench (`programsLinked`: a problem is listed for any linked after the warm frames), the perf overlay's notes ("program linked in play"), and the debug text's machine line ("N programs linked in play: …", only when there are any), so a paste from Ed's machine says which.
+
+What the log found here (SwiftShader; the bench at 480x270 with `--bot --real-budgets`, and the real flow on a real clock with a simple rider):
+
+| ride | programs linked in play |
+| --- | --- |
+| city, seeds 3, 7 and 11, 1 to 2.5 minutes, from 2 and from 30 | 0 |
+| city with fights (`score=163&lanes=7&duel=often`), 2 minutes | 0 |
+| quality 0 with `bloom=lite`, quality 1, quality 2, and the ladder left to itself | 0 |
+| the real flow (loading screen, title, Play), 60 and 75 s, `main` and this | 0, and at most one `getProgramInfoLog` call after Play |
+| into hyperspace (`score=10000000019&skip=9459&arches=1`), 2 minutes | 3, all at the entry: the sky plane's MeshBasic in its void variant, and two ShaderMaterials no longer in the scene when looked for |
+
+So the laptop's links were not reproduced in city riding here. Two things it may have been measuring: the title warm (the warm-up's draw, done behind the title card: 8 links and 56 `getProgramInfoLog` calls in the 2 s after the loading screen goes, 210 ms on SwiftShader, none of it in play), or a path this did not take. The three at hyperspace's entry are not fixed: the sky's one is a material given `needsUpdate` at the entry while the lights differ from the load's, so its key is new. The debug text's line is there to name whatever links on Ed's machine.
+
+**The slow frames.** With `--hitches` the bench now reports `slowFrames`: every measured frame whose JavaScript took over half as long again as the median, its notes added up by kind. Two minutes of the bench's rider from 30 (seed 11, 480x270, real budgets): median 11.8 ms, 143 slow frames. In them: an obstacle's model built (42 frames, 281 ms, the worst 30 ms; 106 models are built in those two minutes, none of them twice), a bike built (28 frames, 255 ms, worst 20: mostly the bikes built ahead for the next number, noted under "rider bodies" too, which times the block both are in), an enemy rider's bike (15 frames, worst 11), the pause screen's riders (18 frames, worst 14: a whole bike), and nothing from the collector worth a line. Each is one piece of work landing in one frame.
+
+Done here: **an obstacle's model is built over two frames** (`stageDress` in `src/render/obstacleCatalogue.ts`): its variant's parts in the first (about three fifths of the work), their merging and edge strips in the next. An obstacle joins the road far ahead in the haze and wears only its number until its model is ready, as it already did when the frame's build budget was spent, so the frame's wait is not seen. In the rehearsal behind the loading screen models are still built whole. The bench's frames differ from `main`'s after this (the same scene, the camera a little elsewhere): a model with flames draws one number from `Math.random` when it is worn, now a frame later, so the dice the camera's moves are chosen with fall differently. With the staging off the frames are pixel for pixel `main`'s. And a frame whose formation was rebuilt counts that against the frame's build budget, so the riders' bodies, the bikes built ahead and the pause screen's riders wait for the next.
+
+| the bench's rider, 2 minutes, seed 11 | before | after |
+| --- | --- | --- |
+| an obstacle model's worst frame | 30 ms | 14 ms (parts), 9 ms (merging) |
+| "obstacles update", worst | 33 ms | 17 ms |
+| slow frames, and their time | 143, 3,203 ms | 126, 2,802 ms |
+| JavaScript 95th and 99th percentile | 18.4 and 25.8 ms | 18.1 and 24.6 ms |
+
+| the real flow, real clock, 60 s, two runs each | `main` | this |
+| --- | --- | --- |
+| JavaScript median | 9.2 and 8.0 ms | 7.6 and 7.2 ms |
+| 95th percentile | 19.3 and 17.6 ms | 16.7 and 15.3 ms |
+| 99th percentile | 26.4 and 26.6 ms | 25.3 and 22.3 ms |
+| worst frame | 42.6 and 42.0 ms | 46.8 and 82.6 ms |
+
+The worst frame is no better, and one run's was worse (a single frame; not traced). What is left, in order: a bike built in one piece (the next number's, the formation's at a change, an enemy rider's: 10 to 20 ms here), the half of a model that is its parts (up to 14 ms), and a rider's body where a step runs past its 2 ms (5 to 10 ms). The bike is the next to split.
+
 ### The pause screen's riders, built in play
 
 (Ed's laptop report, 2026-12-15, question 657: on a real graphics chip, `--frames 600 --bot --hitches`, the biggest stutter was one frame every few seconds spending 80 to 250 ms on "N× pause rider detail" and "pause riders (background)"; the worst, frame 291, 246.5 ms with 47 steps.)
