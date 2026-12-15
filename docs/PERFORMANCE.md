@@ -618,6 +618,35 @@ The median frame is unchanged (100 ms: the software renderer's drawing) and the 
 
 Memory, with the full warm-up forced on the memory check's phone (`mem-check.cjs --query '?warm…'`, peak over the first minute): the warm-up alone 83 MB of graphics memory, 104 MB of heap, 121 programs; with the pause screen's warm-up 110 MB, 126 MB, 164 programs over two contexts (so that warm-up is 27 MB and 22 MB, which a first pause would otherwise allocate); with the rehearsal as well 113 MB, 119 MB, 167 programs (3 MB and three programs, the ones that used to be compiled in play). Building every model at load was not tried: the catalogue's models are let go when long unused, to hold memory down.
 
+### The load and the open pause screen on a slow chip
+
+(The laptop's REPORT 4, issue #494, 2026-12-15, Intel UHD at 2505x1343: the load 39 to 40 s where it had been 23.9 s that afternoon, its `pause screen` phase 12.6 to 13.5 s (2.3 s on the RTX) and its `rehearsal` 3.5 to 4.8 s (0.3 s); and the open pause screen drawn at 20 frames a second, 50 ms frames with little JavaScript.)
+
+**Why the warm-up took 13 s there.** Not mostly the linking. Each step waited for the screen's next frame, and behind the loading screen and the title card that chip's frames take a third of a second: the riders were built 10 ms to a frame (35 frames and more for one rider), the ride-in was drawn ten frames to a frame, twice over (with shadows, then without), and the rehearsal drew twelve frames at full size, one to a frame. Reasoned from the report's figures; not measured on that chip.
+
+**What changed.**
+- The pause screen's warm-up runs **behind the title card**, after the title warm, not behind the loading screen (`warmPause(true)` from `finishLoad`). Play does not wait for it. Pressed before it is done, the warm-up stops where it is: what it linked is kept, and the first pause links the rest then, as it did before #500 (less: the riders' own programs compile aside, and the environment map's tools are kept). Only the game's own three programs of a pause are still linked behind the loading screen (`warmBackdrop`). Where no title card follows the loading screen (a replay, `?notitle`), and on the bench, the warm-up is where it was.
+- It waits for fewer frames: the riders 60 ms to a frame, the ride-in forty frames to a frame, and the riders' budget is of building, not of the waiting between.
+- It no longer draws the ride-in a second time without shadows, a second set of every lit program. A device that struggles with the open pause screen (`govern`) now keeps the shadows as last drawn once the riders stand, where it used to take them away: the same programs, and no shadow pass. 34 programs for three riders where it was 45.
+- The rehearsal is drawn 480 pixels wide (the renderer's pixel ratio brought down for it and put back), and waits for a frame every third.
+- **The open pause screen**: its riders are drawn at `pauseRatio`: the game's pixel ratio, at least 1, but on no more than `PAUSE_PIXELS` (2.1 million, about 1920x1080) and never below `PAUSE_FLOOR` (0.75). At Ed's size that is 0.79x, 2.1 million pixels where it was 3.4 million at 1x (and 7.6 million when the game was at 1.5x); a 1280x720 window is drawn as before. A device still struggling after the shadows are frozen takes 0.75x.
+
+**Measured** (SwiftShader, a real clock; nothing on a real graphics chip):
+
+| | `main` | this |
+| --- | --- | --- |
+| the load, 1280x720, `load-profile.cjs`, two runs | 30.1 and 30.2 s | 15.7 and 16.1 s |
+| of it, `pause screen` | 4.7 and 4.9 s | none (behind the title card: 10.7 s there, most of it waiting for frames) |
+| of it, `rehearsal` | 13.4 and 13.1 s | 4.1 and 4.3 s |
+| Play 35 s after the title card: programs linked by the first and second pause | 0, 0 | 0, 0 |
+| the first 3 s after Play, worst frame (640x360) | 167 to 183 ms | 100 ms (two runs) |
+| Play 2 s after the title card: programs linked by the first pause (pause screen's context, game's) | 0, 0 | 28, 0, then 1 at the second |
+| `bench.cjs --pause --real-budgets`: the pause's worst frame, programs linked | 16.6 ms, 0 | 10.3 ms, 0 |
+
+(The load before #500 and #501 was 12.1 s here.) The pause screen's frame rate while open could not be measured here: the software renderer draws it at about 15 frames a second at any size.
+
+**Expected on the Intel chip** (reasoned, for the laptop to time): the load back to about 24 s plus the rehearsal's share, a second or so (its twelve frames are now a twentieth of the pixels and four waits, where they were twelve full-size frames and twelve waits). The open pause screen draws 0.62 of the pixels it drew at 1x, so perhaps 30 frames a second where it was 20, and it then freezes its shadows and takes 0.75x; if that is still not 60, the next things are 2x antialiasing in place of 4x and a softer limit, which is Ed's to rule on.
+
 ### The pause screen's riders, built in play
 
 (Ed's laptop report, 2026-12-15, question 657: on a real graphics chip, `--frames 600 --bot --hitches`, the biggest stutter was one frame every few seconds spending 80 to 250 ms on "N× pause rider detail" and "pause riders (background)"; the worst, frame 291, 246.5 ms with 47 steps.)

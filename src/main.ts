@@ -1408,7 +1408,19 @@ function frame(now: number): void {
     // (Never held up for long by either: a slow device starts with what it has compiled.)
     const warmed = Promise.race([warm, new Promise((resolve) => setTimeout(resolve, 8000))])
       // (then the pause screen's own warm-up, with its own patience: Ed, question 663, the loading may be longer)
-      .then(() => (pauseWarmWanted ? warmPause() : undefined))
+      // (behind the loading screen only where no title card follows; with one, behind the title card: finishLoad)
+      .then(() => {
+        if (!pauseWarmWanted) return undefined;
+        if (!warmLater) return warmPause(false);
+        // (the game's own three programs of a pause now, whatever becomes of the rest behind the title card)
+        try {
+          pauseScene ??= makePauseScene();
+          pauseScene.warmBackdrop(view.renderer);
+        } catch (err) {
+          console.warn('The pause screen could not be warmed up:', err);
+        }
+        return undefined;
+      })
       // (then the first seconds of the ride, rehearsed: Ed, question 663)
       .then(() => (rehearsalWanted() ? rehearseStart() : undefined));
     // ('next frame': the wait from everything ready to the frame that says so; long when the graphics card is still busy)
@@ -1455,7 +1467,8 @@ async function rehearseStart(): Promise<void> {
       // (aside: nothing it makes draws on the run's random numbers)
       quietly(() => view.rehearse(ghost, REHEARSE_STEP));
       frames++;
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      // (a frame of the loading screen every third: on a slow chip each frame waited for is a third of a second)
+      if (frames % 3 === 0) await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     }
     rehearsal = { ms: 0, frames, models: seen.size, rode: Math.round(ghost.dist - from) };
   } catch (err) {
@@ -1468,17 +1481,23 @@ async function rehearseStart(): Promise<void> {
 }
 /** what the pause screen's warm-up did (for the checks: battlebike.pauseWarm) */
 let pauseWarm: WarmReport | null = null;
-async function warmPause(): Promise<void> {
+/**
+ * `behindTitle`: on the title card, once the title warm is done, and only while the title card is up (Ed's laptop,
+ * 2026-12-15, issue #494: behind the loading screen it took the Intel chip 13 s of a 40 s load). Play does not wait for
+ * it: pressed before it is done, the warm-up stops where it is, and what it had not linked is linked at the first pause
+ * (the programs it did link are kept, and the riders' own are compiled aside either way).
+ */
+async function warmPause(behindTitle: boolean): Promise<void> {
   begin('pause screen');
   try {
     pauseScene ??= makePauseScene();
-    // A frame at a time, so the loading screen keeps moving and the compiling, done aside, has time to finish; without a
-    // loading screen (the bench, the frame scripts) all in one go.
+    // A frame at a time, so the screen keeps moving and the compiling, done aside, has time to finish; without a
+    // loading screen or title card (the bench, the frame scripts) all in one go.
     pauseWarm = await pauseScene.warm(view.renderer, hud.shownPeak(state), {
       budgetMs: PAUSE_WARM_MS,
-      frame: loadingShowing() ? () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())) : undefined,
-      // (bounded as it is: the riders' building by its budget, the drawing by a dozen frames once they are compiled)
-      alive: () => true,
+      frame: behindTitle || loadingShowing() ? () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())) : undefined,
+      // (bounded as it is: the riders' building by its budget, the drawing by a few frames once they are compiled)
+      alive: () => !behindTitle || (mode === 'title' && leavingFor === null),
     });
   } catch (err) {
     console.warn('The pause screen could not be warmed up:', err);
@@ -1500,6 +1519,8 @@ function finishLoad(): void {
     titleWarmed = true;
     const r = titleWarmDone();
     if (r) saveLoad(r);
+    // Then the pause screen's warm-up, while the title card is still up (it stops if Play is pressed: warmPause).
+    if (pauseWarmWanted && mode === 'title' && leavingFor === null) void warmPause(true);
   });
 }
 /** The load's line kept for the crash report and the next page's debug text; the whole breakdown with `?loadprofile`. */
