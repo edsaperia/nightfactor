@@ -173,6 +173,16 @@ Graphics memory at load is about 20 MB higher because the sign atlas (with its m
 
 **Obstacle models** are built when an obstacle comes onto the road, 320 m ahead in the haze; a frame spends at most 4 ms on them (and on enemy riders' bikes), and past that an obstacle waits a frame with only its number showing, still in the haze (`BUILD_BUDGET` in `src/render/obstacles.ts`).
 
+### Immediate Play during title warm-up (on by default; `?warmStill=0` off)
+
+On for everyone since 2026-12-15 (Ed, through the coordinator, question 652: "Merge and put both live"); `?warmStill=0` restores the old behaviour, drawing the city while Play waits.
+
+Pressing Play or Learn before the title warm-up finishes makes the game hurry the remaining shader draws. The trial holds the last city picture while the button pulses. It skips the reflection and composer passes only during that wait. The simulation, view updates, shader samples and two settling frames still run. The idle title, a late press and the default Apple WebKit compile-only path are unaffected.
+
+After a production build, run `node scripts/load-profile.cjs --size phone --press 0 --ride-frames 5` and repeat with `--query warmStill=0` (the old behaviour). The phone preset shares the bench's 390×844 touch viewport and 2× device scale. Compare the **actual** press time relative to hand-over, city frames submitted while waiting, total time to title exit, then the first animation-frame gaps and WebGL program links. The first gap starts at title exit. A link count of zero says nothing about driver work at first draw. Use `--query nodraw` to exercise the compile-only policy in Chromium. This does not emulate WebKit.
+
+On Linux Chromium with `--skip-draws`, one isolated run each submitted 19 city frames by default and 2 with the trial. Both warmed 138 copies and linked zero programs in the first five ride frames. Draw-disabled runs check coverage only. On physical phones check the button pulse, any jump in the city at hand-over, and the first few seconds of movement before considering a default change.
+
 ### Painting texture grain at load (2026-12-14)
 
 The asphalt in `world.ts` and the worn metal and leather in `bike.ts` use two fixed fill colours per surface and vary `globalAlpha` for each mark. This avoids building and parsing 95,000 CSS colour strings. Reset opacity to 1 before painting the next layer. Keep the random draws in order so the grain, repairs and seams stay in place.

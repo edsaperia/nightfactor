@@ -3948,7 +3948,7 @@ export class View {
     return Math.max(0, this.obstacles.buildRoom() - this.gameBodies.spent - this.prebuildSpent);
   }
 
-  render(state: SimState, alpha: number, dt: number): void {
+  render(state: SimState, alpha: number, dt: number, holdPicture = false): void {
     // The wider ribbon (ribbonWidth.ts): the drawn lane eases wider with the void (strip.here, as of the last frame).
     this.lane = this.t.laneWidth * ribbonLaneScale(this.hyperspace.here, look.ribbonWidth);
     this.rings.laneWidth = this.lane;
@@ -4873,10 +4873,11 @@ export class View {
     this.sky.aim(this.camera);
     pt = perfSlow(pt, 'bikes and camera');
     // In the void there is no wet road to reflect anything: the reflection pass is skipped.
-    if (this.hyperspace.here < 0.6 && this.drawFrames) this.renderMirror();
+    const draw = this.drawFrames && !holdPicture;
+    if (this.hyperspace.here < 0.6 && draw) this.renderMirror();
     pt = perfSlow(pt, 'reflection pass', 12);
     const twisted = this.twistCamera(dt);
-    if (this.drawFrames) this.composer.render(dt);
+    if (draw) this.composer.render(dt);
     if (twisted) this.untwistCamera();
     perfSlow(pt, 'render passes', 25);
     this.adaptQuality();

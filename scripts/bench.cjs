@@ -832,5 +832,5 @@ async function ready(page) {
   throw new Error('the game did not start');
 }
 
-module.exports = { build, serve, harness, ready, instrument };
+module.exports = { sizeOf, build, serve, harness, ready, instrument };
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
