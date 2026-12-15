@@ -42,6 +42,7 @@ import { bend, BEND_START, installBend, keepUntwisted, nearFade, setOnRoad, sink
 import { fitJoins } from './curveAway';
 import { followRoll, Hyperspace, starStage, THIN_IN, THIN_OUT } from './hyperspace';
 import { groveX } from './groveX';
+import { birthLane } from './birthLane';
 import { Grove, groveDim } from './grove';
 import { SURFACES } from './surfaces';
 import { makeLabel } from './labels';
@@ -3101,6 +3102,10 @@ export class View {
           prime: machine(f), number: f.p, jumped: false, shown: f.p, jumpT: -1, air: 0, power: f.e, bike: pack[0].bike, pack, color, settle: 0, pop: fresh ? 1 : 0, x: targets[i],
           phase: Math.random() * 100, drift: 0, calm: 0, lag: 0, lean: 0, ...parts,
         };
+        // (on the road, never past its edge: where the rules push the formation in as it is born, it starts where they
+        // put it and the formation's ease across is taken up by its settle; birthLane.ts)
+        slot.x = this.laneToX(birthLane(leadX + state.facing * i, state.roadLeft, state.roadRight));
+        slot.settle = slot.x - targets[i];
       }
       this.beamColor((slot.under.material as THREE.MeshBasicMaterial).color, color).multiplyScalar(0.4);
       slot.number = f.p;
@@ -4354,7 +4359,12 @@ export class View {
           if (r.leave >= 0) continue;
           const riderLagWas = r.lag;
           const fl = flockLong(flockLength(rank++, packN), FLOCK_LONG);
-          if (look.riderVariety > 0 && look.laneSweep > 0) {
+          if (slot.pop < 1) {
+            // (a bike still riding up into its place follows no lane change until it is there: one the formation
+            // made as it was born, pushed in off an edge, left it trailing off the road; Ed, 2026-12-15, question 649)
+            r.sweep = r.sweepGap = undefined;
+            this.stopTrailing(r);
+          } else if (look.riderVariety > 0 && look.laneSweep > 0) {
             const gap = this.riderSweep(r, state.lead, leadLane, ranksShift, vary, dt, sweepGlide, sweepFirm, swingCalm);
             const was = r.sweepGap ?? gap;
             r.sweepGap = gap;
