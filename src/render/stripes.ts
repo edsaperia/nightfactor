@@ -7,6 +7,7 @@
  * panels). All of a bike's stripes are one mesh. Built in profile space (x forward, y up, z across).
  */
 import * as THREE from 'three';
+import { keyOf } from './geometryShare';
 
 export interface StripeLook {
   /** the stripes' centres across the bike (0 for one down the middle) and each one's half width */
@@ -31,6 +32,41 @@ const down = new THREE.Vector3(0, -1, 0);
  */
 export function stripeGeometry(root: THREE.Object3D, paint: THREE.Object3D[], look: StripeLook, fromX: number, toX: number, top: number): THREE.BufferGeometry | null {
   root.updateMatrixWorld(true);
+  // (laid once for each bodywork: the rays are most of a striped bike's build, and every bike of a prime and era
+  // has the same bodywork, so the next one, a pack's or a respawn's, takes a copy of what they found)
+  const key = stripeKey(paint, look, fromX, toX, top);
+  if (key !== null && laid.has(key)) {
+    const was = laid.get(key)!;
+    laid.delete(key);
+    laid.set(key, was);
+    return was ? was.clone() : null;
+  }
+  const g = layStripes(paint, look, fromX, toX, top);
+  if (key !== null) {
+    laid.set(key, g ? g.clone() : null);
+    if (laid.size > LAID_KEEP) laid.delete(laid.keys().next().value!);
+  }
+  return g;
+}
+
+/** Stripes laid, by everything the rays see (stripeKey): a copy each, kept for the bodyworks most recently striped. */
+const laid = new Map<string, THREE.BufferGeometry | null>();
+const LAID_KEEP = 48;
+
+/** What the rays see: each painted part's shape (geometryShare.ts keyOf), where it is, the side it is hit from, and the stripes' layout. */
+function stripeKey(paint: THREE.Object3D[], look: StripeLook, fromX: number, toX: number, top: number): string | null {
+  let key = `${look.centres.join(',')}|${look.half}|${fromX}|${toX}|${top}`;
+  for (const o of paint) {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || Array.isArray(m.material)) return null;
+    const shape = keyOf(m.geometry);
+    if (shape === null) return null;
+    key += `|${shape}@${m.matrixWorld.elements.join(',')}/${m.material.side}/${m.visible ? 1 : 0}/${m.layers.mask}`;
+  }
+  return key;
+}
+
+function layStripes(paint: THREE.Object3D[], look: StripeLook, fromX: number, toX: number, top: number): THREE.BufferGeometry | null {
   const ray = new THREE.Raycaster();
   const pos: number[] = [];
   const idx: number[] = [];

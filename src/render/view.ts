@@ -74,7 +74,7 @@ import { keepApart, keepApartFrom, LOOSE, looseOffset, looseWander } from './pac
 import { unroll } from './unroll';
 import { FlockDrop, flockCap, flockFree, rippleDelay, flockLength, flockLong, flockLoose, flockTraits, FLOCK, packRoom, softRoom } from './flock';
 import { riderLean, riderSwingLanes, type RiderTraits, riderTraits, spreadPacks, varietyAmount, varietyReflex } from './riderVariety';
-import { perf, perfEnd, perfNote, perfSlow, perfStart } from '../perf';
+import { budgetNow, perf, perfEnd, perfNote, perfSlow, perfStart } from '../perf';
 import { describeLevel, ladderFor, QualityLadder, startLevel } from './qualityLadder';
 import { otherBranchOf } from './otherBranch';
 import { TextureCache } from './textureCache';
@@ -642,6 +642,8 @@ const STREAM_TIME = 1.0;
 const TILT_EASE = 0.6;
 /** the most bikes of one prime built ahead of a change of era (a longer pack builds the rest at the change) */
 const PREBUILD_MOST = 12;
+/** the most bikes built ahead for the numbers one swipe either way (each one held is a whole bike in the pool) */
+const AHEAD_MOST = 8;
 /** Bikes kept in the pool for each prime and era not being built ahead for, and how many primes and eras before the unused are forgotten. */
 const POOL_EACH = 2;
 const POOL_KEYS = 10;
@@ -2921,9 +2923,12 @@ export class View {
   /**
    * As the number nears an era's boundary (bikeLadder.ts eraAhead), build that era's bikes for the
    * formation's primes ahead of time, one a frame and only with room in the frame's build budget, so the
-   * change itself takes them from the pool rather than building the whole formation in one frame.
+   * change itself takes them from the pool rather than building the whole formation in one frame. And at any
+   * number, the bikes of the numbers one swipe either way (the next one up first), AHEAD_MOST of them at most:
+   * every change of number used to build its new primes' bikes in the frame of the swipe, 60 to 145 ms on Ed's
+   * laptop (2026-12-15, question 657).
    */
-  private prebuildEra(state: SimState): void {
+  private prebuildEra(state: SimState, changed = false): void {
     this.prebuildSpent = 0;
     // In hyperspace: the bikes the riders will re-form into as they leave it, in the number's era.
     const era = this.era === 'figure' ? this.numberEra : eraAhead(state.score, this.era);
@@ -2931,7 +2936,9 @@ export class View {
     // down that puts every bike back into its primes: those machines are built ahead too, so a long pack of 2s
     // (Ed's 4^16 refactored to 2^32, 2026-12-10) does not build every rider in the frame of the swipe.
     const refactor = this.era !== 'figure' && this.slots.some((sl) => sl.jumped);
-    this.prebuilding = !!era || refactor;
+    // (in hyperspace a swipe brings figures of light, built at once: they are cheap)
+    const ahead = this.era !== 'figure';
+    this.prebuilding = !!era || refactor || ahead;
     if (!this.prebuilding || !state.alive) return;
     // What to have ready: the formation's own primes in the coming era, and the bikes of the numbers one
     // swipe either way in the era each would bring (across a boundary every prime changes: 99 to 100).
@@ -2960,20 +2967,37 @@ export class View {
           if (f.e > riding) add(f.p, e, f.e - riding);
         }
       }
+      // (the numbers one swipe either way, up first, in the era each would bring: their primes past what the formation
+      // already rides in that era, which stays as it is, and no more than AHEAD_MOST bikes in all)
+      if (ahead) {
+        let room = AHEAD_MOST;
+        for (const next of [state.score + 1, state.score - 1]) {
+          if (next < 2 || next > MAX_SCORE) continue;
+          const e = nextEra(next, this.era);
+          for (const f of factorise(next)) {
+            const riding = e === this.era ? this.slots.filter((sl) => !sl.jumped && sl.prime === f.p).reduce((c, sl) => c + sl.power, 0) : 0;
+            const n = Math.min(room, f.e - riding);
+            if (n <= 0) continue;
+            add(f.p, e, n);
+            room -= n;
+          }
+        }
+      }
       this.prebuildWant = [...want.values()];
     }
-    if (this.buildRoom() < 1) return;
+    // (never in the frame the formation changed: that frame has built or fetched its own bikes already)
+    if (changed || this.buildRoom() < 1) return;
     for (const w of this.prebuildWant) {
       const key = bikeKey(w.prime, w.era);
       const pool = this.bikePool.get(key) ?? [];
       if (pool.length >= Math.min(PREBUILD_MOST, w.n)) continue;
-      const t0 = performance.now();
+      const t0 = budgetNow();
       const bike = aside(() => bikeForPrime(w.prime, w.era, true));
       this.primeOfBike.set(bike, w.prime);
       recolourBike(bike, w.prime);
       pool.push(bike);
       this.bikePool.set(key, pool);
-      this.prebuildSpent = performance.now() - t0;
+      this.prebuildSpent = budgetNow() - t0;
       return;
     }
   }
@@ -4180,7 +4204,7 @@ export class View {
       }
     }
     this.gameBodies.update(this.bodyCandidates, (key) => this.bikePool.get(key) ?? [], this.obstacles.buildRoom());
-    this.prebuildEra(state);
+    this.prebuildEra(state, rebuilt);
     pt = perfSlow(pt, 'rider bodies');
 
     // --- Bikes --------------------------------------------------------------

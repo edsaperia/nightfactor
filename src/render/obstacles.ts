@@ -21,7 +21,7 @@ import { tuning } from '../sim/tuning';
 import { columnModel, dressFor, dressReady } from './obstacleCatalogue';
 import { ConeColumns } from './coneColumns';
 import { MarketScenery } from './market';
-import { perfNote } from '../perf';
+import { budgetNow, perfNote } from '../perf';
 import { bikeDetail, bikeEnvironment, generateBike, wornTexture, type Bike, type Era } from './bike';
 import { basePalette, hazardHolo, live, liveColorVersion, livePrime, primeTier, colourKey } from './colors';
 import { fadeNearCamera, markHoles, markNearFade, nearFade, withBend } from './bend';
@@ -1536,7 +1536,7 @@ if (uWhiteCap > 0.0) {
 
   /** Count what building took (since `t0`) against this frame's budget. */
   private built(t0: number): void {
-    this.buildSpent += performance.now() - t0;
+    this.buildSpent += budgetNow() - t0;
   }
 
   /** Set an obstacle's number, and anything about it that depends on the number. */
@@ -1556,7 +1556,7 @@ if (uWhiteCap > 0.0) {
           }
           return;
         }
-        const t0 = performance.now();
+        const t0 = budgetNow();
         this.dress(v, o, level);
         this.built(t0);
         return;
