@@ -38,6 +38,14 @@ Ed (2026-12-15): "we should keep doing optimisations until it runs well" (a stea
 - **Not a pixel changed:** `scripts/scene.cjs` frames byte-identical to main's at the city, a fork, hyperspace, a fight (roadside mech pairs at 163), the pause screen, a wall and a river, phone and desktop, drawn only at the shots and drawn every frame (34 frames).
 - **Not done yet:** the program switches (241 a frame for 736 draws; three.js already sorts opaque things by program, the rest are see-through things sorted by distance, where a change of order could change pixels) and the draw count itself (instancing or merging repeated meshes). The laptop checks this on the Intel through issue #494.
 
+### The street lamps drawn instanced (question 676, 2026-12-15)
+
+Ed (2026-12-15, question 676, whether pixels may differ to cut draws): "Yes, ≤1 shade is fine". Every lamp's pole and arm, and its head, are now drawn at once, one instanced draw a side for each (`lampPoles`, `lampHeads` in `src/render/world.ts`; they were a draw each per post, about 32 a pass). Each lamp's post keeps its place, lean, missing and taken-away states as before (`dressLamp`, `updateLamp`), and `lampToInstances` copies them each frame: lamp i is instance i, a hidden one scaled to nothing; a head's colour (its brightness, a dead lamp's dark glass) is its instance's colour on a white material. The near and far fades are the lamps' own (by each pixel's place, so per instance). The halos (sprites, which three.js cannot instance) and the pools on the road (laid on the road by each one's own middle) are drawn as before.
+
+- **Draws** (`scripts/gl-calls.cjs`, all passes): city 752 → 696, a fight 562 → 503; uniform calls 3,191 → 3,038 and 2,566 → 2,405; program switches as they were (245, 214). Shader programs: 114 at load, as before (the instanced lamps' programs took the place of the posts' own); none more in play than on main.
+- **Pixels:** of 30 frames (city, fork, hyperspace, wall at phone and desktop, a fight), 23 byte-identical; the other 7 differ in 1 to 3 pixels each (at most 0.001% of the frame), on the edge of a thin pole far off: the pole's place is now computed by the instance's matrix on the graphics card rather than by its own matrix, which moves its edge by a hair, and a pixel on the edge goes from pole to background or back. Such a pixel can differ by more than a shade (up to 49 of 255) though the frame is otherwise the same: no merge or instancing can avoid it. Measured with `scripts/pixdiff.cjs`-style statistics (largest difference, how many pixels).
+- **Not instanced:** the bikes (no two parts of a bike share a material and stay rigid together: a probe of every pair over 120 frames found none; the rider's limbs, head and body all move), the obstacles (each its own model), the halos and the pools (above), and the gantries, signs and barriers, which are a few draws each.
+
 ### Draws, program switches and the matrix walk (question 665 (c), the second round, 2026-12-15)
 
 After #498 the laptop measured on the Intel (issue #494, REPORT 2): the frame's JavaScript 42.6 → 8.6 ms median, uniforms 334 → 21.5 kB; and per frame 276 draws, 100 program switches, 210 vertex-array binds, 1,259 uniform calls (579 of them `uniformMatrix4fv`), three.js's render internals 6.9 ms, `updateMatrixWorld` 1.2 ms. Ed (2026-12-15): "we should keep doing optimisations until it runs well". Asked: fewer draws, fewer program switches, static matrices, every frame byte-identical.
@@ -646,6 +654,44 @@ Memory, with the full warm-up forced on the memory check's phone (`mem-check.cjs
 (The load before #500 and #501 was 12.1 s here.) The pause screen's frame rate while open could not be measured here: the software renderer draws it at about 15 frames a second at any size.
 
 **Expected on the Intel chip** (reasoned, for the laptop to time): the load back to about 24 s plus the rehearsal's share, a second or so (its twelve frames are now a twentieth of the pixels and four waits, where they were twelve full-size frames and twelve waits). The open pause screen draws 0.62 of the pixels it drew at 1x, so perhaps 30 frames a second where it was 20, and it then freezes its shadows and takes 0.75x; if that is still not 60, the next things are 2x antialiasing in place of 4x and a softer limit, which is Ed's to rule on.
+
+### Programs linked in play, and the slow frames
+
+(The laptop's REPORT 2, issue #494, 2026-12-15, Intel UHD on `main` 839d756: `getProgramInfoLog` at 0.39 ms a frame over 10 s of city riding, so whole programs were still being linked in play; and JavaScript at a median of 8.6 ms a frame but 34.7 ms at the 95th percentile. Ed: "we should keep doing optimisations until it runs well".)
+
+**Programs.** Every program the game's renderer makes is now logged as it is made (`src/perf.ts`, `perfLinks`, `battlebike.perf.links()`): when, the material's type, three's cache key, what in the scene draws with it, and whether the game was in play (the loading over, off the title card, not paused). It is always on and costs nothing until a program is made; it also sees a program made again after three let it go, which the count of programs alive does not. Three places report it: the bench (`programsLinked`: a problem is listed for any linked after the warm frames), the perf overlay's notes ("program linked in play"), and the debug text's machine line ("N programs linked in play: …", only when there are any), so a paste from Ed's machine says which.
+
+What the log found here (SwiftShader; the bench at 480x270 with `--bot --real-budgets`, and the real flow on a real clock with a simple rider):
+
+| ride | programs linked in play |
+| --- | --- |
+| city, seeds 3, 7 and 11, 1 to 2.5 minutes, from 2 and from 30 | 0 |
+| city with fights (`score=163&lanes=7&duel=often`), 2 minutes | 0 |
+| quality 0 with `bloom=lite`, quality 1, quality 2, and the ladder left to itself | 0 |
+| the real flow (loading screen, title, Play), 60 and 75 s, `main` and this | 0, and at most one `getProgramInfoLog` call after Play |
+| into hyperspace (`score=10000000019&skip=9459&arches=1`), 2 minutes | 3, all at the entry: the sky plane's MeshBasic in its void variant, and two ShaderMaterials no longer in the scene when looked for |
+
+So the laptop's links were not reproduced in city riding here. Two things it may have been measuring: the title warm (the warm-up's draw, done behind the title card: 8 links and 56 `getProgramInfoLog` calls in the 2 s after the loading screen goes, 210 ms on SwiftShader, none of it in play), or a path this did not take. The three at hyperspace's entry are not fixed: the sky's one is a material given `needsUpdate` at the entry while the lights differ from the load's, so its key is new. The debug text's line is there to name whatever links on Ed's machine.
+
+**The slow frames.** With `--hitches` the bench now reports `slowFrames`: every measured frame whose JavaScript took over half as long again as the median, its notes added up by kind. Two minutes of the bench's rider from 30 (seed 11, 480x270, real budgets): median 11.8 ms, 143 slow frames. In them: an obstacle's model built (42 frames, 281 ms, the worst 30 ms; 106 models are built in those two minutes, none of them twice), a bike built (28 frames, 255 ms, worst 20: mostly the bikes built ahead for the next number, noted under "rider bodies" too, which times the block both are in), an enemy rider's bike (15 frames, worst 11), the pause screen's riders (18 frames, worst 14: a whole bike), and nothing from the collector worth a line. Each is one piece of work landing in one frame.
+
+Done here: **an obstacle's model is built over two frames** (`stageDress` in `src/render/obstacleCatalogue.ts`): its variant's parts in the first (about three fifths of the work), their merging and edge strips in the next. An obstacle joins the road far ahead in the haze and wears only its number until its model is ready, as it already did when the frame's build budget was spent, so the frame's wait is not seen. In the rehearsal behind the loading screen models are still built whole. The bench's frames differ from `main`'s after this (the same scene, the camera a little elsewhere): a model with flames draws one number from `Math.random` when it is worn, now a frame later, so the dice the camera's moves are chosen with fall differently. With the staging off the frames are pixel for pixel `main`'s. And a frame whose formation was rebuilt counts that against the frame's build budget, so the riders' bodies, the bikes built ahead and the pause screen's riders wait for the next.
+
+| the bench's rider, 2 minutes, seed 11 | before | after |
+| --- | --- | --- |
+| an obstacle model's worst frame | 30 ms | 14 ms (parts), 9 ms (merging) |
+| "obstacles update", worst | 33 ms | 17 ms |
+| slow frames, and their time | 143, 3,203 ms | 126, 2,802 ms |
+| JavaScript 95th and 99th percentile | 18.4 and 25.8 ms | 18.1 and 24.6 ms |
+
+| the real flow, real clock, 60 s, two runs each | `main` | this |
+| --- | --- | --- |
+| JavaScript median | 9.2 and 8.0 ms | 7.6 and 7.2 ms |
+| 95th percentile | 19.3 and 17.6 ms | 16.7 and 15.3 ms |
+| 99th percentile | 26.4 and 26.6 ms | 25.3 and 22.3 ms |
+| worst frame | 42.6 and 42.0 ms | 46.8 and 82.6 ms |
+
+The worst frame is no better, and one run's was worse (a single frame; not traced). What is left, in order: a bike built in one piece (the next number's, the formation's at a change, an enemy rider's: 10 to 20 ms here), the half of a model that is its parts (up to 14 ms), and a rider's body where a step runs past its 2 ms (5 to 10 ms). The bike is the next to split.
 
 ### The pause screen's riders, built in play
 

@@ -4538,7 +4538,11 @@ export class View {
     pt = perfSlow(pt, 'walls, ramps, wrecks update');
     // The era first, so bikes new to the formation come in it; then whoever still rides the old era changes.
     this.followEra(state, dt);
+    const formed = budgetNow();
     const rebuilt = this.syncFormation(state, leadLane);
+    // (a formation rebuilt has built or fetched its bikes: that is this frame's building done, so the riders' bodies, the
+    // bikes built ahead and the pause screen's riders wait for the next)
+    if (rebuilt) this.obstacles.spendBuild(formed);
     this.restyle();
     this.rideIncoming(state, alpha, dist, dt);
     pt = perfSlow(pt, 'formation update');

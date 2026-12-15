@@ -48,7 +48,7 @@ import { endedText, startCrashLog, type Ended } from './crashLog';
 import { aheadCountsText } from './audio/ahead';
 import { TextureCache } from './render/textureCache';
 import { catalogueStats } from './render/obstacleCatalogue';
-import { perf, perfData, perfFrameEnd, perfFrameStart, perfLast, perfSetUp, perfSlow, perfStart, setPerf } from './perf';
+import { perf, perfData, perfFrameEnd, perfFrameStart, perfLast, perfLinks, perfSetUp, perfSlow, perfStart, setPerf } from './perf';
 import { CLASSIC, DEFAULT_SET, debugLine as mixLine, mixTuning, parseOptions, type MixOptions } from './obstacleMix';
 import { TunePanel } from './tunePanel';
 import { attachPuzzleSliders } from './puzzleSliders';
@@ -687,7 +687,14 @@ perfSetUp({
   // The pause screen's debug text: where, what was around, and a replay code for the spot.
   near: () => whereText(),
   build: BUILD,
-}, params.has('perf'));
+}, params.has('perf'), () => {
+  // (in play: the loading over, off the title card, not paused; asked while the page is still starting, not yet)
+  try {
+    return loadReadyCalled && mode !== 'title' && !paused;
+  } catch {
+    return false;
+  }
+});
 const audio = new GameAudio();
 // Each mech footfall in its walking gait (Ed, 2026-12-13; render/obstacles.ts `Footfall`): its sound, as big as the mech, as near as the foot.
 view.onFootfall = (f) => audio.footfall(mechSize(f.obstacle), f.distance);
@@ -1596,6 +1603,14 @@ const frames = {
   },
 };
 
+/** For the debug text: the shader programs linked in play so far (none, it is hoped: src/perf.ts), by kind of material. */
+function linkedInPlay(): string[] {
+  const late = perfLinks().filter((l) => l.play);
+  if (!late.length) return [];
+  const kinds = [...new Set(late.map((l) => `${l.type.replace('Material', '')}${l.uses ? ` (${l.uses})` : ''}`))].slice(0, 4);
+  return [`${late.length} programs linked in play: ${kinds.join('; ')}`];
+}
+
 /** The graphics chip, as the browser names it (once). */
 let gpuName: string | null = null;
 function gpu(): string {
@@ -1649,7 +1664,7 @@ function whereText(): string {
 function debugLinesNow(camera: ReturnType<typeof view.cameraReport> | undefined, near: string): string {
   return debugLines(state, {
     mode, tutorialStage: tutorial?.stage ?? null, camera, follow: cinematic.follow, quality: look.quality,
-    pixelRatio: view.renderer.getPixelRatio(), gpu: [gpu(), ...graphicsNotes()].join(' · '), device: deviceNow(), ...frames.read(), crossings: view.riverCrossings,
+    pixelRatio: view.renderer.getPixelRatio(), gpu: [gpu(), ...graphicsNotes(), ...linkedInPlay()].join(' · '), device: deviceNow(), ...frames.read(), crossings: view.riverCrossings,
     changed: [
       ...changedSettings('look', defaults.look, look, ['quality', 'palette']),
       ...changedSettings('cinematic', defaults.cinematic, cinematic),
@@ -1782,6 +1797,10 @@ crashes = startCrashLog(
   get pauseWarm() {
     return pauseWarm;
   },
+  /** the obstacle catalogue's models: cached, their MB, built so far, and built again after being let go */
+  get catalogue() {
+    return catalogueStats();
+  },
   /** the nearest riders' sculpted bodies in play, for the checks (src/render/gameBodies.ts) */
   get gameBodies() {
     return view.gameBodies.stats;
@@ -1850,7 +1869,7 @@ crashes = startCrashLog(
   /** the palette drift: `forceBlend('ink', 'jade', 0.5)` holds a blend, `forceBlend(null)` lets it run */
   palette: { drift, forceBlend, restart: () => restart() },
   /** the performance overlay: on/off, and its hitch log and report */
-  perf: { set: setPerf, data: perfData, last: perfLast },
+  perf: { set: setPerf, data: perfData, last: perfLast, links: perfLinks },
 };
 
 /** the showcase's rows are numbered from here (the ordinary rows never get so far in a page's life) */

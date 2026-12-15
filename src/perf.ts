@@ -152,9 +152,63 @@ function rendererName(r: THREE.WebGLRenderer): string {
   }
 }
 
+// --- Shader programs linked ----------------------------------------------------------------------------
+// Every program the game's renderer makes, as it is made (Ed's laptop, 2026-12-15, issue #494: getProgramInfoLog at
+// 0.39 ms a frame over 10 s of riding, so whole programs were still being linked in play). Always on: it costs
+// nothing until a program is made. three.js makes a program again when one it let go is wanted again (its last
+// material disposed, then a new material of the same kind), which the count of programs alive does not show.
+
+/** One program made: when, what kind of material, and (worked out at the end of its frame) what in the scene uses it. */
+export interface Link {
+  /** ms since the page opened, and the game's frame it was made in */
+  at: number;
+  frame: number;
+  type: string;
+  name: string;
+  /** three's cache key for it: the shader and every switch it was built with */
+  key: string;
+  /** what in the scene draws with it ("MeshStandard in obstacles"), when it could be found */
+  uses: string;
+  /** whether the game was in play (after the title card, not paused) */
+  play: boolean;
+}
+const links: Link[] = [];
+/** the game's frames so far (every call of `perfFrameStart`, overlay on or off) */
+let gameFrame = 0;
+const unnamed: { link: Link; program: object }[] = [];
+let inPlay: () => boolean = () => false;
+
+/** Every program made so far (the bench and the checks read it: `battlebike.perf.links()`). */
+export function perfLinks(): readonly Link[] {
+  nameLinks();
+  return links;
+}
+
+function nameLinks(): void {
+  if (!unnamed.length || !src) return;
+  for (const u of unnamed.splice(0)) u.link.uses = whatUses(new Set([u.program])).join(', ');
+}
+
+function watchLinks(r: THREE.WebGLRenderer): void {
+  const programs = r.info.programs as unknown as { type: string; name: string; cacheKey: string }[] | null;
+  if (!programs) return;
+  const push = programs.push;
+  programs.push = function (...made) {
+    for (const program of made) {
+      const link: Link = { at: Math.round(performance.now()), frame: gameFrame, type: program.type, name: program.name, key: program.cacheKey, uses: '', play: inPlay() };
+      links.push(link);
+      unnamed.push({ link, program });
+      if (link.play && perf.on) perfNote(`program linked in play: ${program.type.replace('Material', '')}${program.name ? ` ${program.name}` : ''}`);
+    }
+    return push.apply(this, made);
+  };
+}
+
 /** Hand the overlay what it reads. Called once by main; the overlay starts if `?perf` is in the address. */
-export function perfSetUp(source: PerfSource, start: boolean): void {
+export function perfSetUp(source: PerfSource, start: boolean, playing?: () => boolean): void {
   src = source;
+  if (playing) inPlay = playing;
+  watchLinks(source.renderer);
   if (start) setPerf(true);
 }
 
@@ -212,6 +266,7 @@ function makePanel(): void {
 
 /** The start of a frame (the first thing the frame callback does). */
 export function perfFrameStart(): void {
+  gameFrame++;
   if (!perf.on || !src) return;
   const now = clock();
   frameStart = now;
