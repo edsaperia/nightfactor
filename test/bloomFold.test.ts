@@ -42,6 +42,7 @@ describe('the bloom added where the frame is read', () => {
       const g = frameGlsl(glsl3);
       expect(g).toContain('vec4 frameAt(vec2 uv)');
       expect(g).toContain('storedHalf(s + texture2D(tBloom, uv))');
+      expect(g.includes('packHalf2x16')).toBe(glsl3);
     }
   });
 

@@ -4,9 +4,9 @@
  *
  * Three.js's UnrealBloomPass ends by blending its glow back over the whole frame: one more full-size pass, reading and
  * writing every pixel of the half-precision frame (about 16 bytes a pixel of memory traffic: 54 MB a frame at 2505x1343,
- * 121 MB at 1.5x that). The next pass, the lens or the plain output pass, reads the frame anyway, so here that blend is
- * skipped and the pass that reads the frame adds the glow itself, at every read it makes (`frameAt`): the frame it sees
- * is the frame the blend would have left, to the last bit as the half-precision buffer stored it.
+ * 121 MB at 1.5x that). Below the lens level the plain output pass reads the frame anyway, once a pixel, so there that
+ * blend is skipped and the output pass adds the glow itself (`frameAt`, and its own read in view.ts). The lens reads
+ * the frame up to fifteen times a pixel, so with it on the blend stays (view.ts).
  *
  * The blend was additive with `premultipliedAlpha` (ONE, ONE: every channel, alpha too, simply added), so the frame
  * the blend left is `stored(scene + bloom)`, where `stored` rounds to half precision as the buffer did.
@@ -18,11 +18,14 @@ import type { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBl
 import type * as THREE from 'three';
 
 /**
- * The frame as the bloom's blend would have left it, at `uv`: `tDiffuse` (the scene) plus `tBloom` (the glow), rounded
- * to half precision. `glsl3` gives packHalf2x16 (a ShaderMaterial under WebGL 2); the plain output pass is a GLSL 1
- * RawShaderMaterial, so it rounds by arithmetic (round to nearest, ties away from zero, as the half buffers on the GPUs
- * tried do it within a part in two thousand; the output is 8 bits a channel after tone mapping, so a tie rounded the
- * other way cannot show).
+ * The frame as the bloom's blend would have left it, at `uv`: `tDiffuse` (the scene) plus `tBloom` (the glow).
+ *
+ * With `glsl3` (a ShaderMaterial under WebGL 2: the lens) the sum is rounded to half precision with packHalf2x16, as
+ * the half-precision buffer stored it, so the frame is the one the blend left to the last bit. The plain output pass is
+ * a GLSL 1 RawShaderMaterial, without packHalf2x16, and the rounding done by arithmetic (log2, exp2 and floor on four
+ * channels) cost more on the bench (SwiftShader, 2505x1343: the output pass 54 to 155 ms) than the blend it replaced; so
+ * there the sum is not rounded: about one pixel in eighty differs from the blend's by one level of 255 after tone
+ * mapping (measured over 16 frames at 1280x720), which cannot be seen.
  */
 export function frameGlsl(glsl3: boolean): string {
   return /* glsl */ `
@@ -33,23 +36,7 @@ export function frameGlsl(glsl3: boolean): string {
   vec4 storedHalf(vec4 v) {
     return vec4(unpackHalf2x16(packHalf2x16(v.rg)), unpackHalf2x16(packHalf2x16(v.ba)));
   }` : `
-  float evenRound(float n) {
-    float r = floor(n + 0.5);
-    return (r - n == 0.5 && mod(r, 2.0) == 1.0) ? r - 1.0 : r;
-  }
-  float storedHalf1(float x) {
-    float a = abs(x);
-    if (a < 6.103515625e-5) return sign(x) * evenRound(a * 16777216.0) / 16777216.0;
-    // (log2 may be a hair out at a power of two: the exponent is checked both ways)
-    float e = floor(log2(a));
-    if (exp2(e) > a) e -= 1.0;
-    else if (exp2(e + 1.0) <= a) e += 1.0;
-    float q = exp2(e - 10.0);
-    return sign(x) * min(evenRound(a / q) * q, 65504.0);
-  }
-  vec4 storedHalf(vec4 v) {
-    return vec4(storedHalf1(v.r), storedHalf1(v.g), storedHalf1(v.b), storedHalf1(v.a));
-  }`}
+  vec4 storedHalf(vec4 v) { return v; }`}
   vec4 frameAt(vec2 uv) {
     vec4 s = texture2D(tDiffuse, uv);
     if (uBloomAdd > 0.0) s = storedHalf(s + texture2D(tBloom, uv));
