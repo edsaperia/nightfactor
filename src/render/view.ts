@@ -614,6 +614,8 @@ const FOOT_DUST = new THREE.Color(0x6d665c);
 export const LAMP_EASE = 0.8;
 
 export const CA = { start: 1, settle: 0.35, flicker: 0.3 };
+/** metres ahead at which sightReport samples the road in the formation's lanes (Ed, 2026-12-15) */
+export const SIGHT_AHEAD = [60, 75, 90, 105, 120, 135, 150];
 /**
  * Your riders lost at a split in hyperspace, made unmissable (Ed, 2026-12-14: "the riders that are going to be lost start
  * getting chromatic aberration once you're in the polygon tunnel, which increases rapidly once they get sliced off, making
@@ -1390,6 +1392,8 @@ export class View {
   private pivotScratch = { x: 0, y: 0, z: 0 };
   /** from a wipeout until the new 2 has landed: the base rig's swing holds, and the side shot plays */
   private wipeShot = false;
+  /** PROTOTYPE: metres the sight-line floor lifts the camera, eased */
+  private sightLift = 0;
   /** seconds since the new 2 landed (the base rig's swing easing back), or -1; and the swing it eases from */
   private swingBackT = -1;
   private swingFrom = 0;
@@ -3865,6 +3869,79 @@ export class View {
     };
   }
 
+  /**
+   * The sight line over the riders (Ed, 2026-12-15: "On wide screens the camera can get very low in some situations, to
+   * the extent that your formation blocks the road ahead"): how much of the road ahead in the formation's lanes, SIGHT_AHEAD
+   * metres on, the riders hide on the screen (each rider's box projected; the road's points bent as the vertex shaders
+   * bend them), with the camera's height over the road under it and how far it looks down. For checks
+   * (scripts/sight-sweep.cjs); `jump` and `drawbridge` say when Ed allows it (question 654).
+   */
+  sightReport(state: SimState, ahead: readonly number[] = SIGHT_AHEAD): {
+    cover: number; lanesBlocked: number; laneCover: number[]; camHeight: number; lookDown: number; riders: number;
+    jump: boolean; drawbridge: boolean; hyper: number; fork: boolean; packDepth: number; skirt: number; fit: number;
+    moods: Record<string, number>; offsets: Record<string, number>; tallest: number; nearest: number;
+    boxes: number[][]; points: number[][];
+  } {
+    const cam = this.camera;
+    cam.updateMatrixWorld();
+    const boxes: number[][] = [];
+    const box = this.caBox;
+    const c = this.caCorner;
+    let tallest = 0;
+    let nearest = Infinity;
+    for (const slot of this.slots) {
+      for (const r of slot.pack) {
+        const g = r.bike.group;
+        if (!g.visible || !slot.root.visible) continue;
+        // (its parts too: in frames stepped undrawn their matrices are a frame or more old)
+        g.updateWorldMatrix(true, true);
+        // (exact, from its vertices: a leaning bike's box from its parts' boxes stands much taller than the bike)
+        box.setFromObject(g, true);
+        if (box.isEmpty()) continue;
+        tallest = Math.max(tallest, box.max.y - box.min.y);
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, z = Infinity;
+        for (let j = 0; j < 8; j++) {
+          c.set(j & 1 ? box.max.x : box.min.x, j & 2 ? box.max.y : box.min.y, j & 4 ? box.max.z : box.min.z).applyMatrix4(cam.matrixWorldInverse);
+          z = Math.min(z, -c.z);
+          c.applyMatrix4(cam.projectionMatrix);
+          x0 = Math.min(x0, c.x); x1 = Math.max(x1, c.x); y0 = Math.min(y0, c.y); y1 = Math.max(y1, c.y);
+        }
+        nearest = Math.min(nearest, z);
+        if (z > 0.1) boxes.push([x0, y0, x1, y1]);
+      }
+    }
+    const lanes = state.factors.map((_, i) => state.lead + state.facing * i);
+    const points: number[][] = [];
+    const laneCover = lanes.map((lane) => {
+      let hidden = 0;
+      for (const a of ahead) {
+        const p = new THREE.Vector3(this.laneToX(lane), this.lift(state.dist + a) + 0.5, -a).applyMatrix4(cam.matrixWorldInverse);
+        const depth = Math.max(0, -p.z - BEND_START);
+        p.x += bend.value.x * depth * depth;
+        p.y += bend.value.y * depth * depth;
+        p.applyMatrix4(cam.projectionMatrix);
+        const hid = boxes.some(([x0, y0, x1, y1]) => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1);
+        if (hid) hidden++;
+        points.push([p.x, p.y, hid ? 1 : 0]);
+      }
+      return hidden / ahead.length;
+    });
+    const cover = laneCover.length ? laneCover.reduce((t, v) => t + v, 0) / laneCover.length : 0;
+    const fwd = cam.getWorldDirection(c);
+    const lookDown = THREE.MathUtils.radToDeg(Math.asin(Math.max(-1, Math.min(1, -fwd.y))));
+    const under = this.lift(state.dist - cam.position.z);
+    const nearRamp = state.ramps.some((r) => r.d > state.dist - 30 && r.d < state.dist + state.speed * 1.2 && lanes.some((l) => Math.abs(l - r.lane) < 0.6));
+    return {
+      cover, lanesBlocked: laneCover.filter((v) => v >= 0.99).length, laneCover, camHeight: cam.position.y - under, lookDown,
+      riders: boxes.length,
+      jump: state.leap > 0 || state.factors.some((f) => ((f as { air?: number }).air ?? 0) > 0) || nearRamp,
+      drawbridge: this.crossings.length > 0 && !!drawbridgeAt(state.dist, this.crossings, 160),
+      hyper: this.hyperspace.here, fork: !!state.fork, packDepth: this.packDepth, skirt: this.camSkirt, fit: this.camFit,
+      moods: { ...this.director.moodWeights }, offsets: { y: this.director.out.y, z: this.director.out.z, aimY: this.director.out.aimY, fov: this.director.out.fov },
+      tallest, nearest, boxes, points,
+    };
+  }
+
   /** how far ahead of the camera the lead bike is (metres along the view), last frame */
   private leadDepth = 8;
   private forward = new THREE.Vector3();
@@ -4795,6 +4872,33 @@ export class View {
       aim.z += k.aimZ * amount;
       fov += k.fov * amount;
       if (k.side > 0) fov = this.sideShot(state, dist, camPos, aim, fov, k.side * amount, k.orbit, tall, dt);
+    }
+    // PROTOTYPE: the sight-line floor (cinematic.sightFloor; Ed, 2026-12-15)
+    {
+      let want = 0;
+      const A = cinematic.sightFloor;
+      const lanes = state.factors.map((_, i) => state.lead + state.facing * i);
+      const jumping = state.leap > 0 || state.factors.some((f) => ((f as { air?: number }).air ?? 0) > 0)
+        || state.ramps.some((r) => r.d > state.dist - 30 && r.d < state.dist + state.speed * 1.2 && lanes.some((l) => Math.abs(l - r.lane) < 0.6));
+      const bridge = this.crossings.length > 0 && !!drawbridgeAt(state.dist, this.crossings, 160);
+      if (A > 0 && alive && !this.wipeShot && sw < 0.01 && !jumping && !bridge) {
+        const dT = camPos.z + A;
+        const yT = this.lift(state.dist + A) + 0.5;
+        for (const slot of this.slots) {
+          if (!slot.root.visible) continue;
+          for (const r of slot.pack) {
+            if (r.leave >= 0 || r.old) continue;
+            const z = slot.root.position.z + r.bike.group.position.z;
+            const dz = camPos.z - z;
+            if (dz < 2.5 || dz >= dT) continue;
+            const top = slot.root.position.y + r.bike.group.position.y + r.bike.height + cinematic.sightMargin;
+            const k = dz / dT;
+            want = Math.max(want, (top - yT * k) / (1 - k) - camPos.y);
+          }
+        }
+      }
+      this.sightLift += (Math.max(0, want) - this.sightLift) * Math.min(1, dt * (want > this.sightLift ? 4 : 1.2));
+      camPos.y += this.sightLift;
     }
     this.camera.position.copy(camPos);
     this.camera.lookAt(aim);
