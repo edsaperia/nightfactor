@@ -155,6 +155,35 @@ const IDLE_NEEDED = 12;
 /** seconds without idle time before the background uses the frame's build budget instead */
 const STARVED = 2;
 
+/** the warm-up behind the loading screen: its drawing's size (pixels), and the riders' building in a frame (ms) */
+const WARM_SIZE = 64;
+/** frames it waits for the riders' programs to compile, at most */
+const WARM_WAIT = 240;
+/**
+ * The ride-in as the warm-up draws it, 4 s of it (every rider arrived and settled): finely with the shadows on (a part
+ * can cast its shadow only while passing through the key light's box, and at a tenth of a second a frame one was missed),
+ * coarsely without them.
+ */
+const RIDE_FINE = 1 / 30;
+const RIDE_COARSE = 0.1;
+const RIDE_SECONDS = 4;
+const WARM_SLICE = 10;
+
+/** What the warm-up behind the loading screen did (for the load's report and the checks). */
+export interface WarmReport {
+  /** how long it took, on the wall clock (ms): all of it, the riders' building, and opening the screen the first time */
+  ms: number;
+  buildMs: number;
+  openMs: number;
+  /** the riders of the formation, and whether all were built in the time allowed */
+  riders: number;
+  built: boolean;
+  /** the screen was drawn with the riders in, with and without shadows */
+  drawn: boolean;
+  /** shader programs linked in the screen's own context */
+  programs: number;
+}
+
 /** The formation's riders for a peak, with their keys in the cache. */
 function wanted(peak: number): Want[] {
   const riders = poseFormation(peak, 99);
@@ -200,6 +229,71 @@ function glowTexture(): THREE.Texture {
   return new THREE.CanvasTexture(c);
 }
 
+/** What makes the pause screen's reflections: three's prefilter, the little scene of street lights, and the cube the city's picture is put on. */
+interface EnvRig {
+  pmrem: THREE.PMREMGenerator;
+  scene: THREE.Scene;
+  cube: THREE.WebGLCubeRenderTarget;
+  box: THREE.Mesh;
+  camera: THREE.CubeCamera;
+}
+
+/**
+ * Made once and kept (Ed, 2026-12-15, question 663: 0.43 s in `makeEnvironment` at every pause on his laptop). It was
+ * made and thrown away at every pause, and three.js gives a shader a new identity each time its last material is
+ * disposed, so the prefilter's programs, and the one three uses to put an equirectangular background on a cube, were
+ * compiled and linked again each time. The cube is put together here as `WebGLCubeRenderTarget.fromEquirectangularTexture`
+ * does it (the same shader, box, camera and size: the picture's height), with a material that is kept.
+ */
+function makeEnvRig(renderer: THREE.WebGLRenderer, size: number): EnvRig {
+  const scene = new THREE.Scene();
+  const strip = (color: number, power: number, x: number, y: number, z: number, sx: number, sy: number, sz: number) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(power) }));
+    m.position.set(x, y, z);
+    scene.add(m);
+  };
+  strip(0xffb060, 5, 0, 9, 0, 3, 0.3, 26);
+  strip(0xffb060, 3.5, 0, 9, -14, 14, 0.3, 2);
+  strip(0x00e5ff, 3, -12, 2.5, 0, 0.4, 3, 30);
+  strip(0xff2bd6, 3, 12, 2.5, 0, 0.4, 3, 30);
+  strip(0xff5a8a, 1.6, 0, 4, -30, 50, 9, 0.5);
+  strip(0x6a4a8a, 0.6, 0, 6, 30, 50, 12, 0.5);
+  const cube = new THREE.WebGLCubeRenderTarget(size);
+  cube.texture.type = THREE.HalfFloatType;
+  cube.texture.colorSpace = THREE.LinearSRGBColorSpace;
+  cube.texture.generateMipmaps = false;
+  cube.texture.minFilter = cube.texture.magFilter = THREE.LinearFilter;
+  const box = new THREE.Mesh(
+    new THREE.BoxGeometry(5, 5, 5),
+    new THREE.ShaderMaterial({
+      name: 'CubemapFromEquirect',
+      uniforms: { tEquirect: { value: null } },
+      vertexShader: /* glsl */ `
+        varying vec3 vWorldDirection;
+        vec3 transformDirection( in vec3 dir, in mat4 matrix ) {
+          return normalize( ( matrix * vec4( dir, 0.0 ) ).xyz );
+        }
+        void main() {
+          vWorldDirection = transformDirection( position, modelMatrix );
+          #include <begin_vertex>
+          #include <project_vertex>
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D tEquirect;
+        varying vec3 vWorldDirection;
+        #include <common>
+        void main() {
+          vec3 direction = normalize( vWorldDirection );
+          vec2 sampleUV = equirectUv( direction );
+          gl_FragColor = texture2D( tEquirect, sampleUV );
+        }`,
+      side: THREE.BackSide,
+      blending: THREE.NoBlending,
+    }),
+  );
+  return { pmrem: new THREE.PMREMGenerator(renderer), scene, cube, box, camera: new THREE.CubeCamera(1, 10, cube) };
+}
+
 export class PauseScene {
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(30, 1, 0.1, 400);
@@ -232,6 +326,8 @@ export class PauseScene {
   private showScene = new THREE.Scene();
   /** the riders' own renderer, on the transparent canvas above the logo; made at the first pause */
   private riders: THREE.WebGLRenderer | null = null;
+  /** what makes the reflections, made once for that renderer and kept (see `makeEnvRig`) */
+  private envRig: EnvRig | null = null;
   /** the bikes' reflections: the city as it was at the pause, made for that renderer */
   private env: THREE.Texture | null = null;
   private envRT: THREE.WebGLRenderTarget | null = null;
@@ -424,6 +520,11 @@ export class PauseScene {
    * headlights come), captures the city for the reflections, and starts the ride-in.
    */
   open(renderer: THREE.WebGLRenderer, peak: number): void {
+    // (a pause while the warm-up is still at it, which only happens without a loading screen: the warm-up gives way)
+    if (this.warming && !this.warmOpening) {
+      this.warmCancelled = true;
+      this.warming = false;
+    }
     this.main = renderer;
     quietly(() => {
       const size = renderer.getDrawingBufferSize(new THREE.Vector2());
@@ -444,11 +545,14 @@ export class PauseScene {
         this.riders.shadowMap.enabled = true;
         this.riders.shadowMap.type = THREE.PCFShadowMap;
         this.glowTex = glowTexture();
+        this.keepPrograms(this.riders);
       }
       this.riders.toneMappingExposure = renderer.toneMappingExposure;
       // (never below 1x: the game's lowest levels draw smaller than the window, question 665, but the pause stands still)
-      this.riders.setPixelRatio(this.lighter >= 2 ? 1 : Math.max(1, renderer.getPixelRatio()));
-      this.riders.setSize(window.innerWidth, window.innerHeight, false);
+      this.riders.setPixelRatio(this.lighter >= 2 || this.warming ? 1 : Math.max(1, renderer.getPixelRatio()));
+      // (the warm-up behind the loading screen draws small: the programs are the same at any size, the buffers are not)
+      if (this.warming) this.riders.setSize(WARM_SIZE, WARM_SIZE, false);
+      else this.riders.setSize(window.innerWidth, window.innerHeight, false);
       this.makeEnvironment(pixels);
       this.ensureComposer(this.riders);
       if (peak !== this.peak) this.build(peak);
@@ -461,6 +565,7 @@ export class PauseScene {
     this.rideT = -1;
     this.ready = false;
     this.compiling = false;
+    this.assembled++;
     this.layoutKey = '';
     for (const p of this.posed) if (p.bike) p.bike.group.visible = false;
   }
@@ -526,39 +631,21 @@ export class PauseScene {
     tex.needsUpdate = true;
     // Over it, the same street lights the game's reflections are made of (makeBikeEnvironment): lamps
     // overhead, cyan and magenta neon either side, a pink glow ahead. They carry the paint's colour.
-    const scene = new THREE.Scene();
-    scene.background = tex;
-    const strip = (color: number, power: number, x: number, y: number, z: number, sx: number, sy: number, sz: number) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(power) }));
-      m.position.set(x, y, z);
-      scene.add(m);
-    };
-    strip(0xffb060, 5, 0, 9, 0, 3, 0.3, 26);
-    strip(0xffb060, 3.5, 0, 9, -14, 14, 0.3, 2);
-    strip(0x00e5ff, 3, -12, 2.5, 0, 0.4, 3, 30);
-    strip(0xff2bd6, 3, 12, 2.5, 0, 0.4, 3, 30);
-    strip(0xff5a8a, 1.6, 0, 4, -30, 50, 9, 0.5);
-    strip(0x6a4a8a, 0.6, 0, 6, 30, 50, 12, 0.5);
     // (should its shaders not link in this context, the riders go without reflections: graphicsHealth.ts)
     const riders = this.riders;
     const rt = guardedEnvironment(
       riders,
       'pause env map failed: fallback',
       () => {
-        const pmrem = new THREE.PMREMGenerator(riders);
-        const made = pmrem.fromScene(scene, 0.03);
-        pmrem.dispose();
-        return made;
+        const rig = (this.envRig ??= makeEnvRig(riders, H));
+        // The city's picture onto a cube, as three.js does for an equirectangular background, then the lights over it.
+        (rig.box.material as THREE.ShaderMaterial).uniforms.tEquirect.value = tex;
+        rig.camera.update(riders, rig.box);
+        rig.scene.background = rig.cube.texture;
+        return rig.pmrem.fromScene(rig.scene, 0.03);
       },
       (made) => made.dispose(),
     );
-    scene.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (m.isMesh) {
-        m.geometry.dispose();
-        (m.material as THREE.Material).dispose();
-      }
-    });
     tex.dispose();
     this.envRT?.dispose();
     this.envRT = rt;
@@ -722,14 +809,34 @@ export class PauseScene {
     this.layoutKey = '';
     this.compiling = true;
     for (const p of this.posed) p.bike.group.visible = true;
+    const id = ++this.assembled;
     const done = () => {
+      // (not a compile that an opening since has overtaken)
+      if (id !== this.assembled) return;
       this.ready = true;
       this.compiling = false;
     };
-    this.riders!.compileAsync(this.scene, this.camera).catch(() => undefined).then(done);
+    // Compiled for where they are drawn: into the picture's buffer, not onto the canvas. three.js makes a different
+    // program for each (the buffer's is not tone mapped, and is in the working colour space), so compiled for the canvas
+    // these were the wrong ones, and every program the riders are really drawn with was linked at their first frame, the
+    // page waiting: 1.7 s on Ed's laptop (2026-12-15, question 663).
+    this.compileForBuffer().then(done);
     for (const p of this.posed) p.bike.group.visible = false;
   }
   private bloomBoost = 0;
+  private assembled = 0;
+
+  /** Compile the scene's programs aside, as the picture's first pass will draw them (see `assemble`). */
+  private compileForBuffer(): Promise<unknown> {
+    const riders = this.riders!;
+    const before = riders.getRenderTarget();
+    riders.setRenderTarget(this.composer?.readBuffer ?? null);
+    try {
+      return riders.compileAsync(this.scene, this.camera).catch(() => undefined);
+    } finally {
+      riders.setRenderTarget(before);
+    }
+  }
 
   /**
    * Stand the riders for this screen shape and frame them in `band` (the part of the screen between the
@@ -826,7 +933,7 @@ export class PauseScene {
     const h = window.innerHeight;
     const cw = Math.round(w * this.riders.getPixelRatio());
     const ch = Math.round(h * this.riders.getPixelRatio());
-    if (this.canvas.width !== cw || this.canvas.height !== ch) {
+    if (!this.warming && (this.canvas.width !== cw || this.canvas.height !== ch)) {
       // The screen changed shape: both canvases are cleared, so size the riders' and show the frame again.
       this.riders.setSize(w, h, false);
       this.ensureComposer(this.riders);
@@ -899,13 +1006,131 @@ export class PauseScene {
     this.composer.render(dt);
   }
 
+  // --- Warmed behind the loading screen ----------------------------------------------------------------
+
+  /**
+   * Keep every shader program this screen's own context links, for the life of the page. three.js lets a program go
+   * when the last material using it is disposed, and this screen disposes a good many at every pause (the environment
+   * map's prefilter and its little scene, three's own conversion of the city's picture to a cube, the picture's copy
+   * pass), so each pause linked them again: on Ed's laptop 0.43 s in `makeEnvironment` at every opening (2026-12-15,
+   * question 663). Each program is counted as used once more the moment it joins the renderer's list (some are made
+   * and let go inside one call of three's), so it is never let go, and the next material with the same shader finds it
+   * linked. They are few (about 35 for a formation, 60-odd over every era) and small.
+   */
+  private keepPrograms(renderer: THREE.WebGLRenderer): void {
+    const programs = renderer.info.programs as unknown as { usedTimes: number }[] | null;
+    if (!programs) return;
+    const push = programs.push;
+    programs.push = function (...made) {
+      for (const program of made) program.usedTimes++;
+      return push.apply(this, made);
+    };
+  }
+  private warming = false;
+  private warmOpening = false;
+  private warmCancelled = false;
+
+  /** How many shader programs this screen's own context holds (for the checks: none should be new at a pause). */
+  get programCount(): number {
+    return this.riders?.info.programs?.length ?? 0;
+  }
+
+  /**
+   * Behind the loading screen (Ed, 2026-12-15, question 663: "the initial loading screen can afford to be longer,
+   * especially if it means later stutters are avoided"): everything the first pause would otherwise do for the first
+   * time. The high score's riders are built (they are who the screen shows), the screen is opened as a pause opens it
+   * (its own context made, the blur's and the reflections' programs linked, the environment map prefiltered once), and
+   * it is drawn, small and unseen, until the riders are in: with their shadows, and again without (the lighter setting a
+   * struggling device falls back to: `govern`), so every program either draws with is linked, the bloom's and the
+   * shadow's depth programs among them. Then it is closed again; the programs are kept (`keepPrograms`), the riders stay built.
+   *
+   * `frame` waits for the next frame (the loading screen keeps moving; without it, all is done in one go); `alive` says the loading screen is still up
+   * (a slow device starts without waiting: nothing is drawn here once the game is on show). The riders get
+   * `budgetMs` of building at most, `sliceMs` of it a frame; what is not built by then is left to the background of
+   * play, as before.
+   */
+  async warm(renderer: THREE.WebGLRenderer, peak: number, opts: { budgetMs: number; sliceMs?: number; frame?: () => Promise<void>; alive: () => boolean }): Promise<WarmReport> {
+    // (without `frame`, all in one go: no loading screen to keep moving, and the bench steps its frames with no gaps between)
+    const o = { ...opts, frame: async () => void (opts.frame && (await opts.frame())), alive: () => opts.alive() && !this.warmCancelled };
+    const spread = opts.frame !== undefined;
+    const t0 = wallNow();
+    const report: WarmReport = { ms: 0, buildMs: 0, openMs: 0, riders: wanted(peak).length, built: false, drawn: false, programs: 0 };
+    const finish = () => {
+      report.ms = wallNow() - t0;
+      report.programs = this.programCount;
+      return report;
+    };
+    // The riders, a slice a frame.
+    while (!(report.built = this.buildFor(peak, o.sliceMs ?? WARM_SLICE, true)) && wallNow() - t0 < o.budgetMs) {
+      // (in one go where a slice was given as long as the whole: `buildFor` stops every 48 steps whatever the clock says)
+      if (!spread) continue;
+      await o.frame();
+      if (!o.alive()) return finish();
+    }
+    this.trim(peak);
+    report.buildMs = wallNow() - t0;
+    if (!o.alive()) return finish();
+    this.warming = true;
+    try {
+      this.warmOpening = true;
+      this.open(renderer, peak);
+      this.warmOpening = false;
+      report.openMs = wallNow() - t0 - report.buildMs;
+      const band = { top: 0.2, bottom: 0.6 };
+      const draw = async (frames: number) => {
+        for (let i = 0; i < frames && o.alive(); i++) {
+          quietly(() => this.render(1 / 60, band));
+          await o.frame();
+        }
+      };
+      // Until the riders are in (their programs compile aside: compileAsync), then two frames with them drawn.
+      for (let i = 0; i < WARM_WAIT && o.alive() && !(this.ready && this.rideT >= 0) && (report.built || i < 2); i++) {
+        await draw(1);
+        // (in one go there is no waiting for the compiling: the programs link as they are first drawn, here)
+        if (!spread && this.compiling) {
+          this.ready = true;
+          this.compiling = false;
+        }
+      }
+      if (o.alive() && this.ready) {
+        // The whole ride-in as a pause plays it, from far off to arrived and settled, a few frames of it to each frame
+        // of the loading screen: what each moment draws is linked (a rider's shadow is first cast when they come into the
+        // key light's box, a second in).
+        const ride = async (dt: number) => {
+          this.rideT = 0;
+          const frames = Math.round(RIDE_SECONDS / dt);
+          for (let k = 0; k < frames && o.alive(); k++) {
+            quietly(() => this.render(dt, band));
+            if (k % 10 === 9) await o.frame();
+          }
+        };
+        await ride(RIDE_FINE);
+        // The same without shadows, then as it was.
+        const shadows = this.key.castShadow;
+        this.key.castShadow = false;
+        if (spread) await this.compileForBuffer();
+        await ride(RIDE_COARSE);
+        this.key.castShadow = shadows;
+        await draw(1);
+        report.drawn = o.alive();
+      }
+    } finally {
+      this.warmOpening = false;
+      if (!this.warmCancelled) {
+        this.warming = false;
+        this.close();
+      }
+    }
+    return finish();
+  }
+
   /**
    * Keeping the pause screen smooth on a device that struggles with it: once the riders are drawn, if the
    * frames run slower than about 40 a second (the median over 45 frames), the shadows go; if still slow, the
    * pixel ratio drops to 1. Kept for later pauses (it is the device).
    */
   private govern(dt: number): void {
-    if (!this.ready || this.lighter >= 2 || dt <= 0 || dt >= 0.5) return;
+    if (!this.ready || this.warming || this.lighter >= 2 || dt <= 0 || dt >= 0.5) return;
     this.frameTimes.push(dt);
     if (this.frameTimes.length < 45) return;
     const median = [...this.frameTimes].sort((a, b) => a - b)[22];
