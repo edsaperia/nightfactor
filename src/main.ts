@@ -2,6 +2,7 @@
  * Wires the pieces together: input -> intents -> simulation -> events -> view.
  * The simulation runs on a fixed 60 Hz step; drawing runs as fast as the screen.
  */
+import { beatElapsed } from './render/qualityHold';
 import type { FightEvent } from './render/duels';
 import { gpuMemoryText } from './render/gpuMemory';
 import { FOOT_CYCLE } from './render/motion';
@@ -873,6 +874,7 @@ function resume(): void {
   input.drain();
   last = performance.now();
   acc = 0;
+  view.markFrameGap();
   hud.showPaused(false);
   audio.setPaused(false);
   pauseScene?.close();
@@ -1109,6 +1111,7 @@ window.addEventListener('battlebike-graphics', (e) => {
   input.drain();
   last = performance.now();
   acc = 0;
+  view.markFrameGap();
   if (!notice) return;
   notice.textContent = lost
     ? 'The graphics were interrupted. Holding your ride until they come back…'
@@ -1161,13 +1164,15 @@ function frame(now: number): void {
     return;
   }
   const dt = Math.min(0.1, (now - last) / 1000);
+  // (a hit-stop and slow motion last their real length, however slow the frames: qualityHold.ts, question 657)
+  const beat = beatElapsed(now - last);
   last = now;
   let gameDt = dt;
   if (freeze > 0) {
-    freeze -= dt;
+    freeze -= beat;
     gameDt = 0;
   } else if (slowMo > 0) {
-    slowMo -= dt;
+    slowMo -= beat;
     // Deepest at the moment of impact, easing back to full speed over the last part.
     gameDt = dt * (slowFloor + (1 - slowFloor) * (1 - Math.min(1, Math.max(0, slowMo) / slowRamp)));
   }
@@ -1301,7 +1306,8 @@ function frame(now: number): void {
   // The quality ladder judges real frames only: none in slow motion or a hit-stop, and none until the
   // loading screen has gone and two more seconds have passed (the first draws of things are slow).
   // (nor while the title warm draws behind the title card: its frames are slow on purpose)
-  view.qualityHold = freeze > 0 || slowMo > 0 || view.warming;
+  // (the warm-up held apart from the beats: a beat's hold lets go if it never ends, the warm-up's does not: qualityHold.ts)
+  view.qualityHold = freeze > 0 || slowMo > 0;
   if (loadReadyCalled && !judging && !loadingShowing()) {
     judging = true;
     view.startJudging(performance.now() + 2000);
@@ -1543,6 +1549,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) pause();
   last = performance.now();
   acc = 0;
+  view.markFrameGap();
 });
 
 if (mode === 'play') hud.hideTitle();
