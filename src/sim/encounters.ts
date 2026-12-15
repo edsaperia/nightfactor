@@ -10,29 +10,33 @@
  * - `split`: today's arch at a split (its arch where it always was: only how often changes).
  * - `gauntlet`: several splits and merges in a row, short straights, no arches.
  * - `rift`: fissures one or two lanes wide along the straight; your riders over one fall in unless the formation spans it.
- * - `breather`: a calm straight with a setpiece (the aurora in the mountains, a barrel roll in the starfield).
+ * - `breather`: a calm straight with a setpiece: the aurora (a climb and a dive) in the mountains or a barrel roll in the
+ *   starfield, or in either a geode (a dive into a crystal cave and a climb back out).
  *
  * Rules only: what the rules lay down and judge. The drawing reads it (render/rifts.ts, render/aurora.ts, hyperspace.ts).
  */
 import { rand, type Rng } from './rng';
+
+/** a breather's setpiece: the aurora (mountains), a barrel roll (starfield), or a geode cave (either) */
+export type BreathSetpiece = 'aurora' | 'roll' | 'geode';
+/** the share of breathers that dive through a geode (Ed, 2026-12-15: "We can have a dive then climb breather that takes you through a geode cave tunnel") */
+export const GEODE_SHARE = 0.4;
 
 export type EncounterKind = 'straight' | 'split' | 'gauntlet' | 'rift' | 'breather';
 export const ENCOUNTER_KINDS: readonly EncounterKind[] = ['straight', 'split', 'gauntlet', 'rift', 'breather'];
 
 /**
  * How often each comes, in the mountains (at hyperspace's entry) and in the starfield (from the transition on), blended
- * on the number's log scale between (Ed, q674: breathers "also in randomly", and after every hard one).
+ * on the number's log scale between (Ed, 2026-12-15: breathers are "just at random", no longer always after a gauntlet
+ * or a rift).
  */
 export const ENCOUNTER_WEIGHTS: Record<EncounterKind, [number, number]> = {
   straight: [35, 10],
   split: [10, 35],
   gauntlet: [30, 30],
   rift: [25, 25],
-  breather: [12, 12],
+  breather: [15, 15],
 };
-
-/** the encounters after which a breather always comes */
-export const HARD: readonly EncounterKind[] = ['gauntlet', 'rift'];
 
 /**
  * Seconds of riding each straight lasts (from the merge to the next split), in the mountains and in the starfield
@@ -68,12 +72,11 @@ export function encounterWeight(kind: EncounterKind, way: number): number {
 }
 
 /**
- * The next encounter: never the one before; a breather after a hard one; otherwise drawn by weight (`only`: that one,
+ * The next encounter: never the one before, drawn by weight (`only`: that one,
  * for ?enc=, every time). One random number a pick.
  */
 export function pickEncounter(e: EncounterState, way: number, only?: EncounterKind | ''): EncounterKind {
   if (only) return only;
-  if (e.last && HARD.includes(e.last)) return 'breather';
   const kinds = ENCOUNTER_KINDS.filter((k) => k !== e.last);
   const total = kinds.reduce((t, k) => t + encounterWeight(k, way), 0);
   let x = rand(e.rng) * total;

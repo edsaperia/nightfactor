@@ -346,7 +346,13 @@ export class ZetaRange {
     if (k < 1) this.pinQ.copy(this.pinI).slerp(this.pinTo.setFromUnitVectors(FORWARD, dir), k);
     this.mesh.quaternion.copy(this.pinQ).multiply(this.baseQ);
     this.mesh.position.copy(NEAR).sub(camera.position).applyQuaternion(this.pinQ).add(camera.position);
+    this.mesh.position.y -= this.sink;
   }
+  /**
+   * Metres the range is sunk below where it is pinned: high up a breather's climb the bikes look down on it (view.ts;
+   * Ed, 2026-12-15, "Try and give a strong sense of vertical height with the aurora").
+   */
+  sink = 0;
   private pinned = false;
   private readonly baseQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, YAW, 0));
   private readonly pinQ = new THREE.Quaternion();

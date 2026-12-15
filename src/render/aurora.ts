@@ -13,8 +13,8 @@ import { quietly } from './colors';
 /** metres ahead of the camera the curtains hang, how wide each is, how high their foot and top */
 const AHEAD = 1500;
 const WIDTH = 2600;
-const FOOT = 180;
-const TOP = 680;
+const FOOT = 120;
+const TOP = 1050;
 const CURTAINS = 3;
 
 const VERT = /* glsl */ `
@@ -54,8 +54,41 @@ void main() {
 }
 `;
 
+/** the mist far below the crest: how wide and deep a sheet, how far below the bikes' start of the climb */
+const MIST = 7000;
+const MIST_BELOW = 30;
+
+const MIST_VERT = /* glsl */ `
+varying vec2 vP;
+void main() {
+  vP = position.xy;
+  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * mvPosition;
+}
+`;
+const MIST_FRAG = /* glsl */ `
+uniform float uK, uTime;
+uniform vec3 uLow, uHigh;
+varying vec2 vP;
+float mh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float mn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mh(i), mh(i + vec2(1, 0)), f.x), mix(mh(i + vec2(0, 1)), mh(i + vec2(1, 1)), f.x), f.y); }
+void main() {
+  // a sea of cloud far below, in drifting billows, lit from above by the aurora's green; thinning to nothing at its edges
+  vec2 q = vP / 260.0 + vec2(uTime * 0.02, 0.0);
+  float c = mn(q) * 0.55 + mn(q * 2.3 + 4.0) * 0.3 + mn(q * 5.1 - uTime * 0.03) * 0.15;
+  float r = length(vP) / ${(MIST / 2).toFixed(1)};
+  float edge = 1.0 - smoothstep(0.35, 1.0, r);
+  vec3 col = mix(uLow, uHigh, 0.25) * smoothstep(0.35, 0.85, c) * edge * uK * 0.5;
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
+
 export class Aurora {
   readonly mesh: THREE.Mesh;
+  /** the sea of mist far below a climb's crest (add it to the scene with the curtains) */
+  readonly mist: THREE.Mesh;
+  private readonly mistMat: THREE.ShaderMaterial;
   private readonly mat: THREE.ShaderMaterial;
   private k = 0;
 
@@ -101,6 +134,17 @@ export class Aurora {
     this.mesh.renderOrder = 0.45;
     this.mesh.name = 'aurora';
     this.mesh.visible = false;
+    this.mistMat = quietly(() => new THREE.ShaderMaterial({
+      vertexShader: MIST_VERT, fragmentShader: MIST_FRAG,
+      uniforms: { uK: { value: 0 }, uTime: { value: 0 }, uLow: this.mat.uniforms.uLow, uHigh: this.mat.uniforms.uHigh },
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    }));
+    keepUntwisted(this.mistMat);
+    this.mist = quietly(() => new THREE.Mesh(new THREE.PlaneGeometry(MIST, MIST, 1, 1).rotateX(-Math.PI / 2), this.mistMat));
+    this.mist.frustumCulled = false;
+    this.mist.renderOrder = 0.46;
+    this.mist.name = 'aurora mist';
+    this.mist.visible = false;
   }
 
   /**
@@ -110,17 +154,26 @@ export class Aurora {
   update(dt: number, want: number, beat: number, camera: THREE.Camera, climb = 0): void {
     // (best seen from the top of the breather's climb: Ed, 2026-12-15, "go up to see the aurora"; it brightens as the
     // bikes climb, and hangs lower, over the range, the higher they are)
-    const top = Math.min(1, Math.max(0, climb / 60));
+    climb = Math.max(0, climb);
+    const top = Math.min(1, Math.max(0, climb / 120));
     want *= 0.35 + 0.65 * top;
     this.k += (want - this.k) * Math.min(1, dt * 1.5);
     if (this.k < 0.003 && want <= 0) this.k = 0;
     this.mesh.visible = this.k > 0;
-    if (!this.mesh.visible) return;
+    if (!this.mesh.visible) {
+      this.mist.visible = false;
+      return;
+    }
     const u = this.mat.uniforms;
     u.uTime.value += dt;
     u.uK.value = this.k * 0.55;
     const f = beat >= 0 ? beat - Math.floor(beat) : 0.5;
     u.uBeat.value = Math.exp(-f * 4);
-    this.mesh.position.set(camera.position.x, -climb * 1.4, camera.position.z - AHEAD);
+    this.mesh.position.set(camera.position.x, 0, camera.position.z - AHEAD);
+    // (the mist lies where the strip set out from, far below once you are up: it shows how high you have come)
+    this.mist.visible = this.mesh.visible && climb > 110;
+    this.mistMat.uniforms.uK.value = this.k * THREE.MathUtils.smoothstep(climb, 110, 170);
+    this.mistMat.uniforms.uTime.value = u.uTime.value;
+    this.mist.position.set(camera.position.x, -climb - MIST_BELOW, camera.position.z - MIST * 0.3);
   }
 }

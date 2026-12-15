@@ -1,10 +1,10 @@
 /**
  * Hyperspace's encounters (rules 31; Ed, 2026-12-15, questions 670 to 674; src/sim/encounters.ts): the sequence (never
- * the same twice running, a breather after a hard one, the mix shifting from the mountains to the starfield), the rift's
+ * the same twice running, breathers at random, the mix shifting from the mountains to the starfield), the rift's
  * span rule ("glow red if you don't have a formation that spans them"), and a seeded run laid the same every time.
  */
 import { describe, expect, it } from 'vitest';
-import { encounterWeight, HARD, pickEncounter, riftTakes, type EncounterKind, type EncounterState } from '../src/sim/encounters';
+import { encounterWeight, pickEncounter, riftTakes, type EncounterKind, type EncounterState } from '../src/sim/encounters';
 import { makeRng } from '../src/sim/rng';
 import { createState, step, STEP, type SimEvent, type SimState } from '../src/sim/sim';
 import { tuning as base, type Tuning } from '../src/sim/tuning';
@@ -12,18 +12,22 @@ import { tuning as base, type Tuning } from '../src/sim/tuning';
 const t: Tuning = { ...base, hyperspacePuzzle: true, hyperspaceArches: true, hyperspaceSpeed: true, encounters: true, startScore: 2 ** 35, archTrees: false, noHits: true };
 
 describe('the sequence', () => {
-  it('never repeats an encounter, and a breather follows every hard one', () => {
+  it('never repeats an encounter, and breathers come at random (not always after a gauntlet or a rift)', () => {
+    const afterHard = [0, 0];
     for (const way of [0, 0.5, 1]) {
       const e: EncounterState = { last: null, gauntletLeft: 0, rng: makeRng(12345) };
       let prev: EncounterKind | null = null;
       for (let i = 0; i < 2000; i++) {
         const k = pickEncounter(e, way);
         if (prev) expect(k).not.toBe(prev);
-        if (prev && HARD.includes(prev)) expect(k).toBe('breather');
+        if (prev === 'gauntlet' || prev === 'rift') afterHard[k === 'breather' ? 0 : 1]++;
         e.last = k;
         prev = k;
       }
     }
+    // (after a hard one, a breather sometimes and something else mostly)
+    expect(afterHard[0]).toBeGreaterThan(0);
+    expect(afterHard[1]).toBeGreaterThan(afterHard[0]);
   });
   it('shifts the mix as the number climbs: straights with arches in the mountains, arches at splits in the starfield', () => {
     expect(encounterWeight('straight', 0)).toBeGreaterThan(encounterWeight('split', 0));
@@ -151,6 +155,21 @@ describe('a seeded run', () => {
       }
       expect([...seen]).toEqual([kind]);
     }
+  });
+  it('gives breathers their setpieces: a geode in either phase, the aurora in the mountains, a roll in the starfield', () => {
+    const kinds = (score: number, only: Tuning['breathOnly'] = '') => {
+      const tt = { ...t, encOnly: 'breather' as const, breathOnly: only, startScore: score };
+      const s = createState(4, tt);
+      const seen = new Set<string>();
+      for (let i = 0; i < 120 / STEP; i++) {
+        step(s, [], tt);
+        for (const b of s.breathers ?? []) seen.add(b.setpiece);
+      }
+      return seen;
+    };
+    expect(kinds(2 ** 35)).toEqual(new Set(['aurora', 'geode']));
+    expect(kinds(2 ** 35, 'geode')).toEqual(new Set(['geode']));
+    expect(kinds(2 ** 35, 'roll')).toEqual(new Set(['aurora', 'geode']));
   });
   it('keeps the loop of rules 30 when encounters are off', () => {
     const r = ride(5, 90, { ...t, encounters: false });

@@ -11,7 +11,7 @@ src/sim/       The rules. Plain data, fixed 60 Hz step, seeded randomness. No Th
   diagonal.ts    a long vehicle on a diagonal across two to four lanes at full size: its turn and where each lane's box stands (pure, shared by the rules and the drawing, tested)
   sizeClasses.ts the size classes: which class each prime is, each class's box, the huge ladder from 67, the big machines' tiers and the titans' primes; the large classes' primes and each lane's of a long vehicle across lanes (`spanPrimes`)
   rng.ts         seeded random numbers
-  encounters.ts  hyperspace's encounters (rules 31): the sequence (straight with an arch, arch at a split, gauntlet, rift, breather), their weights and lengths, and the rift's span rule (`riftTakes`); sim.ts lays them (planRoad, layStraight, riftStep). Tested in test/encounters.test.ts
+  encounters.ts  hyperspace's encounters (rules 31): the sequence (straight with an arch, arch at a split, gauntlet, rift, breather), their weights and lengths, the breathers' setpieces, and the rift's span rule (`riftTakes`); sim.ts lays them (planRoad, layStraight, riftStep). Tested in test/encounters.test.ts
   citySpeed.ts   the city's speed on the number (28 + k ln(n / 2), its top flattened about 10% since rules 25) and its inverse: pure, read by sim.ts's targetSpeed and the music's tempo (src/audio/tempo.ts)
   passable.ts    the one fairness check's geometry (question 598): can a bike, riding as the rules move it (settled in a lane or sliding to the next), get from any free lane at one place to another past a set of footprints; sim.ts's `passable` turns the road and its things into footprints. Pure, tested in test/passable.test.ts (with an independent check of the road ahead, test/passOracle.ts)
   stages.ts      stages and size by comparison (question 578): each stage's classes for each size tier, the stage of a number (blended), the tier of a prime against your number, the stages' variants; pure, tested in test/stages.test.ts
@@ -237,10 +237,12 @@ src/render/grove.ts  The crystal trees in hyperspace: draws the rules' plantings
                snakePoles; a tree in a lane is pole obstacles), each tree built from its p (entry 0, the transition 1, the
                ceiling 2), lit in the hazard colour when a bike would hit it, in road space so the bend and the twist carry them; groveKnobs and groveGlass, the
                ?crystals panel's knobs (main.ts openGrovePanel).
-src/render/aurora.ts  A mountains breather's aurora (rules 31): three curtains of light over the zeta range, pulsing on the beat, brightest
-               and hung lowest from the top of the breather's climb (hyperspace.ts climbAt). One untwisted mesh, compiled at load.
-src/render/forest.ts  A gauntlet's forest (rules 31): cheap crystal trees, instanced (a near and a far shape for each phase's look), on
-               fixed spots on the floor, never on a road as drawn (view.ts encounterScenery gives the clearance). Scenery only.
+src/render/aurora.ts  A mountains breather's aurora (rules 31): three curtains of light high over the zeta range, pulsing on the beat,
+               brightest from the top of the breather's climb (hyperspace.ts climbAt), and the sea of mist far below the crest.
+src/render/forest.ts  A gauntlet's forest (rules 31): chooses where the grove's crystal trees stand (fixed spots on the floor, a few to
+               a row, never near a road as drawn: view.ts withForest); the grove draws them with the snake's. Scenery only.
+src/render/geode.ts  A geode breather's cave (rules 31): the tunnel round the road (agate-banded, following the strip's twist) and its
+               crystals (instanced, on fixed spots on the wall). Two draw calls, compiled at load.
 src/render/canyon.ts  A rift's canyon (rules 31): the cliffs falling from the ridge (the strip's floor narrowed, view.ts ridgeEdges),
                the far walls' strata and the canyon floor's glow, one twisted mesh; the far buttes and the glow below, one untwisted.
 src/render/birthLane.ts  Where a new bike first appears across the road: its formation slot, never past the road's edge (view.ts syncFormation).

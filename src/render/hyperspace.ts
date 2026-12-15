@@ -21,6 +21,7 @@
  * poles one (instanced), the vortex one (points); the world's hundreds are gone while in the void.
  */
 import * as THREE from 'three';
+import type { BreathSetpiece } from '../sim/encounters';
 import { PUZZLE_HOT } from './puzzleColours';
 import type { AuxRoad, RoadSegment, Stretch } from '../sim/sim';
 import { keepUntwisted, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
@@ -163,11 +164,17 @@ const ROLL_AHEAD = 700;
 const BREATH_ROLL_SECONDS = 4.4;
 /**
  * A mountains breather's climb and dive (Ed, 2026-12-15: "Aurora breather looks like a climb and then a dive (go up to
- * see the aurora)"): the strip rises over the first part of the breather, as if up to a crest, runs on along the top,
- * and dives back down over the last; its height (metres, at most), and each part's share of the breather.
+ * see the aurora)"; then "Try and give a strong sense of vertical height with the aurora"): the strip rises steeply over
+ * the first part of the breather, high up, runs on along the top, and dives back down over the last; its height (metres,
+ * at most, and as a share of the breather), and each part's share of the breather. A geode breather the other way up
+ * (Ed: "a dive then climb breather that takes you through a geode cave tunnel"): down, through the cave, back up.
  */
-const CLIMB_MOST = 95;
-const CLIMB_SHARE = { up: [0.06, 0.4], down: [0.6, 0.94] } as const;
+const CLIMB_MOST = 180;
+const CLIMB_OF_SPAN = 0.2;
+const GEODE_DEPTH = 110;
+export const CLIMB_SHARE = { up: [0.03, 0.42], down: [0.6, 0.97] } as const;
+/** a geode breather's cave, from mouth to mouth, as a share of the breather (from partway down to partway back up) */
+export const GEODE_CAVE = [0.27, 0.73] as const;
 /**
  * The shortest a barrel roll is drawn, in metres: its turn, eased in and out, peaks at 1.5 × 2π over its length, so at
  * most ROLL_RATE rad a metre (with the twist's wander on top, at most about 0.009), wherever on the screen it is seen.
@@ -1739,7 +1746,7 @@ export interface HyperspaceScene {
   /** how much of the vortex is drawn (1 all; with arches it comes in with the bikes' speed, the starfield phase: view.ts backdropMix) */
   vortexShare?: number;
   /** the breathers' calm straights (rules 31): a barrel roll through each one in the starfield */
-  breathers?: readonly { d0: number; d1: number; setpiece: 'aurora' | 'roll' }[];
+  breathers?: readonly { d0: number; d1: number; setpiece: BreathSetpiece }[];
   /** with arches: how far the number is from the transition to the ceiling, 0 to 1, on the log scale (the stars wink in and streak: STARS) */
   starStage?: number;
   /** the floor alone: how far it stands off the strip's swing at d (view.ts floorBend: straight on while a split is ahead) */
@@ -2865,9 +2872,10 @@ export class Hyperspace {
     }
     // (a mountains breather's climb and dive, placed as its roll would be, eased in; forgotten once behind)
     for (const b of p.breathers ?? []) {
-      if (b.setpiece !== 'aurora' || this.breathClimbs.has(b.d0) || b.d0 - dist > ROLL_AHEAD + 300) continue;
+      if (b.setpiece === 'roll' || this.breathClimbs.has(b.d0) || b.d0 - dist > ROLL_AHEAD + 300) continue;
       const span = b.d1 - b.d0;
-      const H = Math.min(CLIMB_MOST, span * 0.1);
+      // (up then down for the aurora; down then up for a geode)
+      const H = b.setpiece === 'geode' ? -Math.min(GEODE_DEPTH, span * 0.1) : Math.min(CLIMB_MOST, span * CLIMB_OF_SPAN);
       const part = (sh: readonly [number, number], depth: number) => ({ d: b.d0 + span * sh[0], length: span * (sh[1] - sh[0]), depth, morph: 0 });
       this.breathClimbs.set(b.d0, [part(CLIMB_SHARE.up, -H), part(CLIMB_SHARE.down, H)]);
     }
@@ -3038,7 +3046,7 @@ export class Hyperspace {
     return this.twistOut.copy(this.shapeTable[i]).lerp(this.shapeTable[i + 1], f - i);
   }
   private readonly twistOut = new THREE.Vector4();
-  /** Metres the bikes are up a mountains breather's climb now (0 off it): the aurora hangs that much lower, seen from the top. */
+  /** Metres the bikes are up a breather's climb now (0 off it; below 0 down a geode's dive): the aurora and the range hang that much lower, seen from the top. */
   climbAt(_ahead: number): number {
     return this.climbNow;
   }

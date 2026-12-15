@@ -40,6 +40,8 @@ export const tuning = {
   encounters: true,
   /** ride one encounter on repeat (`?enc=rift` ...), for looking and tuning; '' the sequence */
   encOnly: '' as '' | 'straight' | 'split' | 'gauntlet' | 'rift' | 'breather',
+  /** ?enc=aurora, roll or geode: every breather that setpiece (where it can be: no aurora in the starfield, no roll in the mountains) */
+  breathOnly: '' as '' | 'aurora' | 'roll' | 'geode',
   /** metres to the first fork, and from each merge to the next fork: at least, and at most */
   firstForkDist: 700,
   forkMinGap: 700,

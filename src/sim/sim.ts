@@ -12,7 +12,7 @@
  * wreck and the run goes on, the score (the peak) kept. The speed follows the
  * number you are on, on a log scale.
  */
-import { ENCOUNTER_SECONDS, pickEncounter, riftTakes, type EncounterKind, type EncounterState, type Rift } from './encounters';
+import { ENCOUNTER_SECONDS, GEODE_SHARE, pickEncounter, riftTakes, type BreathSetpiece, type EncounterKind, type EncounterState, type Rift } from './encounters';
 import { chance, int, makeRng, rand, range, type Rng } from './rng';
 import { factorise, LARGEST_PRIME, MAX_SCORE, nextPrime as nextPrimeAfter, prevPrime, primeAbove, primeAtLogShare, primeAtShare, primeIndex, type Factor } from './primes';
 import { tuning as defaultTuning, type Tuning } from './tuning';
@@ -728,7 +728,7 @@ export interface SimState {
   enc?: EncounterState;
   /** the rifts laid ahead (and just behind), and the breathers' calm straights, each with its setpiece */
   rifts?: Rift[];
-  breathers?: { d0: number; d1: number; setpiece: 'aurora' | 'roll' }[];
+  breathers?: { d0: number; d1: number; setpiece: BreathSetpiece }[];
   /** rules 31: each encounter's stretch, for its scenery (a gauntlet's forest, a rift's canyon) and the snake's trees (only a straight's) */
   encSpans?: { kind: EncounterKind; d0: number; d1: number }[];
   /** with arches: the strip's poles' snake (snakePoles): where the next stands, its place round the wave, and where its drifts began */
@@ -4201,7 +4201,10 @@ function layStraight(s: SimState, t: Tuning, f: Fork, road: RoadSegment): void {
   if (f.enc === 'breather') {
     // A calm straight with nothing in the way and a setpiece (Ed: "Breathers can have some other visual setpiece ...";
     // "Aurora breather sounds good"; "Starfield setpiece can be a barrel roll").
-    (s.breathers ??= []).push({ d0: a, d1: b, setpiece: starfield ? 'roll' : 'aurora' });
+    // (or, in either, a dive through a geode cave and a climb back out: Ed, 2026-12-15)
+    let setpiece: BreathSetpiece = chance(e.rng, GEODE_SHARE) ? 'geode' : starfield ? 'roll' : 'aurora';
+    if (t.breathOnly === 'geode' || (t.breathOnly === 'aurora' && !starfield) || (t.breathOnly === 'roll' && starfield)) setpiece = t.breathOnly;
+    (s.breathers ??= []).push({ d0: a, d1: b, setpiece });
     s.obstacles = s.obstacles.filter((o) => !inEncounterClear(s, o.lane, o.d));
   }
 }

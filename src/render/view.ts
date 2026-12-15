@@ -5,6 +5,7 @@
 import { Aurora } from './aurora';
 import { Canyon } from './canyon';
 import { Forest } from './forest';
+import { Geode } from './geode';
 import { ringColours } from './crystals';
 import { FrameJudge } from './qualityHold';
 import { watchGpuMemory, type GpuMemory } from './gpuMemory';
@@ -20,7 +21,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { CA_GLSL, FlarePass, makeLensPass } from './lens';
 import { APPROACH_TIME } from '../approach';
-import { headingFor, inHyperspace, OBSTACLE_SCALE, roadView, speedFeel, STEP, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState, type Stretch } from '../sim/sim';
+import { headingFor, inHyperspace, OBSTACLE_SCALE, pastStarfield, roadView, towardsStarfield, speedFeel, STEP, type AuxRoad, type Obstacle, type Planting, type RoadSegment, type SimEvent, type SimState, type Stretch } from '../sim/sim';
 import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
 import { ribbonLaneScale } from './ribbonWidth';
@@ -46,7 +47,7 @@ import { RowLanes } from './rowLanes';
 import { PUZZLE_BLUE } from './puzzleColours';
 import { bend, BEND_START, installBend, keepUntwisted, nearFade, setOnRoad, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP, updateBend, voidCam, voidFade, voidZone } from './bend';
 import { fitJoins } from './curveAway';
-import { edgesAt, FLOOR_MARGIN, followRoll, Hyperspace, starStage, THIN_IN, THIN_OUT } from './hyperspace';
+import { CLIMB_SHARE, edgesAt, FLOOR_MARGIN, followRoll, GEODE_CAVE, Hyperspace, starStage, THIN_IN, THIN_OUT } from './hyperspace';
 import { groveX } from './groveX';
 import { birthLane } from './birthLane';
 import { Grove, groveDim } from './grove';
@@ -1028,8 +1029,10 @@ const LANE_SHIFT_RATE = 1.5;
 const SPLIT_ROUND_MOST = 2000;
 
 /** The lane edges the strip's floor and its colour lie across with arches: the corridor's (which the rules move round the road) and as many lanes either side as archMaxLanes needs. */
-/** lanes the strip's floor reaches past its field along a rift's ridge (ridgeMargin) */
+/** lanes the strip's floor reaches past its field along a rift's ridge (ridgeEdges) */
 const RIDGE_MARGIN = 1.2;
+/** metres the zeta range sinks for each metre up an aurora breather's climb (encounterScenery) */
+const ZETA_SINK = 1.1;
 
 function stripField(state: SimState, t: Tuning): [number, number] {
   const extra = Math.max(0, Math.ceil((t.archMaxLanes - (state.corridorRight - state.corridorLeft + 1)) / 2));
@@ -1076,6 +1079,9 @@ export class View {
   private readonly aurora = new Aurora();
   /** a gauntlet's forest and a rift's canyon (rules 31; forest.ts, canyon.ts) */
   private readonly forest = new Forest();
+  /** a geode breather's cave (rules 31; geode.ts) */
+  private readonly geode = new Geode();
+  private readonly agate = [new THREE.Color(), new THREE.Color(), new THREE.Color()];
   private readonly canyon = new Canyon();
   private readonly sceneryColours = [new THREE.Color(), new THREE.Color(), new THREE.Color(), new THREE.Color()];
   private readonly strata = [new THREE.Color(), new THREE.Color(), new THREE.Color()];
@@ -1647,7 +1653,7 @@ export class View {
       this.onFight?.(e);
     };
     this.brokenDecks = new BrokenDecks(this.t.laneWidth);
-    this.scene.add(this.obstacles.group, this.ramps.group, this.walls.group, this.runups.group, this.rings.group, this.rowLanes.group, this.bursts.group, this.wrecks.group, this.aurora.mesh, this.forest.group, this.canyon.group);
+    this.scene.add(this.obstacles.group, this.ramps.group, this.walls.group, this.runups.group, this.rings.group, this.rowLanes.group, this.bursts.group, this.wrecks.group, this.aurora.mesh, this.aurora.mist, this.geode.group, this.canyon.group);
     this.scene.add(this.brokenDecks.group);
     this.scene.add(this.headlights.cones, this.tailGlow);
     this.scene.add(this.times.mesh, this.equals.mesh);
@@ -4421,7 +4427,8 @@ export class View {
     // (with arches: the trees the rules planted, beside the road and in its lanes, never on a side road)
     this.grove?.update({
       dist, here: this.t.hyperspaceArches ? this.hyperspace.here : 0,
-      plantings: state.plantings ?? [],
+      // (and a gauntlet's forest: the same trees, chosen here, scenery only; forest.ts)
+      plantings: this.withForest(state, roads, dist),
       lane: this.lane,
       hazard: live.hazard.color,
       starfield: state.score >= this.t.starfieldAt,
@@ -4430,7 +4437,7 @@ export class View {
       // (placed as the poles are, by lane: the strip's swing at a split comes with the twist, for everything alike; once
       // placed a tree stays put, those beside a branch not taken going up it as it bends away, as its poles do)
       // (never an obstacle tree hidden; a scenery tree never on a side road: groveX.ts)
-      toX: (pl) => groveX(pl, { forkD: state.fork ? state.fork.d : null, aux: roads.aux, awayShift: (a, d) => this.world.awayShift(a, d), laneToX: this.laneToX }),
+      toX: (pl) => Forest.owns(pl) ? this.laneToX(pl.x) : groveX(pl, { forkD: state.fork ? state.fork.d : null, aux: roads.aux, awayShift: (a, d) => this.world.awayShift(a, d), laneToX: this.laneToX }),
     }, dt);
     // (the transition: below tuning.starfieldAt the mountains alone, from it the Dirichlet dots, eased over a couple of
     // seconds: Ed, 2026-12-12, "Before the transition there's no starfield at all. When the transition happens, the
@@ -5369,20 +5376,49 @@ export class View {
       this.strata[2].set(pr[Math.floor(pr.length * 0.15)]);
       this.canyonHaze.set(pal.sky[3] ?? pal.sky[0]).multiplyScalar(0.6);
       this.canyonGlow.set(pr[pr.length - 1]);
+      // (amethyst: the palette's violets and blues, a seam of its neon)
+      this.agate[0].set(pr[0]);
+      this.agate[1].set(pr[Math.floor(pr.length * 0.2)]);
+      this.agate[2].set(pal.neon[0]);
     }
-    if (!spans.length && !this.forest.group.visible && !this.canyon.group.visible) return;
-    const edgesX = (D: number): [number, number] => {
+    // (high up an aurora breather's climb, the range sunk below: you look down on it; Ed, 2026-12-15, "Try and give a
+    // strong sense of vertical height with the aurora")
+    this.zeta.sink = Math.max(0, this.hyperspace.climbAt(0)) * ZETA_SINK;
+    if (!spans.length && !this.canyon.group.visible && !this.geode.group.visible) return;
+    // (a geode breather's cave, from mouth to mouth: geode.ts)
+    const g = (state.breathers ?? []).find((b) => b.setpiece === 'geode' && b.d1 > dist - 50 && b.d0 < dist + 1500);
+    const cave = g ? { d0: g.d0 + (g.d1 - g.d0) * GEODE_CAVE[0], d1: g.d0 + (g.d1 - g.d0) * GEODE_CAVE[1] } : null;
+    this.geode.update({
+      dist, cave, here,
+      edges: (D) => { const e = edgesAt(roads.road, D); return [this.laneToX(e.left - 0.5), this.laneToX(e.right + 0.5)]; },
+      agate: this.agate, colours: this.sceneryColours,
+    }, dt);
+    const ridge = (D: number): [number, number] => {
       const e = edgesAt(roads.road, D);
-      return [this.laneToX(e.left - 0.5), this.laneToX(e.right + 0.5)];
+      return [this.corridorToX(e.left - 0.5 - RIDGE_MARGIN), this.corridorToX(e.right + 0.5 + RIDGE_MARGIN)];
     };
-    this.forest.update({
-      dist, spans, here, starfield: state.score >= this.t.starfieldAt,
+    this.canyon.update({ dist, spans, here, edges: ridge, colours: this.strata, haze: this.canyonHaze, glow: this.canyonGlow }, dt, this.camera);
+  }
+
+  /**
+   * The rules' plantings and a gauntlet's forest (forest.ts; Ed, 2026-12-15: "Forests should be made out of the same
+   * crystal trees, and much fewer"), each forest tree standing only where no road as drawn comes within its reach.
+   */
+  private withForest(state: SimState, roads: ReturnType<typeof roadView>, dist: number): readonly Planting[] {
+    const own = state.plantings ?? [];
+    if (!this.t.hyperspaceArches || !state.encSpans?.some((s) => s.kind === 'gauntlet')) return own;
+    const way = towardsStarfield(state.score, this.t);
+    const trees = this.forest.update({
+      dist, spans: state.encSpans,
+      p: way + (way < 1 ? 0 : pastStarfield(state.score, this.t)),
       middle: (D) => { const e = edgesAt(roads.road, D); return (e.left + e.right) / 2; },
       clearance: (x, D) => {
         const X = this.laneToX(x);
-        const [l, r] = edgesX(D);
+        const e = edgesAt(roads.road, D);
+        const l = this.laneToX(e.left - 0.5), r = this.laneToX(e.right + 0.5);
         let room = X < l ? l - X : X > r ? X - r : -1;
-        if (room < 0) return 0;
+        if (room < 0) return { room: 0, wedge: false };
+        let wedge = false;
         for (const a of roads.aux) {
           const near = a.kind === 'split' ? D >= a.d - 20 : D <= a.d + 20 && D > a.d - 900;
           if (!near) continue;
@@ -5390,18 +5426,15 @@ export class View {
           if (shift === null) continue;
           const al = this.laneToX(a.left - 0.5) + shift, ar = this.laneToX(a.right + 0.5) + shift;
           const gap = X < al ? al - X : X > ar ? X - ar : -1;
-          if (gap < 0) return 0;
+          if (gap < 0) return { room: 0, wedge: false };
+          // (between your road and a branch: in the wedge)
+          if (a.kind === 'split' && (X - r) * (al - X) > 0 || a.kind === 'split' && (l - X) * (X - ar) > 0) wedge = true;
           room = Math.min(room, gap);
         }
-        return room;
+        return { room, wedge };
       },
-      laneToX: this.laneToX, lift: this.lift, colours: this.sceneryColours,
-    }, dt);
-    const ridge = (D: number): [number, number] => {
-      const e = edgesAt(roads.road, D);
-      return [this.corridorToX(e.left - 0.5 - RIDGE_MARGIN), this.corridorToX(e.right + 0.5 + RIDGE_MARGIN)];
-    };
-    this.canyon.update({ dist, spans, here, edges: ridge, colours: this.strata, haze: this.canyonHaze, glow: this.canyonGlow }, dt, this.camera);
+    });
+    return trees.length ? [...own, ...trees] : own;
   }
 
   /**
@@ -5414,6 +5447,21 @@ export class View {
     for (const s of state.encSpans ?? []) {
       if (s.kind !== 'rift' || d < s.d0 - 10 || d > s.d1 + 10) continue;
       w = Math.max(w, THREE.MathUtils.smoothstep(d, s.d0, s.d0 + 200) * (1 - THREE.MathUtils.smoothstep(d, s.d1 - 200, s.d1)));
+    }
+    // (and up an aurora breather's climb, along its top and down: a ridge in the sky, the drop either side; Ed, 2026-12-15,
+    // "Try and give a strong sense of vertical height with the aurora")
+    for (const b of state.breathers ?? []) {
+      if (b.setpiece !== 'aurora') continue;
+      const span = b.d1 - b.d0, c0 = b.d0 + span * CLIMB_SHARE.up[0], c1 = b.d0 + span * CLIMB_SHARE.down[1];
+      if (d < c0 - 10 || d > c1 + 10) continue;
+      w = Math.max(w, THREE.MathUtils.smoothstep(d, c0, c0 + span * 0.15) * (1 - THREE.MathUtils.smoothstep(d, c1 - span * 0.15, c1)));
+    }
+    // (and through a geode's cave, from a little before its mouth to a little after the other: the cave's walls close round it)
+    for (const b of state.breathers ?? []) {
+      if (b.setpiece !== 'geode') continue;
+      const span = b.d1 - b.d0, c0 = b.d0 + span * GEODE_CAVE[0], c1 = b.d0 + span * GEODE_CAVE[1];
+      if (d < c0 - 160 || d > c1 + 160) continue;
+      w = Math.max(w, THREE.MathUtils.smoothstep(d, c0 - 150, c0 - 20) * (1 - THREE.MathUtils.smoothstep(d, c1 + 20, c1 + 150)));
     }
     if (w <= 0) return null;
     const field = stripField(state, this.t);

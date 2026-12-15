@@ -241,6 +241,11 @@ if (params.has('enc')) {
   const v = params.get('enc') ?? '';
   if (v === '0') tuning.encounters = false;
   else if (['straight', 'split', 'gauntlet', 'rift', 'breather'].includes(v)) tuning.encOnly = v as typeof tuning.encOnly;
+  // (?enc=geode, aurora or roll: breathers alone, each that setpiece)
+  else if (['aurora', 'roll', 'geode'].includes(v)) {
+    tuning.encOnly = 'breather';
+    tuning.breathOnly = v as typeof tuning.breathOnly;
+  }
 }
 if (params.has('splitloss')) LOSS.on = params.get('splitloss') === '0' ? 0 : 1;
 let winkLoopT = 0;
