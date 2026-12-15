@@ -79,6 +79,12 @@ Cost: the laser lines are built straight into one mesh per material, a bike's se
 
 A prime's power shows as layers of armour plating, and the bikes of a formation are joined by beams of light.
 
+### A new bike is born on the road
+
+(Ed, 2026-12-15: "When you are in the edge lane of a road and change to a number with more factors, sometimes you see a bike created off the side of the road as if there were an extra lane"; question 649, "go".) The formation can be against the edge it stretches towards when a bike is born. There the rules push it in at once (`fitToRoad`), and the formation eases across over the next 0.17 s. The drawing used to start the new bike at its slot before the push, a lane past the edge. It then took the push as a lane change to trail in its turn, so it rode outside the road for about a second before cutting in (Ed's run, seed 79267, 5 → 6 at the left edge).
+
+Now a new bike starts at its slot but never past the road's edge (`birthLane` in `src/render/birthLane.ts`), the formation's ease across taken up by its settle. A bike still riding up into its place (`pop` under 1) follows no lane change until it is there. Away from an edge a bike is born exactly where it always was. Lane changes are drawn as before, but for a bike still riding up, which moves with the formation rather than peeling. Drawing only: the rules and every replay are as before. Tested on Ed's run and a bot over twenty seeds (`test/birthOnRoad.test.ts`).
+
 ### Loose packs
 
 **Loose packs** (Ed, 2026-12-08: "Columns of riders line up too neatly"; `src/render/packLoose.ts`, `LOOSE`): a pack (a power, such as 2⁶: six 2s in one lane) rode its exact grid (`packPlace`: two abreast at a fixed ±x, rows a fixed gap apart), so a long pack read as ruler-straight columns.
