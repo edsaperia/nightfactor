@@ -62,7 +62,9 @@ function setMusic(on: boolean): void {
 /** One step of a fight, as the game plays it: its sound, and the music's dip under a big near hit. */
 function hit(kind: FightSound, size: number, d: number, machine: 'tank' | 'mech'): void {
   if (!ctx || !sfx || !duck) return;
-  sfx.fight(kind, size, d, machine, style, strength);
+  // (FightEvent.impact as the game sends it: a tank's shell 1, a rocket 0.8, a laser 0.5, a bolt 0.35)
+  const impact = kind.startsWith('rocket') ? 0.8 : kind.startsWith('laser') ? 0.5 : kind.startsWith('bolt') ? 0.35 : 1;
+  sfx.fight(kind, size, d, machine, style, strength, impact);
   const db = fightDuck(kind, d, style, strength);
   if (db > 0.1) {
     const t = ctx.currentTime + fightLag(d, style);
