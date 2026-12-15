@@ -20,14 +20,14 @@ import { CHEVRON_AFTER, CHEVRON_LEAD } from '../sim/shapeRows';
 import { MAX_SING, SKIRT_GLSL, SKIRT_HEIGHT, THIN_IN, THIN_OUT } from './hyperspace';
 import { PUZZLE_RED } from './puzzleColours';
 import { LIGHT_DOTS_GLSL } from './lightDots';
-import { ringOffsets, RING_PULSE, RING_SHOW } from './rings';
+import { ARCH_POLY_SECONDS, PLUS_GREY, ringOffsets, RING_PULSE, RING_SHOW, type ArchLight } from './rings';
 import { rippleLead, RUNUP_RIPPLE_GAP } from './runupPattern';
 import { NO_REFLECT } from './world';
 
 /** metres between beads along a lane line (the critical line's were 1.5 m) */
 // (sixteen times the critical line's 1.5 m: Ed, 2026-12-09, "lower dot density on lines", then "halve the line dot
 // density", "Halve it again", and "reduce line dot density more")
-export const LANE_BEAD_GAP = 24;
+export const LANE_BEAD_GAP = 18.5;
 /** how far each bead lies off its even place, at most, as a share of the gap (Ed, 2026-12-12: no rows across the strip) */
 export const BEAD_JITTER = 0.3;
 /** metres across each lane line's strip (room for a bead's glow) */
@@ -108,6 +108,8 @@ float pin(vec2 o, float r, float fwX, float fwA) {
 const STRIP_VERT = /* glsl */ `
 attribute vec4 aLine; // the piece's length (metres), its fade, the along-coordinate at its far end (negated), and (chevrons) the run-up's length
 attribute vec2 aExtra; // how much higher the ribbon is at its near end than at its far end (metres); (lane lines) metres from where the lane began to its far end, 0 for none
+attribute vec4 aTint; // (an arch's chevrons) their colour as drawn, and 1 in w; 0 in w for any other line
+varying vec4 vTint;
 varying vec2 vP; // metres across from its middle, and along: metres before the row's circles (below 0 past them), or for a lane line its own measure
 varying float vFade, vDepth, vBefore, vGrow, vTag;
 uniform float uWidth;
@@ -120,6 +122,7 @@ void main() {
   vBefore = aLine.w;
   vGrow = aExtra.y > 0.0 ? aExtra.y - z : 1e6;
   vTag = aExtra.y;
+  vTint = aTint;
   vP = vec2(position.x * uWidth, z - aLine.z);
   // (named as three.js names it, so the bend, hyperspace's twist and the void's sink (bend.ts) carry it as the ribbon;
   // lying on the ribbon however it rises and falls along the piece)
@@ -188,6 +191,7 @@ const CHEVRON_FRAG = /* glsl */ `
 uniform vec3 uOn, uOff;
 uniform float uPhase, uWave, uTime, uWidth;
 varying vec2 vP;
+varying vec4 vTint;
 varying float vFade, vDepth, vBefore, vGrow, vTag;
 ${LIGHT_DOTS_GLSL}
 ${PIN_GLSL}
@@ -234,6 +238,8 @@ void main() {
   float lum = max(dot(deep, vec3(0.2126, 0.7152, 0.0722)), 0.03);
   float peak = max(max(deep.r, deep.g), max(deep.b, 1e-3));
   vec3 col = deep * min(2.9 / lum, 7.0 / peak) * (0.9 + 0.25 * w);
+  // (an arch's chevrons, on its outer lanes: their colour as the arch's half is lit, set for them (archChevronLook))
+  if (vTint.w > 0.5) col = vTint.rgb;
   // the glow: falling off over CHEVRON_GLOW metres outside the band, along the road and across
   float outA = max(-e, e - ${CHEVRON_BAND.toFixed(2)}) / ${Math.hypot(1, CHEVRON_SWEEP).toFixed(3)};
   float outX = ax - half_;
@@ -250,7 +256,7 @@ void main() {
 }
 `;
 
-interface Strip { mesh: THREE.InstancedMesh; mat: THREE.ShaderMaterial; info: THREE.InstancedBufferAttribute; extra: THREE.InstancedBufferAttribute; n: number; max: number }
+interface Strip { mesh: THREE.InstancedMesh; mat: THREE.ShaderMaterial; info: THREE.InstancedBufferAttribute; extra: THREE.InstancedBufferAttribute; tint: THREE.InstancedBufferAttribute; n: number; max: number }
 
 function stripMesh(max: number, frag: string, uniforms: Record<string, THREE.IUniform>, name: string, blending: THREE.Blending = THREE.AdditiveBlending): Strip {
   const geo = quietly(() => new THREE.PlaneGeometry(1, 1, 1, 64));
@@ -258,6 +264,8 @@ function stripMesh(max: number, frag: string, uniforms: Record<string, THREE.IUn
   geo.setAttribute('aLine', info);
   const extra = new THREE.InstancedBufferAttribute(new Float32Array(max * 2), 2);
   geo.setAttribute('aExtra', extra);
+  const tint = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4);
+  geo.setAttribute('aTint', tint);
   const mat = quietly(() => new THREE.ShaderMaterial({
     vertexShader: STRIP_VERT,
     fragmentShader: frag,
@@ -274,7 +282,7 @@ function stripMesh(max: number, frag: string, uniforms: Record<string, THREE.IUn
   mesh.renderOrder = 3;
   mesh.layers.set(NO_REFLECT); // light on the ribbon, not something standing on it: kept out of the wet reflection
   mesh.name = name;
-  return { mesh, mat, info, extra, n: 0, max };
+  return { mesh, mat, info, extra, tint, n: 0, max };
 }
 
 /** metres in each piece a line is drawn in (each lies on the ribbon from its height at one end to the other's) */
@@ -284,7 +292,7 @@ const SIDE_PIECE = 30;
 /** metres over which the lane lines fade out at their end, where they run on past the strip's (with arches) */
 const LANE_OUT_FADE = 30;
 /** the along-coordinate of a lane line repeats every this many metres (whole beads and chevrons), keeping it small */
-const WRAP = 4608;
+const WRAP = 4736;
 
 /**
  * Add a line from `dFar` back to `dNear` (metres along the road), `x` across, in pieces, to a strip: `along(d)` the
@@ -293,7 +301,7 @@ const WRAP = 4608;
  */
 function addLine(st: Strip, m4: THREE.Matrix4, x: number, dNear: number, dFar: number, dist: number, fade: number,
   along: (d: number) => number, before: number, grownAt: number, lift: (d: number) => number, tag = 0, xAt?: (d: number) => number,
-  fadeAt?: (d: number) => number): void {
+  fadeAt?: (d: number) => number, tint?: THREE.Color): void {
   for (let far = dFar; far > dNear + 0.01 && st.n < st.max; far -= PIECE) {
     const near = Math.max(dNear, far - PIECE);
     const n = st.n++;
@@ -311,6 +319,8 @@ function addLine(st: Strip, m4: THREE.Matrix4, x: number, dNear: number, dFar: n
     info[n * 4 + 3] = before;
     extra[n * 2] = lift(near) - yFar;
     extra[n * 2 + 1] = Number.isNaN(grownAt) ? tag : Math.max(1e-3, far - grownAt);
+    const t = st.tint.array as Float32Array;
+    if (tint) { t[n * 4] = tint.r; t[n * 4 + 1] = tint.g; t[n * 4 + 2] = tint.b; t[n * 4 + 3] = 1; } else t[n * 4 + 3] = 0;
   }
 }
 
@@ -322,9 +332,48 @@ function finish(st: Strip): void {
   st.mesh.instanceMatrix.needsUpdate = st.n > 0;
   st.info.needsUpdate = st.n > 0;
   st.extra.needsUpdate = st.n > 0;
+  st.tint.needsUpdate = st.n > 0;
+}
+
+/**
+ * Chevrons on an arch's two outer lanes (Ed, 2026-12-15: "bring back chevrons on the outer lanes of arches. Chevrons can
+ * be dim and light up they're both outer lanes are covered perhaps?"; question 666, "each side, then flare"): solid
+ * chevrons pointing at the arch, as the puzzle field's rows have, over the count-in's span (the last ARCH_POLY_SECONDS of
+ * riding before it). `on` 0 none (`?archchev=0`); `dim` their brightness unlit, times the +1's grey.
+ */
+export const ARCHCHEV = { on: 1, dim: 0.45 };
+/** how bright a lit side's chevrons are drawn (luminance), how much brighter as it lights (the arch's flash), and the flare's */
+const ARCHCHEV_LIT = 2.2;
+const ARCHCHEV_FLASH = 1.5;
+const ARCHCHEV_FLARE = 4;
+const WHITE = new THREE.Color(1, 1, 1);
+
+/**
+ * How one side's chevrons look, from the arch's own state (rings.ts ArchLight; never worked out again here): `dim` until
+ * that half of the arch lights (its edge lane held, nothing of yours beyond it), then `lit` in the arch's colour with the
+ * arch's flash as it lights; `flare`, white, on both sides once both halves are lit (the arch will pay, the +1 white). Never
+ * the hazard colour: on a side the formation overlaps across the split they stay dim (Ed, 2026-12-15).
+ */
+export function archChevronLook(fill: number, side: 'left' | 'right', flashL = 0, flashR = 0): { state: 'dim' | 'lit' | 'flare'; flash: number } {
+  const code = fill - 3;
+  // (never the hazard colour: Ed, 2026-12-15, "I don't think the chevrons should go red if you're crossing the split";
+  // a side the formation overlaps is not lit, so its chevrons stay dim while the arch's half glows the hazard colour)
+  if (code >= 4) return { state: 'dim', flash: 0 };
+  if (code === 3) return { state: 'flare', flash: Math.max(flashL, flashR) };
+  const lit = side === 'left' ? code === 1 : code === 2;
+  return { state: lit ? 'lit' : 'dim', flash: lit ? (side === 'left' ? flashL : flashR) : 0 };
+}
+
+/** A colour scaled to a luminance. */
+function toLum(out: THREE.Color, c: THREE.Color, lum: number): THREE.Color {
+  const l = Math.max(0.03, 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b);
+  return out.copy(c).multiplyScalar(lum / l);
 }
 
 export class RowLanes {
+  /** the arches' states as the rings drew them this frame (rings.ts archLights; view.ts hands it over) */
+  arches: ReadonlyMap<number, ArchLight> | null = null;
+  private readonly tintTmp = new THREE.Color();
   // Three.js ids draw on Math.random: everything here is made quietly, so a seeded run is otherwise unchanged.
   readonly group = quietly(() => new THREE.Group());
   private readonly lanes = stripMesh(MAX_LANE_LINES, LANE_FRAG, { uWidth: { value: LINE_WIDTH }, uSolid: { value: 0 } }, 'lane lines');
@@ -471,6 +520,7 @@ export class RowLanes {
     st.n = 0;
     const seenNow = new Map<number, number>();
     for (const r of ramps) {
+      if (r.arch && r.ring && ARCHCHEV.on > 0) { this.archChevrons(r, dist, speed, laneToX, lift, seenNow); continue; }
       if (!r.ring || !r.span || r.span < 2 || r.arch) continue;
       const offsets = ringOffsets(r, speed);
       const before = offsets[offsets.length - 1] * LINE_BEFORE;
@@ -489,5 +539,31 @@ export class RowLanes {
     }
     this.seen = seenNow;
     finish(st);
+  }
+
+  /** An arch's chevrons, on its two outer lanes (ARCHCHEV, archChevronLook), over the count-in's span before it. */
+  private archChevrons(r: Ramp, dist: number, speed: number, laneToX: (lane: number) => number, lift: (d: number) => number, seenNow: Map<number, number>): void {
+    const st = this.chevrons;
+    const before = Math.max(20, speed * ARCH_POLY_SECONDS);
+    // (fading once passed, as the polygons do: the shader ends them at the arch)
+    if (r.d - before - dist > RING_SHOW || r.d - dist < -BEHIND) return;
+    const first = this.seen.get(r.id) ?? this.time;
+    seenNow.set(r.id, first);
+    const k = Math.min(1, (this.time - first) / FADE_IN);
+    const fade = k * k * (3 - 2 * k);
+    const near = Math.max(r.d - before, dist - BEHIND);
+    const far = Math.min(r.d, dist + RING_SHOW);
+    if (!(far > near)) return;
+    const light = this.arches?.get(r.id);
+    const hi = r.lane + (r.span ?? 1) - 1;
+    const sides: ['left' | 'right', number][] = hi > r.lane ? [['left', r.lane], ['right', hi]] : [['left', r.lane]];
+    for (const [side, lane] of sides) {
+      const look = archChevronLook(light?.fill ?? 3, side, light?.flashL ?? 0, light?.flashR ?? 0);
+      const c = this.tintTmp;
+      if (look.state === 'dim') c.copy(PLUS_GREY).multiplyScalar(ARCHCHEV.dim);
+      else if (look.state === 'flare') c.copy(WHITE).multiplyScalar(ARCHCHEV_FLARE * (1 + 0.5 * look.flash));
+      else toLum(c, this.tintTmp.copy(light?.color ?? WHITE).lerp(WHITE, 0.35), ARCHCHEV_LIT * (1 + ARCHCHEV_FLASH * look.flash));
+      addLine(st, this.m4, laneToX(lane), near, far, dist, fade, (d) => r.d - d, before, NaN, lift, 0, undefined, undefined, c);
+    }
   }
 }
