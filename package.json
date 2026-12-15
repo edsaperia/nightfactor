@@ -17,7 +17,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "mem": "node scripts/mem-check.cjs",
-    "zfight": "node scripts/zfight-sweep.cjs"
+    "zfight": "node scripts/zfight-sweep.cjs",
+    "sight": "node scripts/sight-check.cjs"
   },
   "dependencies": {
     "@fontsource/mr-dafoe": "^5.3.1",
