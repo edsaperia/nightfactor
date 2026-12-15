@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { catalogueModel, ROADSIDE_MECH, variantModel } from '../src/render/obstacleCatalogue';
 import { FOES, foeFor, ROADSIDE } from '../src/render/roadside';
 import type { Model } from '../src/render/obstacleModels';
-import { canDuel, Duels, FIGHT_FLASHES, fighterPoint, pairHash, PRONOUNCED, TRACER_FLOOR, yawToward, type FightEvent, type Fighter, type Pose } from '../src/render/duels';
+import { BIG, canDuel, Duels, FIGHT_FLASHES, thumpIn, WEAPONS, fighterPoint, pairHash, PRONOUNCED, TRACER_FLOOR, yawToward, type FightEvent, type Fighter, type Pose } from '../src/render/duels';
 import { DUEL_SLOTS, DUEL_TANK_REACH, motionAngle, tankDuel, type Duel } from '../src/render/motion';
 import { OBSTACLE_SCALE } from '../src/sim/sim';
 
@@ -262,6 +262,8 @@ describe('fighting a mech beside the road', () => {
  * The fights made more pronounced (Ed, 2026-12-14: "Fights need to be much more pronounced; brighter flash and recoil,
  * heavier impact", question 644: "projectile velocity must be high"): look.fights, `Duels.strength`, 0 as before.
  */
+/** a hit's flash before 2026-12-14 (6.5 m): a big fight's fireball is never smaller */
+const FIGHT_HIT_MIN = 6.5;
 describe('pronounced fights', () => {
   /** A live tank of the war machines, its turret built pointing up the road (-1) or down it (1), as crossfire.test.ts. */
   const tank = (facing: -1 | 1): Model => {
@@ -313,10 +315,12 @@ describe('pronounced fights', () => {
     expect(Math.max(...r.flashes.map((f) => f.size))).toBeLessThanOrEqual(7);
   });
 
-  it('at 1: muzzle flashes over twice as big with a white-hot core past the bloom, sparks, chunks, rings, recoil, the shader kicked', () => {
+  /** the muzzle flashes' biggest size (a muzzle flash: MUZZLE's colour, the first flash of each shot) */
+  const muzzle = (x: ReturnType<typeof run>) => Math.max(...x.flashes.filter((f) => f.color.r === 1 && Math.abs(f.color.g - 0.86) < 1e-6).map((f) => f.size));
+
+  it('at 0.5 (pronounced, as it shipped 2026-12-14): muzzle flashes over twice as big with a white-hot core past the bloom, sparks, chunks, rings, recoil, the shader kicked; no fireball', () => {
     const before = run(0);
-    const r = run(1);
-    const muzzle = (x: ReturnType<typeof run>) => Math.max(...x.flashes.filter((f) => f.life === 0.2).map((f) => f.size));
+    const r = run(0.5);
     expect(muzzle(r)).toBeGreaterThanOrEqual(2 * muzzle(before));
     expect(Math.max(...r.flashes.map((f) => f.core))).toBeGreaterThan(2.5);
     expect(r.shards).toBeGreaterThan(0);
@@ -324,6 +328,26 @@ describe('pronounced fights', () => {
     expect(r.kick).toBe(1);
     // The brightest part brief: every white-hot flash (core past 1.6) gone within about a tenth of a second at its core.
     for (const f of r.flashes) if (f.core > 1.6) expect(f.life / 2.2).toBeLessThanOrEqual(PRONOUNCED.bright + 0.01);
+    expect(r.events.some((e) => e.blast)).toBe(false);
+  });
+
+  it('at 1 (made big, 2026-12-15, question 658): bigger muzzle flashes, longer brightest part, fireballs as big as a good part of the target, more shards', () => {
+    const half = run(0.5);
+    const r = run(1);
+    expect(muzzle(r)).toBeGreaterThanOrEqual(1.3 * muzzle(half));
+    // the brightest part about a quarter of a second
+    const longest = Math.max(...r.flashes.filter((f) => f.core > 1.6).map((f) => f.life / 2.2));
+    expect(longest).toBeGreaterThanOrEqual(BIG.bright - 0.01);
+    expect(longest).toBeLessThanOrEqual(BIG.bright + 0.05);
+    // every shell's hit explodes: the last of a burst (or a single shell) a fireball never smaller than the old hit's flash
+    const hits = r.events.filter((e) => e.type === 'shellHit');
+    expect(hits.length).toBeGreaterThan(0);
+    // (a burst's lesser shells a smaller one)
+    for (const h of hits) expect(h.blast ?? 0).toBeGreaterThanOrEqual(h.index === (h.count ?? 1) - 1 ? FIGHT_HIT_MIN : 0.6 * FIGHT_HIT_MIN);
+    expect(r.shards).toBeGreaterThan(1.5 * half.shards);
+    // the aftermath lingers two seconds and more (the smoke column, the burning glow)
+    expect(Math.max(...r.flashes.map((f) => f.life))).toBeGreaterThanOrEqual(2);
+    expect(r.kick).toBeGreaterThan(1);
   });
 
   it('fire and fire only in white, yellow and orange: no bright red glow (the hazard is red); red only as a dim ember', () => {
@@ -370,5 +394,85 @@ describe('pronounced fights', () => {
     const r = run(2, fighters, true);
     expect(r.flashes.length).toBeGreaterThan(10);
     expect(r.alive).toBeLessThanOrEqual(FIGHT_FLASHES);
+  });
+});
+
+/**
+ * Weapons of war going off nearby (Ed, 2026-12-15: "The tank shells, lasers, bolts, and blows - they are not big or
+ * heavy enough" and "I want to hear cannons go "boom" and lasers go "bvvvvvvt" instead of "pew pew"", question 660).
+ */
+describe('weapons of war', () => {
+  it("a fight event's thump comes when its sound is heard: the sound's own delay (sfx.ts fightLag), capped", async () => {
+    const { fightLag, FIGHT_STYLE } = await import('../src/audio/sfx');
+    const { fightDistance } = await import('../src/audio/audio');
+    for (const [ahead, x] of [[0, 0], [20, 3], [45, -12], [120, 30], [400, 0]]) {
+      expect(thumpIn(ahead, x)).toBeCloseTo(fightLag(fightDistance({ ahead, x }), FIGHT_STYLE), 6);
+    }
+  });
+
+  /** Two gunner mechs beside the road trading shots (crossfire.test.ts's), at `strength`: beams each frame, sprays, events. */
+  function lasers(strength: number) {
+    let m: Model | undefined;
+    for (let id = 1; id < 3000 && !m; id++) {
+      const c = catalogueModel(163, id, 1, 'titan' as never);
+      if (c.fight?.kind === 'mech' && c.fight.gun && !c.fight.rockets) m = c;
+    }
+    const fighters: Fighter[] = [
+      { id: -11, x: -20, y: 0, z: -80, sx: 2, sy: 2, sz: 2, fight: m!.fight!, beside: true, turn: Math.PI / 2 },
+      { id: -12, x: 20, y: 0, z: -140, sx: 2, sy: 2, sz: 2, fight: m!.fight!, beside: true, turn: -Math.PI / 2 },
+    ];
+    const d = new Duels();
+    d.share = 0;
+    d.cross = 1;
+    d.strength = strength;
+    d.flash = () => {};
+    const events: (FightEvent & { t: number })[] = [];
+    let t = 0;
+    d.onEvent = (e) => events.push({ ...e, t });
+    let sprays = 0;
+    d.shards = () => sprays++;
+    const beamFrames: number[] = [];
+    for (let i = 0; i < 60 * 60; i++) {
+      t = i / 60;
+      d.update(fighters, t, 1 / 60, 0);
+      if (d.fx.mesh.count >= 3) beamFrames.push(i);
+    }
+    expect(events.some((e) => e.type === 'laser')).toBe(true);
+    return { events, sprays, beamFrames };
+  }
+
+  it('a laser holds its beam (bvvvvvvt), thick and flickering, sparks spraying at its hit the whole time; its events say how long', () => {
+    const r = lasers(1);
+    const shot = r.events.find((e) => e.type === 'laser')!;
+    expect(shot.duration).toBeCloseTo(WEAPONS.laserHold);
+    expect(r.events.find((e) => e.type === 'laserHit')!.duration).toBeCloseTo(WEAPONS.laserHold);
+    // the beam drawn (outer, core and sheath) every frame of its hold
+    const from = Math.round(shot.t * 60);
+    for (let f = from + 1; f < from + Math.floor(WEAPONS.laserHold * 60) - 1; f++) expect(r.beamFrames).toContain(f);
+    expect(r.sprays).toBeGreaterThanOrEqual(Math.floor(WEAPONS.laserHold / WEAPONS.sprayEvery) - 1);
+  });
+
+  it('a salvo of bolts is three times as long when big (Ed: "the salvos should be three times longer"), as it was at 0.5; its count told', () => {
+    const salvos = (strength: number) => {
+      const r = lasers(strength);
+      return r.events.filter((e) => e.type === 'burst' && e.machine === 'mech').map((b) => {
+        // (its own bolts: from where it began, the other mech's apart)
+        const bolts = r.events.filter((e) => e.type === 'bolt' && Math.abs(e.x - b.x) < 1 && e.t >= b.t && e.t < b.t + (b.count ?? 0) * 0.2 + 0.01);
+        return { count: b.count ?? 0, fired: bolts.length };
+      });
+    };
+    const big = salvos(1);
+    const half = salvos(0.5);
+    expect(big.length).toBeGreaterThan(0);
+    expect(half.length).toBeGreaterThan(0);
+    for (const s of half) expect(s.count).toBeGreaterThanOrEqual(3), expect(s.count).toBeLessThanOrEqual(6);
+    // three times the bolts (a fifth of a second apart, so three times as long), unless cut to what lands in view
+    expect(Math.max(...big.map((s) => s.count))).toBeGreaterThanOrEqual(9);
+    for (const s of big) expect(s.count).toBeLessThanOrEqual(18), expect(s.fired).toBe(s.count);
+  });
+
+  it('at 0.5 a laser is the brief beam it was', () => {
+    const r = lasers(0.5);
+    expect(r.events.find((e) => e.type === 'laser')!.duration).toBeUndefined();
   });
 });

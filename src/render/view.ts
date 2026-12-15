@@ -2,6 +2,7 @@
  * Draws the simulation. It reads the state and listens to events; it never
  * changes the rules. Swap anything in here without touching src/sim.
  */
+import { FrameJudge } from './qualityHold';
 import { watchGpuMemory, type GpuMemory } from './gpuMemory';
 import { shareReport } from './geometryShare';
 import { GameBodies, type BodyCandidate } from './gameBodies';
@@ -22,7 +23,7 @@ import { factorise, MAX_SCORE } from '../sim/primes';
 import { guardedEnvironment, noteGraphics } from './graphicsHealth';
 import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
 import { Bursts } from './bursts';
-import type { DuelSound, FightEvent } from './duels';
+import { BIG, WEAPONS, type DuelSound, type FightEvent } from './duels';
 import { hugeColours } from './hugeColours';
 import { PALETTES } from './palettes';
 import { aside, currentPalette, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
@@ -65,6 +66,7 @@ import { MAX_TIMES, TIMES_HEIGHT, TimesSigns, timesPlaces, type TimesPlace, type
 import { CameraDirector, cinematic } from './director';
 import { BURN_FROM, burnsThrough } from './burnHoles';
 import { packColumns, packPlace, rigBack, SIZE_CAMERA_BACK, SIZE_CAMERA_FROM, SIZE_CAMERA_UP } from './reach';
+import { sightFloor, SIGHT_TARGET_UP } from './sightLine';
 import { CALM, calmBody, calmLoose, calmStep, clearDanger, sweepLimits } from './calmLane';
 import { laneNext, onLine } from './laneHop';
 import { LightSmear } from './lightSmear';
@@ -96,6 +98,15 @@ export const look = {
   footShake: 1,
   /** the sky reflected in the river water (Ed, 2026-12-15, question 655; `?riversky=`, 0 to 1): 0 the water as before */
   riverSky: 1,
+  /** felled mechs seen falling (Ed, 2026-12-15, question 659; `?mechfall=`, 0 to 1): the share first seen standing, shot and toppling; 0 all already down */
+  mechFall: 1,
+  /** scenery mechs beside the road or far off now and then hit and falling (Ed, 2026-12-15, question 659; `?scenefall=`): 0 none, 1 the usual, up to 4 */
+  sceneFall: 1,
+  /**
+   * The bloom from quarter resolution instead of half (question 657, fix 4: on a weak GPU bloom costs far more than the
+   * reflection). Set by the quality ladder; `?bloom=lite` or `?bloom=full` pins it.
+   */
+  bloomLite: false,
   /** wet-road reflection strength; 0 = dry */
   wet: 0.6,
   /** edge streaking at speed, colour fringing, corner darkening, film grain */
@@ -463,8 +474,10 @@ export const look = {
    * How pronounced the fights are (src/render/duels.ts `PRONOUNCED`, `RECOIL`; Ed, 2026-12-14, question 644: "Fights
    * need to be much more pronounced; brighter flash and recoil, heavier impact"): bigger, white-hot muzzle flashes with a
    * pool of light and hanging smoke, recoil and jolts of the whole machine, white-orange-smoke hits with sparks, chunks,
-   * an ember and a ring of dust, a small camera shake on a hit near the riders, faster shells, bolts and rockets. 1 by
-   * default, 0 the look before it (`?fights=`), up to 2.
+   * an ember and a ring of dust, a small camera shake on a hit near the riders, faster shells, bolts and rockets. Then
+   * made big (Ed, 2026-12-15: "they still feel weedy", question 658: "lets make them very big and dial it back if
+   * necessary"; duels.ts `BIG`): fireballs, shockwaves, lingering smoke, fire and embers, bigger flashes, a harder shake.
+   * 1 by default (big), 0.5 the pronounced look of 2026-12-14, 0 the look before either (`?fights=`), up to 2.
    */
   fights: 1,
   /**
@@ -616,6 +629,10 @@ const FOOT_DUST = new THREE.Color(0x6d665c);
 export const LAMP_EASE = 0.8;
 
 export const CA = { start: 1, settle: 0.35, flicker: 0.3 };
+/** metres ahead at which sightReport samples the road in the formation's lanes (Ed, 2026-12-15) */
+export const SIGHT_AHEAD = [60, 75, 90, 105, 120, 135, 150];
+/** riders nearer the camera than this (riding in past it, a pack falling back) are left out of the sight-line floor */
+const SIGHT_NEAR = 2.5;
 /**
  * Your riders lost at a split in hyperspace, made unmissable (Ed, 2026-12-14: "the riders that are going to be lost start
  * getting chromatic aberration once you're in the polygon tunnel, which increases rapidly once they get sliced off, making
@@ -1396,6 +1413,10 @@ export class View {
   private pivotScratch = { x: 0, y: 0, z: 0 };
   /** from a wipeout until the new 2 has landed: the base rig's swing holds, and the side shot plays */
   private wipeShot = false;
+  /** metres the sight-line floor lifts the camera, eased (sightFloorLift) */
+  private sightLift = 0;
+  /** each model's true top over its group's origin, a share of its nominal height (measured once from its vertices) */
+  private readonly modelTop = new WeakMap<Bike, number>();
   /** seconds since the new 2 landed (the base rig's swing easing back), or -1; and the swing it eases from */
   private swingBackT = -1;
   private swingFrom = 0;
@@ -1465,11 +1486,18 @@ export class View {
   /** the stretches of road where something tall stands, reused each frame (clearance.ts) */
   private tallBuf: TallSpan[] = [];
   private lastFrameAt = 0;
+  /** which frames the ladder judges: the hold lets go if it never ends, and a long gap is left out only after a pause (qualityHold.ts) */
+  private frameJudge = new FrameJudge();
+  /** Something stopped the game (a pause, a hidden tab, lost graphics): the next long gap says nothing of the device. */
+  markFrameGap(): void {
+    this.frameJudge.markGap();
+  }
   /** the graphics quality, stepping down and back up (src/render/qualityLadder.ts) */
   private ladder!: QualityLadder;
   /** frames are judged for the ladder from this time on (ms; main sets it once loading and the warm-up are over) */
   private judgeFrom = Infinity;
   /** set by main each frame: slow motion or a hit-stop, whose frames say nothing about the device */
+  /** a hit-stop or slow motion: the ladder holds off judging (main.ts); the warm-up holds it too, on its own (qualityHold.ts) */
   qualityHold = false;
   /**
    * Draw the picture (the GPU passes) as well as updating everything. Only the scene harness (`?harness`,
@@ -1496,6 +1524,7 @@ export class View {
     this.ladder = new QualityLadder(levels, startLevel(levels, startRatio, look.quality));
     if (look.autoQuality) {
       look.quality = levels[this.ladder.level].quality;
+      look.bloomLite = !!levels[this.ladder.level].liteBloom;
       this.renderer.setPixelRatio(levels[this.ladder.level].ratio);
     }
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -1545,9 +1574,9 @@ export class View {
     this.rings.gateColor = this.hyperspace.gateColor();
     this.bursts = new Bursts(this.glowTex);
     // The fights' flashes are the impact effects' own, small (duels.ts); their sounds go to the audio (main.ts).
-    this.obstacles.duels.flash = (x, y, d, color, size, life, opts) => this.bursts.spawn(x, y, d, color, size, life, { core: opts?.core ?? 1.1, tall: opts?.tall });
+    this.obstacles.duels.flash = (x, y, d, color, size, life, opts) => this.bursts.spawn(x, y, d, color, size, life, { core: opts?.core ?? 1.1, tall: opts?.tall, grow: opts?.grow });
     // (the pronounced fights' sparks and chunks, and their rings of dust: look.fights, 2026-12-14)
-    this.obstacles.duels.shards = (x, y, d, color, count, size, glow, spread) => this.bursts.debris(x, y, d, color, count, 3, size, glow, spread);
+    this.obstacles.duels.shards = (x, y, d, color, count, size, glow, spread, linger) => this.bursts.debris(x, y, d, color, count, 3, size, glow, spread, linger);
     this.obstacles.duels.ring = (x, d, color, size, life) => this.bursts.ring(x, d, color, size, life);
     // (every step of a fight to the audio: Duels.onEvent; the old three sounds, onSound, no longer wired)
     this.obstacles.duels.onEvent = (e) => {
@@ -2087,6 +2116,11 @@ export class View {
     this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(this.renderer.getPixelRatio());
     this.composer.setSize(w, h);
+    // Light bloom (a step of the quality ladder, question 657): its buffers from quarter resolution, not half.
+    if (look.bloomLite) {
+      const r = this.renderer.getPixelRatio();
+      this.bloom.setSize(Math.max(2, Math.round((w * r) / 2)), Math.max(2, Math.round((h * r) / 2)));
+    }
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     const ratio = this.renderer.getPixelRatio();
@@ -2096,7 +2130,8 @@ export class View {
   /** Render the scene as the road would mirror it, for the wet-road reflection. */
   private renderMirror(): void {
     const wet = this.world.wet;
-    if (look.quality < 3 || look.wet <= 0) {
+    // (the reflection from quality 2: the lens goes first, question 657)
+    if (look.quality < 2 || look.wet <= 0) {
       wet.uWet.value = 0;
       return;
     }
@@ -2130,21 +2165,25 @@ export class View {
    */
   private adaptQuality(): void {
     const now = performance.now();
-    const real = this.lastFrameAt ? now - this.lastFrameAt : 0;
+    const gap = this.lastFrameAt ? now - this.lastFrameAt : 0;
     this.lastFrameAt = now;
-    if (real <= 0 || real >= 500) return;
+    // (a long gap only after a pause, a hidden tab or lost graphics is left out, and counts as LONG_COUNTS: qualityHold.ts)
+    const real = this.frameJudge.judged(gap);
+    if (real === null) return;
     if (this.timeNextFrame) {
       this.timeNextFrame = false;
-      this.ladder.noteNextFrame(real);
-      if (real > 50) perfNote(`after the quality change: a ${real.toFixed(0)} ms frame`);
+      this.ladder.noteNextFrame(gap);
+      if (gap > 50) perfNote(`after the quality change: a ${gap.toFixed(0)} ms frame`);
     }
-    if (!look.autoQuality || now < this.judgeFrom || this.qualityHold) return;
+    if (!look.autoQuality || now < this.judgeFrom || this.frameJudge.holding(this.qualityHold, this.warming, now)) return;
     const change = this.ladder.sample(now, real);
     if (!change) return;
     const level = this.ladder.levels[change.to];
     perfNote(`quality ${change.to > change.from ? 'up' : 'down'} to ${describeLevel(level)} (${change.why}: mean ${change.meanMs.toFixed(1)} ms, p95 ${change.p95Ms.toFixed(1)} ms)`);
     look.quality = level.quality;
-    if (level.ratio !== this.renderer.getPixelRatio()) {
+    const lite = !!level.liteBloom;
+    if (level.ratio !== this.renderer.getPixelRatio() || lite !== look.bloomLite) {
+      look.bloomLite = lite;
       this.renderer.setPixelRatio(level.ratio);
       this.resize();
     }
@@ -3911,6 +3950,140 @@ export class View {
     };
   }
 
+  /**
+   * The sight line over the riders (Ed, 2026-12-15: "On wide screens the camera can get very low in some situations, to
+   * the extent that your formation blocks the road ahead"): how much of the road ahead in the formation's lanes, SIGHT_AHEAD
+   * metres on, the riders hide on the screen (each rider's box projected; the road's points bent as the vertex shaders
+   * bend them), with the camera's height over the road under it and how far it looks down. For checks
+   * (scripts/sight-sweep.cjs); `jump` and `drawbridge` say when Ed allows it (question 654).
+   */
+  sightReport(state: SimState, ahead: readonly number[] = SIGHT_AHEAD): {
+    cover: number; settledCover: number; lift: number; lanesBlocked: number; laneCover: number[]; camHeight: number; lookDown: number; riders: number;
+    jump: boolean; drawbridge: boolean; hyper: number; fork: boolean; packDepth: number; skirt: number; fit: number;
+    moods: Record<string, number>; offsets: Record<string, number>; tallest: number; nearest: number;
+    boxes: number[][]; points: number[][];
+  } {
+    const cam = this.camera;
+    cam.updateMatrixWorld();
+    const boxes: number[][] = [];
+    /** the settled riders' boxes alone (sightFloorLift's riders: no machine change, none leaving or right at the camera) */
+    const still: number[][] = [];
+    const box = this.caBox;
+    const c = this.caCorner;
+    let tallest = 0;
+    let nearest = Infinity;
+    for (const slot of this.slots) {
+      for (const r of slot.pack) {
+        const g = r.bike.group;
+        if (!g.visible || !slot.root.visible) continue;
+        // (its parts too: in frames stepped undrawn their matrices are a frame or more old)
+        g.updateWorldMatrix(true, true);
+        // (exact, from its vertices: a leaning bike's box from its parts' boxes stands much taller than the bike)
+        box.setFromObject(g, true);
+        if (box.isEmpty()) continue;
+        tallest = Math.max(tallest, box.max.y - box.min.y);
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, z = Infinity;
+        for (let j = 0; j < 8; j++) {
+          c.set(j & 1 ? box.max.x : box.min.x, j & 2 ? box.max.y : box.min.y, j & 4 ? box.max.z : box.min.z).applyMatrix4(cam.matrixWorldInverse);
+          z = Math.min(z, -c.z);
+          c.applyMatrix4(cam.projectionMatrix);
+          x0 = Math.min(x0, c.x); x1 = Math.max(x1, c.x); y0 = Math.min(y0, c.y); y1 = Math.max(y1, c.y);
+        }
+        nearest = Math.min(nearest, z);
+        if (z > 0.1) boxes.push([x0, y0, x1, y1]);
+        if (z > 0.1 && this.settled(slot, r, cam.position.z)) still.push([x0, y0, x1, y1]);
+      }
+    }
+    const lanes = state.factors.map((_, i) => state.lead + state.facing * i);
+    const points: number[][] = [];
+    let stillHidden = 0;
+    const laneCover = lanes.map((lane) => {
+      let hidden = 0;
+      for (const a of ahead) {
+        const p = new THREE.Vector3(this.laneToX(lane), this.lift(state.dist + a) + 0.5, -a).applyMatrix4(cam.matrixWorldInverse);
+        const depth = Math.max(0, -p.z - BEND_START);
+        p.x += bend.value.x * depth * depth;
+        p.y += bend.value.y * depth * depth;
+        p.applyMatrix4(cam.projectionMatrix);
+        const inside = ([x0, y0, x1, y1]: number[]) => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1;
+        const hid = boxes.some(inside);
+        if (still.some(inside)) stillHidden++;
+        if (hid) hidden++;
+        points.push([p.x, p.y, hid ? 1 : 0]);
+      }
+      return hidden / ahead.length;
+    });
+    const cover = laneCover.length ? laneCover.reduce((t, v) => t + v, 0) / laneCover.length : 0;
+    const fwd = cam.getWorldDirection(c);
+    const lookDown = THREE.MathUtils.radToDeg(Math.asin(Math.max(-1, Math.min(1, -fwd.y))));
+    const under = this.lift(state.dist - cam.position.z);
+    const ex = this.sightExempt(state);
+    return {
+      cover, settledCover: lanes.length ? stillHidden / (lanes.length * ahead.length) : 0, lift: this.sightLift, lanesBlocked: laneCover.filter((v) => v >= 0.99).length, laneCover, camHeight: cam.position.y - under, lookDown,
+      riders: boxes.length,
+      jump: ex.jump,
+      drawbridge: ex.drawbridge,
+      hyper: this.hyperspace.here, fork: !!state.fork, packDepth: this.packDepth, skirt: this.camSkirt, fit: this.camFit,
+      moods: { ...this.director.moodWeights }, offsets: { y: this.director.out.y, z: this.director.out.z, aimY: this.director.out.aimY, fov: this.director.out.fov },
+      tallest, nearest, boxes, points,
+    };
+  }
+
+  /** Whether Ed lets the riders hide the road now (question 654): a jump (airborne, leaping, a ramp in the formation's lanes within 1.2 s of riding) or a drawbridge. */
+  private sightExempt(state: SimState): { jump: boolean; drawbridge: boolean } {
+    const lanes = state.factors.map((_, i) => state.lead + state.facing * i);
+    const jump = state.leap > 0 || state.factors.some((f) => ((f as { air?: number }).air ?? 0) > 0)
+      || state.ramps.some((r) => r.d > state.dist - 30 && r.d < state.dist + state.speed * 1.2 && lanes.some((l) => Math.abs(l - r.lane) < 0.6));
+    return { jump, drawbridge: this.crossings.length > 0 && !!drawbridgeAt(state.dist, this.crossings, 160) };
+  }
+
+  /** A rider whose machine is not changing, not leaving the formation, and at least SIGHT_NEAR metres ahead of the camera. */
+  private settled(slot: Slot, r: Rider, camZ: number): boolean {
+    return slot.root.visible && r.leave < 0 && !r.old && camZ - (slot.root.position.z + r.bike.group.position.z) >= SIGHT_NEAR;
+  }
+
+  /** A rider's top, world height: its model's true top (measured once, from its vertices) over where it rides. */
+  private riderTop(slot: Slot, r: Rider): number {
+    const bike = r.bike;
+    let share = this.modelTop.get(bike);
+    if (share === undefined) {
+      const g = bike.group;
+      g.updateWorldMatrix(true, true);
+      this.caBox.setFromObject(g, true);
+      const base = this.caCorner.setFromMatrixPosition(g.matrixWorld).y;
+      share = this.caBox.isEmpty() || !(bike.height > 0) ? 1 : Math.max(1, (this.caBox.max.y - base) / bike.height);
+      this.modelTop.set(bike, share);
+    }
+    return slot.root.position.y + bike.group.position.y + bike.height * share;
+  }
+
+  /**
+   * The sight-line floor (cinematic.sightFloor; Ed, 2026-12-15, questions 654 and 656): how far to lift the camera so the
+   * straight line from it to the road SIGHT_TARGET metres ahead (SIGHT_TARGET_UP over the road, climbs and dips included)
+   * clears every settled rider's true top by cinematic.sightMargin; eased up over about a quarter of a second and down
+   * over about a second. None during jumps, drawbridges or the wipeout's shot. The aim is left where it was.
+   */
+  private sightFloorLift(state: SimState, camPos: THREE.Vector3, alive: boolean, swing: number, dt: number): number {
+    let want = 0;
+    const ahead = cinematic.sightFloor;
+    if (ahead > 0 && alive && !this.wipeShot && swing < 0.01 && this.slots.length) {
+      const ex = this.sightExempt(state);
+      if (!ex.jump && !ex.drawbridge) {
+        const targetDepth = camPos.z + ahead;
+        const targetY = this.lift(state.dist + ahead) + SIGHT_TARGET_UP;
+        for (const slot of this.slots) {
+          for (const r of slot.pack) {
+            if (!this.settled(slot, r, camPos.z)) continue;
+            const depth = camPos.z - (slot.root.position.z + r.bike.group.position.z);
+            want = Math.max(want, sightFloor(this.riderTop(slot, r), depth, targetDepth, targetY, cinematic.sightMargin) - camPos.y);
+          }
+        }
+      }
+    }
+    this.sightLift += (Math.max(0, want) - this.sightLift) * Math.min(1, dt * (want > this.sightLift ? 8 : 1));
+    return this.sightLift;
+  }
+
   /** how far ahead of the camera the lead bike is (metres along the view), last frame */
   private leadDepth = 8;
   private forward = new THREE.Vector3();
@@ -4098,6 +4271,8 @@ export class View {
     this.obstacles.mechMotion.value = look.mechMotion;
     this.obstacles.mechTrack.value = look.mechTrack;
     this.obstacles.duels.share = look.duels;
+    this.obstacles.mechFall = look.mechFall;
+    this.obstacles.sceneFall = look.sceneFall;
     this.obstacles.duels.strength = look.fights;
     // (crossfire: more from the military stage up; at 1, ?crossfire=often, every pair that can)
     this.obstacles.duels.cross = look.crossfire >= 1 ? 1 : look.crossfire * (state.score >= 1e5 ? 1 : 0.6);
@@ -4158,7 +4333,7 @@ export class View {
     this.zeta.update(dist, look.zetaRange * (1 - strip * (this.t.hyperspaceArches ? this.backdropMix(state.speed) : 1)));
     pt = perfSlow(pt, 'zeta update');
     this.sky.update(dt, look.sky * (1 - strip), this.camera, this.renderer.domElement.height);
-    this.lightFlash(this.sky.flash);
+    this.lightFlash(Math.max(this.sky.flash, look.quality >= 3 ? 0 : this.punch));
     pt = perfSlow(pt, 'sky update');
     this.obstacles.walls = state.walls;
     this.branchState = state;
@@ -4810,6 +4985,7 @@ export class View {
     const skirt = Math.max(this.hyperspace.skirtAt(skX, -camZ), this.hyperspace.skirtAt(skX, -camZ * 0.5), this.hyperspace.rideAt(skX, 0, state.speed));
     this.camSkirt += (skirt - this.camSkirt) * Math.min(1, dt * (skirt > this.camSkirt ? 12 : 4));
     // A heavy footfall's jolt: down and back up, a quarter of a second (`footfalls`).
+    this.punchesNow(dt);
     this.joltT += dt;
     const jolt = this.jolt * look.footShake * Math.exp(-this.joltT / 0.07) * Math.sin(Math.min(1, this.joltT / 0.25) * Math.PI * 3) * 0.32;
     const camPos = this.camPos.set(this.camX + sx + sw * 4.5, camY + sy - jolt + sw * 1.6 - camSlope * camZ + this.landDip * 0.6 + this.camSkirt + cinematic.hyperLift * strip, camZ - sw * 2.5);
@@ -4845,6 +5021,8 @@ export class View {
       fov += k.fov * amount;
       if (k.side > 0) fov = this.sideShot(state, dist, camPos, aim, fov, k.side * amount, k.orbit, tall, dt);
     }
+    // The sight-line floor: never so low that your riders hide the road ahead (Ed, 2026-12-15; sightFloorLift).
+    camPos.y += this.sightFloorLift(state, camPos, alive, sw, dt);
     this.camera.position.copy(camPos);
     this.camera.lookAt(aim);
     const fadeFrom = Math.max(0, cinematic.nearFade);
@@ -4882,7 +5060,10 @@ export class View {
 
     this.time += dt;
     const lens = this.lens.uniforms;
-    this.lens.enabled = look.quality >= 2;
+    // (the lens only at quality 3: on a weak GPU it costs about twice the reflection, so it goes first: question 657)
+    // a near hit's screen flash (punchesNow); without the lens (quality 2 and below) the haze and the light flash instead
+    lens.uPunch.value.set(this.punchColor.r, this.punchColor.g, this.punchColor.b).multiplyScalar(WEAPONS.flash * this.punch);
+    this.lens.enabled = look.quality >= 3;
     this.output.enabled = !this.lens.enabled;
     this.updateFocus(state, dist, leadSlot ? leadSlot.x : leadX, amount, dt);
     const dof = this.lens.enabled ? Math.max(0, look.dof) : 0;
@@ -5133,14 +5314,53 @@ export class View {
    * landed; `?shake=` (look.footShake) turns it down or off with them.
    */
   private fightJolt(e: FightEvent): void {
-    if (look.fights <= 0 || !e.type.endsWith('Hit')) return;
-    const near = 1 / (1 + (Math.max(0, e.ahead) / FIGHT_JOLT_REACH) ** 2);
-    const hard = FIGHT_JOLT * (e.impact ?? 0.5) * near * Math.min(1, look.fights);
-    const now = this.jolt * Math.exp(-this.joltT / 0.07);
-    if (hard > now && hard > 0.02) {
-      this.jolt = Math.min(1, hard);
-      this.joltT = 0;
+    const blow = e.type === 'blow' || e.type === 'block';
+    if (look.fights <= 0 || !(e.type.endsWith('Hit') || blow)) return;
+    // (look.fights 0.5 the shake as it was pronounced; above it, made big, stronger and reaching further: duels.ts BIG)
+    const K = look.fights * 2;
+    const B = Math.max(0, K - 1);
+    // (a blow shakes only when made big: before, only shots did)
+    if (blow && B <= 0) return;
+    const near = 1 / (1 + (Math.max(0, e.ahead) / (FIGHT_JOLT_REACH + BIG.joltReach * B)) ** 2);
+    // (weapons of war, 2026-12-15, question 660: the punch much stronger, WEAPONS.jolt)
+    const hard = FIGHT_JOLT * (e.impact ?? 0.5) * near * Math.min(1, K) * (1 + (BIG.jolt + WEAPONS.jolt) * Math.min(1, B) + BIG.jolt * Math.max(0, B - 1));
+    if (hard <= 0.02) return;
+    // Timed with the thump: when the sound is heard (FightEvent.thumpIn), not when the shot lands.
+    this.punches.push({ in: e.thumpIn ?? 0, hard, b: Math.min(1, B), heavy: (e.impact ?? 0.5) >= 0.8 });
+  }
+
+  /** near big hits waiting for their thump (fightJolt): seconds to go, how hard, how big the fights are, a heavy one */
+  private punches: { in: number; hard: number; b: number; heavy: boolean }[] = [];
+  /** the screen's flash from a near hit now (0 to 1) and its colour, fading over WEAPONS.flashFor */
+  private punch = 0;
+  private punchColor = new THREE.Color();
+
+  /**
+   * A near big hit lands (its thump heard): the camera jolts (as a footfall, the hardest wins), and, made big, the
+   * whole camera shakes a little, the field of view kicks out with the lens's edge streak (a brief radial blur) and
+   * the frame flashes, white for a heavy one going orange: each by how hard, `?shake=` turning the shake down.
+   */
+  private punchesNow(dt: number): void {
+    for (let i = this.punches.length - 1; i >= 0; i--) {
+      const p = this.punches[i];
+      p.in -= dt;
+      if (p.in > 0) continue;
+      this.punches.splice(i, 1);
+      const now = this.jolt * Math.exp(-this.joltT / 0.07);
+      if (p.hard > now) {
+        this.jolt = Math.min(1, p.hard);
+        this.joltT = 0;
+      }
+      if (p.b <= 0) continue;
+      const h = Math.min(1, p.hard) * p.b;
+      this.shake = Math.max(this.shake, 0.55 * h * look.footShake);
+      this.fovKick = Math.max(this.fovKick, WEAPONS.kick * h);
+      if (h > this.punch) {
+        this.punch = h;
+        this.punchColor.setRGB(1, p.heavy ? 0.82 : 0.9, p.heavy ? 0.6 : 0.8);
+      }
     }
+    this.punch = Math.max(0, this.punch - dt / WEAPONS.flashFor);
   }
 
   private footfalls(): void {

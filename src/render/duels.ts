@@ -99,6 +99,12 @@ const TRACERS = 48;
  */
 const CROSS_PER = 3;
 const CROSS_MORE = 1;
+/** A gun duel starts this far ahead (m) and up to this much further (from its ids), its first shot this soon after (s). */
+const GUN_START = 170;
+const GUN_START_MORE = 50;
+const GUN_FIRST = 0.35;
+/** A crossfire pair's first shot this soon after it is made (s), and up to 0.4 s more. */
+const CROSS_FIRST = 0.3;
 /** A crossfire pair is made only once the nearer of the two is this near ahead (m), within the flashes' reach. */
 const CROSS_SEEN = 220;
 /** Crossfire's reach along the road (m): a gun reaches further than a duel's pair stands apart, on the road and to beside it. */
@@ -142,6 +148,57 @@ export const PRONOUNCED = {
   fly: 0.07, rocket: 0.18,
   near: 90, dim: 0.5,
 } as const;
+/**
+ * The fights made big (Ed, 2026-12-15: "I am now seeing fights, but they still feel weedy", question 658: "2 - lets
+ * make them very big and dial it back if necessary"). `look.fights` was rescaled: 0.5 is the look of `PRONOUNCED` as it
+ * shipped (2026-12-14), 1 the new default, 2 the most. Inside, `K` = 2 × look.fights runs `PRONOUNCED` as before (0 to
+ * 1), and everything here grows with `B` = K − 1 above it (0 at 0.5, 1 at the default, 3 at 2):
+ *
+ * - `flash`: the muzzle flash this much bigger again (times B); its brightest part `bright` s (from 0.1).
+ * - `fireball`: a shell's or rocket's hit is a fireball as big as `fireball` times the target's chest height (never
+ *   smaller than the old hit), white-hot at its middle, then orange, swelling over `fireLife` s, a second, darker,
+ *   taller one rising after it; a shockwave: a ring on the ground `shock` m out and a flattened glow in the air.
+ * - `chunks` more chunks of armour, tumbling `linger` times as long; `embers` glowing shards drifting down over
+ *   `emberLife` s; a column of smoke (`column` s) and the wreck's burning glow (`burn` s) where it struck.
+ * - `grow`: a flash swells to its size within this (s), however long it lasts (a long life swelled slowly before).
+ * - `near`, `dim`: the dimming near the riders loosened to (from 90 m and a half); but within `close` m, down by up to
+ *   `closeDim` more at the riders: a blast just ahead whited out the road.
+ * - `jolt`, `joltReach`: the camera's shake on a near hit, this much stronger (times B) and reaching further (m, times B).
+ */
+export const BIG = {
+  flash: 0.9, bright: 0.25,
+  fireball: 1.4, fireLife: 0.55, shock: 9, shockLife: 0.5,
+  chunks: 6, linger: 2.2, embers: 8, emberLife: 3, column: 2.6, burn: 2.5,
+  near: 60, dim: 0.72, close: 45, closeDim: 0.55, grow: 0.12,
+  jolt: 1, joltReach: 25,
+} as const;
+/** A fight beside the road, made big: its effects up to `more` bigger by `reach` m beyond the road's lanes (`Duels.offRoad`). */
+export const BESIDE_GROW = { more: 0.5, reach: 30 } as const;
+/**
+ * Weapons of war going off nearby (Ed, 2026-12-15: "The tank shells, lasers, bolts, and blows - they are not big or
+ * heavy enough. Can you rethink how you're designing these so they feel like big weapons of war going off nearby?" and
+ * "I want to hear cannons go "boom" and lasers go "bvvvvvvt" instead of "pew pew"", question 660, a full redesign,
+ * the sound the music builder's). All above look.fights 0.5, as `BIG`:
+ *
+ * - A salvo of bolts `salvo` times as long: as many times the bolts, at the same gap (Ed: "bolts are good (though I
+ *   think the salvos should be three times longer)").
+ * - A laser holds its beam `laserHold` s (from a 0.12 s blip): `beamWidth` times as thick, flickering, a searing core,
+ *   a shimmering sheath (`Duels.heldBeam`), sparks spraying at its hit (`spray` every `sprayEvery` s); all of it glowing
+ *   in the laser's own cyan (Ed: "the laser should glow in its colour"): the beam bright enough for the bloom, and
+ *   `glows` + 1 soft cyan glows `glowSize` m along it, renewed as it holds.
+ * - A blow: a heavy metal crash (`Duels.crash`): `blowSparks` sparks, `panels` panels of armour flying, the one struck
+ *   rocked hard (`blowShove`: tilt, slide, back), a stagger.
+ * - The impact of a blow and a block for the camera and the sound (`FightEvent.impact`).
+ * - On a near big hit the camera's punch (View.fightJolt): the jolt `jolt` times stronger, the field of view kicked out
+ *   `kick` degrees with the lens's edge streak (a brief radial blur), and a screen flash, white to orange, at most
+ *   `flash` added, for `flashFor` s; each scaled by the hit's impact and falling off with how near it is.
+ */
+export const WEAPONS = {
+  salvo: 3, laserHold: 0.55, beamWidth: 2.4, flicker: 0.5, sheath: 3, shimmer: 0.35, spray: 3, sprayEvery: 0.06, glows: 5, glowSize: 9,
+  blowSparks: 16, panels: 4, blowShove: [0.12, 0.45, 0.35] as readonly [number, number, number],
+  blowImpact: 0.9, blockImpact: 0.5,
+  jolt: 2.5, kick: 5, flash: 0.16, flashFor: 0.09,
+} as const;
 /** How heavy each shot is (`FightEvent.impact`). */
 const IMPACT: Record<ShotKind, number> = { shell: 1, rocket: 0.8, laser: 0.5, bolt: 0.35 };
 /**
@@ -155,8 +212,11 @@ export const RECOIL = {
   brace: 0.3,
   hit: { shell: [0.09, 0.4, 0.32], rocket: [0.08, 0.35, 0.32], laser: [0.04, 0.15, 0.22], bolt: [0.035, 0.12, 0.18] } as Record<ShotKind, readonly [number, number, number]>,
 };
-/** The fights' flashes alive at once at most (each counted for its life), beyond which the lesser ones are not made. */
-export const FIGHT_FLASHES = 28;
+/**
+ * The fights' flashes alive at once at most (each counted for its life), beyond which the lesser ones are not made: 28
+ * until they were made big (2026-12-15), now 44 (bursts.ts keeps 64 made up front).
+ */
+export const FIGHT_FLASHES = 44;
 
 interface Pair {
   a: number;
@@ -204,8 +264,14 @@ interface Shot {
   machine: 'tank' | 'mech';
   target: 'tank' | 'mech';
   size: number;
+  /** the target's size: the height of its chest above its ground (m), for its fireball */
+  tsize: number;
+  /** a laser's beam held this long (s; made big), 0 the brief beam of before */
+  hold: number;
   index: number;
   count: number;
+  /** a held laser: the last spray of sparks made at its hit (its step of `WEAPONS.sprayEvery`) */
+  sprayed?: number;
 }
 
 /**
@@ -232,6 +298,27 @@ export interface FightEvent {
    * 0.8, a laser 0.5, a bolt 0.35; on a shot, its hit, and the jolt
    */
   impact?: number;
+  /** on a hit that explodes (made big, look.fights above 0.5): how big its fireball is across, m */
+  blast?: number;
+  /**
+   * a laser's beam and its hit (made big): how long the beam holds, s (Ed, 2026-12-15: lasers go "bvvvvvvt" instead of
+   * "pew pew")
+   */
+  duration?: number;
+  /**
+   * how long after this event its sound is heard (s): the speed of sound from the camera (`fightDistance` in audio.ts),
+   * capped at `THUMP_LAG_CAP` as the sound's own delay is (sfx.ts `fightLag`); the view times the camera's jolt and the
+   * screen's punch to it, so the shake lands with the thump (Ed, 2026-12-15, question 660). Agreed through the event:
+   * the sound may play it at this time.
+   */
+  thumpIn?: number;
+}
+
+/** The longest a fight's sound comes after its event (s): sfx.ts FIGHT_LAG_CAP in the styles in play (a test holds them equal). */
+export const THUMP_LAG_CAP = 0.15;
+/** A fight event's sound delay (s): the speed of sound over its distance from the camera, capped (`FightEvent.thumpIn`). */
+export function thumpIn(ahead: number, x: number): number {
+  return Math.min(THUMP_LAG_CAP, Math.max(0, Math.hypot(ahead + 6, x)) / 343);
 }
 
 /** How far through its shove a fighter is at `t`: 0 to 1 out and back (a stagger swings past 0), 0 once it is over. */
@@ -336,9 +423,9 @@ export type DuelSound = 'shot' | 'thud' | 'clang';
  * The flashes a fight makes (bursts.ts's `spawn`, in road coordinates: across, height above the road, along); `core` how
  * bright its white-hot middle is (the view's own unless given), `tall` stretched up (or flattened, below 1).
  */
-export type Flash = (x: number, y: number, d: number, color: THREE.Color, size: number, life: number, opts?: { core?: number; tall?: number }) => void;
+export type Flash = (x: number, y: number, d: number, color: THREE.Color, size: number, life: number, opts?: { core?: number; tall?: number; grow?: number }) => void;
 /** Shards thrown from a hit (bursts.ts's `debris`, road coordinates): glowing sparks or dark chunks, `spread` m/s across. */
-export type Shards = (x: number, y: number, d: number, color: THREE.Color, count: number, size: number, glow: boolean, spread: number) => void;
+export type Shards = (x: number, y: number, d: number, color: THREE.Color, count: number, size: number, glow: boolean, spread: number, linger?: number) => void;
 /** A ring on the ground (bursts.ts's `ring`, road coordinates). */
 export type GroundRing = (x: number, d: number, color: THREE.Color, size: number, life: number) => void;
 
@@ -378,6 +465,24 @@ const HOT_GLOW = new THREE.Color(0.7, 0.5, 0.2);
 const CHUNK = new THREE.Color(0.3, 0.28, 0.26);
 const EMBER = new THREE.Color(0.42, 0.11, 0.03);
 const DUST = new THREE.Color(0.34, 0.3, 0.25);
+/** the fights made big (BIG): the fireball's white-hot middle, its orange, the darker one rising, the shockwave, embers, the burning glow */
+const FIRE_CORE = new THREE.Color(1.5, 1.35, 1.0);
+const FIREBALL = new THREE.Color(1.0, 0.46, 0.1);
+const FIRE_DARK = new THREE.Color(0.45, 0.18, 0.04);
+const SHOCK = new THREE.Color(0.38, 0.27, 0.16);
+const SHOCK_AIR = new THREE.Color(0.35, 0.28, 0.2);
+const SMOKE_COLUMN = new THREE.Color(0.2, 0.19, 0.18);
+/** a held laser's searing core, its shimmering sheath, and the scorch glowing at its hit */
+// (all in the laser's own cyan, bright enough for the bloom to glow it in that colour: Ed, 2026-12-15, "the laser should
+// glow in its colour"; the core a pale cyan, not white)
+// (kept below the tone curve's shoulder, so the hue holds: a brighter beam showed a pale, near-white cyan)
+const BEAM = new THREE.Color(0.1, 1.25, 1.7);
+const BEAM_CORE = new THREE.Color(0.55, 1.9, 2.1);
+const SHEATH = new THREE.Color(0.04, 0.5, 0.7);
+const LASER_SCORCH = new THREE.Color(0.1, 0.75, 1.0);
+const LASER_GLOW = new THREE.Color(0.05, 0.55, 0.8);
+const EMBERS = new THREE.Color(0.75, 0.24, 0.05);
+const BURN = new THREE.Color(0.4, 0.13, 0.03);
 /** smoke has no white-hot middle (pronounced) */
 const SMOKY = { core: 0 } as const;
 
@@ -451,8 +556,23 @@ export class Duels {
   /** the shards a hit throws, and the ring of dust under it (the view's impact effects) */
   shards: Shards | null = null;
   ring: GroundRing | null = null;
-  /** how pronounced the fights are (look.fights: 0 as before 2026-12-14, 1 the default; `PRONOUNCED`, `RECOIL`) */
+  /**
+   * how pronounced the fights are (look.fights: 0 as before 2026-12-14, 0.5 as `PRONOUNCED` shipped then, 1 the default
+   * since they were made big, 2 the most; `PRONOUNCED`, `RECOIL`, `BIG`)
+   */
   strength = 0;
+  /** `PRONOUNCED`'s strength, 0 to 1 (and on, as it was, up to 4): twice look.fights */
+  private get K(): number {
+    return this.strength * 2;
+  }
+  /** `BIG`'s: how far above 0.5 look.fights is, 0 to 3 */
+  private get B(): number {
+    return Math.max(0, this.strength * 2 - 1);
+  }
+  /** a shove's and the shader's recoil scale: PRONOUNCED's up to 1, then a little more for the big */
+  private get push(): number {
+    return Math.min(1, this.K) * (1 + 0.4 * Math.min(1, this.B));
+  }
   onSound: ((kind: DuelSound, level: number) => void) | null = null;
   /** every event of the fights a sound could follow (`FightEvent`): silent (null) until the music builder hooks it */
   onEvent: ((e: FightEvent) => void) | null = null;
@@ -492,7 +612,7 @@ export class Duels {
    * far the riders have come (road distance = dist - z).
    */
   update(fighters: readonly Fighter[], t: number, dt: number, dist: number): void {
-    this.table.kick.value = this.strength;
+    this.table.kick.value = this.push;
     this.now = t;
     this.byId.clear();
     for (const f of fighters) this.byId.set(f.id, f);
@@ -554,7 +674,11 @@ export class Duels {
       const fa = this.byId.get(p.a)!;
       const fb = this.byId.get(p.b)!;
       const ahead = -Math.max(fa.z, fb.z);
-      if (!p.already && ahead <= p.at) p.e = Math.min(1, p.e + dt / 0.7);
+      if (!p.already && ahead <= p.at) {
+        // (a gun duel's first shot soon after it starts: Duels.rephase)
+        if (p.e === 0 && !p.cross && (fa.fight.gun || fb.fight.gun)) this.rephase(p, t, fa.fight.gun ? 0 : 1);
+        p.e = Math.min(1, p.e + dt / 0.7);
+      }
       this.rows.push({ f: fa, o: fb, p, role: 0, ahead }, { f: fb, o: fa, p, role: 1, ahead });
     }
     this.rows.sort((r, s) => r.ahead - s.ahead || r.p.a - s.p.a || r.role - s.role);
@@ -579,17 +703,34 @@ export class Duels {
     // (crossfire: already trading shots when made, within sight, on its long beat)
     const already = cross || pairHash(a, b, 1) < 0.45;
     const per = cross ? CROSS_PER + CROSS_MORE * pairHash(a, b, 3) : 2.6 + pairHash(a, b, 3);
-    const at = cross ? 140 + 90 * pairHash(a, b, 4) : 110 + 100 * pairHash(a, b, 4);
-    // (crossfire: the shooter's first shot 0.6 to 1.6 s after the pair is made, its gun swinging round meanwhile: at
+    // (a gun duel starts within the flashes' reach, 170 to 220 m ahead, so at speed it fires before it is passed: Ed,
+    // 2026-12-15, "I also haven't seen any involving combatants that are beside the road"; hand to hand 110 to 210 m)
+    const guns = this.byId.get(a)?.fight.gun || this.byId.get(b)?.fight.gun;
+    const at = cross ? 140 + 90 * pairHash(a, b, 4) : guns ? GUN_START + GUN_START_MORE * pairHash(a, b, 4) : 110 + 100 * pairHash(a, b, 4);
+    // (crossfire: the shooter's first shot 0.3 to 0.7 s after the pair is made, its gun swinging round meanwhile: at
     // speed a pair is in range only a few seconds, less than its long beat)
     let off = pairHash(a, b, 2) * 10;
     if (cross) {
       const half = first === b ? 0.5 : 0;
-      off = (((half + DUEL_FIRE / 2) * per - 0.6 - pairHash(a, b, 5) - t) % per + per) % per;
+      // (0.3 to 0.7 s, from 0.6 to 1.6 until 2026-12-15: at a million a pair is made only about 140 m ahead and is on
+      // screen under a second and a half, and most were passed before their first shot)
+      off = (((half + DUEL_FIRE / 2) * per - CROSS_FIRST - 0.4 * pairHash(a, b, 5) - t) % per + per) % per;
     }
     const p: Pair = { a, b, off, per, already, at, e: already ? 1 : 0, forced, cross, quiet };
     this.pairs.set(a, p);
     this.pairs.set(b, p);
+  }
+
+  /**
+   * A gun duel just starting (its fighters still idle, so nothing jumps): its beat moved on so that the first to fire
+   * (`role`, its gunner) fires `GUN_FIRST` to `GUN_FIRST` + 0.45 s from now. Before (2026-12-15) its beat ran from its
+   * ids alone, and at speed a pair beside the road was often passed before its first shot: the census at 113 saw
+   * about one such pair a minute and no flash from any of them.
+   */
+  private rephase(p: Pair, t: number, role: number): void {
+    const delay = GUN_FIRST + 0.45 * pairHash(p.a, p.b, 6);
+    const at = (role * 0.5 + DUEL_FIRE / 2) * p.per - delay;
+    p.off = (((at - t) % p.per) + p.per) % p.per;
   }
 
   /** This frame's flashes, streaks, events and sounds, from where each fighter is in its beat now and a frame ago. */
@@ -628,7 +769,9 @@ export class Duels {
         else y = Math.max(y, TRACER_FLOOR + 0.2);
         this.flash?.(x, y, dist - hit[2], SPARKS, 2.8, 0.25);
         const blocked = pairHash(p.a, p.b, Math.floor((t + p.off) / p.per)) < 0.5;
-        this.event(blocked ? 'block' : 'blow', f, [x, o.y + y, hit[2]], dist);
+        // (made big: a heavy metal crash, Duels.crash)
+        if (this.B > 0) this.crash(f, o, x, y, dist - hit[2], blocked);
+        this.event(blocked ? 'block' : 'blow', f, [x, o.y + y, hit[2]], dist, { impact: blocked ? WEAPONS.blockImpact : WEAPONS.blowImpact });
         if (ahead < HEARD) this.sound(blocked ? 'clang' : 'thud', ahead);
       }
     }
@@ -641,7 +784,9 @@ export class Duels {
         s.fired = true;
         const [mx, my, md] = s.from;
         const low = my - s.ground < 2.5 && s.machine === 'tank';
-        const k = this.strength;
+        const k = Math.min(1, this.K);
+        const B = this.B;
+        const b = Math.min(1, B);
         // (the lesser effects of a burst's or salvo's shots, all but its last, are left out when pronounced: a cap)
         const lead = s.index === s.count - 1;
         // (a tank's flash and smoke over its own lane: its muzzle is always over it, below 2.5 m)
@@ -650,14 +795,16 @@ export class Duels {
           // (its backblast: dust thrown up behind the launcher, on the ground)
           if (k > 0 && lead) this.backblast(s, k);
         } else {
-          const size = (s.machine === 'tank' ? FLASH.tank : FLASH.mech) * (1 + PRONOUNCED.flash * k);
-          this.glow(mx, my - s.ground, md - PRONOUNCED.toward * Math.min(1, k), s.kind === 'shell' ? MUZZLE : LASER_FLASH, size, 0.2, 0, k > 0 ? { core: 1.1 + PRONOUNCED.core * k } : undefined);
+          const size = (s.machine === 'tank' ? FLASH.tank : FLASH.mech) * (1 + PRONOUNCED.flash * k + BIG.flash * B);
+          // (its brightest part, the white-hot core's, lasts life / 2.2: 0.1 s pronounced, BIG.bright made big)
+          const life = 0.2 + (BIG.bright - PRONOUNCED.bright) * 2.2 * b;
+          this.glow(mx, my - s.ground, md - PRONOUNCED.toward * k, s.kind === 'shell' ? MUZZLE : LASER_FLASH, size, life, 0, k > 0 ? { core: Math.min(3, 1.1 + PRONOUNCED.core * k + 0.6 * b) } : undefined);
           // (a pool of its light on the ground under it, brief: no real light)
-          if (k > 0 && (lead || s.kind === 'shell')) this.glow(mx, 0.2, md, POOL, size * PRONOUNCED.pool, PRONOUNCED.bright * 1.6, 1, { core: 0, tall: PRONOUNCED.poolTall });
+          if (k > 0 && (lead || s.kind === 'shell')) this.glow(mx, 0.2, md, POOL, size * PRONOUNCED.pool, (PRONOUNCED.bright + (BIG.bright - PRONOUNCED.bright) * b) * 1.6, 1, { core: 0, tall: PRONOUNCED.poolTall });
           const smoke = FLASH.smoke * (low ? 0.6 : 1) * (1 + PRONOUNCED.smoke * k);
           if (s.kind === 'shell') this.glow(mx, my - s.ground, md, SMOKE, smoke, 0.9 + PRONOUNCED.smokeLife * k, 1, k > 0 ? SMOKY : undefined);
         }
-        if (k > 0) this.shove(s.by, s.at, RECOIL.fire[s.kind], k, false, s.machine === 'mech' && s.index === 0);
+        if (k > 0) this.shove(s.by, s.at, RECOIL.fire[s.kind], this.push, false, s.machine === 'mech' && s.index === 0);
         this.emit(s.kind, s, s.from, dist);
       }
       // What shows of it now, only where it is 3 m or more over the road.
@@ -672,6 +819,10 @@ export class Duels {
           const k = (t - s.t0) / (s.t1 - s.t0);
           this.clipped(this.along(s, Math.max(0, k - 0.45), dist), this.along(s, k, dist), s.ground, (s.kind === 'shell' ? FLASH.tracer : FLASH.bolt) * 1.3, s.kind === 'shell' ? TRACER : LASER);
         }
+      } else if (s.hold > 0) {
+        // A laser held (made big): a thick, flickering beam for its whole hold, a searing white core in it, a faint
+        // wider sheath shimmering about it like heat; the hit glowing and spraying sparks all the while (laserHold).
+        if (t <= s.t0 + s.hold) this.heldBeam(s, t, dist);
       } else {
         const show = s.kind === 'laser' ? SHOT.beam : s.kind === 'bolt' ? SHOT.bolt : SHOT.streak;
         const left = 1 - (t - s.t0) / show;
@@ -680,12 +831,19 @@ export class Duels {
       if (!s.landed && t >= s.t1) {
         s.landed = true;
         const [hx, hy, hd] = s.hit;
-        const k = this.strength;
+        const k = Math.min(1, this.K);
+        const B = this.B;
+        const b = Math.min(1, B);
         const heavy = IMPACT[s.kind];
         const lead = s.index === s.count - 1;
-        const big = 1 + PRONOUNCED.hitSize * k * heavy;
-        // White, then orange, then smoke (pronounced: the white first, brief and past the bloom's threshold).
-        if (k > 0) this.glow(hx, hy, hd, WHITE_HOT, FLASH.hit * PRONOUNCED.white * big, PRONOUNCED.whiteLife + 0.05, 0, { core: 1.1 + PRONOUNCED.core * k });
+        const big = 1 + PRONOUNCED.hitSize * k * heavy + 0.5 * B * heavy;
+        // White, then orange, then smoke (pronounced: the white first, brief and past the bloom's threshold; made big,
+        // lasting BIG.bright at its brightest).
+        // A shell's or rocket's hit made big: a fireball over a good part of the target (its own white-hot middle in
+        // place of the white flash), a shockwave, the aftermath.
+        let blast = 0;
+        if (B > 0 && heavy >= 0.8) blast = this.explode(s, hx, hy, hd, B, lead);
+        else if (k > 0) this.glow(hx, hy, hd, WHITE_HOT, FLASH.hit * PRONOUNCED.white * big, PRONOUNCED.whiteLife + 0.05 + (BIG.bright - PRONOUNCED.bright) * 2.2 * b, 0, { core: Math.min(3, 1.1 + PRONOUNCED.core * k + 0.6 * b) });
         // (pronounced: the orange and the sparks' glow kept below white, so the white flash turns orange as it fades)
         this.glow(hx, hy, hd, k > 0 ? HIT_ORANGE : HIT, FLASH.hit * big, 0.3 + 0.1 * k, 0, k > 0 ? { core: 0.35 } : undefined);
         if (k > 0) this.glow(hx, hy, hd, HOT_GLOW, FLASH.sparks * 0.8, 0.35, 1, { core: 0.3 });
@@ -696,16 +854,16 @@ export class Duels {
           // (the scorch: the only red, a dying glow) and a ring of dust on the ground under it.
           const o = this.byId.get(s.at);
           const spread = PRONOUNCED.spread;
-          this.shards?.(hx, hy, hd, HOT_SPARKS, Math.round(PRONOUNCED.sparks * Math.min(1, k) * (0.5 + heavy / 2)), 0.32, true, spread);
-          if (lead && heavy >= 0.5) this.shards?.(hx, hy, hd, CHUNK, Math.round(PRONOUNCED.chunks * Math.min(1, k)), 0.6, false, spread);
+          this.shards?.(hx, hy, hd, HOT_SPARKS, Math.round(PRONOUNCED.sparks * k * (0.5 + heavy / 2) * (1 + b)), 0.32, true, spread);
+          if (lead && heavy >= 0.5) this.shards?.(hx, hy, hd, CHUNK, Math.round(PRONOUNCED.chunks * k), 0.6, false, spread);
           if (lead) this.glow(hx, hy, hd, EMBER, 1.6 * big, PRONOUNCED.ember, 2, { core: 0 });
-          if (o && lead && heavy >= 0.5) this.ring?.(o.x, hd, DUST, PRONOUNCED.ring * (0.6 + 0.4 * heavy) * Math.min(1.5, k), 0.6);
-          this.shove(s.at, s.by, RECOIL.hit[s.kind], k, heavy >= 0.8);
+          if (o && lead && heavy >= 0.5) this.groundRing(o.x, hd, DUST, PRONOUNCED.ring * (0.6 + 0.4 * heavy) * Math.min(1.5, this.K), 0.6);
+          this.shove(s.at, s.by, RECOIL.hit[s.kind], this.push, heavy >= 0.8);
         }
-        this.emit(`${s.kind}Hit` as FightEvent['type'], s, [hx, hy, hd], dist, true);
-        this.emit('jolt', s, [hx, hy, hd], dist, true);
+        this.emit(`${s.kind}Hit` as FightEvent['type'], s, [hx, hy, hd], dist, true, blast);
+        this.emit('jolt', s, [hx, hy, hd], dist, true, blast);
       }
-      if (s.landed && t > s.t1 + SHOT.beam) this.shots.splice(i, 1);
+      if (s.landed && t > s.t1 + Math.max(SHOT.beam, s.hold)) this.shots.splice(i, 1);
     }
     this.fx.end();
   }
@@ -732,14 +890,27 @@ export class Duels {
     else {
       kind = 'bolt';
       shots = count(14, 3, 6);
+      // (made big: a salvo of bolts three times as long, Ed, 2026-12-15: "bolts are good (though I think the salvos
+      // should be three times longer)": three times as many, a fifth of a second apart as before, so three times the
+      // time; at ?fights=0.5 and below as it was)
+      shots = Math.round(shots * (1 + (WEAPONS.salvo - 1) * Math.min(1, this.B)));
+      // (but over before the shooter's next turn: a beat is 3 to 4 s, and a salvo running into the next overlapped it)
+      shots = Math.min(shots, Math.max(count(14, 3, 6), Math.floor((p.per - 0.3) / SHOT.burstGap) + 1));
     }
     const gap = kind === 'rocket' ? SHOT.salvoGap : SHOT.burstGap;
     // (how long it flies: a rocket faster, a shell or bolt a few frames, when pronounced; a laser at once)
-    const k = Math.min(1, this.strength);
+    const k = Math.min(1, this.K);
     const flight = kind === 'rocket' ? SHOT.rocket - (SHOT.rocket - PRONOUNCED.rocket) * k : kind === 'laser' ? 0 : PRONOUNCED.fly * k;
-    const last = (shots - 1) * gap + flight;
-    // (both still in sight, and ahead of you, when its last shot lands)
-    if (Math.min(-f.z, -o.z) - this.speed * last < IN_VIEW) return;
+    const tail = flight + (kind === 'laser' ? WEAPONS.laserHold * Math.min(1, this.B) : 0);
+    // (both still in sight, and ahead of you, when its last shot lands; a long salvo of bolts that would not be is cut
+    // to the bolts that are, never below the salvo it was before it was made long)
+    const room = Math.min(-f.z, -o.z) - IN_VIEW;
+    if (kind === 'bolt' && shots > 6 && room - this.speed * ((shots - 1) * gap + tail) < 0) {
+      const fit = this.speed > 0 ? Math.floor((room / this.speed - tail) / gap) + 1 : shots;
+      shots = Math.max(Math.min(shots, fit), count(14, 3, 6));
+    }
+    const last = (shots - 1) * gap + tail;
+    if (room - this.speed * last < 0) return;
     // Where it shows on the target: within a tank's own lane, high on a mech.
     let hx = target[0];
     let hy = target[1] - o.y;
@@ -753,7 +924,7 @@ export class Duels {
       // (a burst's shots strike a little apart on the target)
       const dx = shots > 1 && o.fight.kind !== 'tank' ? (pairHash(p.a, p.b + k, 15 + cycle) - 0.5) * 1.2 : 0;
       this.shots.push({
-        kind, by: f.id, at: o.id, from: [m[0], m[1], dist - m[2]], to: [target[0] + dx, target[1], dist - target[2]], hit: [hx + dx, hy, dist - target[2]], ground, t0,
+        kind, by: f.id, at: o.id, tsize: fighterPoint(o, o.fight.chest)[1] - o.y, hold: kind === 'laser' ? WEAPONS.laserHold * Math.min(1, this.B) : 0, from: [m[0], m[1], dist - m[2]], to: [target[0] + dx, target[1], dist - target[2]], hit: [hx + dx, hy, dist - target[2]], ground, t0,
         t1: t0 + flight, lob, fired: false, landed: false, machine: f.fight.kind, target: o.fight.kind, size, index: k, count: shots,
       });
     }
@@ -770,28 +941,44 @@ export class Duels {
       if (ha < 0) a = c;
       else b = c;
     }
-    this.fx.streak(a, b, width, color);
+    this.fx.streak(a, b, width * this.offRoad((a[0] + b[0]) / 2), color);
+  }
+
+  /**
+   * How much bigger a fight's effects are off the road (made big, B above 0): from the road's three lanes either side
+   * (`REACH_ACROSS`) out to `BESIDE_GROW.reach` m beyond, up to `BESIDE_GROW.more` bigger (times B, at most 1), so a
+   * fight beside the road reads at speed (Ed, 2026-12-15: "I also haven't seen any involving combatants that are beside
+   * the road"). 1 on the road.
+   */
+  private offRoad(x: number): number {
+    const B = Math.min(1, this.B);
+    if (B <= 0) return 1;
+    return 1 + BESIDE_GROW.more * B * Math.min(1, Math.max(0, (Math.abs(x) - REACH_ACROSS) / BESIDE_GROW.reach));
   }
 
   /** A fight event from a fighter (where, in the world), for `onEvent`. */
-  private event(type: FightEvent['type'], g: Fighter, at: readonly number[], dist: number, more: { index?: number; count?: number } = {}): void {
+  private event(type: FightEvent['type'], g: Fighter, at: readonly number[], dist: number, more: { index?: number; count?: number; impact?: number } = {}): void {
     if (!this.onEvent) return;
-    this.onEvent({ type, machine: g.fight.kind, size: fighterPoint(g, g.fight.chest)[1] - g.y, x: at[0], y: at[1] - g.y, d: dist - at[2], ahead: -at[2], ...more });
+    this.onEvent({ type, machine: g.fight.kind, size: fighterPoint(g, g.fight.chest)[1] - g.y, x: at[0], y: at[1] - g.y, d: dist - at[2], ahead: -at[2], thumpIn: thumpIn(-at[2], at[0]), ...more });
   }
 
   /** A shot's event (where, in road coordinates), for `onEvent`: what fired it, or for a hit or jolt what it hit. */
-  private emit(type: FightEvent['type'], s: Shot, at: readonly number[], dist: number, onTarget = false): void {
+  private emit(type: FightEvent['type'], s: Shot, at: readonly number[], dist: number, onTarget = false, blast = 0): void {
     if (!this.onEvent) return;
     const y = onTarget ? at[1] : at[1] - s.ground;
-    this.onEvent({ type, machine: onTarget ? s.target : s.machine, size: s.size, x: at[0], y, d: at[2], ahead: at[2] - dist, index: s.index, count: s.count, impact: IMPACT[s.kind] });
+    const ahead = at[2] - dist;
+    this.onEvent({
+      type, machine: onTarget ? s.target : s.machine, size: s.size, x: at[0], y, d: at[2], ahead, index: s.index, count: s.count, impact: IMPACT[s.kind],
+      ...(blast > 0 ? { blast } : {}), ...(s.hold > 0 ? { duration: s.hold } : {}), thumpIn: thumpIn(ahead, at[0]),
+    });
   }
 
   /**
    * One of the fights' flashes (`flash`), dimmed when it is over the road near the riders (`PRONOUNCED.near`), and
-   * counted against the cap (`FIGHT_FLASHES`): `rank` 0 always made, 1 (smoke, a pool) and 2 (an ember) left out
-   * when the cap is reached. Before 2026-12-14 (strength 0) exactly the flash asked for.
+   * counted against the cap (`FIGHT_FLASHES`): `rank` 1 (smoke, a pool) and 2 (an ember) left out first, as it nears,
+   * `rank` 0 (a flash itself) only at the cap. Before 2026-12-14 (strength 0) exactly the flash asked for.
    */
-  private glow(x: number, y: number, d: number, color: THREE.Color, size: number, life: number, rank: number, opts?: { core?: number; tall?: number }): void {
+  private glow(x: number, y: number, d: number, color: THREE.Color, size: number, life: number, rank: number, opts?: { core?: number; tall?: number; grow?: number }): void {
     if (!this.flash) return;
     const k = this.strength;
     if (k <= 0) {
@@ -800,13 +987,132 @@ export class Duels {
     }
     const ends = this.flashEnds;
     for (let i = ends.length - 1; i >= 0; i--) if (ends[i] <= this.now) ends.splice(i, 1);
-    if (rank > 0 && ends.length >= FIGHT_FLASHES - (rank === 2 ? 6 : 0)) return;
+    // (the lesser ones left out first, at 36 and 30; beyond 44 none at all: a long salvo of bolts at ?fights=2 made more)
+    if (ends.length >= FIGHT_FLASHES - (rank === 2 ? 14 : rank === 1 ? 8 : 0)) return;
     ends.push(this.now + life);
-    const ahead = d - this.lastDist;
-    const near = Math.abs(x) < REACH_ACROSS ? Math.max(0, 1 - ahead / PRONOUNCED.near) : 0;
-    const dim = 1 - (1 - PRONOUNCED.dim) * near * Math.min(1, k);
+    const dim = this.fade(x, d);
+    size *= this.offRoad(x);
+    // (made big, a long-lived flash swells as fast as a short one did: within BIG.grow s, or its life if shorter)
+    if (this.B > 0 && opts?.grow === undefined && life > BIG.grow) opts = { ...opts, grow: BIG.grow };
     if (dim >= 1) this.flash(x, y, d, color, size, life, opts);
     else this.flash(x, y, d, this.tmp.copy(color).multiplyScalar(dim), size, life, opts && opts.core !== undefined ? { ...opts, core: opts.core * dim } : { ...opts, core: 1.1 * dim });
+  }
+
+  /**
+   * A shell's or rocket's hit made big (`BIG`, at B above 0): a fireball over a good part of the target (white-hot at
+   * its middle, swelling orange, a darker one rising after it), a shockwave on the ground and in the air, chunks of
+   * armour tumbling and lingering, embers drifting down, a column of smoke and the wreck's burning glow for two or three
+   * seconds. Fire in white, yellow and orange; red only in the dying embers and glow (the hazard is red). Its size
+   * across (m), for the event.
+   */
+  /**
+   * A shell's hit made big anywhere, at (x across, y up, d along the road), on a target whose chest is `size` m up: the
+   * fights' own explosion (`explode`), at least as big as made big at 1 whatever look.fights is. For a felled mech's
+   * fall (obstacles.ts `stepFalls`, `sceneFalls`; Ed, 2026-12-15, question 659), with a ring on the ground at `ground`
+   * across. Returns the fireball's size (m).
+   */
+  blast(x: number, y: number, d: number, size: number, ground = x): number {
+    const s = { kind: 'shell', tsize: size, at: NaN } as unknown as Shot;
+    const F = this.explode(s, x, y, d, Math.max(1, this.B), true);
+    this.groundRing(ground, d, SHOCK, BIG.shock, BIG.shockLife);
+    return F;
+  }
+
+  private explode(s: Shot, hx: number, hy: number, hd: number, B: number, lead: boolean): number {
+    const b = Math.min(1, B);
+    const grow = 1 + 0.35 * (B - 1);
+    // (a burst's or salvo's lesser shots, all but its last, a smaller fireball)
+    const F = Math.max(FLASH.hit, BIG.fireball * s.tsize) * (0.6 + 0.4 * IMPACT[s.kind]) * grow * (lead ? 1 : 0.6);
+    this.glow(hx, hy, hd, FIRE_CORE, F * 0.4, BIG.bright * 2.2, 0, { core: 2.6 });
+    this.glow(hx, hy, hd, FIREBALL, F, BIG.fireLife * (0.7 + 0.3 * b) + 0.25, 0, { core: 0.4, grow: 0.25 });
+    if (lead) this.glow(hx, hy + F * 0.15, hd, FIRE_DARK, F * 1.25, 0.9 + 0.3 * b, 1, { core: 0, tall: 1.3, grow: 0.5 });
+    // the shockwave: a ring racing out on the ground under the target, and a flattened glow in the air
+    const o = this.byId.get(s.at);
+    if (o && lead) this.groundRing(o.x, hd, SHOCK, BIG.shock * grow * (0.7 + 0.3 * b), BIG.shockLife);
+    this.glow(hx, hy, hd, SHOCK_AIR, F * 2, 0.28, 1, { core: 0, tall: 0.12 });
+    if (lead) {
+      // chunks tumbling and lingering, embers drifting down; the smoke column and the burning glow after
+      this.shards?.(hx, hy, hd, CHUNK, Math.round(BIG.chunks * b), 0.75, false, 7, BIG.linger);
+      this.shards?.(hx, hy, hd, EMBERS, Math.round(BIG.embers * b), 0.18, true, 3, BIG.emberLife / 0.95);
+      this.glow(hx, hy + s.tsize * 0.25, hd, SMOKE_COLUMN, F * 0.9, BIG.column * (0.6 + 0.4 * b), 1, { core: 0, tall: 2.2, grow: 0.8 });
+      this.glow(hx, hy, hd, BURN, F * 0.5, BIG.burn * (0.6 + 0.4 * b), 2, { core: 0 });
+    }
+    return F;
+  }
+
+  /**
+   * How much a fight's light at (x across, d along the road) is dimmed near the riders (1 not at all): over the road,
+   * within `PRONOUNCED.near` ahead down to `PRONOUNCED.dim` at the riders (loosened when made big: BIG.near, BIG.dim);
+   * and, made big, within BIG.close m ahead anywhere, down by up to BIG.closeDim more, so a blast just ahead never whites
+   * out the road.
+   */
+  private fade(x: number, d: number): number {
+    const ahead = d - this.lastDist;
+    const b = Math.min(1, this.B);
+    const reach = PRONOUNCED.near + (BIG.near - PRONOUNCED.near) * b;
+    const floor = PRONOUNCED.dim + (BIG.dim - PRONOUNCED.dim) * b;
+    const near = Math.abs(x) < REACH_ACROSS ? Math.max(0, 1 - ahead / reach) : 0;
+    let dim = 1 - (1 - floor) * near * Math.min(1, this.K);
+    if (b > 0 && ahead < BIG.close) dim *= 1 - BIG.closeDim * b * (1 - Math.max(0, ahead) / BIG.close);
+    return dim;
+  }
+
+  /** A ring on the ground from a fight, dimmed near the riders more than its flashes are (`fade` squared; made big only). */
+  private groundRing(x: number, d: number, color: THREE.Color, size: number, life: number): void {
+    if (!this.ring) return;
+    // (squared: a ring on the road in front of the riders read as a hoop across their lanes)
+    const dim = this.B > 0 ? this.fade(x, d) ** 2 : 1;
+    this.ring(x, d, dim < 1 ? this.tmp.copy(color).multiplyScalar(dim) : color, size, life);
+  }
+
+  /**
+   * A laser's beam held (`WEAPONS`): from its muzzle to its hit, drawn only 3 m or more over the road. Its outer beam
+   * as thick as `beamWidth` times the laser's, flickering by `flicker` frame to frame; a searing white core a third as
+   * thick; a sheath `sheath` times as wide, faint, its ends wandering `shimmer` m (heat shimmer). At the hit, every
+   * `sprayEvery` s, sparks spray and a glow burns there (the scorch), the whole hold. The flicker is a hash of the frame,
+   * never Math.random.
+   */
+  private heldBeam(s: Shot, t: number, dist: number): void {
+    const frame = Math.floor(t * 60);
+    const flick = pairHash(frame, s.by, 21 + s.index);
+    const fade = 1 - Math.max(0, (t - s.t0) / s.hold - 0.85) / 0.15;
+    const a = this.along(s, 0, dist);
+    const b = this.along(s, 1, dist);
+    const w = FLASH.beam * WEAPONS.beamWidth * (1 - WEAPONS.flicker / 2 + WEAPONS.flicker * flick) * fade;
+    this.clipped(a, b, s.ground, w, BEAM);
+    this.clipped(a, b, s.ground, w / 3, BEAM_CORE);
+    const j = (k: number) => (pairHash(frame, s.by + k, 23) - 0.5) * 2 * WEAPONS.shimmer;
+    this.clipped([a[0] + j(1), a[1] + j(2), a[2]], [b[0] + j(3), b[1] + j(4), b[2]], s.ground, w * WEAPONS.sheath, SHEATH);
+    // the hit: sparks spraying, and the scorch glowing (a glow each spray, so it holds as long as the beam)
+    const step = Math.floor((t - s.t0) / WEAPONS.sprayEvery);
+    if (step !== s.sprayed) {
+      s.sprayed = step;
+      const [hx, hy, hd] = s.hit;
+      this.shards?.(hx, hy, hd, HOT_SPARKS, WEAPONS.spray, 0.22, true, 6);
+      this.glow(hx, hy, hd, LASER_SCORCH, FLASH.hit * 1.1, WEAPONS.sprayEvery * 2.4, 1, { core: 0.9, grow: 0.03 });
+      // the beam's own glow in its colour: soft cyan glows along it, muzzle to hit, every other spray step (only 4 m or
+      // more over the road: the beam's own floor, and a glow's reach)
+      if (step % 2 === 0) for (let i = 0; i <= WEAPONS.glows; i++) {
+        const k = i / WEAPONS.glows;
+        const p = [s.from[0] + (s.to[0] - s.from[0]) * k, s.from[1] + (s.to[1] - s.from[1]) * k, s.from[2] + (s.to[2] - s.from[2]) * k];
+        if (p[1] - s.ground < TRACER_FLOOR + 1) continue;
+        this.glow(p[0], p[1] - s.ground, p[2], LASER_GLOW, WEAPONS.glowSize, WEAPONS.sprayEvery * 4.4, 1, { core: 0, grow: 0.03 });
+      }
+    }
+  }
+
+  /**
+   * A hand-to-hand blow made big: a heavy metal crash. A white flash and a big spray of sparks where it lands, panels
+   * of armour flying off, and the one struck rocked hard (a stagger); a blow blocked, half of it and no panels.
+   */
+  private crash(f: Fighter, o: Fighter, x: number, y: number, d: number, blocked: boolean): void {
+    const k = blocked ? 0.5 : 1;
+    const b = Math.min(1, this.B);
+    this.glow(x, y, d, WHITE_HOT, 7 * k * (0.6 + 0.4 * b), 0.12 + 0.2 * b, 0, { core: 2.6 * k });
+    this.glow(x, y, d, HOT_GLOW, 9 * k, 0.5, 1, { core: 0.3 });
+    this.shards?.(x, y, d, HOT_SPARKS, Math.round(WEAPONS.blowSparks * k * b), 0.3, true, 7);
+    if (!blocked) this.shards?.(x, y, d, CHUNK, Math.round(WEAPONS.panels * b), 1.0, false, 6, 1.8);
+    this.shove(o.id, f.id, blocked ? RECOIL.hit.laser : WEAPONS.blowShove, this.push, !blocked);
   }
 
   /** A rocket's backblast: dust thrown up on the ground behind the launcher, away from its target. */

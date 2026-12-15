@@ -29,6 +29,8 @@ interface Burst {
   size: number;
   /** stretch upward into a pillar */
   tall: number;
+  /** how long it takes to swell to its size (s): its whole life unless given (a long-lived fight flash swells fast) */
+  grow: number;
 }
 
 interface Ring {
@@ -44,9 +46,10 @@ const SHARDS = 220;
  * Flashes and rings made up front (more are made if ever needed). A smash uses three flashes and two rings
  * for up to half a second, so this covers several smashes at once, a pack through a smash wall included.
  * Made in play they were new materials in the frame of a smash, a cost no smash should carry (Ed, 2026-12-07).
- * 40 since the fights were made more pronounced (2026-12-14): their flashes, at most 28 at once (duels.ts), and a smash.
+ * 40 since the fights were made more pronounced (2026-12-14), 64 since they were made big (2026-12-15): their flashes,
+ * at most 44 at once (duels.ts), and a smash.
  */
-export const SPARE_BURSTS = 40;
+export const SPARE_BURSTS = 64;
 export const SPARE_RINGS = 32;
 /** points along a ring's diameter checked against the road under it */
 const RING_SAMPLES = 6;
@@ -160,19 +163,21 @@ export class Bursts {
     const sprite = new THREE.Sprite(this.spriteMaterial());
     const core = new THREE.Sprite(this.spriteMaterial());
     this.group.add(sprite, core);
-    return { sprite, core, d: 0, y: 0, follow: false, age: 0, life: 0.35, size: 6, tall: 1 };
+    return { sprite, core, d: 0, y: 0, follow: false, age: 0, life: 0.35, size: 6, tall: 1, grow: 0 };
   }
 
   /**
    * A flash. @param d distance along the road where it happened
    * @param options.core how bright its white-hot middle is (1.6 unless given)
+   * @param options.grow how long it takes to swell to its size (s; its whole life unless given)
    */
-  spawn(x: number, y: number, d: number, color: THREE.Color, size = 6, life = 0.35, options: { follow?: boolean; tall?: number; core?: number } = {}): void {
+  spawn(x: number, y: number, d: number, color: THREE.Color, size = 6, life = 0.35, options: { follow?: boolean; tall?: number; core?: number; grow?: number } = {}): void {
     const b = this.spare.pop() ?? this.make();
     b.d = d;
     b.y = y;
     b.follow = options.follow ?? false;
     b.tall = options.tall ?? 1;
+    b.grow = options.grow ?? 0;
     b.age = 0;
     b.life = life;
     b.size = size;
@@ -190,7 +195,8 @@ export class Bursts {
   /** A flash `k` (0..1) of the way through its life: where, how big, how bright, resting on the surface. */
   private place(b: Burst, k: number): void {
     const dist = this.dist;
-    const ease = 1 - (1 - k) * (1 - k);
+    const g = b.grow > 0 ? Math.min(1, b.age / b.grow) : k;
+    const ease = 1 - (1 - g) * (1 - g);
     b.sprite.position.z = b.core.position.z = b.follow ? 0 : -(b.d - dist);
     const y = b.y + (b.follow ? 0 : this.lift(b.d));
     const ground = this.floor(b.sprite.position.x, b.follow ? dist : b.d);
@@ -262,8 +268,9 @@ export class Bursts {
    * @param speed how fast the thing that hit it was going
    * @param glow  glowing sparks (true) or chunks of the thing itself, lit only by the flash (false)
    * @param spread how fast across (m/s, either way at most twice this): 8 unless given (a fight's hit keeps them close)
+   * @param linger how many times as long they last (1 unless given: a big fight's chunks and embers linger)
    */
-  debris(x: number, y: number, d: number, color: THREE.Color, count: number, speed: number, size = 0.22, glow = true, spread = 8): void {
+  debris(x: number, y: number, d: number, color: THREE.Color, count: number, speed: number, size = 0.22, glow = true, spread = 8, linger = 1): void {
     let hid = false;
     for (let i = 0; i < count; i++) {
       const s = this.shard[this.nextShard];
@@ -272,7 +279,7 @@ export class Bursts {
       // Taking over a shard still flying: hidden until the next update places the new one, not drawn where the old one was.
       if (s.life > 0) this.shards.setMatrixAt(idx, ZERO);
       hid ||= s.life > 0;
-      s.life = 0.6 + Math.random() * 0.7;
+      s.life = (0.6 + Math.random() * 0.7) * linger;
       s.x = x + (Math.random() - 0.5) * 0.8;
       // where it was last, for a bounce off a wall: thrown from x (a pipe's tip by a barrier never starts inside it)
       s.px = x;

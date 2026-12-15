@@ -31,6 +31,7 @@ import { FADED, fire, lamp, LX, OLIVE } from './obstacleKit';
 import { missileLook, ownColours } from './missiles';
 import { arm, bell, block, FACTIONS, gaitOf, head, laneTracks, legKind, livery, MECH_CLEAR, outer, part, sidewaysBy, sole, standAmong, warningBeacon, type Faction, type Frame, type LanesSpec, type MechFoot } from './mechs';
 import type { MotionKind } from './motion';
+import { upright } from './mechKit';
 
 const CLEAR = MECH_CLEAR;
 const HAZARD_YELLOW = 0xd8a818;
@@ -79,7 +80,8 @@ function crew(k: Kit, at: V3, colour: Colour): void {
  * low sensor block between them; on its right arm one long single-barrel cannon held out level, on its left a heavy
  * box fist; a crew figure beside its back foot for scale. Builds 0 as found, 1 another pose, 2 burning.
  */
-export function bastionMech(k: Kit, H: number, b: number, rng: Rng, toward = false, faction?: Faction): MachineBuilt {
+export function bastionMech(k: Kit, H: number, asked: number, rng: Rng, toward = false, faction?: Faction): MachineBuilt {
+  const b = upright(asked);
   const s = H / 12;
   const f = frameFor(k, b, rng, s, [MACHINE.sand, FADED.cream, MACHINE.sand, OLIVE], toward, faction);
   const { paint } = f;
@@ -184,7 +186,8 @@ export function bastionMech(k: Kit, H: number, b: number, rng: Rng, toward = fal
  * shoulder a box launcher of round tube caps trimmed in yellow and black, raised to fire; for forearms, twin-barrel
  * rotary cannons that spin up in bursts. Builds 0 as found, 1 another pose, 2 burning.
  */
-export function hunkerMech(k: Kit, H: number, b: number, rng: Rng, toward = false, faction?: Faction): MachineBuilt {
+export function hunkerMech(k: Kit, H: number, asked: number, rng: Rng, toward = false, faction?: Faction): MachineBuilt {
+  const b = upright(asked);
   const s = H / 12;
   const f = frameFor(k, b, rng, s, [MACHINE.warGrey, FADED.slate, OLIVE, FADED.primer], toward, faction);
   const { paint } = f;
@@ -286,7 +289,8 @@ function emblem(k: Kit, at: V3, r: number, ry: number): void {
  * two long arms hanging at its sides (since question 588), the right hand holding a long rifle; the paint chipped to the primer in flecks. Builds 0 as found, 1 another pose,
  * 2 burning.
  */
-export function ovoidMech(k: Kit, H: number, b: number, rng: Rng, toward = false, faction?: Faction): MachineBuilt {
+export function ovoidMech(k: Kit, H: number, asked: number, rng: Rng, toward = false, faction?: Faction): MachineBuilt {
+  const b = upright(asked);
   const s = H / 8;
   const f = frameFor(k, b, rng, s, [FADED.sage, OLIVE, FADED.rustBrown, FADED.mustard, MACHINE.warGrey], toward, faction);
   const { paint } = f;
@@ -399,7 +403,8 @@ export function ovoidMech(k: Kit, H: number, b: number, rng: Rng, toward = false
  * (motion.ts `mechWalk`). Builds 0 as found, 1 another pose, 2 burning.
  */
 export function hunchMech(k: Kit, rng: Rng, spec: LanesSpec): MachineBuilt {
-  const { H, b, cx, wide, toward = false, foot, faction, walk = false, tracks = false } = spec;
+  const { H, cx, wide, toward = false, foot, faction, walk = false, tracks = false } = spec;
+  const b = upright(spec.b);
   const s = H / 8;
   const f = frameFor(k, b, rng, s, [MACHINE.warGrey, OLIVE, FADED.slate, FADED.rustBrown], toward, faction, foot);
   const { paint } = f;
@@ -513,7 +518,8 @@ export function hunchMech(k: Kit, rng: Rng, spec: LanesSpec): MachineBuilt {
  * orange accent panels; a sensor turret on top that turns. Builds 0 as found, 1 another pose, 2 burning.
  */
 export function stiltMech(k: Kit, rng: Rng, spec: LanesSpec): MachineBuilt {
-  const { H, b, cx, wide, toward = false, faction } = spec;
+  const { H, cx, wide, toward = false, faction } = spec;
+  const b = upright(spec.b);
   const s = H / 10;
   const f = frameFor(k, b, rng, s, [WHITE, WHITE, FADED.offWhite, FADED.cream], toward, faction);
   const { paint } = f;

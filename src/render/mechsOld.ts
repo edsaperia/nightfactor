@@ -11,7 +11,7 @@ import { chevrons, FADED, fire, lamp, LX, OLIVE } from './obstacleKit';
 import { MACHINE } from './bigMachines';
 import type { MotionKind } from './motion';
 import { FACTIONS, type Faction, livery } from './mechFactions';
-import { CLEAR, type Frame, gaitOf, LANE, type LanesSpec, legKind, type MechDesign, arm, bell, block, head, outer, part, sole, warningBeacon } from './mechKit';
+import { CLEAR, upright, type Frame, gaitOf, LANE, type LanesSpec, legKind, type MechDesign, arm, bell, block, head, outer, part, sole, warningBeacon } from './mechKit';
 import { laneTracks, lowerBody, shapedFoot, standAmong } from './mechLegs';
 import { PAINTS, PRESETS, SKIRT, STANCE, upper } from './mechParts';
 
@@ -48,7 +48,8 @@ export interface FelledSpec {
  * 2 burning. `toward` turns it to face you.
  */
 export function siegeMech(k: Kit, rng: Rng, spec: LanesSpec & { middle?: boolean }): MachineBuilt {
-  const { H, b, cx, wide, toward = false, foot, faction, middle = false, walk = false, tracks = false } = spec;
+  const { H, cx, wide, toward = false, foot, faction, middle = false, walk = false, tracks = false } = spec;
+  const b = upright(spec.b);
   const look = faction ? FACTIONS[faction] : null;
   const paint = pick(rng, look && look.paints.length ? look.paints : [MACHINE.warGrey, OLIVE, FADED.rustBrown, MACHINE.sand, MACHINE.navy]);
   const s = H / 8;
@@ -166,7 +167,8 @@ export function siegeMech(k: Kit, rng: Rng, spec: LanesSpec & { middle?: boolean
  * Builds: 0 as found, 1 another pose, 2 burning.
  */
 export function fortressMech(k: Kit, rng: Rng, spec: FortressSpec): MachineBuilt {
-  const { H, n, b, col, halfLength, faction } = spec;
+  const { H, n, col, halfLength, faction } = spec;
+  const b = upright(spec.b);
   let gait = spec.gait;
   const look = faction ? FACTIONS[faction] : null;
   const paint = pick(rng, look && look.paints.length ? look.paints : [MACHINE.warGrey, OLIVE, FADED.rustBrown, MACHINE.navy, FADED.slate]);

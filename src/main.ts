@@ -2,6 +2,7 @@
  * Wires the pieces together: input -> intents -> simulation -> events -> view.
  * The simulation runs on a fixed 60 Hz step; drawing runs as fast as the screen.
  */
+import { beatElapsed } from './render/qualityHold';
 import type { FightEvent } from './render/duels';
 import { gpuMemoryText } from './render/gpuMemory';
 import { FOOT_CYCLE } from './render/motion';
@@ -165,6 +166,13 @@ else if (params.get('asphalt') === 'gradient') look.asphaltGradient = true;
 
 if (params.has('quality')) {
   look.quality = Number(params.get('quality'));
+  look.autoQuality = false;
+}
+// ?bloom=lite draws the bloom from quarter resolution (look.bloomLite, a step of the quality ladder: question 657), with
+// the quality pinned as ?quality= gives it (3 if not given); ?bloom=full the bloom from half, as before.
+if (params.get('bloom') === 'lite' || params.get('bloom') === 'full') {
+  look.bloomLite = params.get('bloom') === 'lite';
+  if (look.autoQuality) look.quality = 3;
   look.autoQuality = false;
 }
 
@@ -442,6 +450,9 @@ if (params.has('drops')) look.drops = Number(params.get('drops')) || 0;
 if (params.has('follow')) cinematic.follow = Number(params.get('follow')) || 0;
 if (params.has('lanefit')) cinematic.laneFit = Number(params.get('lanefit')) || 0;
 if (params.has('nearfade')) cinematic.nearFade = Number(params.get('nearfade')) || 0;
+// ?sightfloor=0: no sight-line floor (the camera may sit low enough for your riders to hide the road ahead, as before
+// 2026-12-15); ?sightfloor=80 sees over them to the road 80 m ahead (cinematic.sightFloor, 60; Ed, questions 654 and 656)
+if (params.has('sightfloor')) cinematic.sightFloor = Math.max(0, Number(params.get('sightfloor')) || 0);
 // ?cityfade=0 brings the far towers in the old way, growing up out of the ground; any other number of metres sets
 // cityLook.fade, the band over which they come out of the mist.
 if (params.has('cityfade')) cityLook.fade = Number(params.get('cityfade')) || 0;
@@ -463,6 +474,10 @@ if (params.has('ripple')) look.ripple = Number(params.get('ripple')) || 0;
 if (params.has('shake')) look.footShake = Math.max(0, Math.min(1, Number(params.get('shake')) || 0));
 // ?riversky=0 leaves the sky out of the river water (look.riverSky, 0 to 1; Ed, 2026-12-15).
 if (params.has('riversky')) look.riverSky = Math.max(0, Math.min(1, Number(params.get('riversky')) || 0));
+// ?mechfall=0 leaves every felled mech already down (look.mechFall, the share seen falling, 0 to 1); ?scenefall=0 no
+// scenery mech is ever felled, 4 four times as often (look.sceneFall). Ed, 2026-12-15, question 659.
+if (params.has('mechfall')) look.mechFall = Math.max(0, Math.min(1, Number(params.get('mechfall')) || 0));
+if (params.has('scenefall')) look.sceneFall = Math.max(0, Math.min(4, Number(params.get('scenefall')) || 0));
 // ?mechmotion=0 stands the heavy mechs still (src/render/motion.ts); a share between.
 if (params.has('mechmotion')) look.mechMotion = Number(params.get('mechmotion')) || 0;
 // ?roadside=0 draws no mechs beside the road (src/render/roadside.ts); ?roadside=often two and a half times as many scenes; a number scales them.
@@ -472,8 +487,8 @@ if (params.has('mechtrack')) look.mechTrack = Number(params.get('mechtrack')) ||
 // ?duel=often makes every neighbouring pair of live mechs and tanks that can fight, fight (for review); ?duel=0 none;
 // a number sets the share (look.duels, 0.35 by default).
 if (params.has('duel')) look.duels = params.get('duel') === 'often' ? 1 : Math.max(0, Math.min(1, Number(params.get('duel')) || 0));
-// ?fights= how pronounced the fights are (look.fights: flash, recoil, impact, shake; 1 by default, 0 the look before
-// 2026-12-14, up to 2).
+// ?fights= how pronounced the fights are (look.fights: flash, recoil, impact, shake; 1 by default, made big 2026-12-15;
+// 0.5 the pronounced look of 2026-12-14; 0 the look before either; up to 2).
 if (params.has('fights')) look.fights = Math.max(0, Math.min(2, Number(params.get('fights')) || 0));
 // ?crossfire=often makes every neighbouring pair of armed machines that can trade shots do so (look.crossfire); ?crossfire=0 none.
 if (params.has('crossfire')) look.crossfire = params.get('crossfire') === 'often' ? 1 : Math.max(0, Math.min(1, Number(params.get('crossfire')) || 0));
@@ -870,6 +885,7 @@ function resume(): void {
   input.drain();
   last = performance.now();
   acc = 0;
+  view.markFrameGap();
   hud.showPaused(false);
   audio.setPaused(false);
   pauseScene?.close();
@@ -1106,6 +1122,7 @@ window.addEventListener('battlebike-graphics', (e) => {
   input.drain();
   last = performance.now();
   acc = 0;
+  view.markFrameGap();
   if (!notice) return;
   notice.textContent = lost
     ? 'The graphics were interrupted. Holding your ride until they come back…'
@@ -1158,13 +1175,15 @@ function frame(now: number): void {
     return;
   }
   const dt = Math.min(0.1, (now - last) / 1000);
+  // (a hit-stop and slow motion last their real length, however slow the frames: qualityHold.ts, question 657)
+  const beat = beatElapsed(now - last);
   last = now;
   let gameDt = dt;
   if (freeze > 0) {
-    freeze -= dt;
+    freeze -= beat;
     gameDt = 0;
   } else if (slowMo > 0) {
-    slowMo -= dt;
+    slowMo -= beat;
     // Deepest at the moment of impact, easing back to full speed over the last part.
     gameDt = dt * (slowFloor + (1 - slowFloor) * (1 - Math.min(1, Math.max(0, slowMo) / slowRamp)));
   }
@@ -1298,7 +1317,8 @@ function frame(now: number): void {
   // The quality ladder judges real frames only: none in slow motion or a hit-stop, and none until the
   // loading screen has gone and two more seconds have passed (the first draws of things are slow).
   // (nor while the title warm draws behind the title card: its frames are slow on purpose)
-  view.qualityHold = freeze > 0 || slowMo > 0 || view.warming;
+  // (the warm-up held apart from the beats: a beat's hold lets go if it never ends, the warm-up's does not: qualityHold.ts)
+  view.qualityHold = freeze > 0 || slowMo > 0;
   if (loadReadyCalled && !judging && !loadingShowing()) {
     judging = true;
     view.startJudging(performance.now() + 2000);
@@ -1540,6 +1560,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) pause();
   last = performance.now();
   acc = 0;
+  view.markFrameGap();
 });
 
 if (mode === 'play') hud.hideTitle();
@@ -2172,7 +2193,7 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'mechMotion', 0, 1.5, 0.05).name('mechs moving (0 = still)');
   looks.add(look, 'mechTrack', 0, 1.5, 0.05).name('mech torsos turn to you, sweep, spin (0 = idle twist)');
   looks.add(look, 'duels', 0, 1, 0.05).name('mechs and tanks fighting (share of pairs; 0 = none)');
-  looks.add(look, 'fights', 0, 2, 0.05).name('fights pronounced: flash, recoil, impact (0 = before)');
+  looks.add(look, 'fights', 0, 2, 0.05).name('fights: 1 big, 0.5 pronounced (12-14), 0 before');
   looks.add(look, 'obstacleMotion', 0, 2, 0.05).name('obstacles moving, rate (0 = still)');
   looks.add(look, 'jumpHeight', 0, 1.5, 0.05).name('jump height (0 = old)');
   looks.add(look, 'jumpTricks', 0, 1, 1).name('jump tricks (lone rider)');
@@ -2192,6 +2213,8 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'zetaRange', 0, 1, 0.05).name('zeta range (sky)');
   looks.add(look, 'rivers', 0, 1, 0.05).name('rivers (bridge crossings)');
   looks.add(look, 'riverSky', 0, 1, 0.05).name('rivers: sky in the water');
+  looks.add(look, 'mechFall', 0, 1, 0.05).name('felled mechs seen falling');
+  looks.add(look, 'sceneFall', 0, 4, 0.1).name('scenery mechs felled (how often)');
   looks.add(look, 'deckThickness', 0, 3, 0.05).name('deck thickness (flyovers, m)');
   looks.add(look, 'sky', 0, 1, 0.05).name('sky (sun, moon, stars, storm)');
   looks.add(look, 'hyperLead', 0, 1, 0.05).name('hyperspace lead-in (horizon)');
@@ -2247,6 +2270,8 @@ async function openPanel(): Promise<void> {
   cam.add(cinematic, 'follow', 0, 1, 0.05).name('follow the bikes');
   cam.add(cinematic, 'nearFade', 0, 6, 0.1).name('near fade (m)');
   cam.add(cinematic, 'hyperLift', 0, 4, 0.1).name('hyperspace camera lift (m)');
+  cam.add(cinematic, 'sightFloor', 0, 150, 5).name('sight-line floor: road seen over the riders (m ahead, 0 off)');
+  cam.add(cinematic, 'sightMargin', 0, 1, 0.05).name('sight-line floor: clearance over the riders (m)');
   cam.add(cinematic, 'handheld', 0, 3, 0.05);
   cam.add(cinematic, 'bridgeGrand', 0, 1, 0.05).name('bridge grand (mood over a river)');
   cam.add(cinematic, 'wanderMetres', 0, 0.2, 0.005);

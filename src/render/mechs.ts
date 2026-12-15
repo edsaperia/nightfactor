@@ -28,7 +28,7 @@ import { FADED, fire, lamp, LX, OLIVE } from './obstacleKit';
 import { MACHINE } from './bigMachines';
 import { packCamo } from './camo';
 import { FACTIONS, factionMarks, livery } from './mechFactions';
-import { CLEAR, type Frame, type HeavySpec, type MechSpec, arm, bell, block, head, outer, part } from './mechKit';
+import { CLEAR, upright, type Frame, type HeavySpec, type MechSpec, arm, bell, block, head, outer, part } from './mechKit';
 import { lowerBody, sidewaysBy, trackedBase } from './mechLegs';
 import { PAINTS, PRESETS, SKIRT, STANCE, plansGun, upper } from './mechParts';
 
@@ -39,7 +39,8 @@ import { PAINTS, PRESETS, SKIRT, STANCE, plansGun, upper } from './mechParts';
  * the foot over the lane on that side of the road (-1 the left, 1 the right, as you look up the road) moves as you approach.
  */
 export function heavyMech(k: Kit, rng: Rng, spec: HeavySpec): MachineBuilt {
-  const { H, b, design, cx = 0, toward = false, wide = 0, foot, faction, dress, plan } = spec;
+  const { H, design, cx = 0, toward = false, wide = 0, foot, faction, dress, plan } = spec;
+  const b = upright(spec.b);
   const look = faction ? FACTIONS[faction] : null;
   const paint = pick(rng, look && look.paints.length ? look.paints : PAINTS[design]);
   const s = H / 12;
@@ -91,7 +92,8 @@ export function heavyMech(k: Kit, rng: Rng, spec: HeavySpec): MachineBuilt {
  * the riders, its weapon pods lift. Builds: 0 as found, 1 another pose, 2 burning. `toward` turns it to face you.
  */
 export function scoutMech(k: Kit, rng: Rng, spec: MechSpec): MachineBuilt {
-  const { H, b, cx = 0, toward = false, faction } = spec;
+  const { H, cx = 0, toward = false, faction } = spec;
+  const b = upright(spec.b);
   const look = faction ? FACTIONS[faction] : null;
   const paint = pick(rng, look && look.paints.length ? look.paints : [MACHINE.mineYellow, FADED.sage, MACHINE.warGrey, FADED.teal, OLIVE]);
   const s = H / 8;

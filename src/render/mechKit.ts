@@ -22,6 +22,12 @@ export const MECH_NAMES: Record<MechDesign, string> = {
 };
 
 /** The highest anything outside the lane may reach down to (model units: 2.5 m drawn), and the lane's half width. */
+/**
+ * A standing mech is never drawn burning (Ed, 2026-12-15: "Some of the mech models are standing but on fire. Let's remove
+ * these and just have standing ones that are active"): build 2, burning, stands as found, live. Only a felled mech burns.
+ */
+export const upright = (b: number): number => (b === 2 ? 0 : b);
+
 export const CLEAR = 2.0;
 
 export const LANE = 1.1;

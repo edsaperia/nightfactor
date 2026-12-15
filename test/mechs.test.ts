@@ -161,7 +161,8 @@ describe('heavy mechs moving', () => {
         if (A) for (let i = 0; i < A.count; i++) { codes.add(Math.floor(A.getW(i))); codes.add(100 + Math.floor(B!.getW(i))); }
       }
       // The torso, pelvis and legs (as burning ones, their own codes), the steps, the head and some arm or weapon.
-      const hurt = b % 3 === 2 ? 1 : 0;
+      // (no standing mech burns since 2026-12-15: its burning build stands as found, `upright`)
+      const hurt = 0;
       const torso = codes.has(MOTIONS.mechTorso.code + hurt) || codes.has(MOTIONS.mechTorsoToward.code + hurt);
       expect(torso, `${v.name} build ${b}: a torso`).toBe(true);
       for (const c of [MOTIONS.mechPelvis.code + hurt, MOTIONS.mechLeg.code + hurt, 100 + MOTIONS.mechStep.code, 100 + MOTIONS.mechHead.code]) expect(codes.has(c), `${v.name} build ${b}: code ${c}`).toBe(true);
@@ -609,7 +610,8 @@ describe('Ed\'s mech concepts', () => {
         const B = g?.attributes.aMoveB;
         if (A) for (let i = 0; i < A.count; i++) { codes.add(Math.floor(A.getW(i))); codes.add(100 + Math.floor(B!.getW(i))); }
       }
-      const hurt = b === 2 ? 1 : 0;
+      // (no standing mech burns since 2026-12-15: `upright`)
+      const hurt = 0;
       expect(codes.has(MOTIONS.mechTorso.code + hurt) || codes.has(MOTIONS.mechTorsoToward.code + hurt), `${id} build ${b}: a torso`).toBe(true);
       for (const c of [MOTIONS.mechLeg.code + hurt, 100 + MOTIONS.mechStep.code, 100 + MOTIONS.mechHead.code]) expect(codes.has(c), `${id} build ${b}: code ${c}`).toBe(true);
       expect([...codes].filter((c) => c > 121 && c < 131).length, `${id} build ${b}: an arm or weapon`).toBeGreaterThan(0);
