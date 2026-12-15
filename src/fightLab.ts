@@ -6,13 +6,16 @@
  */
 import { masterLimiter } from './audio/masterLimiter';
 import { Music } from './audio/music';
-import { FIGHT_STYLE, FIGHT_STYLES, fightDuck, fightLag, Sfx, type FightSound } from './audio/sfx';
+import { applyFightShock, FIGHT_STYLE, FIGHT_STYLES, fightDuck, fightLag, fightShock, Sfx, type FightSound } from './audio/sfx';
 import { defaultMusicSettings } from './audio/tempo';
 
 const $ = (id: string) => document.getElementById(id)!;
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let duck: GainNode | null = null;
+/** the world (the music; in the game the effects too) that a big near hit drops and dulls */
+let worldFilter: BiquadFilterNode | null = null;
+let worldGain: GainNode | null = null;
 let sfx: Sfx | null = null;
 let music: Music | null = null;
 let musicOn = false;
@@ -27,9 +30,17 @@ function sound(): void {
   const lim = masterLimiter(ctx);
   master.connect(lim.input);
   lim.output.connect(ctx.destination);
+  worldFilter = ctx.createBiquadFilter();
+  worldFilter.type = 'lowpass';
+  worldFilter.frequency.value = 20000;
+  worldFilter.Q.value = 0.5;
+  worldGain = ctx.createGain();
+  worldFilter.connect(worldGain);
+  worldGain.connect(master);
   duck = ctx.createGain();
-  duck.connect(master);
-  sfx = new Sfx(ctx, master);
+  duck.connect(worldFilter);
+  sfx = new Sfx(ctx, worldFilter);
+  sfx.front = master;
 }
 
 function setMusic(on: boolean): void {
@@ -73,6 +84,12 @@ function hit(kind: FightSound, size: number, d: number, machine: 'tank' | 'mech'
     duck.gain.linearRampToValueAtTime(Math.min(duck.gain.value, Math.pow(10, -db / 20)), t + 0.012);
     duck.gain.setTargetAtTime(1, t + 0.06, 0.09);
   }
+  // weapons of war: everything else goes quiet and dull for a moment, a very near blast ringing in the ears
+  const shock = fightShock(kind, d, style, strength);
+  if (shock.db > 0.1 && worldGain && worldFilter) {
+    applyFightShock(worldGain, worldFilter, shock, ctx.currentTime + fightLag(d, style));
+    sfx.earRing(shock.ring);
+  }
 }
 
 type Step = [number, FightSound, number, number, 'tank' | 'mech'];
@@ -82,6 +99,9 @@ const FIGHTS: Record<string, (d: number) => Step[]> = {
     [0, 'aim', 0, d, 'tank'],
     ...[0.6, 2.4, 4.2].flatMap((t, i): Step[] => [[t, 'shell', 0.45, i % 2 ? d + 8 : d, 'tank'], [t, 'shellHit', 0.45, i % 2 ? d : d + 8, 'tank'], [t, 'jolt', 0, i % 2 ? d : d + 8, 'tank']]),
   ],
+  // (Ed, 2026-12-15: the firing sound now what was the impact, the impact a deeper smash: each alone)
+  'Cannon firing, alone': (d) => [[0, 'shell', 0.45, d, 'tank']],
+  'Shell striking, alone': (d) => [[0, 'shellHit', 0.45, d, 'tank']],
   'Laser duel': (d) => [
     [0, 'aim', 0.4, d, 'mech'],
     ...[0.5, 1.6, 2.5, 3.7].flatMap((t, i): Step[] => [[t, 'laser', 0.4, i % 2 ? d + 10 : d, 'mech'], [t + 0.12, 'laserHit', 0.4, i % 2 ? d : d + 10, 'mech'], [t + 0.12, 'jolt', 0.4, i % 2 ? d : d + 10, 'mech']]),
@@ -93,6 +113,11 @@ const FIGHTS: Record<string, (d: number) => Step[]> = {
   'Bolt burst': (d) => [
     [0, 'burst', 0.35, d, 'mech'],
     ...Array.from({ length: 6 }, (_, k): Step[] => [[k * 0.09, 'bolt', 0.35, d, 'mech'], [k * 0.09 + 0.06, 'boltHit', 0.35, d + 10, 'mech']]).flat(),
+  ],
+  // (Ed, 2026-12-15: "the salvos should be three times longer": 18 bolts; the drawing decides how many, the sound follows)
+  'Bolt burst, three times longer': (d) => [
+    [0, 'burst', 0.35, d, 'mech'],
+    ...Array.from({ length: 18 }, (_, k): Step[] => [[k * 0.09, 'bolt', 0.35, d, 'mech'], [k * 0.09 + 0.06, 'boltHit', 0.35, d + 10, 'mech']]).flat(),
   ],
   'Blows and a block': (d) => [
     [0, 'blow', 0.6, d, 'mech'],

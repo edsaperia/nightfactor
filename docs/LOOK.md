@@ -858,7 +858,54 @@ Below 2.5 m drawn nothing leaves the mech's lanes at any moment (legs move only 
   - a laser's is +3.4 dB, a bolt's +4.2 dB.
 
   **`?fights=0.5` of very big is heavy's level**, within about 1 dB of energy for every weapon, so Ed can dial it back. Nodes synthesised (very big): a shell's hit 121, a rocket's blast 114 (the aftermath), everything else as heavy. In play those are takes, 5 nodes each, now up to 4.1 s long. They are synthesised only before the takes are ready, or at a `?fights=` other than 1 (at most six fight sounds at once). Memory with the longer takes: gpu 82, heap 100 MB (`npm run mem`, within budget).
-- **Strength:** `?fights=` (`GameAudio.fightStrength`, shared with the look builder's knob): 0 the sound before #447's weight; 0.5 about heavy; 1 as made (very big); up to 1.5, the weight, loudness and dip more.
+- **Weapons of war, a redesign** (Ed, 2026-12-15, after listening to *Very big* in the lab: "they were not very big! I want to hear cannons go "boom" and lasers go "bvvvvvvt" instead of "pew pew""; earlier, "The tank shells, lasers, bolts, and blows - they are not big or heavy enough. Can you rethink how you're designing these so they feel like big weapons of war going off nearby?"; question 660, option 1, the full redesign; the screen shake, blur and flash are the vehicles builder's). `FIGHT_STYLE` is 4, ***Weapons of war*** (`warNow` in `src/audio/sfx.ts`); the four styles before it stay in the lab.
+  - **Everything else goes quiet.** The world (the music and the effects: engines, wind; not the fights, not the voice) runs through a low-pass and a level (`GameAudio.worldFilter`, `worldGain`; the fights go out past it, `Sfx.front`). On a big near blast (`fightShock`: a shell, its hit or a rocket's blast within 120 m) it drops up to 14 dB and dulls to a few hundred Hz, recovering over about 1.5 s (never past 16 dB, `FIGHT_SHOCK_MAX`). A laser's beam or a blow within 50 m does less; a bolt none. Within 40 m a faint ear-ring, a high whine fading over 2.5 s (`Sfx.earRing`).
+  - **Each blast in layers** (`blast`):
+    - an instant crack and click;
+    - a heavy body: a pitched-down sine and noise thump through a soft clip (`driven`, a tanh curve), so it is loud on a phone's speaker too;
+    - a tail rolling off the buildings: the body again, darker, at the street's slapbacks (0.17, 0.36 and 0.62 s) and a long low roll;
+    - for a hit, steel crunching, debris and the wreck burning (`fightAftermath`).
+  - **The characters:**
+    - **cannon:** a deep BOOM. Since Ed's listen (2026-12-15: "I think currently the tank shells have a "firing sound" and an "impact sound"; the current firing sound should be replaced by the current impact sound, and the current impact sound should be replaced by something that sounds more like the obstacle smash sound but deeper"), its firing is what was its hit: the blast, a crunch of steel and the aftermath (body from about 75 Hz down, 1.2 to 1.6 s);
+    - **a shell striking** (`deepSmash`): the bikes' obstacle smash (`smashNow`) built again more than an octave lower. It has the crack, the crunch in tearing stages, the body breaking up, panels ringing, and glass and bits, under a driven low body, with the war tail and debris; 3 dB over a bike's smash. Its first quarter second centres on 418 Hz, against the bike smash's 1,031;
+    - **laser:** *bvvvvvvt*, a sustained beam about 0.55 s long: a low saw and square drone near 50 to 66 Hz with harmonics, through the clip, its level swung at about 35 Hz after the clip so it growls (measured: 34 Hz, a swing of 0.6), a crackle on top, a bass drop and a zap at its end;
+    - **bolt:** a sharp electric snap with a driven thump, one for every bolt the drawing fires (Ed, 2026-12-15: "bolts are good (though I think the salvos should be three times longer)": how many bolts a burst has is the drawing's, `src/render/duels.ts`, 3 to 6 today; the sound follows, and 18 in a row measured clean under the six-voice limit);
+    - **blow:** a car-wreck crash of metal on metal: a crack, a driven thump, panels tearing, steel ringing, bits and glass falling;
+    - **block:** a clang over a thump.
+  - **Distance:** near is overwhelming, far is a dull thud (the distance low-pass closes faster, 300 Hz + 15 kHz·e^(−d/70)). The delay is still capped at 0.15 s (`fightLag`, the moment the body lands for the look builder's shake).
+  - **Measured with the music muted:**
+
+    | sound | near (30 m) | far (250 m) | *Very big* near |
+    | --- | --- | --- | --- |
+    | cannon's boom | 39.0 dB, loud for 1.16 s | 24.4 dB, 1.33 s | 36.5 dB, 0.62 s |
+    | rocket's blast | 39.4 dB | 24.6 dB | 36.6 dB |
+    | shell's hit, as first made | 35.6 dB | 21.0 dB | |
+    | cannon firing, now (was the hit) | 38.2 dB | 23.4 dB | |
+    | shell striking, now (the deeper smash) | about 31 dB | 13.6 dB | |
+    | laser beam | 30.4 dB, 0.87 s | 15.8 dB | 15.8 dB, 0.29 s |
+    | blow | 30.5 dB | | 31.4 dB |
+    | bolt | 21.0 dB | | 13.2 dB |
+
+    The figures are energy. A first pass had the laser's drone louder than the cannon, and the growl flattened by the clip; both fixed.
+  - **Nodes, synthesised:**
+
+    | sound | nodes |
+    | --- | --- |
+    | shell (now the blast) | 103 |
+    | its hit (the deeper smash) | 104 |
+    | a rocket's blast | 103 |
+    | blow | 57 |
+    | laser | 40 |
+    | block | 21 |
+    | jolt | 18 |
+    | rocket | 17 |
+    | bolt | 13 |
+    | laser's hit, bolt's hit | 11 |
+    | burst | 8 |
+    | aim | 7 |
+
+    In play the heavy ones are takes: `FIGHT_HEAVY`, now with the laser and the blow, 28 takes up to 4.2 s, a take and 4 nodes each. The light ones are 21 at most. At most six fight sounds at once (`FIGHT_VOICES`). `npm run mem`: heap 92 MB, within budget.
+- **Strength:** `?fights=` (`GameAudio.fightStrength`, shared with the look builder's knob): 0 the sound before #447's weight; 1 as made (weapons of war); between, the blasts and the world's drop scaled (0.5 half the drop); up to 1.5.
 - **Nodes, synthesised** (as before / heavy):
 
   | sound | nodes |
