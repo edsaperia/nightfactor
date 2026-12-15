@@ -39,7 +39,10 @@ import { ARCH_POLY_SECONDS, ringScale, RingRows, rowMid, sidesOf } from './rings
 import { RowLanes } from './rowLanes';
 import { PUZZLE_BLUE } from './puzzleColours';
 import { bend, BEND_START, installBend, keepUntwisted, nearFade, setOnRoad, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP, updateBend, voidCam, voidFade, voidZone } from './bend';
+import { fitJoins } from './curveAway';
 import { followRoll, Hyperspace, starStage, THIN_IN, THIN_OUT } from './hyperspace';
+import { groveX } from './groveX';
+import { birthLane } from './birthLane';
 import { Grove, groveDim } from './grove';
 import { SURFACES } from './surfaces';
 import { makeLabel } from './labels';
@@ -3099,6 +3102,10 @@ export class View {
           prime: machine(f), number: f.p, jumped: false, shown: f.p, jumpT: -1, air: 0, power: f.e, bike: pack[0].bike, pack, color, settle: 0, pop: fresh ? 1 : 0, x: targets[i],
           phase: Math.random() * 100, drift: 0, calm: 0, lag: 0, lean: 0, ...parts,
         };
+        // (on the road, never past its edge: where the rules push the formation in as it is born, it starts where they
+        // put it and the formation's ease across is taken up by its settle; birthLane.ts)
+        slot.x = this.laneToX(birthLane(leadX + state.facing * i, state.roadLeft, state.roadRight));
+        slot.settle = slot.x - targets[i];
       }
       this.beamColor((slot.under.material as THREE.MeshBasicMaterial).color, color).multiplyScalar(0.4);
       slot.number = f.p;
@@ -3993,6 +4000,8 @@ export class View {
     }
     this.rowsNow = state.obstacles;
     const roads = roadView(state);
+    // (your own branch coming in, as the branch not taken's joining road, drawn only as your road: curveAway.ts fitJoins, question 647)
+    roads.aux = fitJoins(roads.aux, roads.road);
     this.sideRoads = roads.aux;
     let drops = (this.drops = this.dropPlanner.update(state, this.t, look.drops, dt));
     // Hyperspace: no broken deck anywhere near it (Ed, 2026-12-07; the rules keep river crossings away, planCrossings,
@@ -4085,33 +4094,8 @@ export class View {
       threats: new Set(state.obstacles.filter((o) => o.tree !== undefined && state.factors.some((_, i) => Math.abs(o.lane - (state.lead + state.facing * i)) < 0.5)).map((o) => o.id)),
       // (placed as the poles are, by lane: the strip's swing at a split comes with the twist, for everything alike; once
       // placed a tree stays put, those beside a branch not taken going up it as it bends away, as its poles do)
-      toX: (pl) => {
-        // (beside a half of a split: drawn with it, bending away with it whenever it is the half not headed for, before
-        // the fork as its poles are (that swaps as you change lanes), and after it, up the branch not taken)
-        const forkD = state.fork ? state.fork.d : null;
-        if (pl.away !== undefined || (pl.half !== undefined && forkD !== null)) {
-          const a = roads.aux.find((r) => r.kind === 'split' && (pl.away !== undefined ? r.d === pl.away : r.d === forkD && (r.side < 0 ? 'left' : 'right') === pl.half));
-          if (a) {
-            const shift = this.world.awayShift(a, pl.d);
-            return shift === null ? null : this.laneToX(pl.x) + shift;
-          }
-          if (pl.away !== undefined) return null;
-        }
-        // (never on a side road: a split's other half for a way past its start, a joining road for a way before it joins)
-        for (const a of roads.aux) {
-          const near = a.kind === 'split' ? pl.d >= a.d && pl.d < a.d + 700 : pl.d <= a.d && pl.d > a.d - 700;
-          if (!near) continue;
-          const shift = this.world.awayShift(a, pl.d);
-          if (shift === null) continue;
-          const xa = this.laneToX(pl.x);
-          if (xa >= this.laneToX(a.left - 0.5) + shift && xa <= this.laneToX(a.right + 0.5) + shift) return null;
-        }
-        // (with the road's lanes, as the poles are, on the ribbon and beside it alike: when a split taken moves the corridor
-        // the road, the bikes and the camera are eased across the floor together (laneShift), and a tree fixed to the floor
-        // slid across the screen with it; Ed, 2026-12-12, "I still see trees move, I think mostly after taking the smaller
-        // side lane")
-        return this.laneToX(pl.x);
-      },
+      // (never an obstacle tree hidden; a scenery tree never on a side road: groveX.ts)
+      toX: (pl) => groveX(pl, { forkD: state.fork ? state.fork.d : null, aux: roads.aux, awayShift: (a, d) => this.world.awayShift(a, d), laneToX: this.laneToX }),
     }, dt);
     // (the transition: below tuning.starfieldAt the mountains alone, from it the Dirichlet dots, eased over a couple of
     // seconds: Ed, 2026-12-12, "Before the transition there's no starfield at all. When the transition happens, the
@@ -4375,7 +4359,12 @@ export class View {
           if (r.leave >= 0) continue;
           const riderLagWas = r.lag;
           const fl = flockLong(flockLength(rank++, packN), FLOCK_LONG);
-          if (look.riderVariety > 0 && look.laneSweep > 0) {
+          if (slot.pop < 1) {
+            // (a bike still riding up into its place follows no lane change until it is there: one the formation
+            // made as it was born, pushed in off an edge, left it trailing off the road; Ed, 2026-12-15, question 649)
+            r.sweep = r.sweepGap = undefined;
+            this.stopTrailing(r);
+          } else if (look.riderVariety > 0 && look.laneSweep > 0) {
             const gap = this.riderSweep(r, state.lead, leadLane, ranksShift, vary, dt, sweepGlide, sweepFirm, swingCalm);
             const was = r.sweepGap ?? gap;
             r.sweepGap = gap;

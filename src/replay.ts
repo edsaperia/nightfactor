@@ -74,9 +74,13 @@ const VERSION_PUZZLE = 2;
  * crystal tree's trunk a whole number of lanes, 1 to 4, narrowing in steps to 1 at the transition (tuning.archTreeWhole;
  * Ed, 2026-12-13: "Quantise trunk widths to 1-4 lanes"; TRUNK_RULES). 27: an open drawbridge sized to the bikes' speed
  * (BRIDGE_LEAP_RULES). 28: fighting pairs down the road from each other or with one at the roadside, far fewer side by
- * side (tuning.duelDown, duelBeside; Ed, 2026-12-13; DUEL_PLACE_RULES).
+ * side (tuning.duelDown, duelBeside; Ed, 2026-12-13; DUEL_PLACE_RULES). 29: a giant always keeps one foot down
+ * (GIANT_FOOT_RULES). 30: at a fork, the branch not taken's joining road on the side of yours has your branch's lanes
+ * (tuning.joinsFromBranch; Ed, 2026-12-15, question 648; JOINS_RULES).
  */
-export const RULES = 29;
+export const RULES = 30;
+/** The rules from which the branch not taken's inner joining road has your branch's lanes (tuning.joinsFromBranch; Ed, 2026-12-15, question 648). */
+export const JOINS_RULES = 30;
 /**
  * the first rules on which an open drawbridge is sized to the bikes' speed when it is placed, its leap a true parabola
  * (tuning.bridgeLeap; Ed, 2026-12-13: "Is it possible to make raising bridge jumps wider based on the speed you're going
@@ -141,6 +145,8 @@ export function olderRules(rules: number): Partial<Tuning> {
   if (rules < DUEL_PLACE_RULES) Object.assign(noFeet, { duelDown: 0, duelBeside: 0 });
   // (before rules 29: a giant could lift both feet, nothing of it on the road)
   if (rules < GIANT_FOOT_RULES) Object.assign(noFeet, { giantOneFootDown: false });
+  // (before rules 30: the branch not taken's inner joining road as wide as the fork drew it, sometimes wider than yours)
+  if (rules < JOINS_RULES) Object.assign(noFeet, { joinsFromBranch: false });
   const was = rules < 2 ? BILLION_RULES : rules < 4 ? TRILLION_RULES : null;
   return was ? { ...was, twoLaneByNumber: was.twoLaneByNumber.map((p) => [...p] as [number, number]), ...noFeet, ...noDiagonals } : { ...noFeet, ...noDiagonals };
 }
@@ -174,7 +180,8 @@ export function olderRulesText(rules: number): string {
   if (rules < TRUNK_RULES) return 'made on an older build (crystal trees\' trunks of in-between widths)';
   if (rules < BRIDGE_LEAP_RULES) return 'made on an older build (every open drawbridge 56 m wide)';
   if (rules < DUEL_PLACE_RULES) return 'made on an older build (every fighting pair side by side in its row)';
-  return rules < GIANT_FOOT_RULES ? 'made on an older build (a giant mech could lift both feet)' : '';
+  if (rules < GIANT_FOOT_RULES) return 'made on an older build (a giant mech could lift both feet)';
+  return rules < JOINS_RULES ? 'made on an older build (the branch not taken\'s joining road as wide as the fork drew it)' : '';
 }
 /** Whether runs recorded now have the puzzle field on (main.ts sets it from the tuning), and the rules they are made on. */
 export const replayFlags = { puzzle: false, rules: RULES };
