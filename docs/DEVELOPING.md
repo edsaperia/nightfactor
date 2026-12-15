@@ -204,7 +204,7 @@ The debug panel itself opens with `/#debug` (a hash, not a switch).
 
 ### The fight sounds lab (`/fights.html`)
 
-Ed, 2026-12-14, question 644: "Fights need to be much more pronounced; ... heavier impact, deeper and more intense sound". The lab plays each weapon's exchange (tank shells, a laser duel, a rocket salvo, a bolt burst, blows and a block), near (30 m), mid (110 m) or far (250 m), in each style (`FIGHT_STYLES`: *As before (#447)*, *Heavy*, the game's, and *Heaviest*) and at half, as made or one and a half strength (`?fights=` in the game), over the city's music or none, which dips under a big near hit as in the game. A pick is one line: `FIGHT_STYLE`. `npm run build:fightlab` makes it one self-contained file (`dist-fightlab/fights.html`).
+Ed, 2026-12-14, question 644: "Fights need to be much more pronounced; ... heavier impact, deeper and more intense sound". The lab plays each weapon's exchange (tank shells, a laser duel, a rocket salvo, a bolt burst, blows and a block), near (30 m), mid (110 m) or far (250 m), in each style (`FIGHT_STYLES`: *As before (#447)*, *Heavy*, *Heaviest*, and *Very big*, the game's since 2026-12-15, question 658) and at half, as made or one and a half strength (`?fights=` in the game), over the city's music or none, which dips under a big near hit as in the game. A pick is one line: `FIGHT_STYLE`. `npm run build:fightlab` makes it one self-contained file (`dist-fightlab/fights.html`).
 
 ### The loss lab (`/losses.html`)
 
