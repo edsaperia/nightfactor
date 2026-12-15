@@ -419,13 +419,19 @@ export function fallenWalker(k: Kit, rng: Rng, spec: Omit<WalkerSpec, 'fallen'>,
   const hi = new THREE.Vector3(-Infinity, -Infinity, -Infinity);
   const v = new THREE.Vector3();
   const laid: Float32Array[] = [];
+  // (and how tall it stood, for its fall: `Kit.fall`)
+  let rawLo = Infinity;
+  let rawHi = -Infinity;
   for (const g of [geos.paint, geos.metal]) {
     if (!g) continue;
     const src = g.index ? g.toNonIndexed() : g;
     const p = src.attributes.position;
     const out = new Float32Array(p.count * 3);
     for (let i = 0; i < p.count; i++) {
-      v.set(p.getX(i), p.getY(i), p.getZ(i)).applyMatrix4(lay);
+      v.set(p.getX(i), p.getY(i), p.getZ(i));
+      rawLo = Math.min(rawLo, v.y);
+      rawHi = Math.max(rawHi, v.y);
+      v.applyMatrix4(lay);
       out[i * 3] = v.x;
       out[i * 3 + 1] = v.y;
       out[i * 3 + 2] = v.z;
@@ -464,7 +470,7 @@ export function fallenWalker(k: Kit, rng: Rng, spec: Omit<WalkerSpec, 'fallen'>,
   k.trim = 0.5;
   k.frameMatrix(m, () => draw(k));
   const top = height - sink;
-  k.fall = { pivot: [at.x, at.y, at.z], axis, angle, sink, height: ((spec.H ?? WALKER_HEIGHT[spec.lanes]) * scale) };
+  k.fall = { pivot: [at.x, at.y, at.z], axis, angle, sink, height: (rawHi - rawLo) * scale };
   // Its reactor still burning on its torso (where the torso has come to lie), an ember glow, more fire when it burns.
   const c = new THREE.Vector3(...core).applyMatrix4(m);
   const s = ((spec.H ?? WALKER_HEIGHT[n]) / 10) * scale;

@@ -79,7 +79,7 @@ export const LIGHT_KINDS = { steady: 0, failing: 3, dying: 4, running: 5 } as co
 /**
  * How a felled mech falls into the pose it lies in (Ed, 2026-12-15: "mechs that get hit and fall down in the distance"):
  * the model as built is the wreck lying down; turned `angle` radians back about `axis` through `pivot` (its feet, in the
- * model's frame) and lifted `sink` it stands, and turned forward again it falls. `height` is how tall it stands.
+ * model's frame) and lowered by the pivot's height, its feet on the road, it stands, and turned forward again it falls. `height` is how tall it stands.
  */
 export interface Fall {
   pivot: V3;

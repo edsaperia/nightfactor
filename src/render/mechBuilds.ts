@@ -70,7 +70,7 @@ export interface WalkerBuild {
 export const WALKER_BUILDS: WalkerBuild[] = [
   { state: 0, feet: [0, 0], name: 'as found' },
   { state: 1, feet: [0, 0], name: 'other pose' },
-  { state: 2, feet: [0, 0], name: 'once burning, now as found' },
+  { state: 2, feet: [0, 0], name: 'as found (was on fire)' },
   { state: 0, feet: [1, 0], name: 'left foot stomps' },
   { state: 0, feet: [0, 1], name: 'right foot stomps' },
   { state: 0, feet: [2, 0], name: 'left foot lifts' },

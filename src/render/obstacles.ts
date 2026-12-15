@@ -2016,10 +2016,11 @@ if (uWhiteCap > 0.0) {
   private pose(v: Visual, F: NonNullable<Model['fall']>, q: number): void {
     this.fallAxis.set(F.axis[0], F.axis[1], F.axis[2]);
     this.fallQ.setFromAxisAngle(this.fallAxis, F.angle * (q - 1));
-    // (turned about its feet: p' = R (p - pivot) + pivot, lifted out of the tarmac it is sunk into while it stands)
+    // (turned about its feet: p' = R (p - pivot) + pivot)
     const off = this.fallOff.set(F.pivot[0], F.pivot[1], F.pivot[2]).applyQuaternion(this.fallQ).negate();
     off.x += F.pivot[0];
-    off.y += F.pivot[1] + F.sink * Math.max(0, 1 - q);
+    // (standing, its feet on the road: the wreck's feet are raised by its body lying under them, as far as the pivot is)
+    off.y += F.pivot[1] - F.pivot[1] * Math.max(0, 1 - q);
     off.z += F.pivot[2];
     const down = q >= 1;
     for (const slot of SLOTS) {
