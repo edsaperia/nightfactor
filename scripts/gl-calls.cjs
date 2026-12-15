@@ -36,7 +36,11 @@ function args() {
 
 /** In the page, before anything: wrap every WebGL2 context made, counting its calls into window.__gl. */
 function counter() {
-  const c = (window.__gl = { draws: 0, instanced: 0, programs: 0, useProgram: 0, uniformCalls: 0, uniformBytes: 0, byName: {}, textures: 0, bufferBytes: 0 });
+  const c = (window.__gl = { draws: 0, instanced: 0, programs: 0, useProgram: 0, uniformCalls: 0, uniformBytes: 0, byName: {}, textures: 0, bufferBytes: 0, floor: 0, blendedSwitches: 0 });
+  // (the least switches there could be: each render's distinct programs, a render begun at each framebuffer bind;
+  // and how many switches happen with blending on, the see-through draws, whose order is by distance)
+  let inRender = new Set();
+  let blend = false;
   const names = new WeakMap();
   const get = HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
@@ -62,9 +66,19 @@ function counter() {
     for (const d of ['drawArraysInstanced', 'drawElementsInstanced']) wrap(d, () => (c.draws++, c.instanced++));
     wrap('useProgram', ([p]) => {
       c.useProgram++;
-      if (p !== current) c.programs++;
+      if (p !== current) {
+        c.programs++;
+        if (blend) c.blendedSwitches++;
+        if (!inRender.has(p)) {
+          inRender.add(p);
+          c.floor++;
+        }
+      }
       current = p;
     });
+    wrap('bindFramebuffer', () => (inRender = new Set()));
+    wrap('enable', ([cap]) => cap === ctx.BLEND && (blend = true));
+    wrap('disable', ([cap]) => cap === ctx.BLEND && (blend = false));
     const per = { 1: 1, 2: 2, 3: 3, 4: 4 };
     for (const n of [1, 2, 3, 4]) for (const t of ['f', 'i', 'ui']) {
       wrap(`uniform${n}${t}`, ([l]) => {
@@ -124,6 +138,7 @@ function counter() {
       .map(([k, v]) => ({ name: k, callsPerFrame: +(v.calls / n).toFixed(1), kBPerFrame: +(v.bytes / n / 1024).toFixed(1) }));
     const row = {
       scene, draws: +(c.draws / n).toFixed(1), instanced: +(c.instanced / n).toFixed(1), programSwitches: +(c.programs / n).toFixed(1),
+      programFloor: +(c.floor / n).toFixed(1), blendedSwitches: +(c.blendedSwitches / n).toFixed(1),
       uniformCalls: +(c.uniformCalls / n).toFixed(0), uniformKB: +(c.uniformBytes / n / 1024).toFixed(1), textureBinds: +(c.textures / n).toFixed(0),
       bufferKB: +(c.bufferBytes / n / 1024).toFixed(1), jsMedian: +q(0.5).toFixed(2), jsP99: +q(0.99).toFixed(2), top,
     };
