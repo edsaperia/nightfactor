@@ -60,7 +60,7 @@ const MAX_RINGS = 160;
  */
 const SUNK_BURST_GROW = 1.9;
 /** an arch's +1 unlit: the grey of the number over an obstacle the bikes can ride through */
-const PLUS_GREY = new THREE.Color(0.42, 0.44, 0.5);
+export const PLUS_GREY = new THREE.Color(0.42, 0.44, 0.5);
 /** an arch's burst: how far it grows, and how bright it flashes (times a ring's) */
 const ARCH_BURST_GROW = 1.35;
 const ARCH_BURST = 0.3;
@@ -361,7 +361,17 @@ export const ARCH_POLY_SECONDS = 2.25;
 /** metres over which a polygon fades once the bikes have passed it */
 const ARCH_POLY_GONE = 6;
 
+/**
+ * An arch's state as the rings draw it this frame, for what else lights with it (the chevrons on its outer lanes,
+ * rowLanes.ts): `fill` the arch's own code (3, plus 1 its left half lit, plus 2 its right; or plus 4 and 8 for a side the
+ * formation overlaps across the split, nothing lit), `flashL` and `flashR` each half's flash as it lights (1 at once, dying
+ * away over ARCH_FLASH_TIME), and the arch's colour.
+ */
+export interface ArchLight { fill: number; flashL: number; flashR: number; color: THREE.Color }
+
 export class RingRows {
+  /** each arch ahead's state as last drawn, by its ramp's id (ArchLight) */
+  readonly archLights = new Map<number, ArchLight>();
   /** the count-in of polygons before each arch (look.polys, ?polys=1; archPolySides) */
   archPolys = false;
   // Three.js ids draw on Math.random: everything here is made quietly, so a seeded run is otherwise unchanged.
@@ -530,6 +540,7 @@ export class RingRows {
     const shape = this.shape.array as Float32Array;
     const seenNow = new Map<number, number>();
     const litNow = new Map<number, { l: number; r: number }>();
+    const lightsNow = new Set<number>();
     let n = 0;
     for (const r of ramps) {
       if (!r.ring || r.d - dist > RING_SHOW + 20 || r.d - dist < -30) continue;
@@ -569,6 +580,14 @@ export class RingRows {
         litNow.set(r.id, at);
         const q = (t0: number) => (t0 < 0 ? 0 : Math.round(9 * Math.exp(-(this.time - t0) / ARCH_FLASH_TIME)));
         flashPart = (q(at.l) + 10 * q(at.r)) / 100;
+        const fl = (t0: number) => (t0 < 0 ? 0 : Math.exp(-(this.time - t0) / ARCH_FLASH_TIME));
+        const light = this.archLights.get(r.id) ?? { fill: 3, flashL: 0, flashR: 0, color: new THREE.Color() };
+        light.fill = fillState;
+        light.flashL = fl(at.l);
+        light.flashR = fl(at.r);
+        light.color.copy(u.uColorBase.value);
+        lightsNow.add(r.id);
+        this.archLights.set(r.id, light);
       }
       if (r.span && !r.arch && fillState !== 2 && r.d <= dist && r.d > this.lastDist) this.burst(laneToX(rowMid(r)), r.id, -1, ringScale(r.span), fillState);
       // (an arch bursts only when it pays, filled exactly: the rules' +1 bursts it, burst(); Ed, 2026-12-12)
@@ -635,6 +654,7 @@ export class RingRows {
         n++;
       }
     }
+    for (const id of this.archLights.keys()) if (!lightsNow.has(id)) this.archLights.delete(id);
     if (!this.labelUsed) this.plus.material.opacity = 0;
     this.labelUsed = false;
     this.seen = seenNow;
