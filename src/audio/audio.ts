@@ -605,7 +605,7 @@ export class GameAudio {
     if (!this.sfx || this.muted) return;
     const style = this.fightStrength <= 0 ? 0 : FIGHT_STYLE;
     const d = fightDistance(e);
-    this.sfx.quietly(1 - this.lightK, () => this.sfx!.fight(e.type, fightSize(e.size, e.machine, e.type), d, e.machine, style, Math.max(1e-3, this.fightStrength)));
+    this.sfx.quietly(1 - this.lightK, () => this.sfx!.fight(e.type, fightSize(e.size, e.machine, e.type), d, e.machine, style, Math.max(1e-3, this.fightStrength), e.impact ?? 1));
     // A big hit near: the music dips a few dB for a quarter second, as it lands (Ed, 2026-12-14, question 644).
     const db = fightDuck(e.type, d, style, this.fightStrength) * (1 - this.lightK);
     const duck = this.musicDuck;

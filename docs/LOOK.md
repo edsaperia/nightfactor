@@ -813,7 +813,21 @@ Below 2.5 m drawn nothing leaves the mech's lanes at any moment (legs move only 
 
   At 250 m a shell's boom lands 0.15 s after its flash.
 - **The music dips** a few dB under a big hit (`fightDuck`): a shell, its hit or a rocket's blast within 90 m, up to 4 dB (5 at heaviest), less the further off, for about a quarter second as it lands, through its own gain after the music's (`GameAudio.musicDuck`).
-- **Strength:** `?fights=` (`GameAudio.fightStrength`, shared with the look builder's knob): 0 the sound before #447's weight; 1 as made; up to 1.5, the weight and loudness more.
+- **Made very big** (Ed, 2026-12-15: "I am now seeing fights, but they still feel weedy"; question 658: "2 - lets make them very big and dial it back if necessary"). A fourth style, ***Very big***, is now the game's (`FIGHT_STYLE` 3; *Heavy* was the game's from #470). It is twice as loud and has twice heavy's weight layer, scaled by each shot's `FightEvent.impact` (the look builder's: a tank's shell 1, a rocket 0.8, a laser 0.5, a bolt 0.35). An explosion (a shell's hit, a rocket's blast) also leaves an aftermath (`fightAftermath`):
+  - a long rolling boom, and its echo down the street;
+  - debris coming down: metal pinging, chunks thudding;
+  - a burning crackle for the lingering wreck, out to about 3 s.
+
+  The music dips up to 7 dB within 150 m (`fightDuck`), never more than 8 (`FIGHT_DUCK_MAX`). The 0.15 s delay cap stays.
+
+  Measured with the music muted, near (30 m), heavy → very big:
+  - a shell's energy is +3.3 dB (loudest 50 ms 0.57 → 0.88);
+  - its hit's is +6.0 dB, audible 0.64 → 1.27 s;
+  - a rocket's blast's is +4.0 dB, audible 0.74 → 1.18 s;
+  - a laser's is +3.4 dB, a bolt's +4.2 dB.
+
+  **`?fights=0.5` of very big is heavy's level**, within about 1 dB of energy for every weapon, so Ed can dial it back. Nodes synthesised (very big): a shell's hit 121, a rocket's blast 114 (the aftermath), everything else as heavy. In play those are takes, 5 nodes each, now up to 4.1 s long. They are synthesised only before the takes are ready, or at a `?fights=` other than 1 (at most six fight sounds at once). Memory with the longer takes: gpu 82, heap 100 MB (`npm run mem`, within budget).
+- **Strength:** `?fights=` (`GameAudio.fightStrength`, shared with the look builder's knob): 0 the sound before #447's weight; 0.5 about heavy; 1 as made (very big); up to 1.5, the weight, loudness and dip more.
 - **Nodes, synthesised** (as before / heavy):
 
   | sound | nodes |
