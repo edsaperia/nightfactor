@@ -3,9 +3,10 @@
  * The load profile measured: the built game loaded on the real clock, loading screen and all, until the loading
  * screen hands over, then the profile's breakdown printed (src/loadProfile.ts; `battlebike.load`).
  *
- *   node scripts/load-profile.cjs [--dist dist] [--size 1864x983] [--query a=b] [--runs 1] [--angle default|swiftshader|gl|vulkan]
- *        [--takes SECONDS] [--fake-parallel] [--skip-draws] [--press SECONDS]
+ *   node scripts/load-profile.cjs [--dist dist] [--size phone|desktop|WxH[@scale]] [--query a=b] [--runs 1] [--angle default|swiftshader|gl|vulkan]
+ *        [--takes SECONDS] [--fake-parallel] [--skip-draws] [--press SECONDS] [--ride-frames N]
  *
+ * --ride-frames N records the first N animation-frame gaps and shader links after the title closes.
  * Then waits for the title warm (the rest of the warm-up, behind the title card) and prints the load's line with it.
  * `--press S` presses Play S seconds after the hand-over, to see Play wait for the title warm (the button pulsing).
  *
@@ -15,7 +16,7 @@
 'use strict';
 const { chromium } = require('playwright');
 const path = require('path');
-const { serve } = require('./bench.cjs');
+const { serve, sizeOf } = require('./bench.cjs');
 
 function args() {
   const a = process.argv.slice(2);
@@ -32,20 +33,23 @@ function args() {
     else if (k === '--skip-draws') o.skipDraws = true;
     else if (k === '--fake-parallel') o.fakeParallel = true;
     else if (k === '--press') o.press = Number(v());
+    else if (k === '--ride-frames') o.rideFrames = Number(v());
     else throw new Error(`unknown option ${k}`);
   }
+  if (o.rideFrames !== undefined && (!Number.isSafeInteger(o.rideFrames) || o.rideFrames < 1 || o.press === undefined))
+    throw new Error('--ride-frames requires a positive integer and --press');
   return o;
 }
 
 (async () => {
   const o = args();
-  const [w, h] = o.size.split('x').map(Number);
+  const { width, height, scale, name } = sizeOf(o.size);
   const server = await serve(path.resolve(o.dist));
   const flags = o.angle === 'default' ? ['--enable-unsafe-swiftshader'] : ['--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', `--use-angle=${o.angle}`];
   if (o.angle === 'swiftshader') flags.push('--use-gl=angle');
   for (let run = 0; run < o.runs; run++) {
     const browser = await chromium.launch({ args: flags });
-    const page = await browser.newPage({ viewport: { width: w, height: h } });
+    const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale, isMobile: name === 'phone', hasTouch: name === 'phone' });
     const errors = [];
     if (o.skipDraws) {
       console.log('WebGL draws disabled. Compare sample construction and program counts only.');
@@ -75,11 +79,57 @@ function args() {
     console.log(`--- run ${run + 1} (${((Date.now() - t0) / 1000).toFixed(1)} s on the wall clock)\n${text}`);
     if (o.press !== undefined) {
       await page.waitForTimeout(o.press * 1000);
-      const t = Date.now();
+      // Observe the transition in the page. Polling from Node can miss the first slow frame entirely.
+      await page.evaluate((frames) => {
+        const hud = document.querySelector('#hud');
+        if (!hud?.classList.contains('titled')) throw new Error('--press requires a title screen');
+        const result = window.rideProfile = { pressed: performance.now(), pulsing: false, gaps: [], links: 0 };
+        const composer = window.battlebike.view.composer;
+        const render = composer.render;
+        result.cityFrames = 0;
+        const watch = new MutationObserver(() => {
+          if (hud.classList.contains('titled')) return;
+          watch.disconnect();
+          composer.render = render;
+          let last = performance.now();
+          result.delay = last - result.pressed;
+          result.warming = window.battlebike.view.warming;
+          if (!frames) return;
+          const gl = window.battlebike.renderer.getContext();
+          const link = gl.linkProgram;
+          gl.linkProgram = function (...args) {
+            result.links++;
+            return link.apply(this, args);
+          };
+          const sample = () => {
+            const now = performance.now();
+            result.gaps.push(Math.round(now - last));
+            last = now;
+            if (result.gaps.length < frames) requestAnimationFrame(sample);
+            else gl.linkProgram = link;
+          };
+          requestAnimationFrame(sample);
+        });
+        watch.observe(hud, { attributes: true, attributeFilter: ['class'] });
+        window.addEventListener('keydown', () => {
+          composer.render = function (...args) {
+            result.cityFrames++;
+            return render.apply(this, args);
+          };
+          result.pressed = performance.now();
+          const done = performance.getEntriesByName('nf load done', 'mark')[0];
+          if (done) result.afterLoad = (result.pressed - done.startTime) / 1000;
+        }, { once: true, capture: true });
+        window.addEventListener('keydown', () => {
+          result.pulsing = !!document.querySelector('#play.readying');
+        }, { once: true });
+      }, o.rideFrames);
       await page.keyboard.press('Enter');
-      const pulsing = await page.evaluate(() => !!document.querySelector('#play.readying'));
-      await page.waitForFunction(() => !document.querySelector('#hud.titled'), null, { timeout: 120000, polling: 50 }).catch(() => {});
-      console.log(`Play pressed ${o.press} s after the hand-over: ${pulsing ? 'the button pulsed, ' : ''}the ride began ${((Date.now() - t) / 1000).toFixed(2)} s later`);
+      await page.waitForFunction((n) => window.rideProfile.delay !== undefined && window.rideProfile.gaps.length === n,
+        o.rideFrames ?? 0, { timeout: 300000, polling: 100 });
+      const { delay, pulsing, gaps, links, warming, afterLoad, cityFrames } = await page.evaluate(() => window.rideProfile);
+      console.log(`Play pressed ${afterLoad?.toFixed(2) ?? '?'} s after the hand-over (requested ${o.press} s): ${pulsing ? 'the button pulsed, ' : ''}the ride began ${(delay / 1000).toFixed(2)} s later (${cityFrames} city frames)`);
+      if (gaps.length) console.log(`Ride RAF gaps from title exit (ms): ${gaps.join(', ')}. Still warming at exit: ${warming}. Program links: ${links}`);
     }
     await page.waitForFunction(() => window.battlebike.load.warmed !== false, null, { timeout: 300000, polling: 200 });
     console.log(`with the title warm: ${await page.evaluate(() => window.battlebike.load.line)}`);

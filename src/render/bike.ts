@@ -544,9 +544,11 @@ export function wornTexture(): THREE.Texture {
   }
   // Fine speckle: dust, orange peel in the paint.
   for (let i = 0; i < 26000; i++) {
-    g.fillStyle = `rgba(${chance(r, 0.5) ? '255,255,255' : '0,0,0'},${range(r, 0.03, 0.12)})`;
+    g.fillStyle = chance(r, 0.5) ? '#fff' : '#000';
+    g.globalAlpha = range(r, 0.03, 0.12);
     g.fillRect(range(r, 0, size), range(r, 0, size), range(r, 1, 2.4), range(r, 1, 2.4));
   }
+  g.globalAlpha = 1;
   // Streaks of dirt and oil, running one way.
   for (let i = 0; i < 60; i++) {
     const x = range(r, 0, size);
@@ -645,9 +647,11 @@ function leatherTexture(): THREE.Texture {
   // Grain: the pebbled surface of the hide.
   for (let i = 0; i < 9000; i++) {
     const light = chance(r, 0.45);
-    g.fillStyle = `rgba(${light ? '255,255,255' : '0,0,0'},${range(r, 0.04, 0.14)})`;
+    g.fillStyle = light ? '#fff' : '#000';
+    g.globalAlpha = range(r, 0.04, 0.14);
     g.fillRect(range(r, 0, size), range(r, 0, size), range(r, 1, 3), range(r, 1, 3));
   }
+  g.globalAlpha = 1;
   // Deep creases where it folds, each with a pale ridge beside it.
   for (let i = 0; i < 70; i++) {
     const width = range(r, 1, 3.2);

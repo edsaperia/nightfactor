@@ -804,6 +804,7 @@ function leaveTitle(withTutorial: boolean): void {
 }
 /** Play or Tutorial pressed while the title warm was still going: which, until it is done. */
 let leavingFor: boolean | null = null;
+const stillWhileReadying = params.get('warmStill') !== '0';
 for (const [id, withTutorial] of [['play', false], ['learn', true]] as const) {
   const button = document.getElementById(id)!;
   button.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -1304,7 +1305,10 @@ function frame(now: number): void {
     end('build');
     begin('first frame');
   }
-  if (!firstFrame || loadReadyCalled || !loadingShowing()) view.render(state, acc / STEP, gameDt);
+  // Opt-in trial. Keep the last city picture while Play or Learn pulses over the offscreen warm-up.
+  // Leave the simulation running and draw the two settling frames before the ride as usual.
+  const holdingTitle = stillWhileReadying && mode === 'title' && leavingFor !== null && view.warming;
+  if (!firstFrame || loadReadyCalled || !loadingShowing()) view.render(state, acc / STEP, gameDt, holdingTitle);
   if (loadReadyCalled && !loadFinished && !loadingShowing()) finishLoad();
   if (revealBikes) {
     revealBikes = false;
