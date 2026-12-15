@@ -45,6 +45,8 @@ const SCENES = [
   // Two gunner mechs fighting across the road (roadside pairs only, every scene's place taken), ridden up to: a mech
   // shooting and a mech hit (the fights made pronounced, 2026-12-14, question 644: `--query "fights=0"` for before).
   { name: 'mech-pair', level: 163, kind: 'titan', hold: false, query: 'duel=often&crossfire=often&roadside=often&roadscene=pair', shots: EVERY(30, 20), stand: [] },
+  // Tanks parked beside the road (roadside scenes of tanks only) trading shots with a road tank, ridden up to (2026-12-15).
+  { name: 'tank-roadside', level: 113, kind: 'war', hold: false, query: 'duel=0&crossfire=often&roadside=often&roadscene=tanks', shots: EVERY(30, 20), stand: [[-1, 400, 60024]] },
   { name: 'cross-beside', level: 113, kind: 'war', hold: true, query: 'duel=0&crossfire=often&roadside=often&roadscene=battery', shots: EVERY(40, 20, 200), stand: [[-1, 120, 60024], [1, 200, 60117]] },
 ];
 function args() {
