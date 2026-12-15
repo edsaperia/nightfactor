@@ -2025,7 +2025,7 @@ if (uWhiteCap > 0.0) {
       if (lit !== v.danger) {
         v.danger = lit;
         const c = lit ? hazardHolo : livePrime(o.level);
-        setHologram(v.label, String(o.level), c.baseColor, lit, c.holoRemap);
+        setHologram(v.label, String(o.level), c.baseColor, lit, c.holoRemap, lit);
       }
       if (lit) setHologramLit(v.label, v.lit);
       v.duel = o.duel;

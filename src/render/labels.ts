@@ -86,9 +86,20 @@ function drawLabel(c: HTMLCanvasElement, text: string, glow: THREE.Color): void 
   g.setTransform(1, 0, 0, 1, 0, 0);
 }
 
-/** A hologram number: glowing digits in the given colour, broken by scan lines. */
-export function hologramTexture(text: string, color: THREE.Color, whiten = 0.5): THREE.Texture {
-  const key = `holo|${text}|${color.getHexString()}|${whiten}`;
+/**
+ * A threat number's look (Ed, 2026-12-14: "the letters above obstacles that say their number: the red ones are white
+ * with a red glow, whereas I think they should be fully red", then "Red glow around solid red letters"): its letters
+ * solid in the hazard colour, never whitened, and drawn at `level` (the other lit numbers' 2.0 drove the pre-whitened
+ * core past the tone curve's shoulder, where it washed out to a pinkish white: 2.0 × (1, 0.3, 0.3) shows as (0.94, 0.65,
+ * 0.64), while 1.25 × (1, 0, 0) shows as (1, 0.03, 0.01)); its red glow drawn into the number itself (`halo`, a wider
+ * blur round the letters than the others'), so it is the same at quality 0, which has no lens bloom, as at 3. The glow
+ * goes down first, then the thin dark edge, then the letters crisp on top, so they read as letters, not a red smudge.
+ */
+export const THREAT = { level: 1.25, halo: 26 };
+
+/** A hologram number: glowing digits in the given colour, broken by scan lines; `halo`: a threat number's (THREAT). */
+export function hologramTexture(text: string, color: THREE.Color, whiten = 0.5, halo = false): THREE.Texture {
+  const key = `holo|${text}|${color.getHexString()}|${whiten}${halo ? '|halo' : ''}`;
   const hit = cache.get(key);
   if (hit) return hit;
 
@@ -99,16 +110,16 @@ export function hologramTexture(text: string, color: THREE.Color, whiten = 0.5):
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   cache.set(key, tex);
-  drawHologram(c, text, color, whiten);
+  drawHologram(c, text, color, whiten, halo);
   perfEnd(t0, 'hologram drawn');
   onNumberFontReady(() => {
-    drawHologram(c, text, color, whiten);
+    drawHologram(c, text, color, whiten, halo);
     tex.needsUpdate = true;
   });
   return tex;
 }
 
-function drawHologram(c: HTMLCanvasElement, text: string, color: THREE.Color, whiten: number): void {
+function drawHologram(c: HTMLCanvasElement, text: string, color: THREE.Color, whiten: number, halo = false): void {
   const g = c.getContext('2d')!;
   g.clearRect(0, 0, c.width, c.height);
   const bright = `#${color.clone().lerp(new THREE.Color(1, 1, 1), whiten).getHexString()}`;
@@ -126,11 +137,25 @@ function drawHologram(c: HTMLCanvasElement, text: string, color: THREE.Color, wh
   g.lineJoin = 'round';
   // A number too long even at the smallest size (a bot's sixteen digits) is narrowed to fit.
   g.setTransform(Math.min(1, 228 / g.measureText(text).width), 0, 0, 1, 128, 0);
+  g.shadowColor = tint;
+  if (halo) {
+    // A threat number (THREAT): the red glow first, then the dark edge, then the solid letters, crisp.
+    g.shadowBlur = THREAT.halo;
+    g.fillStyle = tint;
+    g.fillText(text, 0, 68);
+    g.shadowBlur = 0;
+    g.lineWidth = 7;
+    g.strokeStyle = 'rgba(4,6,14,0.75)';
+    g.strokeText(text, 0, 68);
+    g.fillText(text, 0, 68);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    scanLines(g);
+    return;
+  }
   // A thin dark edge keeps the digits readable against bright fire and lamps.
   g.lineWidth = 7;
   g.strokeStyle = 'rgba(4,6,14,0.75)';
   g.strokeText(text, 0, 68);
-  g.shadowColor = tint;
   g.shadowBlur = 20;
   g.fillStyle = tint;
   g.fillText(text, 0, 68);
@@ -139,8 +164,11 @@ function drawHologram(c: HTMLCanvasElement, text: string, color: THREE.Color, wh
   g.fillText(text, 0, 68);
   g.shadowBlur = 0;
   g.setTransform(1, 0, 0, 1, 0, 0);
+  scanLines(g);
+}
 
-  // Scan lines: thin gaps across the digits.
+/** Scan lines: thin gaps across the digits. */
+function scanLines(g: CanvasRenderingContext2D): void {
   g.globalCompositeOperation = 'destination-out';
   g.fillStyle = 'rgba(0,0,0,0.5)';
   for (let y = 4; y < 128; y += 6) g.fillRect(0, y, 256, 2);
@@ -152,8 +180,10 @@ function drawHologram(c: HTMLCanvasElement, text: string, color: THREE.Color, wh
  *               false: the same number washed out to a dim grey.
  * @param remap  carries `color`'s hue onto another (the live palette's, as it drifts); the
  *               matrix is read every frame, so it may change after this call
+ * @param threat with danger: a threat number (a number that would hurt you, in the hazard colour): solid letters with a
+ *               red glow round them (`THREAT`), not the whitened core of the other lit numbers
  */
-export function setHologram(sprite: THREE.Sprite, text: string, color: THREE.Color, danger = true, remap?: THREE.Matrix3): void {
+export function setHologram(sprite: THREE.Sprite, text: string, color: THREE.Color, danger = true, remap?: THREE.Matrix3, threat = false): void {
   const holder = remaps.get(sprite);
   if (holder) holder.value = remap ?? IDENTITY;
   shared.set(sprite, remap ?? IDENTITY);
@@ -163,10 +193,12 @@ export function setHologram(sprite: THREE.Sprite, text: string, color: THREE.Col
   const shown = danger
     ? new THREE.Color().setHSL(hsl.h, 1, 0.5)
     : new THREE.Color().setHSL(hsl.h, 0.12, 0.5);
-  const tex = hologramTexture(text, shown, danger ? 0.3 : 0.15);
+  const solid = danger && threat;
+  top.set(sprite, solid ? THREAT.level : LIT_LEVEL);
+  const tex = hologramTexture(text, shown, solid ? 0 : danger ? 0.3 : 0.15, solid);
   if (mat.map !== tex) {
     mat.map = tex;
-    const level = danger ? 2.0 : 0.5;
+    const level = solid ? THREAT.level : danger ? LIT_LEVEL : 0.5;
     mat.color.setRGB(level, level, level);
     mat.needsUpdate = true;
   }
@@ -197,6 +229,9 @@ export const LIT_FLOOR = 0.03;
 
 /** each label's remap as setHologram last gave it, and its own matrix for a part-lit number */
 const shared = new WeakMap<THREE.Sprite, THREE.Matrix3>();
+/** how bright a lit number is drawn at full strength: 2.0, a threat number THREAT.level (setHologram) */
+const LIT_LEVEL = 2.0;
+const top = new WeakMap<THREE.Sprite, number>();
 const ownRemap = new WeakMap<THREE.Sprite, THREE.Matrix3>();
 const fadeM = new THREE.Matrix3();
 /** Rec. 709 luma: a lit number fading to unlit loses its colour toward a grey of the same lightness */
@@ -206,13 +241,13 @@ const UNLIT_SAT = 0.12;
 
 /**
  * Draw a number given by setHologram as lit (danger) at `lit` of its strength (1 full, toward 0 the unlit look): its
- * brightness from the lit 2.0 toward the unlit 0.5, its colour toward the unlit grey, through its own remap (the shared
+ * brightness from the lit 2.0 (a threat number's THREAT.level) toward the unlit 0.5, its colour toward the unlit grey, through its own remap (the shared
  * one times a fade), so nothing is redrawn. Call every frame after setHologram; at 1 it is exactly setHologram's lit look.
  */
 export function setHologramLit(sprite: THREE.Sprite, lit: number): void {
   const holder = remaps.get(sprite);
   const base = shared.get(sprite) ?? IDENTITY;
-  const level = 0.5 + 1.5 * lit;
+  const level = 0.5 + ((top.get(sprite) ?? LIT_LEVEL) - 0.5) * lit;
   sprite.material.color.setRGB(level, level, level);
   if (!holder) return;
   if (lit >= 1) {

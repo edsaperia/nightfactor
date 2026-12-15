@@ -229,6 +229,9 @@ src/render/grove.ts  The crystal trees in hyperspace: draws the rules' plantings
                snakePoles; a tree in a lane is pole obstacles), each tree built from its p (entry 0, the transition 1, the
                ceiling 2), lit in the hazard colour when a bike would hit it, in road space so the bend and the twist carry them; groveKnobs and groveGlass, the
                ?crystals panel's knobs (main.ts openGrovePanel).
+src/render/birthLane.ts  Where a new bike first appears across the road: its formation slot, never past the road's edge (view.ts syncFormation).
+src/render/groveX.ts  Where a planted tree is drawn across the floor, or null where hidden (beside a split's half, on a side road):
+               an obstacle tree (Planting.poles) never hidden; a joining road hides scenery only past its split. Used by view.ts.
 src/render/grove.worker.ts  Builds the two growth ranges from one seeded plan in crystalTree.ts, transfers the six arrays to Grove.
 src/render/groveMesh.ts  Reusable glass mesh. Upload on worker reply, change only the draw range and uniforms as it grows.
 src/crystals/, crystals.html  The crystal trees' test page (/crystals.html): Ride and One tree, the knobs (a least and a most for each
