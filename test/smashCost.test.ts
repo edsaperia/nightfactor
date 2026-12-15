@@ -414,7 +414,8 @@ describe('bikes lost at a split or a fork (Ed, 2026-12-14, question 639: "Both, 
 
 describe('the fights made heavier (Ed, 2026-12-14, question 644: "much more pronounced ... deeper and more intense sound")', () => {
   it('the game plays a heavier style, the one before kept (?fights=0)', () => {
-    expect(FIGHT_STYLES[FIGHT_STYLE]).toBe('Heavy');
+    expect(FIGHT_STYLES[FIGHT_STYLE]).toBe('Very big');
+    expect(FIGHT_STYLES[1]).toBe('Heavy');
     expect(FIGHT_STYLES[0]).toBe('As before (#447)');
   });
 
@@ -426,10 +427,16 @@ describe('the fights made heavier (Ed, 2026-12-14, question 644: "much more pron
   });
 
   it('the music dips a few dB under a big near hit only: shells, their hits and rockets\' blasts within 90 m', () => {
-    expect(fightDuck('shell', 10)).toBeGreaterThan(3);
-    expect(fightDuck('shell', 10)).toBeLessThanOrEqual(4);
-    expect(fightDuck('rocketHit', 45)).toBeCloseTo(2);
-    expect(fightDuck('shell', 95)).toBe(0);
+    // heavy (yesterday's): up to 4 dB within 90 m
+    expect(fightDuck('shell', 10, 1)).toBeGreaterThan(3);
+    expect(fightDuck('shell', 10, 1)).toBeLessThanOrEqual(4);
+    expect(fightDuck('rocketHit', 45, 1)).toBeCloseTo(2);
+    expect(fightDuck('shell', 95, 1)).toBe(0);
+    // very big (the game's): up to 7 dB within 150 m, never over 8 however strong; half strength about heavy's
+    expect(fightDuck('shell', 0)).toBeCloseTo(7);
+    expect(fightDuck('shell', 120)).toBeGreaterThan(1);
+    expect(fightDuck('shell', 0, 3, 1.5)).toBe(8);
+    expect(fightDuck('shell', 10, 3, 0.5)).toBeCloseTo(fightDuck('shell', 10, 1), 0);
     expect(fightDuck('laser', 10)).toBe(0);
     expect(fightDuck('shell', 10, 0)).toBe(0);
   });
@@ -437,11 +444,13 @@ describe('the fights made heavier (Ed, 2026-12-14, question 644: "much more pron
   it('a heavier sound synthesised stays within the phone budget, and the game\'s plays from its take', async () => {
     const { ctx, sfx } = make();
     const kinds = ['shell', 'shellHit', 'rocketHit', 'rocket', 'laser', 'laserHit', 'bolt', 'boltHit', 'blow', 'block', 'jolt', 'aim', 'burst'] as const;
-    for (const kind of kinds) for (const style of [0, 1, 2]) {
+    for (const kind of kinds) for (const style of [0, 1, 2, 3]) {
       ctx.currentTime += 10;
       const before = ctx.nodes;
       sfx.fight(kind, 0.8, 30, 'tank', style);
-      expect(ctx.nodes - before, `${kind} style ${style}`).toBeLessThan(80);
+      // (very big's blasts carry their aftermath: synthesised only until the takes are ready, or at another strength)
+      const most = style === 3 && (kind === 'shellHit' || kind === 'rocketHit') ? 140 : 80;
+      expect(ctx.nodes - before, `${kind} style ${style}`).toBeLessThan(most);
     }
     await prepareSfxTakes(0);
     ctx.currentTime += 10;
