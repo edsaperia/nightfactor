@@ -69,6 +69,8 @@ export function makeLensPass(adaptiveStreak = false): ShaderPass {
       uTime: { value: 0 },
       /** 0..1: how hard the edges streak */
       uRush: { value: 0 },
+      /** a near big hit's screen flash, added (View.fightJolt): 0 none */
+      uPunch: { value: new THREE.Vector3() },
       uFringe: { value: 1 },
       uVignette: { value: 1 },
       uGrain: { value: 1 },
@@ -139,6 +141,7 @@ export function makeLensPass(adaptiveStreak = false): ShaderPass {
       uniform float uAspect;
       uniform float uHeight;
       uniform float uFlare;
+      uniform vec3 uPunch;
       uniform float uCut;
       ${CA_GLSL}
       varying vec2 vUv;
@@ -247,6 +250,8 @@ export function makeLensPass(adaptiveStreak = false): ShaderPass {
           vec3 f = texture2D(tFlare, vUv).rgb * uFlare;
           col += f / (1.0 + f) * (1.0 - number);
         }
+        // A near big hit in a fight (View.fightJolt): the whole frame flashes, white to orange, for a tenth of a second.
+        col += uPunch * (1.0 - number);
         col *= 1.0 - uVignette * 0.6 * smoothstep(0.12, 0.75, r2 * 1.5);
         float lum = dot(col, vec3(0.3, 0.59, 0.11));
         col += (hash(vUv * 1000.0 + fract(uTime) * 61.0) - 0.5) * 0.028 * uGrain * (1.0 - clamp(lum, 0.0, 1.0) * 0.6);
