@@ -18,6 +18,7 @@
  * Drawing only; nothing here touches the rules.
  */
 import * as THREE from 'three';
+import { uploadOnce } from './uploadOnce';
 import { withBend } from './bend';
 
 /** at most this many headlights: one for each lane, and there are never more than 13 lanes */
@@ -62,6 +63,10 @@ export const headlights = {
   uHeadFalloff: { value: 0.05 },
   uHeadSoft: { value: 8 },
 };
+
+// (the four tables uploaded once per program per render, not once per material, and not while no light is on:
+// uploadOnce.ts, question 665)
+for (const u of [headlights.uHeadPos, headlights.uHeadDir, headlights.uHeadRight, headlights.uHeadCol]) uploadOnce(u, () => headlights.uHeadCount.value === 0);
 
 const VERT_DECL = 'varying vec3 vHeadW;\n';
 const VERT_SET = `

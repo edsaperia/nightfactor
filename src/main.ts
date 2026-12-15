@@ -15,6 +15,7 @@ import { bikeDetail } from './render/bike';
 import { cityLook } from './render/city';
 import { SMEAR } from './render/lightSmear';
 import { STARS } from './render/hyperspace';
+import { ARCHCHEV } from './render/rowLanes';
 import { RECRYSTAL } from './dial';
 import { graffitiPreview } from './render/graffiti';
 import { farMist } from './render/bend';
@@ -168,6 +169,18 @@ if (params.has('quality')) {
   look.quality = Number(params.get('quality'));
   look.autoQuality = false;
 }
+// ?scale=0.75 draws the picture at that share of the window's CSS pixels and holds it there, as the quality ladder's levels
+// below 1x do (question 665), at quality 0 with the light bloom unless ?quality= or ?bloom= says otherwise; ?sharpen=0.6
+// sets how hard such a picture is sharpened (0 to 1; look.upscaleSharpen).
+if (Number(params.get('scale')) > 0) {
+  look.renderScale = Math.min(2, Number(params.get('scale')));
+  if (look.autoQuality) {
+    look.quality = 0;
+    look.bloomLite = true;
+  }
+  look.autoQuality = false;
+}
+if (params.has('sharpen') && Number.isFinite(Number(params.get('sharpen')))) look.upscaleSharpen = Math.max(0, Math.min(1, Number(params.get('sharpen'))));
 // ?bloom=lite draws the bloom from quarter resolution (look.bloomLite, a step of the quality ladder: question 657), with
 // the quality pinned as ?quality= gives it (3 if not given); ?bloom=full the bloom from half, as before.
 if (params.get('bloom') === 'lite' || params.get('bloom') === 'full') {
@@ -232,6 +245,8 @@ if (params.has('hopsplit')) look.hopSplit = Math.max(0, Number(params.get('hopsp
 // ?polys=0: no count-in of polygons before each arch in hyperspace (look.polys; as many shapes as the arch has lanes; Ed,
 // 2026-12-13, on for everyone 2026-12-14). ?treedim=0.35: trees off the road at that share of their light, their points
 // unlit (look.treeDim; off by default: Ed, 2026-12-14, "No tree dimming"); ?treedim alone is 0.35. Both drawing only.
+// ?archchev=0: no chevrons on an arch's outer lanes (rowLanes.ts ARCHCHEV; Ed, 2026-12-15, question 666)
+if (params.has('archchev')) ARCHCHEV.on = params.get('archchev') === '0' ? 0 : 1;
 if (params.has('polys')) look.polys = params.get('polys') === '0' ? 0 : 1;
 if (params.has('treedim')) look.treeDim = params.get('treedim') === '' ? 0.35 : Math.max(0, Math.min(1, Number(params.get('treedim')) || 0));
 // Hyperspace is its splits and arches for everyone (Ed, 2026-12-13: "Works well on my phone, please put arches live with
@@ -2263,6 +2278,8 @@ async function openPanel(): Promise<void> {
   looks.add(look, 'hop', 0, 1, 1).name('light riders cross with the rules (0 = as the bikes)');
   looks.add(look, 'hopSplit', 0, 2, 0.05).name('split on each lane crossed (share of reform split)');
   looks.add(look, 'polys', 0, 1, 1).name('polygon count-in before arches');
+  looks.add(ARCHCHEV, 'on', 0, 1, 1).name('arch chevrons on the outer lanes (?archchev)');
+  looks.add(ARCHCHEV, 'dim', 0, 3, 0.05).name('arch chevrons: dim level (x the +1 grey)');
   looks.add(look, 'treeDim', 0, 1, 0.05).name('trees off the road: light (1 = as they are)');
   looks.add(look, 'vignette', 0, 2, 0.05);
   looks.add(look, 'grain', 0, 3, 0.1);

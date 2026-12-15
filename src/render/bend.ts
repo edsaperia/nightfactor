@@ -7,6 +7,7 @@
  * It works by patching every material's vertex shader as it is compiled.
  */
 import * as THREE from 'three';
+import { uploadOnce } from './uploadOnce';
 import { applyHeadlights } from './headlights';
 import { applyHoles } from './burnHoles';
 
@@ -276,6 +277,10 @@ export const twistOn = { value: 0 };
 export const twistBow = { value: Array.from({ length: TWIST_SAMPLES }, () => new THREE.Vector2()) };
 /** the camera's world matrix, the very one the frame is drawn with (set by reference, so never a frame behind) */
 export const twistCam = { value: new THREE.Matrix4() };
+// (the table, 50 vec4 and 50 vec2 on nearly every material, uploaded once per program per render, and not at all while
+// the twist is off, when no shader reads it: uploadOnce.ts, question 665)
+uploadOnce(twistTable, () => twistOn.value < 0.5);
+uploadOnce(twistBow, () => twistOn.value < 0.5);
 
 const TWIST_DECL = `uniform vec4 uTwist[${TWIST_SAMPLES}];\nuniform vec2 uTwistBow[${TWIST_SAMPLES}];\nuniform float uTwistOn;\nuniform mat4 uTwistCam;\n`;
 const TWIST = `

@@ -27,6 +27,7 @@
  * before (three.js and the bike generator both draw on Math.random).
  */
 import * as THREE from 'three';
+import { trackRenderer } from './uploadOnce';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -538,6 +539,7 @@ export class PauseScene {
       const pixels = this.readCity(renderer);
       if (!this.riders) {
         this.riders = new THREE.WebGLRenderer({ canvas: this.canvas, alpha: true, antialias: false, premultipliedAlpha: true });
+        trackRenderer(this.riders);
         this.riders.setClearColor(0, 0);
         this.riders.toneMapping = THREE.ACESFilmicToneMapping;
         this.riders.shadowMap.enabled = true;
@@ -546,7 +548,8 @@ export class PauseScene {
         this.keepPrograms(this.riders);
       }
       this.riders.toneMappingExposure = renderer.toneMappingExposure;
-      this.riders.setPixelRatio(this.lighter >= 2 || this.warming ? 1 : renderer.getPixelRatio());
+      // (never below 1x: the game's lowest levels draw smaller than the window, question 665, but the pause stands still)
+      this.riders.setPixelRatio(this.lighter >= 2 || this.warming ? 1 : Math.max(1, renderer.getPixelRatio()));
       // (the warm-up behind the loading screen draws small: the programs are the same at any size, the buffers are not)
       if (this.warming) this.riders.setSize(WARM_SIZE, WARM_SIZE, false);
       else this.riders.setSize(window.innerWidth, window.innerHeight, false);

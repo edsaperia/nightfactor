@@ -544,6 +544,8 @@ function attribute(profile, maps) {
   }
   const cats = {};
   const files = {};
+  // (and by function, where it starts in the source: question 665, to find which of three.js's own costs the most)
+  const fns = {};
   for (const [id, ms] of self) {
     const n = byId.get(id);
     const f = n.callFrame;
@@ -559,11 +561,14 @@ function attribute(profile, maps) {
       if (src) {
         const key = src.replace(/^.*?(src\/|node_modules\/)/, '$1');
         files[key] = (files[key] || 0) + ms;
+        const at = sourceLineAt(map, f.lineNumber, f.columnNumber);
+        const fk = `${(at || key).replace(/node_modules\/three\/build\//, '')} ${f.functionName || ''}`.trim();
+        fns[fk] = (fns[fk] || 0) + ms;
       }
     }
     cats[cat] = (cats[cat] || 0) + ms;
   }
-  return { cats, files };
+  return { cats, files, fns };
 }
 
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b); return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : NaN; };
@@ -736,6 +741,7 @@ async function main() {
     jsFrameMedian: median(measured.map((f) => f.js)),
     jsFrameMean: mean(measured.map((f) => f.js)),
     jsFrameP95: [...measured.map((f) => f.js)].sort((a, b) => a - b)[Math.floor(measured.length * 0.95)],
+    jsFrameP99: [...measured.map((f) => f.js)].sort((a, b) => a - b)[Math.min(measured.length - 1, Math.floor(measured.length * 0.99))],
     renderMedian: median(measured.map((f) => f.render)),
     wholeFrameMedian: median(measured.map((f) => f.whole)),
     // Hitches: frames whose JavaScript alone took over 50 ms (the first frame, which builds and compiles
@@ -778,7 +784,8 @@ async function main() {
   if (profile) {
     const maps = {};
     for (const f of fs.readdirSync(path.join(dist, 'assets'))) if (f.endsWith('.js.map')) maps[f.replace(/\.map$/, '')] = loadMap(path.join(dist, 'assets', f));
-    const { cats, files } = attribute(profile, maps);
+    const { cats, files, fns } = attribute(profile, maps);
+    rep.profileTopFunctions = Object.fromEntries(Object.entries(fns).sort((a, b) => b[1] - a[1]).slice(0, 30).map(([k, v]) => [k, +(v / measured.length).toFixed(2)]));
     const per = (x) => +(x / measured.length).toFixed(2);
     rep.profileMsPerFrame = Object.fromEntries(Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, per(v)]));
     rep.profileTopFiles = Object.fromEntries(Object.entries(files).sort((a, b) => b[1] - a[1]).slice(0, 25).map(([k, v]) => [k, per(v)]));

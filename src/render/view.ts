@@ -8,6 +8,7 @@ import { shareReport } from './geometryShare';
 import { GameBodies, type BodyCandidate } from './gameBodies';
 import { setModelLane } from './obstacleKit';
 import * as THREE from 'three';
+import { skipHidden, trackRenderer } from './uploadOnce';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -81,7 +82,31 @@ import { describeLevel, ladderFor, QualityLadder, startLevel } from './qualityLa
 import { otherBranchOf } from './otherBranch';
 import { TextureCache } from './textureCache';
 import { shareBloomBlurs, shareUnder } from './programShare';
+import { foldBloomBlend, frameGlsl } from './bloomFold';
 import { begin as loadBegin, count as loadCount, end as loadEnd } from '../loadProfile';
+
+/**
+ * A contrast-adaptive sharpen (after AMD's CAS, as FSR 1's RCAS is), for the picture drawn below 1x (question 665): the
+ * pixel and its four neighbours; each colour channel pulled away from its neighbours by as much as their spread allows
+ * without overshoot, judged on the colours squashed into 0..1 (c / (1 + c)), as the buffer is HDR before tone mapping.
+ * Four more reads a pixel, at the smaller size, in the pass that runs anyway: no pass of its own.
+ */
+const SHARPEN_GLSL = /* glsl */ `
+uniform float uSharpen;
+uniform vec2 uTexel;
+vec3 sharpened( sampler2D tex, vec2 uv, vec3 e ) {
+  vec3 b = texture2D( tex, uv + vec2( 0.0, uTexel.y ) ).rgb;
+  vec3 d = texture2D( tex, uv - vec2( uTexel.x, 0.0 ) ).rgb;
+  vec3 f = texture2D( tex, uv + vec2( uTexel.x, 0.0 ) ).rgb;
+  vec3 h = texture2D( tex, uv - vec2( 0.0, uTexel.y ) ).rgb;
+  vec3 sb = b / ( 1.0 + b ), sd = d / ( 1.0 + d ), se = e / ( 1.0 + e ), sf = f / ( 1.0 + f ), sh = h / ( 1.0 + h );
+  vec3 mn = min( se, min( min( sb, sd ), min( sf, sh ) ) );
+  vec3 mx = max( se, max( max( sb, sd ), max( sf, sh ) ) );
+  vec3 amp = sqrt( clamp( min( mn, 1.0 - mx ) / max( mx, vec3( 1e-4 ) ), 0.0, 1.0 ) );
+  vec3 w = -amp / mix( 8.0, 5.0, clamp( uSharpen, 0.0, 1.0 ) );
+  return max( ( e + ( b + d + f + h ) * w ) / ( 1.0 + 4.0 * w ), vec3( 0.0 ) );
+}
+`;
 
 export const look = {
   /** the crystal trees in hyperspace (Ed, 2026-12-12: "great - ship it"; ?crystals=0 off; src/render/grove.ts) */
@@ -161,6 +186,13 @@ export const look = {
    */
   quality: 3,
   autoQuality: true,
+  /**
+   * How hard the picture is sharpened when drawn below 1x (the quality ladder's lowest levels: question 665), 0 to 1: a
+   * contrast-adaptive sharpen (after AMD's CAS) in the output pass, as the picture is drawn, before the browser stretches it.
+   */
+  upscaleSharpen: 0.6,
+  /** ?scale=0.75: the picture drawn at this share of the window's CSS pixels, pinned (0 = the ladder's or the screen's) */
+  renderScale: 0,
   /**
    * Wet-road target as a fraction of each scene dimension: a third (Ed, 2026-12-13, activating #415 for everyone).
    * `?mirror=half` for half, as before.
@@ -1004,6 +1036,8 @@ export class View {
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(65, 1, 0.1, 900);
   private composer: EffectComposer;
+  /** the bloom's blend over the frame is done by the pass that reads the frame (bloomFold.ts) */
+  private bloomFolded = false;
   private bloom: UnrealBloomPass;
   private lens: ShaderPass;
   /** tone mapping and encoding for the screen: only while the lens is off (the lens does it itself) */
@@ -1014,6 +1048,8 @@ export class View {
   private pull: { id: number; t: number; depth: number } | null = null;
   private mirrorCam = new THREE.PerspectiveCamera();
   private mirrorTarget = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
+  /** the reflection's buffer is let go below quality 2, where nothing draws into it (renderMirror) */
+  private mirrorFreed = false;
   private time = 0;
   /** camera drift after a wipeout */
   private swing = 0;
@@ -1512,6 +1548,8 @@ export class View {
     // The number caches (holograms, labels, jackets) never free what this scene still holds (src/render/textureCache.ts).
     TextureCache.roots.add(this.scene);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    // (the shared uniform tables uploaded once per program per render: uploadOnce.ts, question 665)
+    trackRenderer(this.renderer);
     // (the graphics memory held, estimated from the uploads, for the crash report: src/render/gpuMemory.ts)
     this.gpuMemory = watchGpuMemory(this.renderer.getContext());
     // Phones and tablets (a coarse pointer) start at 1.5x: much cheaper, and hard to tell apart on a
@@ -1527,6 +1565,8 @@ export class View {
       look.bloomLite = !!levels[this.ladder.level].liteBloom;
       this.renderer.setPixelRatio(levels[this.ladder.level].ratio);
     }
+    // (?scale=: the picture drawn at that share of the window, whatever the ladder would choose)
+    if (look.renderScale > 0) this.renderer.setPixelRatio(look.renderScale);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     try {
       // (should its shaders not link, the bikes go without reflections and the debug text says so: graphicsHealth.ts)
@@ -1568,6 +1608,8 @@ export class View {
     this.runups = new RunUps(this.t.laneWidth);
     this.rings = new RingRows(this.t.laneWidth);
     this.rowLanes.useSkirts(this.hyperspace.skirtUniforms());
+    // (an arch's chevrons light with the arch, from the rings' own state of it: rowLanes.ts ARCHCHEV)
+    this.rowLanes.arches = this.rings.archLights;
     // (?lanesolid=1: the lane dots as thick solid lines, for checking)
     if (typeof location !== "undefined" && /[?&]lanesolid=1/.test(location.search)) this.rowLanes.solid = true;
     this.rings.useSkirts(this.hyperspace.skirtUniforms());
@@ -1590,9 +1632,11 @@ export class View {
     this.scene.add(this.times.mesh, this.equals.mesh);
     this.scene.add(this.smear.mesh);
 
-    // The composer's buffers keep their depth as a texture, for the lens's depth of field.
+    // The composer's buffers keep their depth as a texture, for the lens's depth of field (at quality 3 only: frameDepth).
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(1, 1) });
     this.composer = new EffectComposer(this.renderer, target);
+    // (named, so the perf overlay knows the frame's buffers with or without their depth texture: perf.ts watchDraws)
+    this.composer.renderTarget1.texture.name = this.composer.renderTarget2.texture.name = 'frame';
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), look.bloomStrength, look.bloomRadius, look.bloomThreshold);
     // (its five blurs one program: programShare.ts)
@@ -1605,11 +1649,28 @@ export class View {
     this.lens.uniforms.tFlare.value = this.flare.texture;
     this.composer.addPass(this.lens);
     // The riders' chromatic aberration (CA_GLSL) in the plain output pass too, so it is there below the lens level.
-    Object.assign(this.output.uniforms, { uCA: { value: 0 }, uCARect: { value: new THREE.Vector4() }, uCA2: { value: 0 }, uCA2Rect: { value: new THREE.Vector4() } });
+    // It reads the frame as the lens does (frameAt): with the bloom added there, its blend over the frame skipped (bloomFold.ts).
+    // Below 1x the picture is sharpened as it is drawn, before the browser stretches it to the window (SHARPEN_GLSL): the
+    // scene's colour only, before the bloom is added, so the glow is not sharpened.
+    Object.assign(this.output.uniforms, {
+      uCA: { value: 0 }, uCARect: { value: new THREE.Vector4() }, uCA2: { value: 0 }, uCA2Rect: { value: new THREE.Vector4() },
+      uSharpen: { value: 0 }, uTexel: { value: new THREE.Vector2(1, 1) },
+      tBloom: { value: this.bloom.renderTargetsHorizontal[0].texture }, uBloomAdd: { value: 0 },
+    });
     this.output.material.fragmentShader = this.output.material.fragmentShader
-      .replace('uniform sampler2D tDiffuse;', `uniform sampler2D tDiffuse;\n${CA_GLSL}`)
-      .replace('gl_FragColor = texture2D( tDiffuse, vUv );', 'gl_FragColor = texture2D( tDiffuse, vUv );\n\t\t\tif ( uCA > 0.0 || uCA2 > 0.0 ) gl_FragColor.rgb += caSplit( tDiffuse, vUv, gl_FragColor.rgb );');
+      .replace('uniform sampler2D tDiffuse;', `uniform sampler2D tDiffuse;\n${frameGlsl(false)}\n${CA_GLSL}\n${SHARPEN_GLSL}`)
+      .replace('gl_FragColor = texture2D( tDiffuse, vUv );', [
+        'gl_FragColor = texture2D( tDiffuse, vUv );',
+        '\t\t\tif ( uSharpen > 0.0 ) gl_FragColor.rgb = sharpened( tDiffuse, vUv, gl_FragColor.rgb );',
+        '\t\t\tif ( uBloomAdd > 0.0 ) gl_FragColor += texture2D( tBloom, vUv );',
+        '\t\t\tif ( uCA > 0.0 || uCA2 > 0.0 ) gl_FragColor.rgb += caSplit( vUv, gl_FragColor.rgb );',
+      ].join('\n'));
     this.composer.addPass(this.output);
+    // Below the lens level the bloom's blend over the whole frame is left to the output pass, which reads the frame once
+    // (bloomFold.ts). The lens reads the frame up to fifteen times a pixel, and a bloom read added to each cost more than
+    // the blend saved (the bench, SwiftShader: lens 749 to 1335 ms against bloom 160 to 90 at 2505x1343 and 1.5), so with
+    // the lens on the blend stays.
+    this.bloomFolded = foldBloomBlend(this.bloom, () => this.bloom.enabled && !this.lens.enabled);
     this.camera.layers.enable(NO_REFLECT);
     this.mirrorCam.matrixAutoUpdate = false;
 
@@ -2124,7 +2185,25 @@ export class View {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     const ratio = this.renderer.getPixelRatio();
+    // (drawn below 1x, smaller than the window: sharpened in the output pass, the step to the next pixel across the picture)
+    this.output.uniforms.uSharpen.value = ratio < 1 ? look.upscaleSharpen : 0;
+    (this.output.uniforms.uTexel.value as THREE.Vector2).set(1 / Math.max(1, Math.round(w * ratio)), 1 / Math.max(1, Math.round(h * ratio)));
     this.mirrorTarget.setSize(Math.max(4, Math.floor(w * ratio * look.mirrorScale)), Math.max(4, Math.floor(h * ratio * look.mirrorScale)));
+  }
+
+  /**
+   * The frame's depth as a texture only while the lens reads it (its depth of field, quality 3); below that, a plain
+   * depth buffer, which nothing reads back (Ed, 2026-12-15, question 665). Both of the composer's buffers are made again
+   * when this changes, at their size, the next time they are drawn into: a change of quality level, as the ladder makes.
+   */
+  private frameDepth(texture: boolean): void {
+    const targets = [this.composer.renderTarget1, this.composer.renderTarget2];
+    if (targets.every((t) => !!t.depthTexture === texture)) return;
+    for (const t of targets) {
+      t.dispose();
+      t.depthTexture?.dispose();
+      t.depthTexture = texture ? new THREE.DepthTexture(t.width, t.height) : null;
+    }
   }
 
   /** Render the scene as the road would mirror it, for the wet-road reflection. */
@@ -2133,8 +2212,14 @@ export class View {
     // (the reflection from quality 2: the lens goes first, question 657)
     if (look.quality < 2 || look.wet <= 0) {
       wet.uWet.value = 0;
+      // Below quality 2 its buffer is let go on the graphics card (made again, at its size, the first frame it is drawn).
+      if (look.quality < 2 && !this.mirrorFreed) {
+        this.mirrorTarget.dispose();
+        this.mirrorFreed = true;
+      }
       return;
     }
+    this.mirrorFreed = false;
     // Reflect the camera through the road surface (y = 0, or the road below in a fall off a broken deck), keeping it right-handed.
     const flipY = new THREE.Matrix4().makeScale(1, -1, 1);
     if (this.mirrorY !== 0) flipY.elements[13] = 2 * this.mirrorY;
@@ -5068,6 +5153,10 @@ export class View {
     lens.uPunch.value.set(this.punchColor.r, this.punchColor.g, this.punchColor.b).multiplyScalar(WEAPONS.flash * this.punch);
     this.lens.enabled = look.quality >= 3;
     this.output.enabled = !this.lens.enabled;
+    this.frameDepth(this.lens.enabled);
+    // (the bloom added by the output pass, its blend skipped, below the lens level: bloomFold.ts; the lens's own stays 0)
+    lens.uBloomAdd.value = 0;
+    this.output.uniforms.uBloomAdd.value = this.bloomFolded && this.bloom.enabled && !this.lens.enabled ? 1 : 0;
     this.updateFocus(state, dist, leadSlot ? leadSlot.x : leadX, amount, dt);
     const dof = this.lens.enabled ? Math.max(0, look.dof) : 0;
     lens.uDof.value = dof;
@@ -5107,6 +5196,8 @@ export class View {
     pt = perfSlow(pt, 'bikes and camera');
     // In the void there is no wet road to reflect anything: the reflection pass is skipped.
     const draw = this.drawFrames && !holdPicture;
+    // (hidden things skip the matrix walk: uploadOnce.ts skipHidden, question 665)
+    if (draw) skipHidden(this.scene);
     if (this.hyperspace.here < 0.6 && draw) this.renderMirror();
     pt = perfSlow(pt, 'reflection pass', 12);
     const twisted = this.twistCamera(dt);
