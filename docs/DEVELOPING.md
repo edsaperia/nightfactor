@@ -205,6 +205,17 @@ The debug panel itself opens with `/#debug` (a hash, not a switch).
 | `&v=7` | that roll of its dice (its variation, 0 to 127) | `workshop.ts` | [The workshop](#the-workshop) |
 | `&palette=steel` | another palette | `workshop.ts` | [The workshop](#the-workshop) |
 
+### The music player (`/player.html`)
+
+Ed, 2026-12-15: "I'd also like a music player (artifact, or even in the game itself unlocked after you win?) where I can pick and adjust a speed and hear the relevant music play"; he chose a private page first, the game later. One slider for the number, from 2 to the ceiling, drives the game's own music engine as a run does:
+- the speed and tempo of that number, and drum & bass where it changes up;
+- hyperspace past ten billion (`tuning.hyperspaceEnter`);
+- the starfield past `tuning.starfieldAt`.
+
+It shows the number in words, where you are, the speed and the tempo playing. *Go to the mountains* and *Go to the starfield* jump there. For the starfield you choose today's music or the trance with one of its three hooks (`MusicSettings.starTrance`), and can jump to any of its sections (`Music.tranceJump`), the one playing marked.
+
+`npm run build:playerlab` makes it one self-contained file (`dist-playerlab/player.html`). `musicLab.render` takes `tranceFrom` (`Music.tranceFrom`) to start the trance at a section, for clips.
+
 ### The fight sounds lab (`/fights.html`)
 
 Ed, 2026-12-14, question 644: "Fights need to be much more pronounced; ... heavier impact, deeper and more intense sound". The lab plays each weapon's exchange (tank shells, each shell sound alone, a laser duel, a rocket salvo, a bolt burst and one three times longer, blows and a block), near (30 m), mid (110 m) or far (250 m), in each style (`FIGHT_STYLES`: *As before (#447)*, *Heavy*, *Heaviest*, *Very big*, and *Weapons of war*, the game's since 2026-12-15, question 660) and at half, as made or one and a half strength (`?fights=` in the game), over the city's music or none, which dips under a big near hit as in the game (with *Weapons of war*, the whole world drops and dulls, and a very near blast rings). A pick is one line: `FIGHT_STYLE`. `npm run build:fightlab` makes it one self-contained file (`dist-fightlab/fights.html`).

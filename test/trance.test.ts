@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest';
+import { defaultMusicSettings, parseMusicSettings } from '../src/audio/tempo';
+import { hookNotes, TRANCE_HOOKS, TRANCE_LOOP_FROM, TRANCE_PROGRESSION, TRANCE_SECTIONS, tranceChord, tranceSection, tranceSectionStart } from '../src/audio/trance';
+
+/** A natural minor's notes (A B C D E F G), as pitch classes. */
+const A_MINOR = [9, 11, 0, 2, 4, 5, 7];
+
+describe('the starfield trance (Ed, 2026-12-15: an uplifting trance, a written arrangement, three hooks to pick)', () => {
+  it('is off in the game until Ed picks: hyperspace\'s own music and the generated lead', () => {
+    expect(defaultMusicSettings().starTrance).toBe(0);
+    expect(parseMusicSettings('{"starTrance": 2}').starTrance).toBe(2);
+    expect(parseMusicSettings('{"starTrance": 9}').starTrance).toBe(0);
+  });
+
+  it('runs its sections in order from the drop, then loops from the breakdown however long the starfield lasts', () => {
+    expect(TRANCE_SECTIONS[0].kind).toBe('drop');
+    expect(TRANCE_SECTIONS[TRANCE_LOOP_FROM].kind).toBe('breakdown');
+    const kinds: string[] = [];
+    for (let i = 0; i < 400; i++) {
+      const { index, bar } = tranceSection(i);
+      if (bar === 0) kinds.push(TRANCE_SECTIONS[index].kind);
+    }
+    expect(kinds.slice(0, 6)).toEqual(['drop', 'main', 'breakdown', 'build', 'drop2', 'peak']);
+    expect(kinds.slice(6, 10)).toEqual(['breakdown', 'build', 'drop2', 'peak']);
+    for (let k = 0; k < TRANCE_SECTIONS.length; k++) expect(tranceSection(tranceSectionStart(k))).toEqual({ index: k, bar: 0 });
+  });
+
+  it('changes chord every two bars, A minor, F, C, G, from the start of each section', () => {
+    expect([0, 2, 4, 6, 8].map((i) => tranceChord(i).name)).toEqual(['Am', 'F', 'C', 'G', 'Am']);
+    expect(tranceChord(tranceSectionStart(2)).name).toBe('Am');
+  });
+
+  it('has three hooks of its own, each a motif over every chord, in A minor, its notes within the lead\'s range', () => {
+    expect(TRANCE_HOOKS).toHaveLength(3);
+    expect(new Set(TRANCE_HOOKS.map((h) => JSON.stringify(h.motifs))).size).toBe(3);
+    for (const h of TRANCE_HOOKS) {
+      expect(h.motifs).toHaveLength(TRANCE_PROGRESSION.length);
+      for (const m of h.motifs) {
+        for (const [s, l, n] of m) {
+          expect(s).toBeGreaterThanOrEqual(0);
+          expect(s + l).toBeLessThanOrEqual(32);
+          expect(A_MINOR).toContain(n % 12);
+          expect(n).toBeGreaterThanOrEqual(64);
+          expect(n).toBeLessThanOrEqual(84);
+        }
+      }
+    }
+  });
+
+  it('plays each hook fast in a drop (as written, gated) and slow in a breakdown (held half notes)', () => {
+    const drop = tranceSectionStart(0);
+    const down = tranceSectionStart(2);
+    for (const h of TRANCE_HOOKS) {
+      const fast = [...hookNotes(h, drop, false), ...hookNotes(h, drop + 1, false)];
+      expect(fast).toHaveLength(h.motifs[0].length);
+      expect(fast.every(([, , , held]) => !held)).toBe(true);
+      const slow = [...hookNotes(h, down, true), ...hookNotes(h, down + 1, true)];
+      expect(slow.map(([s, l]) => [s, l])).toEqual([[0, 8], [8, 8], [0, 8], [8, 8]]);
+      expect(slow.every(([, , , held]) => held)).toBe(true);
+      expect(slow.map(([, , n]) => n)).toEqual(h.motifs[0].slice(0, 4).map((x) => x[2]));
+    }
+  });
+});

@@ -17,6 +17,7 @@
 import { DnbGear } from './dnb';
 import { HyperGear } from './hyper';
 import { STAR_TAKES, StarLead, starPlace, type StarTake } from './starLead';
+import { TranceGear, tranceSectionStart, type TranceSectionKind } from './trance';
 import { MusicAhead } from './ahead';
 import { Lookahead } from './scheduler';
 import { A, Am, B, type Chord, hz, type Section, SCALE } from './harmony';
@@ -109,6 +110,7 @@ export interface MusicSnapshot {
   hyperBar: number;
   starPhase: Music['starPhase'];
   starBar: number;
+  tranceBar: number;
   drumBar: number;
   hyperDrumsNow: boolean;
   hook: Hook | null;
@@ -132,7 +134,7 @@ export interface MusicInputs {
 const GRAPH_KEYS = [
   'ctx', 'pumped', 'tone', 'reverb', 'delay', 'drive', 'synthBus', 'dnbBus', 'dnbFilter', 'dnbPumped', 'dnbDelay', 'dnb',
   'hyperDrums', 'hyper', 'groundBus', 'groundFilter', 'hyperBus', 'hyperFilter', 'hyperPumped', 'hyperDelay', 'dnbDrive',
-  'drives', 'driveMadeFor', 'bassLevels', 'dnbTrim', 'star',
+  'drives', 'driveMadeFor', 'bassLevels', 'dnbTrim', 'star', 'trance',
 ] as const;
 
 export class Music {
@@ -190,6 +192,12 @@ export class Music {
   private starPhase: 'off' | 'on' | 'fall' = 'off';
   /** bars since the lead landed (its filter opens over the first eight) */
   private starBar = 0;
+  private tranceBar = 0;
+  private trance!: TranceGear;
+  /** the section the trance starts from when the starfield begins (0 the drop; the player and the renders may start later) */
+  tranceFrom = 0;
+  /** the starfield trance's section in the last bar laid (the player shows it) */
+  tranceSection: TranceSectionKind | null = null;
   /** the starfield lead's generated melody's seed: one tune a run (the lead lab rolls a new one) */
   leadSeed = (Math.random() * 0xffffffff) >>> 0;
   private dnbDrive!: WaveShaperNode;
@@ -449,6 +457,16 @@ export class Music {
       mix: () => this.settings.mix,
       made: (k) => (this.cost.sources += k),
     });
+    // (the starfield trance, MusicSettings.starTrance: on hyperspace's own bus, its lead the starfield lead)
+    this.trance = new TranceGear({
+      ctx,
+      out: this.hyperBus,
+      reverb: this.reverb,
+      delay: this.hyperDelay,
+      noise: this.noise,
+      mix: () => this.settings.mix,
+      made: (k) => (this.cost.sources += k),
+    }, this.star);
   }
 
   /**
@@ -572,6 +590,7 @@ export class Music {
       hyperBar: this.hyperBar,
       starPhase: this.starPhase,
       starBar: this.starBar,
+      tranceBar: this.tranceBar,
       drumBar: this.drumBar,
       hyperDrumsNow: this.hyperDrumsNow,
       hook: this.hook,
@@ -593,6 +612,7 @@ export class Music {
     this.hyperBar = s.hyperBar;
     this.starPhase = s.starPhase;
     this.starBar = s.starBar;
+    this.tranceBar = s.tranceBar ?? 0;
     this.drumBar = s.drumBar;
     this.hyperDrumsNow = s.hyperDrumsNow;
     this.hook = s.hook;
@@ -804,7 +824,11 @@ export class Music {
       if (hp === 'in1') this.hyper.lift(plan, this.tone);
       if (hp === 'out1') this.dnb.riser(plan, this.tone);
       this.starfieldBar(plan, hp, this.hyperBar, st);
-      this.hyper.bar(plan, this.hyperBar++, st.hyperStyle, st.hyperMode);
+      // (past the starfield with the trance on: its bar in place of hyperspace's own; MusicSettings.starTrance)
+      if (st.starTrance > 0 && this.starPhase === 'on') {
+        this.tranceSection = this.trance.bar(plan, this.tranceBar++, st.starTrance - 1, st.starLead);
+        this.hyperBar++;
+      } else this.hyper.bar(plan, this.hyperBar++, st.hyperStyle, st.hyperMode);
     } else this.starPhase = 'off';
     const groundHeard = gFrom > 0 || gTo > 0;
     if (hp === 'out2' && this.gear === 'dnb') this.impactNext = true;
@@ -863,8 +887,12 @@ export class Music {
     else if (this.starPhase === 'off' && want) {
       this.starPhase = 'on';
       this.starBar = 0;
-      this.star.impact(plan.beats[0]);
+      this.tranceBar = tranceSectionStart(this.tranceFrom);
+      // (the trance's own drop crashes in)
+      if (!(st.starTrance > 0)) this.star.impact(plan.beats[0]);
     }
+    // (the trance plays its own lead: trance.ts)
+    if (st.starTrance > 0 && this.starPhase === 'on') return;
     if (this.starPhase === 'on' || this.starPhase === 'fall') {
       // (the generated melody: a new set of four phrases every 16 bars, from this run's seed; in the reprise lab, the city's
       // hook in its place where StarTake.reprisePlace has it)
@@ -880,6 +908,11 @@ export class Music {
    */
   setStarfield(on: boolean): void {
     this.starWanted = on;
+  }
+
+  /** The player's jump: the trance from section `index` (TRANCE_SECTIONS) on, from the next bar laid. */
+  tranceJump(index: number): void {
+    this.tranceBar = tranceSectionStart(index);
   }
 
   /** Go into hyperspace or come out (heard from the next bar; a change already under way finishes first). */

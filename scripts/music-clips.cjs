@@ -153,7 +153,7 @@ async function main() {
     const t0 = Date.now();
     const r = await page.evaluate(async (c) => {
       const settings = { ...window.musicLab.defaultMusicSettings(), ...c.set };
-      const got = await window.musicLab.render({ seconds: c.seconds, speeds: c.speeds, settings, hyper: c.hyper, star: c.star, voice: c.voice, sfx: c.sfx, seed: c.seed, skipIntro: c.skipIntro, synthOnly: c.synthOnly, take: c.take });
+      const got = await window.musicLab.render({ seconds: c.seconds, speeds: c.speeds, settings, hyper: c.hyper, star: c.star, voice: c.voice, sfx: c.sfx, seed: c.seed, skipIntro: c.skipIntro, synthOnly: c.synthOnly, take: c.take, tranceFrom: c.tranceFrom });
       return { rate: got.rate, left: Array.from(got.left), right: Array.from(got.right), bpm: got.bpm };
     }, c);
     const ms = Date.now() - t0;

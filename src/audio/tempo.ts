@@ -157,6 +157,11 @@ export interface MusicSettings {
   hyperMode: 'minor' | 'dorian' | 'lydian';
   /** the lead that comes in at the starfield (tuning.starfieldAt; Ed, 2026-12-12): src/audio/starLead.ts */
   starLead: StarLeadSound;
+  /**
+   * the starfield trance (src/audio/trance.ts; Ed, 2026-12-15): 0 off (hyperspace's own music and the generated lead, as
+   * in the game); 1 to 3 the trance with that hook (TRANCE_HOOKS). The player page only, until Ed picks.
+   */
+  starTrance: number;
   /** each part's level (Ed, 2026-12-06) */
   mix: MusicMix;
   bassTone: BassTone;
@@ -192,6 +197,7 @@ export function defaultMusicSettings(): MusicSettings {
     hyperStyle: 'sequencer',
     hyperMode: 'minor',
     starLead: 'harsh',
+    starTrance: 0,
     bpmStep: 4.5,
     // Ed's mix and bass tone from the lab (2026-12-06, third paste); "Bass as made" in the lab is defaultBassTone().
     mix: { drums: 1, bass: 0.7, chords: 1, lead: 0.8, fx: 1 },
@@ -247,6 +253,7 @@ export function parseMusicSettings(text: string | null | undefined): MusicSettin
     hyperStyle: (HYPER_STYLES as readonly string[]).includes(o.hyperStyle as string) ? (o.hyperStyle as HyperStyle) : d.hyperStyle,
     hyperMode: o.hyperMode === 'dorian' || o.hyperMode === 'lydian' ? o.hyperMode : 'minor',
     starLead: (STAR_LEADS as readonly string[]).includes(o.starLead as string) ? (o.starLead as StarLeadSound) : d.starLead,
+    starTrance: typeof o.starTrance === 'number' && o.starTrance >= 0 && o.starTrance <= 3 ? Math.round(o.starTrance) : d.starTrance,
     bpmStep: num(o.bpmStep, 0.25, 40, d.bpmStep),
     mix: Object.fromEntries(
       MIX_PARTS.map((k) => [k, num((o.mix as Record<string, unknown> | undefined)?.[k], 0, 2, d.mix[k])]),

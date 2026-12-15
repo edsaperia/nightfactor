@@ -588,6 +588,8 @@ export interface RenderOptions {
    * Sound effects over it, through the game's own Sfx as in play: each at `at` seconds, a method of Sfx by name with its
    * arguments, at `level` (default 1; the light riders' cross-fade, src/audio/audio.ts, played by hand)
    */
+  /** the starfield trance from this section (Music.tranceFrom) */
+  tranceFrom?: number;
   sfx?: { at: number; call: string; args?: unknown[]; level?: number }[];
   /**
    * The city reprise lab's pairs: the run's melody from `seed` (the same city hook every clip), the synthwave's song past
@@ -643,6 +645,7 @@ export async function render(o: RenderOptions): Promise<{ rate: number; left: Fl
     m.leadSeed = (o.seed ^ 0x9e3779b9) >>> 0;
   }
   if (o.skipIntro) m.skipIntro();
+  if (o.tranceFrom) m.tranceFrom = o.tranceFrom;
   const lead = m.settings.starLead;
   const take = lead === 'off' ? null : STAR_TAKES[lead];
   const before = take ? { ...take } : null;

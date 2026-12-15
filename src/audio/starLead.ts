@@ -665,6 +665,25 @@ export class StarLead {
     }
   }
 
+  /**
+   * Written notes, as they are (the starfield trance, trance.ts): [sixteenth in the bar, length in sixteenths, MIDI note,
+   * held]. A held note is one envelope its whole length (the slow hook of a breakdown); the rest gated as the lead is.
+   * `open` 0 to 1, how far the filter is open (a build opens it); `gain` its level (an octave doubled softer).
+   */
+  play(p: BarPlan, notes: readonly [number, number, number, boolean][], sound: StarLeadSound, open = 1, gain = 1): void {
+    if (sound === 'off' || !notes.length) return;
+    const lead = this.k.mix().lead * gain;
+    if (lead <= 0) return;
+    const take = TAKES[sound];
+    const ceiling = take.ceiling * (0.25 + 0.75 * Math.max(0, Math.min(1, open)));
+    const out = this.shaped(take, p.beats[0], null, p.beats[0]);
+    for (const [s, len, midi, held] of notes) {
+      const t = stepTime(p, s);
+      const end = Math.min(stepTime(p, s + len), p.end + (p.end - p.beats[0]) * 0.6);
+      this.note(p, take, midi, t, end, ceiling, lead, out, held);
+    }
+  }
+
   /** The downbeat it lands on: a crash and a falling sub boom. */
   impact(t: number): void {
     const ctx = this.k.ctx;

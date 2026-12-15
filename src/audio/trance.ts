@@ -1,0 +1,444 @@
+/**
+ * The starfield trance (Ed, 2026-12-15: "I want this to be an uplifting trance track influenced by Tiesto's Adagio for
+ * Strings and Darude's Sandstorm. I'm happy with the lead synth sound, and the sound palette in general ... explore a 4 on
+ * the floor beat ... Can you rethink from scratch how we can approach this task?"). Not a generator: a written
+ * arrangement, as data, so it can be refined bar by bar. Influences only: the hooks, riff and progression are our own,
+ * nothing of either track copied.
+ *
+ * - **The hook**, one strong idea used hard: three written candidates (TRANCE_HOOKS) for Ed to pick from, each a two-bar
+ *   motif over each chord of the progression, played two ways: slow and held in a breakdown (as strings over pads), fast
+ *   and gated in a drop (the lead synth's own gate).
+ * - **The progression**: A minor, F, C, G (two bars each, an eight-bar loop): uplifting, in hyperspace's key.
+ * - **The groove**: four on the floor (Ed's kick, rest, hat, hat), a rolling bass in the gaps between the kicks, a
+ *   driving sixteenth riff on the chord's notes, supersaw pads, all pumping to the kick.
+ * - **The arrangement** (TRANCE_SECTIONS), a loop of sections at the music's own tempo (Ed: about 167): a drop where the
+ *   starfield begins (the crash), the main part, a breakdown (no kick, the slow hook over pads opening), a build (a snare
+ *   roll speeding up, a riser, the riff's filter opening, a beat of silence), the drop again, and a bigger main part, then
+ *   back to the breakdown.
+ *
+ * Played by Music in place of hyperspace's own bars past the starfield when MusicSettings.starTrance is on (the player
+ * page only, until Ed picks); the lead by the StarLead (its sound unchanged).
+ */
+import type { StarLead } from './starLead';
+import { type BarPlan, type MusicMix, type StarLeadSound, stepTime } from './tempo';
+
+/** A chord of the progression: its name, its root (MIDI, the pads' octave) and the semitones of its notes from the root. */
+export interface TranceChord {
+  name: string;
+  root: number;
+  tones: readonly number[];
+  /** the bass's root, an octave or two down */
+  bass: number;
+}
+
+/** A minor, F, C, G: two bars each. */
+export const TRANCE_PROGRESSION: readonly TranceChord[] = [
+  { name: 'Am', root: 57, tones: [0, 3, 7], bass: 33 },
+  { name: 'F', root: 53, tones: [0, 4, 7], bass: 29 },
+  { name: 'C', root: 60, tones: [0, 4, 7], bass: 36 },
+  { name: 'G', root: 55, tones: [0, 4, 7], bass: 31 },
+];
+
+/** A note of a motif: [sixteenth in its two bars (0 to 31), length in sixteenths, MIDI]. */
+type MotifNote = readonly [number, number, number];
+
+/** A written hook: its name and a two-bar motif over each chord (in the progression's order). */
+export interface TranceHook {
+  name: string;
+  about: string;
+  motifs: readonly (readonly MotifNote[])[];
+}
+
+// (MIDI: A4 69, C5 72, D5 74, E5 76, F5 77, G5 79, A5 81; B4 71, G4 67)
+const R1 = [0, 3, 6, 8, 10, 12, 16, 19, 22, 24];
+const L1 = [3, 3, 2, 2, 2, 4, 3, 3, 2, 8];
+const R2 = [0, 2, 4, 8, 10, 12, 16, 18, 20, 22, 24];
+const L2 = [2, 2, 4, 2, 2, 4, 2, 2, 2, 2, 8];
+const R3 = [0, 6, 12, 16, 22, 28];
+const L3 = [6, 6, 4, 6, 6, 4];
+const motif = (rhythm: number[], lengths: number[], notes: number[]): MotifNote[] => notes.map((m, i) => [rhythm[i], lengths[i], m] as const);
+
+/** The three candidates (Ed, 2026-12-15: "I compose 3, you pick"). */
+export const TRANCE_HOOKS: readonly TranceHook[] = [
+  {
+    name: 'Rise',
+    about: 'a question that climbs, its top note following each chord, answered by a leap',
+    motifs: [
+      motif(R1, L1, [76, 76, 74, 72, 74, 76, 72, 74, 76, 81]),
+      motif(R1, L1, [77, 77, 76, 72, 76, 77, 72, 76, 77, 81]),
+      motif(R1, L1, [79, 79, 76, 72, 76, 79, 76, 79, 81, 79]),
+      motif(R1, L1, [74, 74, 71, 67, 71, 74, 79, 74, 71, 74]),
+    ],
+  },
+  {
+    name: 'Call',
+    about: 'quick pairs calling up the chord and stepping down to rest, syncopated',
+    motifs: [
+      motif(R2, L2, [69, 72, 76, 69, 72, 76, 79, 76, 74, 72, 71]),
+      motif(R2, L2, [69, 72, 77, 69, 72, 77, 79, 77, 76, 74, 72]),
+      motif(R2, L2, [67, 72, 76, 67, 72, 76, 79, 76, 74, 72, 74]),
+      motif(R2, L2, [67, 71, 74, 67, 71, 74, 79, 77, 76, 74, 76]),
+    ],
+  },
+  {
+    name: 'Anthem',
+    about: 'long dotted notes falling and rising again, a held, aching line',
+    motifs: [
+      motif(R3, L3, [81, 79, 76, 72, 74, 76]),
+      motif(R3, L3, [77, 76, 72, 69, 72, 77]),
+      motif(R3, L3, [76, 74, 72, 67, 72, 76]),
+      motif(R3, L3, [74, 72, 71, 67, 71, 74]),
+    ],
+  },
+];
+
+/** The sections: their names, how many bars, and what plays. */
+export type TranceSectionKind = 'drop' | 'main' | 'breakdown' | 'build' | 'drop2' | 'peak';
+export const TRANCE_SECTIONS: readonly { kind: TranceSectionKind; name: string; bars: number }[] = [
+  { kind: 'drop', name: 'Drop (the starfield begins)', bars: 16 },
+  { kind: 'main', name: 'Main', bars: 16 },
+  { kind: 'breakdown', name: 'Breakdown', bars: 16 },
+  { kind: 'build', name: 'Build', bars: 8 },
+  { kind: 'drop2', name: 'Drop again', bars: 16 },
+  { kind: 'peak', name: 'Peak (the hook an octave up too)', bars: 16 },
+];
+/** after the last section, back to this one (the breakdown) */
+export const TRANCE_LOOP_FROM = 2;
+
+/** Where bar `i` of the trance falls: its section's index, and the bar within it. */
+export function tranceSection(i: number): { index: number; bar: number } {
+  let n = Math.max(0, Math.floor(i));
+  for (let k = 0; k < TRANCE_SECTIONS.length; k++) {
+    if (n < TRANCE_SECTIONS[k].bars) return { index: k, bar: n };
+    n -= TRANCE_SECTIONS[k].bars;
+  }
+  const loop = TRANCE_SECTIONS.slice(TRANCE_LOOP_FROM).reduce((a, s) => a + s.bars, 0);
+  return tranceSection(TRANCE_SECTIONS.slice(0, TRANCE_LOOP_FROM).reduce((a, s) => a + s.bars, 0) + (n % loop));
+}
+
+/** The first bar of section `index` (for the player's jumps). */
+export function tranceSectionStart(index: number): number {
+  return TRANCE_SECTIONS.slice(0, Math.max(0, index)).reduce((a, s) => a + s.bars, 0);
+}
+
+/** The chord under bar `i`: two bars each, from the start of each section. */
+export function tranceChord(i: number): TranceChord {
+  const { bar } = tranceSection(i);
+  return TRANCE_PROGRESSION[Math.floor(bar / 2) % TRANCE_PROGRESSION.length];
+}
+
+/**
+ * The hook's notes in bar `i`: [sixteenth in the bar, length, MIDI, held]. Fast (`slow` false): the motif as written, the
+ * lead's gate making it drive. Slow: the motif's first four notes as half notes, held (a breakdown's strings).
+ */
+export function hookNotes(hook: TranceHook, i: number, slow: boolean): [number, number, number, boolean][] {
+  const { bar } = tranceSection(i);
+  const chordIndex = Math.floor(bar / 2) % TRANCE_PROGRESSION.length;
+  const half = bar % 2;
+  const m = hook.motifs[chordIndex];
+  if (slow) {
+    return m.slice(0, 4)
+      .map((n, k) => [k * 8, 8, n[2], true] as [number, number, number, boolean])
+      .filter(([s]) => Math.floor(s / 16) === half)
+      .map(([s, l, n, h]) => [s % 16, l, n, h]);
+  }
+  return m.filter((n) => Math.floor(n[0] / 16) === half).map((n) => [n[0] % 16, n[1], n[2], false]);
+}
+
+/** The riff: the chord's notes in sixteenths, rolling (root, fifth, third, octave), its last beat turning back. */
+const RIFF = [0, 2, 1, 3, 0, 2, 1, 3, 0, 2, 1, 3, 1, 3, 2, 0];
+/** The bass: the root in the gaps between the kicks (a rolling trance bass), an octave jump on the last. */
+const BASS = [0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 2];
+
+export interface TranceKit {
+  ctx: BaseAudioContext;
+  out: AudioNode;
+  reverb: AudioNode;
+  delay: AudioNode;
+  noise: AudioBuffer;
+  mix: () => MusicMix;
+  made: (n: number) => void;
+}
+
+const hz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
+
+export class TranceGear {
+  /** the bed the pads, bass and riff go through, pumped by the kick */
+  private pump: GainNode;
+  private drums: GainNode;
+
+  constructor(private k: TranceKit, private lead: StarLead) {
+    this.pump = k.ctx.createGain();
+    this.pump.connect(k.out);
+    this.drums = k.ctx.createGain();
+    this.drums.gain.value = 0.9;
+    this.drums.connect(k.out);
+  }
+
+  /**
+   * Bar `i` of the trance (0 the drop where the starfield begins). `hook` which candidate (TRANCE_HOOKS); `sound` the
+   * lead's take. Returns the section it played, for the player.
+   */
+  bar(p: BarPlan, i: number, hook: number, sound: StarLeadSound): TranceSectionKind {
+    const { index, bar } = tranceSection(i);
+    const kind = TRANCE_SECTIONS[index].kind;
+    const chord = tranceChord(i);
+    const m = this.k.mix();
+    const full = kind === 'drop' || kind === 'main' || kind === 'drop2' || kind === 'peak';
+    const t0 = p.beats[0];
+    const h = TRANCE_HOOKS[Math.max(0, Math.min(TRANCE_HOOKS.length - 1, hook))];
+
+    // the pump: the bed ducks on every kick (none in a breakdown)
+    const kicks = full || (kind === 'build' && bar < 7);
+    for (let b = 0; b < 4; b++) {
+      const t = p.beats[b];
+      this.pump.gain.setValueAtTime(kicks ? 0.35 : 1, t);
+      this.pump.gain.setTargetAtTime(1, t + 0.02, kicks ? 0.07 : 0.01);
+    }
+
+    if (full || kind === 'build') this.beat(p, kind, bar, m);
+    if (full) this.bass(p, chord, m);
+    // the riff: driving in the drops and main parts; in the build its filter opening; creeping in late in a breakdown
+    if (full || kind === 'build' || (kind === 'breakdown' && bar >= 8)) {
+      const open = kind === 'build' ? 0.25 + 0.75 * ((bar + 1) / 8) : kind === 'breakdown' ? 0.12 + 0.1 * ((bar - 8) / 8) : 1;
+      this.riff(p, chord, m, open);
+    }
+    // the pads: every chord, their filter opening through a breakdown
+    if (bar % 2 === 0) {
+      const open = kind === 'breakdown' ? 0.15 + 0.85 * (bar / 16) : kind === 'build' ? 1 : 0.7;
+      // (a breakdown quieter going in: the music's compressor, at -10 dB, would press it up to the drop's level)
+      this.pads(p, chord, m, open, kind === 'breakdown' ? 0.55 : 1);
+    }
+    // the lead
+    if (kind === 'breakdown') this.lead.play(p, hookNotes(h, i, true), sound, 0.35 + 0.65 * (bar / 16), 0.35 + 0.2 * (bar / 16));
+    else if (kind === 'build') this.lead.play(p, hookNotes(h, i, false), sound, 0.2 + 0.8 * ((bar + 1) / 8), 0.35 + 0.55 * (bar / 8));
+    else {
+      this.lead.play(p, hookNotes(h, i, false), sound, 1, 1);
+      // the peak: the hook an octave up as well, softer
+      if (kind === 'peak' || (kind === 'main' && bar >= 8)) {
+        this.lead.play(p, hookNotes(h, i, false).map(([s, l, n, held]) => [s, l, n + 12, held]), sound, 1, 0.45);
+      }
+    }
+    // the drops: a crash and a boom on their first downbeat
+    if ((kind === 'drop' || kind === 'drop2') && bar === 0) this.lead.impact(t0);
+    // the build: a riser over its eight bars, laid a bar at a time (a bar drawn ahead keeps only a little past its end)
+    if (kind === 'build') this.riser(p, bar, 8);
+    return kind;
+  }
+
+  /** Four on the floor: Ed's kick, rest, hat, hat; an open hat on the offbeat and a clap on 2 and 4 from the main part on; a snare roll speeding up through a build, its last bar silent after the downbeat. */
+  private beat(p: BarPlan, kind: TranceSectionKind, bar: number, m: MusicMix): void {
+    const d = m.drums;
+    if (d <= 0) return;
+    if (kind === 'build') {
+      if (bar < 7) for (let b = 0; b < 4; b++) this.kick(p.beats[b], 0.9 * d);
+      // the roll: quarters, eighths, sixteenths, then thirty-seconds, rising
+      const per = bar < 2 ? 4 : bar < 4 ? 2 : bar < 6 ? 1 : 0.5;
+      if (bar < 7) {
+        for (let s = 0; s < 16; s += per) this.snare(stepTime(p, s), (0.25 + 0.5 * (bar / 7)) * d, 1 + bar * 0.06);
+      } else this.snare(p.beats[0], 0.8 * d, 1.5);
+      return;
+    }
+    for (let b = 0; b < 4; b++) {
+      const t = p.beats[b];
+      this.kick(t, d);
+      this.hat(stepTime(p, b * 4 + 2), 0.5 * d, kind !== 'drop');
+      this.hat(stepTime(p, b * 4 + 3), 0.35 * d, false);
+      if (kind !== 'drop' && b % 2 === 1) this.snare(t, 0.55 * d, 1);
+    }
+  }
+
+  private kick(t: number, level: number): void {
+    const ctx = this.k.ctx;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.frequency.setValueAtTime(150, t);
+    osc.frequency.exponentialRampToValueAtTime(45, t + 0.08);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.9 * level, t + 0.003);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+    osc.connect(g);
+    g.connect(this.drums);
+    osc.start(t);
+    osc.stop(t + 0.32);
+    this.k.made(1);
+  }
+
+  private hat(t: number, level: number, open: boolean): void {
+    const ctx = this.k.ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = this.k.noise;
+    const f = ctx.createBiquadFilter();
+    f.type = 'highpass';
+    f.frequency.value = open ? 6500 : 8500;
+    const g = ctx.createGain();
+    const len = open ? 0.16 : 0.03;
+    g.gain.setValueAtTime(0.22 * level, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + len);
+    src.connect(f);
+    f.connect(g);
+    g.connect(this.drums);
+    src.start(t, (t * 7.3) % 0.8);
+    src.stop(t + len + 0.01);
+    this.k.made(1);
+  }
+
+  /** A snare or clap: band-passed noise and a short tone; `pitch` lifts it (a roll rises). */
+  private snare(t: number, level: number, pitch: number): void {
+    const ctx = this.k.ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = this.k.noise;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = 1800 * pitch;
+    f.Q.value = 0.9;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.4 * level, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+    src.connect(f);
+    f.connect(g);
+    g.connect(this.drums);
+    g.connect(this.k.reverb);
+    src.start(t, (t * 3.1) % 0.7);
+    src.stop(t + 0.16);
+    this.k.made(1);
+  }
+
+  /** The rolling bass: one voice through the bar, its level and note set on every sixteenth between the kicks. */
+  private bass(p: BarPlan, chord: TranceChord, m: MusicMix): void {
+    if (m.bass <= 0) return;
+    const ctx = this.k.ctx;
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 420;
+    f.Q.value = 3;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, p.beats[0]);
+    BASS.forEach((on, s) => {
+      const t = stepTime(p, s);
+      const span = stepTime(p, s + 1) - t;
+      if (!on) {
+        g.gain.setValueAtTime(0, t);
+        return;
+      }
+      osc.frequency.setValueAtTime(hz(chord.bass + (on === 2 ? 12 : 0)), t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.45 * m.bass, t + 0.004);
+      g.gain.linearRampToValueAtTime(0.0001, t + span * 0.85);
+    });
+    osc.connect(f);
+    f.connect(g);
+    g.connect(this.pump);
+    osc.start(p.beats[0]);
+    osc.stop(p.end + 0.02);
+    this.k.made(1);
+  }
+
+  /** The riff: the chord's notes in sixteenths, a plucky saw, `open` how far its filter is open. */
+  private riff(p: BarPlan, chord: TranceChord, m: MusicMix, open: number): void {
+    if (m.chords <= 0) return;
+    const ctx = this.k.ctx;
+    const notes = [chord.root + 12, chord.root + 12 + chord.tones[1], chord.root + 12 + chord.tones[2], chord.root + 24];
+    const oscs = [-6, 6].map((detune) => {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.detune.value = detune;
+      return o;
+    });
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.Q.value = 4;
+    const g = ctx.createGain();
+    const top = 500 + 5500 * Math.max(0, Math.min(1, open));
+    RIFF.forEach((k, s) => {
+      const t = stepTime(p, s);
+      const span = stepTime(p, s + 1) - t;
+      for (const o of oscs) o.frequency.setValueAtTime(hz(notes[k]), t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.11 * m.chords, t + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.002, t + span * 0.9);
+      f.frequency.setValueAtTime(top, t);
+      f.frequency.exponentialRampToValueAtTime(Math.max(200, top * 0.25), t + span * 0.8);
+    });
+    for (const o of oscs) {
+      o.connect(f);
+      o.start(p.beats[0]);
+      o.stop(p.end + 0.02);
+    }
+    f.connect(g);
+    g.connect(this.pump);
+    const send = ctx.createGain();
+    send.gain.value = 0.25;
+    g.connect(send);
+    send.connect(this.k.delay);
+    this.k.made(2);
+  }
+
+  /** The pads: the chord as a supersaw (two saws a note, spread), for two bars, `open` its filter, `swell` a breakdown's. */
+  private pads(p: BarPlan, chord: TranceChord, m: MusicMix, open: number, swell: number): void {
+    if (m.chords <= 0) return;
+    const ctx = this.k.ctx;
+    const t = p.beats[0];
+    const len = (p.end - t) * 2;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(400 + 5000 * open, t);
+    f.frequency.linearRampToValueAtTime(400 + 5000 * Math.min(1, open + 0.06), t + len);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.05 * swell * m.chords, t + 0.08);
+    g.gain.setValueAtTime(0.05 * swell * m.chords, t + len - 0.15);
+    g.gain.linearRampToValueAtTime(0.0001, t + len + 0.1);
+    for (const tone of chord.tones) {
+      for (const detune of [-12, 12]) {
+        const o = ctx.createOscillator();
+        o.type = 'sawtooth';
+        o.frequency.value = hz(chord.root + tone);
+        o.detune.value = detune;
+        o.connect(f);
+        o.start(t);
+        o.stop(t + len + 0.15);
+      }
+    }
+    f.connect(g);
+    g.connect(this.pump);
+    const send = ctx.createGain();
+    send.gain.value = 0.35;
+    g.connect(send);
+    send.connect(this.k.reverb);
+    this.k.made(chord.tones.length * 2);
+  }
+
+  /** A riser: noise sweeping up through a band-pass over `bars` bars, louder as it goes; this bar's slice of it (`bar`). */
+  private riser(p: BarPlan, bar: number, bars: number): void {
+    const ctx = this.k.ctx;
+    const fx = this.k.mix().fx;
+    if (fx <= 0) return;
+    const t = p.beats[0];
+    const len = p.end - t;
+    const at = (k: number) => Math.min(1, k / bars);
+    const freq = (k: number) => 300 * Math.pow(30, at(k));
+    const level = (k: number) => 0.003 + 0.22 * fx * Math.pow(at(k), 2);
+    const src = ctx.createBufferSource();
+    src.buffer = this.k.noise;
+    src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = 1.2;
+    f.frequency.setValueAtTime(freq(bar), t);
+    f.frequency.exponentialRampToValueAtTime(freq(bar + 1), t + len);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(level(bar), t);
+    g.gain.linearRampToValueAtTime(level(bar + 1), t + len);
+    // (its last bar cut a beat before the drop: a moment of silence)
+    if (bar === bars - 1) g.gain.linearRampToValueAtTime(0.0001, t + len * 0.8);
+    src.connect(f);
+    f.connect(g);
+    g.connect(this.k.out);
+    src.start(t, (bar * 0.13) % 0.8);
+    src.stop(t + len + 0.01);
+    this.k.made(1);
+  }
+}
