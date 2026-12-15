@@ -6,13 +6,16 @@
  */
 import { masterLimiter } from './audio/masterLimiter';
 import { Music } from './audio/music';
-import { FIGHT_STYLE, FIGHT_STYLES, fightDuck, fightLag, Sfx, type FightSound } from './audio/sfx';
+import { applyFightShock, FIGHT_STYLE, FIGHT_STYLES, fightDuck, fightLag, fightShock, Sfx, type FightSound } from './audio/sfx';
 import { defaultMusicSettings } from './audio/tempo';
 
 const $ = (id: string) => document.getElementById(id)!;
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let duck: GainNode | null = null;
+/** the world (the music; in the game the effects too) that a big near hit drops and dulls */
+let worldFilter: BiquadFilterNode | null = null;
+let worldGain: GainNode | null = null;
 let sfx: Sfx | null = null;
 let music: Music | null = null;
 let musicOn = false;
@@ -27,9 +30,17 @@ function sound(): void {
   const lim = masterLimiter(ctx);
   master.connect(lim.input);
   lim.output.connect(ctx.destination);
+  worldFilter = ctx.createBiquadFilter();
+  worldFilter.type = 'lowpass';
+  worldFilter.frequency.value = 20000;
+  worldFilter.Q.value = 0.5;
+  worldGain = ctx.createGain();
+  worldFilter.connect(worldGain);
+  worldGain.connect(master);
   duck = ctx.createGain();
-  duck.connect(master);
-  sfx = new Sfx(ctx, master);
+  duck.connect(worldFilter);
+  sfx = new Sfx(ctx, worldFilter);
+  sfx.front = master;
 }
 
 function setMusic(on: boolean): void {
@@ -72,6 +83,12 @@ function hit(kind: FightSound, size: number, d: number, machine: 'tank' | 'mech'
     duck.gain.setValueAtTime(duck.gain.value, t);
     duck.gain.linearRampToValueAtTime(Math.min(duck.gain.value, Math.pow(10, -db / 20)), t + 0.012);
     duck.gain.setTargetAtTime(1, t + 0.06, 0.09);
+  }
+  // weapons of war: everything else goes quiet and dull for a moment, a very near blast ringing in the ears
+  const shock = fightShock(kind, d, style, strength);
+  if (shock.db > 0.1 && worldGain && worldFilter) {
+    applyFightShock(worldGain, worldFilter, shock, ctx.currentTime + fightLag(d, style));
+    sfx.earRing(shock.ring);
   }
 }
 

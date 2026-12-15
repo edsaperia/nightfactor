@@ -7,7 +7,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { clearSfxTakes, FIGHT_STYLE, FIGHT_STYLES, fightDuck, fightLag, FORK_TAKE, FORK_TAKES, SPLIT_TAKE, SPLIT_TAKES, FIGHT_HEAVY, FIGHT_SIZES, FIGHT_TAKES, FIGHT_VOICES, type FightSound, FOOTFALL_SIZES, FOOTFALL_TAKES, FOOTFALL_VOICES, footSizeIndex, POLE_CRASHES, POLE_PITCH, POLE_TAKES, prepareSfxTakes, preparedTakes, Sfx, SMASH_SIZES, SMASH_TAKES, WALL_PARTS, smashSizeIndex, MARKET_TAKES } from '../src/audio/sfx';
+import { clearSfxTakes, FIGHT_SHOCK_MAX, FIGHT_STYLE, FIGHT_STYLES, fightDuck, fightLag, fightShock, FORK_TAKE, FORK_TAKES, SPLIT_TAKE, SPLIT_TAKES, FIGHT_HEAVY, FIGHT_SIZES, FIGHT_TAKES, FIGHT_VOICES, type FightSound, FOOTFALL_SIZES, FOOTFALL_TAKES, FOOTFALL_VOICES, footSizeIndex, POLE_CRASHES, POLE_PITCH, POLE_TAKES, prepareSfxTakes, preparedTakes, Sfx, SMASH_SIZES, SMASH_TAKES, WALL_PARTS, smashSizeIndex, MARKET_TAKES } from '../src/audio/sfx';
 import { Bursts, SPARE_BURSTS, SPARE_RINGS } from '../src/render/bursts';
 import { sizeForLevel, type Market } from '../src/sim/sim';
 import { fightDistance, fightSize, lostAtFork, marketLevel, MARKET_AIR, mechSize } from '../src/audio/audio';
@@ -414,7 +414,8 @@ describe('bikes lost at a split or a fork (Ed, 2026-12-14, question 639: "Both, 
 
 describe('the fights made heavier (Ed, 2026-12-14, question 644: "much more pronounced ... deeper and more intense sound")', () => {
   it('the game plays a heavier style, the one before kept (?fights=0)', () => {
-    expect(FIGHT_STYLES[FIGHT_STYLE]).toBe('Very big');
+    expect(FIGHT_STYLES[FIGHT_STYLE]).toBe('Weapons of war');
+    expect(FIGHT_STYLES[3]).toBe('Very big');
     expect(FIGHT_STYLES[1]).toBe('Heavy');
     expect(FIGHT_STYLES[0]).toBe('As before (#447)');
   });
@@ -433,9 +434,11 @@ describe('the fights made heavier (Ed, 2026-12-14, question 644: "much more pron
     expect(fightDuck('rocketHit', 45, 1)).toBeCloseTo(2);
     expect(fightDuck('shell', 95, 1)).toBe(0);
     // very big (the game's): up to 7 dB within 150 m, never over 8 however strong; half strength about heavy's
-    expect(fightDuck('shell', 0)).toBeCloseTo(7);
-    expect(fightDuck('shell', 120)).toBeGreaterThan(1);
+    expect(fightDuck('shell', 0, 3)).toBeCloseTo(7);
+    expect(fightDuck('shell', 120, 3)).toBeGreaterThan(1);
     expect(fightDuck('shell', 0, 3, 1.5)).toBe(8);
+    // weapons of war dip the whole world instead (fightShock), not the music alone
+    expect(fightDuck('shell', 0)).toBe(0);
     expect(fightDuck('shell', 10, 3, 0.5)).toBeCloseTo(fightDuck('shell', 10, 1), 0);
     expect(fightDuck('laser', 10)).toBe(0);
     expect(fightDuck('shell', 10, 0)).toBe(0);
@@ -444,12 +447,12 @@ describe('the fights made heavier (Ed, 2026-12-14, question 644: "much more pron
   it('a heavier sound synthesised stays within the phone budget, and the game\'s plays from its take', async () => {
     const { ctx, sfx } = make();
     const kinds = ['shell', 'shellHit', 'rocketHit', 'rocket', 'laser', 'laserHit', 'bolt', 'boltHit', 'blow', 'block', 'jolt', 'aim', 'burst'] as const;
-    for (const kind of kinds) for (const style of [0, 1, 2, 3]) {
+    for (const kind of kinds) for (const style of [0, 1, 2, 3, 4]) {
       ctx.currentTime += 10;
       const before = ctx.nodes;
       sfx.fight(kind, 0.8, 30, 'tank', style);
       // (very big's blasts carry their aftermath: synthesised only until the takes are ready, or at another strength)
-      const most = style === 3 && (kind === 'shellHit' || kind === 'rocketHit') ? 140 : 80;
+      const most = style >= 3 && (kind === 'shellHit' || kind === 'rocketHit') ? 140 : style === 4 ? 100 : 80;
       expect(ctx.nodes - before, `${kind} style ${style}`).toBeLessThan(most);
     }
     await prepareSfxTakes(0);
@@ -457,5 +460,50 @@ describe('the fights made heavier (Ed, 2026-12-14, question 644: "much more pron
     const before = ctx.nodes;
     sfx.fight('shell', 0.8, 30, 'tank');
     expect(ctx.nodes - before).toBeLessThanOrEqual(5);
+  });
+});
+
+describe('weapons of war (Ed, 2026-12-15, question 660: "I want to hear cannons go "boom" and lasers go "bvvvvvvt"")', () => {
+  it('everything else goes quiet and dull under a big near blast, less further off, none past 120 m', () => {
+    const near = fightShock('shell', 10);
+    expect(near.db).toBeGreaterThan(10);
+    expect(near.db).toBeLessThanOrEqual(FIGHT_SHOCK_MAX);
+    expect(near.cutoff).toBeLessThan(1000);
+    const mid = fightShock('shellHit', 80);
+    expect(mid.db).toBeGreaterThan(2);
+    expect(mid.db).toBeLessThan(near.db);
+    expect(fightShock('rocketHit', 130).db).toBe(0);
+    // a laser's beam or a blow, less and nearer only; a bolt none
+    expect(fightShock('laser', 10).db).toBeLessThan(near.db);
+    expect(fightShock('laser', 60).db).toBe(0);
+    expect(fightShock('bolt', 5).db).toBe(0);
+    // the older styles: no shock
+    expect(fightShock('shell', 10, 3).db).toBe(0);
+  });
+
+  it('a very near blast rings in the ears, faintly; never further than 40 m', () => {
+    expect(fightShock('shell', 5).ring).toBeGreaterThan(0);
+    expect(fightShock('shell', 5).ring).toBeLessThan(0.05);
+    expect(fightShock('shell', 45).ring).toBe(0);
+    expect(fightShock('laser', 5).ring).toBe(0);
+  });
+
+  it('?fights= dials it: half strength half the drop, 0 none, never past the cap', () => {
+    expect(fightShock('shell', 30, 4, 0.5).db).toBeCloseTo(fightShock('shell', 30).db / 2);
+    expect(fightShock('shell', 30, 4, 0).db).toBe(0);
+    expect(fightShock('shell', 0, 4, 1.5).db).toBe(FIGHT_SHOCK_MAX);
+  });
+
+  it('plays the laser and the blow from takes too (richer than live), five nodes each', async () => {
+    const { ctx, sfx } = make();
+    await prepareSfxTakes(0);
+    // (the shared street echo is built at the first fight sound, once)
+    sfx.fight('shell', 0.5, 30, 'mech');
+    for (const kind of ['laser', 'blow', 'shell', 'rocketHit'] as const) {
+      ctx.currentTime += 10;
+      const before = ctx.nodes;
+      sfx.fight(kind, 0.5, 30, 'mech');
+      expect(ctx.nodes - before, kind).toBeLessThanOrEqual(5);
+    }
   });
 });
