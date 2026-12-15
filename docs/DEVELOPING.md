@@ -519,6 +519,15 @@ It is not in CI. Tried on a GitHub runner (PR #190), whose Playwright Chromium w
 
 The speed check, `node scripts/speed-check.cjs`, is described in [PERFORMANCE](PERFORMANCE.md).
 
+## The seam sweep
+
+`node scripts/seam-sweep.cjs` (Ed, 2026-12-15, question 675: "see if there are other bugs like this in similar situations") rides the places where two pieces of the road meet on the scene harness and reads the canvas straight from WebGL every few steps (`--every`, 3), flagging thin near-black seams across the near road: a run of near-black pixels (at most 1.5 of 255) a few rows tall, at least 8% of the width, with road at 4.5 or more just above and below it. Seed 99580's join (the black line of question 675) was 0 between road of 6 to 40. Each flagged frame is saved to `--out` (`frames/seam-sweep` by default) with `report.json` (the seams' rows and columns).
+
+- Situations (`--only`): `city` (from 800 m at 30, 1,500 steps), `fork` (`?fork=split`), `drop` (a broken deck), `ramp`, `river`, `drawbridge` (an open one, at 1024), `hyperspace` (into the strip), `portal` and `crumbled` (joining roads of those kinds), and `join99580` (Ed's join, played back). `--seeds 3,7` (each situation on each seed), `--steps` to ride further or less.
+- Sizes (`--sizes`): `phone75` (402x714 touch at `?scale=0.75`), `phone1` (the same at 1x), `desk1` (1280x720), `desk75`; all at quality 0 with the light bloom, the bottom levels.
+- A flag is a lead to look at, not a verdict. Things that pass the test without being a seam: a gantry's beam seen from above as the camera cranes up after a wipeout, a raised deck's edge beside the barrier, a vehicle's underside, and an open drawbridge's gap (meant).
+- About 20 s for 300 steps on a phone, several minutes for a whole situation on a desktop, under SwiftShader. On main before #503 it flags seed 99580's join (steps 68 to 78) and the fork scene's start (steps 274 to 308); with #503, nothing that is a seam (2026-12-15: nine situations on phone at 0.75x and desktop at 1x on seeds 3 and 7, and phone at 1x and desktop at 0.75x on seed 11; three desktop runs not finished).
+
 ## The load profile
 
 The pause screen's debug text ends with how long this load took, phase by phase along the critical path, which adds up to the load, then what ran alongside (`load 13.0 s = script … + build … + first frame … + shaders … (samples, compile, programs …) + next frame … + hold …; alongside: fonts in at … s; title warm … s (draw … (124 copies), …), done at … s`: the load ends at the title card, and the title warm is the warm-up's draw done behind it), and the last load's before this page.
