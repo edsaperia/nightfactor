@@ -19,10 +19,14 @@
  * The floating numbers are found by the frame's alpha: their sprites cut it
  * (src/render/labels.ts), while everything else leaves it at 1 or more. The bloom
  * pass adds its own alpha on top, so that is read back and taken off.
+ *
+ * Every read of the frame goes through `frameAt` (bloomFold.ts): the bloom is added there, at each read,
+ * instead of by a blend over the whole frame before this pass (question 665).
  */
 import * as THREE from 'three';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { FullScreenQuad, Pass } from 'three/examples/jsm/postprocessing/Pass.js';
+import { frameGlsl } from './bloomFold';
 
 /** the most depth-of-field blur, in pixels of the frame: past this, five reads show as copies, not blur */
 const DOF_CAP_PX = 3;
@@ -42,22 +46,22 @@ export const CA_GLSL = /* glsl */ `
   // (a second box: your riders about to be lost at a split, and torn apart as they are: view.ts lossSplit, LOSS)
   uniform float uCA2;
   uniform vec4 uCA2Rect;
-  vec3 caBox(sampler2D src, vec2 uv, vec3 here, float amt, vec4 rect, float edge) {
+  vec3 caBox(vec2 uv, vec3 here, float amt, vec4 rect, float edge) {
     // Whole inside the box, fading out over the edge given, outside it (so no edge of the box is seen).
     vec2 out2 = max(max(rect.xy - uv, uv - rect.zw), 0.0);
     float m = 1.0 - smoothstep(0.0, edge, max(out2.x, out2.y * 0.6));
     if (m <= 0.0) return vec3(0.0);
     vec2 off = vec2(amt, 0.0);
-    float r = texture2D(src, uv + off).r;
-    float g = texture2D(src, uv + vec2(-amt * 0.25, amt * 0.12)).g;
-    float b = texture2D(src, uv - off).b;
+    float r = frameAt(uv + off).r;
+    float g = frameAt(uv + vec2(-amt * 0.25, amt * 0.12)).g;
+    float b = frameAt(uv - off).b;
     return m * (vec3(r, mix(here.g, g, 0.5), b) - here);
   }
-  vec3 caSplit(sampler2D src, vec2 uv, vec3 here) {
+  vec3 caSplit(vec2 uv, vec3 here) {
     vec3 d = vec3(0.0);
-    if (uCA > 0.0) d += caBox(src, uv, here, uCA, uCARect, uCA * 1.5);
+    if (uCA > 0.0) d += caBox(uv, here, uCA, uCARect, uCA * 1.5);
     // (the loss's box fades out over a narrow edge however wide its split, so it never spills onto the riders beside it)
-    if (uCA2 > 0.0) d += caBox(src, uv, here, uCA2, uCA2Rect, min(uCA2 * 1.5, 0.012));
+    if (uCA2 > 0.0) d += caBox(uv, here, uCA2, uCA2Rect, min(uCA2 * 1.5, 0.012));
     return d;
   }
 `;
@@ -79,6 +83,8 @@ export function makeLensPass(adaptiveStreak = false): ShaderPass {
       tDepth: { value: null as THREE.Texture | null },
       /** the bloom as it was added to the frame (its alpha is taken off to find the numbers) */
       tBloom: { value: null as THREE.Texture | null },
+      /** 1: the bloom's blend over the frame was skipped, and is added at each read of the frame here (bloomFold.ts) */
+      uBloomAdd: { value: 0 },
       /** FlarePass's streaks */
       tFlare: { value: null as THREE.Texture | null },
       /** depth of field: 0 = off (skipped); 1 = the default subtle blur */
@@ -121,8 +127,8 @@ export function makeLensPass(adaptiveStreak = false): ShaderPass {
       #include <packing>
       #include <tonemapping_pars_fragment>
       uniform sampler2D tDiffuse;
+      ${frameGlsl(true)}
       uniform sampler2D tDepth;
-      uniform sampler2D tBloom;
       uniform sampler2D tFlare;
       uniform float uTime;
       uniform float uRush;
@@ -160,7 +166,7 @@ export function makeLensPass(adaptiveStreak = false): ShaderPass {
       #ifdef ADAPTIVE_STREAK
       // Each channel keeps its own fringe offset, even where the streak vanishes.
       vec3 fringeAt(vec2 uv, vec2 offset, float green) {
-        return vec3(texture2D(tDiffuse, uv - offset).r, green, texture2D(tDiffuse, uv + offset).b);
+        return vec3(frameAt(uv - offset).r, green, frameAt(uv + offset).b);
       }
       #endif
 
@@ -171,7 +177,7 @@ export function makeLensPass(adaptiveStreak = false): ShaderPass {
         float fringe = uFringe * 0.012 * r2;
 
         // The frame at this pixel, read once: the first of the reads below is the same one.
-        vec4 here = texture2D(tDiffuse, vUv);
+        vec4 here = frameAt(vUv);
 
         // Where a floating number is drawn (1), from the frame's alpha less the bloom's.
         float number = 0.0;
@@ -204,11 +210,11 @@ export function makeLensPass(adaptiveStreak = false): ShaderPass {
             float k = float(i) / 4.0;
             vec2 uv = vUv - fromCentre * streak * k + tap(i) * blur;
             // (The first read is at this very pixel: no offset, no blur.)
-            vec4 g = i == 0 ? here : texture2D(tDiffuse, uv);
+            vec4 g = i == 0 ? here : frameAt(uv);
             float w = i == 0 ? 1.0 : smoothstep(0.6, 0.95, g.a);
-            col.r += texture2D(tDiffuse, uv - fromCentre * fringe).r * w;
+            col.r += frameAt(uv - fromCentre * fringe).r * w;
             col.g += g.g * w;
-            col.b += texture2D(tDiffuse, uv + fromCentre * fringe).b * w;
+            col.b += frameAt(uv + fromCentre * fringe).b * w;
             total += w;
           }
           col /= total;
@@ -222,21 +228,21 @@ export function makeLensPass(adaptiveStreak = false): ShaderPass {
           vec2 endUV = vUv - fromCentre * streak;
           vec2 offset = fromCentre * fringe;
           col = 0.25 * (fringeAt(vUv, offset, here.g)
-                      + 2.0 * fringeAt(mid, offset, texture2D(tDiffuse, mid).g)
-                      + fringeAt(endUV, offset, texture2D(tDiffuse, endUV).g));
+                      + 2.0 * fringeAt(mid, offset, frameAt(mid).g)
+                      + fringeAt(endUV, offset, frameAt(endUV).g));
         #endif
         } else {
           for (int i = 0; i < 5; i++) {
             float k = float(i) / 4.0;
             vec2 uv = vUv - fromCentre * streak * k;
-            col.r += texture2D(tDiffuse, uv - fromCentre * fringe).r;
-            col.g += (i == 0 ? here : texture2D(tDiffuse, uv)).g;
-            col.b += texture2D(tDiffuse, uv + fromCentre * fringe).b;
+            col.r += frameAt(uv - fromCentre * fringe).r;
+            col.g += (i == 0 ? here : frameAt(uv)).g;
+            col.b += frameAt(uv + fromCentre * fringe).b;
           }
           col /= 5.0;
         }
         // Your riders reforming in hyperspace: their red and blue split sideways (caSplit, below).
-        if (uCA > 0.0 || uCA2 > 0.0) col += caSplit(tDiffuse, vUv, here.rgb);
+        if (uCA > 0.0 || uCA2 > 0.0) col += caSplit(vUv, here.rgb);
         if (uCut > 0.0) {
           // A dark number on a figure of light (it cuts the alpha as the floating numbers do, and is dark where
           // they are bright): the glow spread over it is taken back off, so it cuts through the glow round it.

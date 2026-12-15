@@ -81,6 +81,7 @@ import { describeLevel, ladderFor, QualityLadder, startLevel } from './qualityLa
 import { otherBranchOf } from './otherBranch';
 import { TextureCache } from './textureCache';
 import { shareBloomBlurs, shareUnder } from './programShare';
+import { foldBloomBlend, frameGlsl } from './bloomFold';
 import { begin as loadBegin, count as loadCount, end as loadEnd } from '../loadProfile';
 
 export const look = {
@@ -1004,6 +1005,8 @@ export class View {
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(65, 1, 0.1, 900);
   private composer: EffectComposer;
+  /** the bloom's blend over the frame is done by the pass that reads the frame (bloomFold.ts) */
+  private bloomFolded = false;
   private bloom: UnrealBloomPass;
   private lens: ShaderPass;
   /** tone mapping and encoding for the screen: only while the lens is off (the lens does it itself) */
@@ -1014,6 +1017,8 @@ export class View {
   private pull: { id: number; t: number; depth: number } | null = null;
   private mirrorCam = new THREE.PerspectiveCamera();
   private mirrorTarget = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
+  /** the reflection's buffer is let go below quality 2, where nothing draws into it (renderMirror) */
+  private mirrorFreed = false;
   private time = 0;
   /** camera drift after a wipeout */
   private swing = 0;
@@ -1590,9 +1595,11 @@ export class View {
     this.scene.add(this.times.mesh, this.equals.mesh);
     this.scene.add(this.smear.mesh);
 
-    // The composer's buffers keep their depth as a texture, for the lens's depth of field.
+    // The composer's buffers keep their depth as a texture, for the lens's depth of field (at quality 3 only: frameDepth).
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(1, 1) });
     this.composer = new EffectComposer(this.renderer, target);
+    // (named, so the perf overlay knows the frame's buffers with or without their depth texture: perf.ts watchDraws)
+    this.composer.renderTarget1.texture.name = this.composer.renderTarget2.texture.name = 'frame';
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), look.bloomStrength, look.bloomRadius, look.bloomThreshold);
     // (its five blurs one program: programShare.ts)
@@ -1605,11 +1612,17 @@ export class View {
     this.lens.uniforms.tFlare.value = this.flare.texture;
     this.composer.addPass(this.lens);
     // The riders' chromatic aberration (CA_GLSL) in the plain output pass too, so it is there below the lens level.
-    Object.assign(this.output.uniforms, { uCA: { value: 0 }, uCARect: { value: new THREE.Vector4() }, uCA2: { value: 0 }, uCA2Rect: { value: new THREE.Vector4() } });
+    // It reads the frame as the lens does (frameAt): with the bloom added there, its blend over the frame skipped (bloomFold.ts).
+    Object.assign(this.output.uniforms, {
+      uCA: { value: 0 }, uCARect: { value: new THREE.Vector4() }, uCA2: { value: 0 }, uCA2Rect: { value: new THREE.Vector4() },
+      tBloom: { value: this.bloom.renderTargetsHorizontal[0].texture }, uBloomAdd: { value: 0 },
+    });
     this.output.material.fragmentShader = this.output.material.fragmentShader
-      .replace('uniform sampler2D tDiffuse;', `uniform sampler2D tDiffuse;\n${CA_GLSL}`)
-      .replace('gl_FragColor = texture2D( tDiffuse, vUv );', 'gl_FragColor = texture2D( tDiffuse, vUv );\n\t\t\tif ( uCA > 0.0 || uCA2 > 0.0 ) gl_FragColor.rgb += caSplit( tDiffuse, vUv, gl_FragColor.rgb );');
+      .replace('uniform sampler2D tDiffuse;', `uniform sampler2D tDiffuse;\n${frameGlsl(false)}\n${CA_GLSL}`)
+      .replace('gl_FragColor = texture2D( tDiffuse, vUv );', 'gl_FragColor = frameAt( vUv );\n\t\t\tif ( uCA > 0.0 || uCA2 > 0.0 ) gl_FragColor.rgb += caSplit( vUv, gl_FragColor.rgb );');
     this.composer.addPass(this.output);
+    // The bloom's blend over the whole frame is left to the lens or the output pass, whichever reads the frame (bloomFold.ts).
+    this.bloomFolded = foldBloomBlend(this.bloom, () => this.bloom.enabled);
     this.camera.layers.enable(NO_REFLECT);
     this.mirrorCam.matrixAutoUpdate = false;
 
@@ -2127,14 +2140,35 @@ export class View {
     this.mirrorTarget.setSize(Math.max(4, Math.floor(w * ratio * look.mirrorScale)), Math.max(4, Math.floor(h * ratio * look.mirrorScale)));
   }
 
+  /**
+   * The frame's depth as a texture only while the lens reads it (its depth of field, quality 3); below that, a plain
+   * depth buffer, which nothing reads back (Ed, 2026-12-15, question 665). Both of the composer's buffers are made again
+   * when this changes, at their size, the next time they are drawn into: a change of quality level, as the ladder makes.
+   */
+  private frameDepth(texture: boolean): void {
+    const targets = [this.composer.renderTarget1, this.composer.renderTarget2];
+    if (targets.every((t) => !!t.depthTexture === texture)) return;
+    for (const t of targets) {
+      t.dispose();
+      t.depthTexture?.dispose();
+      t.depthTexture = texture ? new THREE.DepthTexture(t.width, t.height) : null;
+    }
+  }
+
   /** Render the scene as the road would mirror it, for the wet-road reflection. */
   private renderMirror(): void {
     const wet = this.world.wet;
     // (the reflection from quality 2: the lens goes first, question 657)
     if (look.quality < 2 || look.wet <= 0) {
       wet.uWet.value = 0;
+      // Below quality 2 its buffer is let go on the graphics card (made again, at its size, the first frame it is drawn).
+      if (look.quality < 2 && !this.mirrorFreed) {
+        this.mirrorTarget.dispose();
+        this.mirrorFreed = true;
+      }
       return;
     }
+    this.mirrorFreed = false;
     // Reflect the camera through the road surface (y = 0, or the road below in a fall off a broken deck), keeping it right-handed.
     const flipY = new THREE.Matrix4().makeScale(1, -1, 1);
     if (this.mirrorY !== 0) flipY.elements[13] = 2 * this.mirrorY;
@@ -5065,6 +5099,10 @@ export class View {
     lens.uPunch.value.set(this.punchColor.r, this.punchColor.g, this.punchColor.b).multiplyScalar(WEAPONS.flash * this.punch);
     this.lens.enabled = look.quality >= 3;
     this.output.enabled = !this.lens.enabled;
+    this.frameDepth(this.lens.enabled);
+    const bloomAdd = this.bloomFolded && this.bloom.enabled ? 1 : 0;
+    lens.uBloomAdd.value = bloomAdd;
+    this.output.uniforms.uBloomAdd.value = bloomAdd;
     this.updateFocus(state, dist, leadSlot ? leadSlot.x : leadX, amount, dt);
     const dof = this.lens.enabled ? Math.max(0, look.dof) : 0;
     lens.uDof.value = dof;
