@@ -343,6 +343,23 @@ So the curve now counts its own gaps (`index.html`: each gap over 33 ms, with wh
 
 `?noahead` draws the first frame straight away, and `?compilebatch=N` sets how many programs are at work at once (0: none held back), to compare.
 
+#### The cold load's remaining jerks: draws and compiles in small pieces
+
+**The laptop's REPORT 7** (issue #494; Ed, question 685, 2026-12-16), a cold Intel visit after #515: the curve's worst gap was 278 ms in `first frame` (2 over 100 ms), 242 ms in `shaders`, 192 ms in `build`, 128 ms in `pause screen`; the slowest wait on a program was down to 0.1 s. So what is left is not a program waited for. Two things it can be, neither of which shows on the software renderer here:
+
+- *A program's first draw is not free even when it is linked*: the driver finishes it for the shape and buffer it is drawn with, and the draw's textures are uploaded. The first frame did all of that for some forty programs in one frame.
+- *Eight programs handed over in one go* is sixteen shaders for the graphics process to take in at once.
+
+**What changed** (behind the loading screen, where the browser compiles in parallel, as #515):
+
+- **The first frame's draws, ahead and spread** (`View.drawAhead`): after `compileAhead`, one copy of each distinct pipeline the scene shows is drawn offscreen, two a frame (`AHEAD_DRAW_BATCH`), the way the warm-up's own draw does it; then the first frame. The warm-up's draw behind the title card leaves those out, so that is shorter by as many.
+- **Programs two at a time** (`COMPILE_PER_TICK` in `src/render/compileQueue.ts`): still at most eight at work, but no more than two let through in one task, the calls flushed and the next two a timer's turn later.
+- **The long gaps are named**: the load notes what it begins (`doing` in `src/loadProfile.ts`: scene set up, compile ahead, draw ahead, first frame drawn, warm-up samples, textures, compile, spare passes drawn, pause screen warm-up, rehearsal, start test, hold), and the curve's part of the load line ends `longest: 278 ms first frame drawn, 242 ms warm-up compile, …`: the six longest gaps over 100 ms, each with the last thing begun when it started.
+
+**Measured here** with the extension faked (a program "finishes" 150 ms after its link): 34 pipelines drawn ahead, two a frame; the title warm's draw 111 copies where it was 150; a 40 s ride linked no program in play and first used none; at most eight at work at once. Without the fake, the load and the checks are as on `main`. **Not measured:** the gaps themselves, and how much a cold load grows (the draws ahead are about 17 frames, the pacing of the compiles at least 0.25 s); the laptop's cold `battlebike.load.line` is the check, and its `longest:` says what to do next if anything is still over 200 ms. Left alone: `build` (192 ms: the environment map's programs, drawn as they are made) and `pause screen` (128 ms), both under the aim.
+
+`?nodrawahead` leaves out the draws ahead, to compare.
+
 #### The long frame just after Play: the title card drawn again
 
 **The laptop's REPORT 7** (issue #494; Ed, question 685, 2026-12-16): one frame of 175 ms about 0.2 s after Play, with 3.3 ms of JavaScript (REPORT 6: 184 ms on a remembered visit), then 50 and 75 ms.

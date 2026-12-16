@@ -78,7 +78,12 @@ export interface CurveGaps {
   frames: number;
   /** by phase (only phases with a gap over 33 ms) */
   phases: Record<string, GapCount>;
+  /** the longest gaps over 100 ms (six at most), with what the game had last begun when each started */
+  long?: { ms: number; phase: string; doing: string }[];
 }
+
+/** What the game began doing, and when (ms since navigation start): for naming the curve's long gaps. */
+export type Doing = readonly [at: number, what: string];
 
 export interface TitleWarm {
   start: number;
@@ -128,8 +133,9 @@ export function summaryLine(r: LoadReport): string {
  * The curve's gaps set against the load's phases. `list`: each gap over 33 ms as a pair (when it ended, how long), in
  * ms since navigation start. A gap belongs to the critical phase it overlaps most ('other' if none: before the script).
  */
-export function curveGaps(list: readonly number[], phases: readonly Phase[], worker: boolean, frames: number): CurveGaps {
+export function curveGaps(list: readonly number[], phases: readonly Phase[], worker: boolean, frames: number, doings: readonly Doing[] = []): CurveGaps {
   const out: Record<string, GapCount> = {};
+  const long: { ms: number; phase: string; doing: string }[] = [];
   for (let i = 0; i + 1 < list.length; i += 2) {
     const to = list[i];
     const ms = list[i + 1];
@@ -144,9 +150,17 @@ export function curveGaps(list: readonly number[], phases: readonly Phase[], wor
     const c = (out[name] ??= { worst: 0, over100: 0, over33: 0 });
     c.worst = Math.max(c.worst, ms);
     c.over33++;
-    if (ms > 100) c.over100++;
+    if (ms > 100) {
+      c.over100++;
+      // (what was last begun before the gap did: a little after its start counts too, the curve's last frame having
+      // been drawn just before the work reached the graphics process)
+      let doing = '';
+      for (const [at, what] of doings) if (at <= to - ms + 20) doing = what;
+      long.push({ ms, phase: name, doing });
+    }
   }
-  return { worker, frames, phases: out };
+  long.sort((a, b) => b.ms - a.ms);
+  return { worker, frames, phases: out, ...(long.length ? { long: long.slice(0, 6) } : {}) };
 }
 
 const span1 = (ms: number) => (ms >= 1000 ? `${s1(ms)} s` : `${Math.round(ms)} ms`);
@@ -163,7 +177,8 @@ export function curveLine(c: CurveGaps): string {
   const worst = names.map((n) => `${n} ${span1(c.phases[n].worst)}`).join(', ');
   const big = names.filter((n) => c.phases[n].over100).map((n) => `${n} ${c.phases[n].over100}`).join(', ');
   const all = names.reduce((n, x) => n + c.phases[x].over33, 0);
-  return `curve worst ${span1(c.phases[top].worst)} in ${top} (worst by phase: ${worst}; over 100 ms: ${big || 'none'}; over 33 ms: ${all}; ${where})`;
+  const long = c.long?.length ? `; longest: ${c.long.map((g) => `${span1(g.ms)} ${g.doing || g.phase}`).join(', ')}` : '';
+  return `curve worst ${span1(c.phases[top].worst)} in ${top} (worst by phase: ${worst}; over 100 ms: ${big || 'none'}; over 33 ms: ${all}${long}; ${where})`;
 }
 
 /** The warm-up's parts that ran: "samples 1.0, compile 2.8, draw 5.4 (124 copies)". */
@@ -314,6 +329,13 @@ export function watchCompiles(gl: WebGLRenderingContext | WebGL2RenderingContext
   };
 }
 
+const doings: [number, string][] = [];
+/** Note what the load has begun doing (a few words), so a long gap in the loading screen's curve can be named by it. */
+export function doing(what: string): void {
+  if (finished || doings.length >= 400) return;
+  doings.push([now(), what]);
+}
+
 const counts: Record<string, number> = {};
 /** Note a count for the report (the warm-up draw's copies). */
 export function count(name: string, n: number): void {
@@ -381,7 +403,7 @@ export function loadDone(more = false): LoadReport | null {
 export function setCurve(g: { frames: number; list: readonly number[]; worker: boolean; origin: number }): LoadReport | null {
   if (!finished) return null;
   const list = g.list.map((v, i) => (i % 2 ? v : v - g.origin));
-  finished.curve = curveGaps(list, finished.phases, g.worker, g.frames);
+  finished.curve = curveGaps(list, finished.phases, g.worker, g.frames, doings);
   return finished;
 }
 

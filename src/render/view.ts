@@ -85,7 +85,7 @@ import { otherBranchOf } from './otherBranch';
 import { TextureCache } from './textureCache';
 import { shareBloomBlurs, shareUnder } from './programShare';
 import { foldBloomBlend, frameGlsl } from './bloomFold';
-import { begin as loadBegin, count as loadCount, end as loadEnd } from '../loadProfile';
+import { begin as loadBegin, count as loadCount, doing as loadDoing, end as loadEnd } from '../loadProfile';
 
 /**
  * A contrast-adaptive sharpen (after AMD's CAS, as FSR 1's RCAS is), for the picture drawn below 1x (question 665): the
@@ -950,6 +950,8 @@ const WARM_REFLECTED = 31;
 const WARM_HURRY_MS = 200;
 /** How many meshes the warm-up draws a frame behind the loading screen (View.drawOnce). */
 const WARM_DRAW_BATCH = 8;
+/** How many it draws a frame before the first frame (View.drawAhead): few, so each frame's first draws hold the graphics process briefly. */
+const AHEAD_DRAW_BATCH = 2;
 
 /** A material's graphics state: blending, depth, culling, colour writes, stencil and polygon offset. */
 function materialState(m: THREE.Material): string {
@@ -1943,6 +1945,7 @@ export class View {
    * what it cannot reach (the shadows' depth programs) is compiled at the first draw as before.
    */
   compileAhead(): Promise<void> {
+    loadDoing('compile ahead');
     const stub = new THREE.BufferGeometry();
     stub.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
     stub.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
@@ -2040,7 +2043,9 @@ export class View {
       shareUnder(this.scene);
       const was = this.renderer.getRenderTarget();
       this.renderer.setRenderTarget(this.mirrorTarget);
+      loadDoing('warm-up textures');
       for (const texture of this.world.warmUpTextures()) this.renderer.initTexture(texture);
+      loadDoing('warm-up compile');
       // A shape's attributes are part of which shader it needs. Anything in the scene still waiting for its shape, or
       // holding a placeholder without normals, would be compiled for that placeholder: a program nothing ever draws
       // with (its real shape has normals), while its material on the stand-in above gets the one that is drawn. So
@@ -2058,6 +2063,7 @@ export class View {
       // loading screen's curve with it (1.1 s on Intel UHD with a cold shader cache: the laptop's REPORT 6, issue #494).
       const scrap = new THREE.WebGLRenderTarget(4, 4);
       const drawPasses = () => {
+        loadDoing('spare passes drawn');
         const before = this.renderer.getRenderTarget();
         for (const pass of [this.lens, this.output]) {
           const toScreen = pass.renderToScreen;
@@ -2092,6 +2098,7 @@ export class View {
     // still wait for frames to bound the number of new pipelines per frame on mobile.
     // (each part timed for the load profile, src/loadProfile.ts)
     loadBegin('samples');
+    loadDoing('warm-up samples');
     const finished = new Promise<void>((resolve) => {
       const run = () => {
         const t0 = performance.now();
@@ -2143,7 +2150,25 @@ export class View {
    * scene, seen or not, and the warm-up's samples, are drawn by shallow copies (their own shapes and
    * materials, nothing new uploaded but what play would upload anyway), all made aside and thrown away.
    */
-  private drawOnce(stage: THREE.Group, spread: boolean, budgetMs = 0): Promise<void> {
+  /** pipelines already drawn once before the first frame (drawAhead): the warm-up's own draw leaves them out */
+  private drawnAhead = new Set<string>();
+
+  /**
+   * Before the first frame, after compileAhead: one copy of each distinct pipeline the scene shows now is drawn
+   * offscreen, two a frame (Ed, 2026-12-16, question 685; the laptop's REPORT 7 in issue #494: with its programs
+   * compiled aside the first frame still held the curve 278 ms on a cold Intel UHD). A program's first draw is not
+   * free even when it is linked: the driver finishes it for the shape and the buffer it is drawn with, and its
+   * textures are uploaded. Drawn in one frame, all of that was one stretch; a couple a frame, each stretch is short and
+   * the loading screen's curve is shown between them. The warm-up's own draw (drawOnce) then leaves these out.
+   */
+  drawAhead(): Promise<void> {
+    loadDoing('draw ahead');
+    return this.drawOnce(null, true);
+  }
+
+  private drawOnce(stage: THREE.Group | null, spread: boolean, budgetMs = 0): Promise<void> {
+    // (no stage: before the first frame, only what the scene shows now, a couple a frame: drawAhead)
+    const ahead = stage === null;
     const copies: THREE.Object3D[] = [];
     // One copy for each distinct pipeline: the same materials on a shape with the same attributes, drawn the same
     // way, make the same shader and the same graphics state, so a thousand lamp posts need drawing once, not a
@@ -2158,8 +2183,9 @@ export class View {
         const r = o as THREE.Mesh;
         if (!(r.isMesh || (o as THREE.Sprite).isSprite || (o as THREE.Points).isPoints || (o as THREE.Line).isLine)) return;
         const key = pipelineKey(o, programOf);
-        if (seen.has(key)) return;
+        if (seen.has(key) || this.drawnAhead.has(key)) return;
         seen.add(key);
+        if (ahead) this.drawnAhead.add(key);
         let c: THREE.Object3D;
         try {
           c = o.clone(false);
@@ -2173,10 +2199,11 @@ export class View {
         c.layers.mask = (1 << WARM_SEEN) | (o.layers.test(this.mirrorCam.layers) ? 1 << WARM_REFLECTED : 0);
         copies.push(c);
       };
-      this.scene.traverse(add);
-      stage.traverse(add);
+      if (ahead) this.scene.traverseVisible(add);
+      else this.scene.traverse(add);
+      stage?.traverse(add);
     });
-    loadCount('draws', copies.length);
+    loadCount(ahead ? 'ahead' : 'draws', copies.length);
     const scene = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(16, 16) });
     const mirror = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType });
     // A layer mask filters draws, but Three still walks and updates the whole city twice per batch
@@ -2223,6 +2250,7 @@ export class View {
       aside(() => {
         scene.dispose();
         mirror.dispose();
+        if (!stage) return;
         // The samples' own shapes (a stand-in, the thrown-away bikes) are let go again on the graphics card;
         // their materials are kept, so their shaders stay compiled.
         const inScene = new Set<THREE.BufferGeometry>();
@@ -2249,7 +2277,8 @@ export class View {
     return new Promise((resolve) => {
       const run = () => {
         const budget = this.warmHurry ? WARM_HURRY_MS : budgetMs;
-        if (budget <= 0) drawBatch(copies.splice(0, WARM_DRAW_BATCH));
+        if (ahead) drawBatch(copies.splice(0, AHEAD_DRAW_BATCH));
+        else if (budget <= 0) drawBatch(copies.splice(0, WARM_DRAW_BATCH));
         else {
           const t0 = performance.now();
           do drawBatch(copies.splice(0, 1));
