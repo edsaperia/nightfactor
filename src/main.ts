@@ -35,7 +35,7 @@ import { factorise, nextPrime, prevPrime, primeAbove, primeIndex } from './sim/p
 import { holdRoad, Tutorial } from './tutorial';
 import { titleFontLoaded } from './render/titleFont';
 import { numberFontLoaded } from './render/font';
-import { loadAgain, loadFrameDrawn, loadHold, loadingShowing, loadReady } from './loading';
+import { loadAgain, loadCurveGaps, loadFrameDrawn, loadHold, loadingShowing, loadReady } from './loading';
 import { Ending, HANDOVER_AT, PROVED_SHOW_S, PROVED_WORD, rememberProved, SHRINK_S, VOICE_MUSIC, VoiceCue } from './ending';
 import { MAX_SCORE } from './sim/primes';
 import { PauseScene, type WarmReport } from './render/pauseScene';
@@ -43,7 +43,7 @@ import { graphicsNotes, rendererLabel } from './render/graphicsHealth';
 import { BUILD, buildDefaults, changedSettings, debugLines, MIX_KEYS, replayBlockers, snapshotSettings } from './debugLine';
 import { deviceNow, appleWebKit, musicDrawnAhead } from './deviceInfo';
 import { installProgramShare } from './render/programShare';
-import { begin, end, fullText, loadDone, loadReport, scriptStarted, setWarmMode, summaryLine, titleWarmBegin, titleWarmDone, watchCompiles, type LoadReport } from './loadProfile';
+import { begin, curveLine, end, fullText, loadDone, loadReport, scriptStarted, setCurve, setWarmMode, summaryLine, titleWarmBegin, titleWarmDone, watchCompiles, type LoadReport } from './loadProfile';
 import { endedText, startCrashLog, type Ended } from './crashLog';
 import { aheadCountsText } from './audio/ahead';
 import { TextureCache } from './render/textureCache';
@@ -1507,6 +1507,11 @@ function finishLoad(): void {
   startSounds();
   if (!loadFinished) return;
   saveLoad(loadFinished);
+  // (the curve's own frame gaps, from its worker, set against the phases: they come back a moment later)
+  loadCurveGaps((g) => {
+    const r = setCurve(g);
+    if (r) saveLoad(r);
+  });
   if (!warmLater) return;
   // The title warm: the rest of the warm-up, behind the title card.
   titleWarmBegin();
@@ -1829,7 +1834,7 @@ crashes = startCrashLog(
   /** the load profile (src/loadProfile.ts): the report, and its text */
   get load() {
     const r = loadFinished ?? loadReport();
-    return { report: r, text: fullText(r), done: !!loadFinished, warmed: !!loadFinished && (!warmLater || titleWarmed), line: summaryLine(r) };
+    return { report: r, text: fullText(r), done: !!loadFinished, warmed: !!loadFinished && (!warmLater || titleWarmed), line: summaryLine(r), curve: r.curve ? curveLine(r.curve) : 'curve: no numbers yet (the load is not done, or there is no loading screen)' };
   },
   /** the past sessions that ended unexpectedly (src/crashLog.ts) */
   get crashes() {

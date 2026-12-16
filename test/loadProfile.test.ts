@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CRITICAL, durations, fullText, summaryLine, type LoadReport } from '../src/loadProfile';
+import { CRITICAL, curveGaps, curveLine, durations, fullText, summaryLine, type LoadReport } from '../src/loadProfile';
 
 const report = (over: Partial<LoadReport> = {}): LoadReport => ({
   total: 31200,
@@ -82,5 +82,39 @@ describe('the load profile', () => {
   it('says when the title warm is still going', () => {
     const line = summaryLine(report({ phases: [{ name: 'first frame', start: 0, end: 1000 }], slowest: [], title: { start: 1000, end: Infinity, phases: [], programs: 0, compileMs: 0 } }));
     expect(line).toBe('load 31.2 s = first frame 1.0 (131 programs, 21.0 s waiting on them, parallel); title warm still going');
+  });
+});
+
+describe("the loading screen's curve: its frame gaps by phase", () => {
+  const phases = [
+    { name: 'script', start: 0, end: 1000 },
+    { name: 'shaders', start: 1000, end: 6000 },
+    { name: 'fonts', start: 0, end: 20000 },
+    { name: 'rehearsal', start: 6000, end: 15000 },
+    { name: 'hold', start: 15000, end: 20000 },
+  ];
+
+  it('gives a gap to the critical phase it overlaps most, and counts those over 100 and 33 ms', () => {
+    // (ended at, ms): one inside the shaders; one begun in the shaders' last half second and run 7.5 s into the
+    // rehearsal; two short ones in the hold; one not over 33 ms, ignored
+    const c = curveGaps([3000, 1200, 13000, 7500, 16000, 50, 17000, 350, 18000, 20], phases, true, 900);
+    expect(c.phases).toEqual({
+      shaders: { worst: 1200, over100: 1, over33: 1 },
+      rehearsal: { worst: 7500, over100: 1, over33: 1 },
+      hold: { worst: 350, over100: 1, over33: 2 },
+    });
+    expect(curveLine(c)).toBe(
+      'curve worst 7.5 s in rehearsal (worst by phase: shaders 1.2 s, rehearsal 7.5 s, hold 350 ms; over 100 ms: shaders 1, rehearsal 1, hold 1; over 33 ms: 4; 900 frames, in a worker)',
+    );
+  });
+
+  it('says so when the curve never missed, and where it was drawn', () => {
+    expect(curveLine(curveGaps([], phases, false, 1200))).toBe('curve smooth (1200 frames, on the page)');
+  });
+
+  it('goes at the end of the load line, and by phase in the whole text', () => {
+    const r: LoadReport = { total: 20000, phases, programs: 0, compileMs: 0, slowest: [], parallel: false, curve: curveGaps([13000, 7500], phases, true, 900) };
+    expect(summaryLine(r)).toMatch(/; curve worst 7\.5 s in rehearsal \(/);
+    expect(fullText(r)).toMatch(/rehearsal\s+worst 7\.5 s, 1 over 100 ms, 1 over 33 ms/);
   });
 });
