@@ -135,7 +135,7 @@ export class RoadDeck {
   update(p: DeckScene, dt: number): void {
     this.time += dt;
     let most = 0;
-    for (let i = 0; i < ROWS; i += 8) most = Math.max(most, p.riseAhead(this.aheads[i]));
+    for (let i = 0; i < ROWS; i += 8) most = Math.max(most, Math.abs(p.riseAhead(this.aheads[i])));
     const on = p.here > 0 && most > DECK_IN[0];
     this.group.visible = on;
     if (!on) return;
@@ -147,7 +147,9 @@ export class RoadDeck {
     }
     for (let i = 0; i < ROWS; i++) {
       const a = this.aheads[i];
-      const rise = Math.max(0, p.riseAhead(a));
+      // (the deck above the floor and below it alike, down a dive under it; its glow on the floor only over it)
+      const up = p.riseAhead(a);
+      const rise = Math.max(0, up);
       const [l, r] = p.edges(p.dist + a);
       const mid = (l + r) / 2;
       const half = (r - l) / 2;
@@ -162,7 +164,7 @@ export class RoadDeck {
       this.glow.pos.setXYZ(i * 3 + 1, mid, 0.05, -a);
       this.glow.pos.setXYZ(i * 3 + 2, mid + gh, 0.05, -a);
       for (let c = 0; c < 3; c++) {
-        this.deck.rise.setX(i * 3 + c, rise);
+        this.deck.rise.setX(i * 3 + c, Math.abs(up));
         this.glow.rise.setX(i * 3 + c, rise);
       }
     }

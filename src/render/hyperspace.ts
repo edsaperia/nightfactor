@@ -807,6 +807,7 @@ const ZERO_SHIFT = typeof location !== 'undefined' ? Number(new URLSearchParams(
 
 const RIBBON_FRAG = /* glsl */ `
 uniform float uBelow;
+uniform vec4 uHole;
 uniform sampler2D uZeta;
 uniform float uRowNow, uRowsPerM;
 uniform int uSingN, uZeroN, uGramN;
@@ -991,6 +992,13 @@ void main() {
   // surface beyond: there it fades as its square instead)
   edgeA = mix(edgeA, max(inside, edgeA * glowA), uEdgeK);
   if (inside < 0.5 && edgeA < ${MARGIN_CUT}) discard;
+  // (where the road dives under the floor, a hole in it round the road, its rim lit: uHole, metres ahead from and to, and
+  // across from and to; the floor's own, so it lies where the floor is)
+  if (uHole.y > uHole.x) {
+    float hIn = min(min(vAhead - uHole.x, uHole.y - vAhead), min(vX - uHole.z, uHole.w - vX));
+    if (hIn > 0.0) discard;
+    col += mix(uC1, vec3(1.0), 0.4) * exp(-hIn * hIn / 2.0) * 1.4 * step(-12.0, hIn);
+  }
   // (far below a road risen off it, the floor dims into the night: the drop's aerial perspective; uBelow)
   col = mix(col, uNight * 0.6, uBelow);
   gl_FragColor = vec4(col, edgeA * vAlpha * (1.0 - smoothstep(350.0, ${AHEAD_MAX - 20}.0, vAhead)));
@@ -2052,7 +2060,7 @@ export class Hyperspace {
         uCritLine: { value: 1 }, uTime: { value: 0 }, uCell: { value: 4 }, uDist: { value: 0 },
         uDots: { value: 0 },
         uEdgeK: { value: 1 }, uEdgeAlong: { value: 0 }, uStudLen: { value: EDGE_STUD_LEN }, uFlat: { value: 0 }, uFieldMirror: { value: 0 },
-        uBelow: { value: 0 },
+        uBelow: { value: 0 }, uHole: { value: new THREE.Vector4(0, 0, 0, 0) },
       },
     });
     this.outerMat = new THREE.ShaderMaterial({
@@ -2888,7 +2896,8 @@ export class Hyperspace {
       const part = (sh: readonly [number, number], depth: number) => ({ d: b.d0 + span * sh[0], length: span * (sh[1] - sh[0]), depth, morph: 0 });
       // (the aurora's climb is the road's alone, a rise off the floor, which stays where it is below: Ed, 2026-12-16, the
       // floor and the road apart; a geode's dive still takes the floor with it)
-      const rise = b.setpiece === 'aurora' ? { rise: true } : {};
+      // (and a geode's dive is the road's alone too, down through a hole in the floor to the cave beneath it)
+      const rise = { rise: true };
       this.breathClimbs.set(b.d0, [{ ...part(CLIMB_SHARE.up, -H), ...rise }, { ...part(CLIMB_SHARE.down, H), ...rise }]);
     }
     this.climbNow = 0;
@@ -3059,6 +3068,10 @@ export class Hyperspace {
     return this.twistOut.copy(this.shapeTable[i]).lerp(this.shapeTable[i + 1], f - i);
   }
   private readonly twistOut = new THREE.Vector4();
+  /** The hole in the floor where the road dives under it: metres ahead from and to, metres across from and to (none: to ≤ from). */
+  hole(from: number, to: number, left: number, right: number): void {
+    (this.mat.uniforms.uHole.value as THREE.Vector4).set(from, to, left, right);
+  }
   /** How far the floor has dimmed into the night below a road risen off it (0 to 1; view.ts, from the camera's height over it). */
   set below(k: number) {
     this.mat.uniforms.uBelow.value = k;

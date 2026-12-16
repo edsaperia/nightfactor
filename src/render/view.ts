@@ -5423,6 +5423,19 @@ export class View {
       edges: (D) => { const e = edgesAt(roads.road, D); return [this.laneToX(e.left - 0.5), this.laneToX(e.right + 0.5)]; },
       edge: this.deckEdge, body: this.deckBody,
     }, dt);
+    // (where the road dives under the floor, a hole in the floor round it: from where it first goes under to where it is
+    // back up, as wide as the road and a little more; hyperspace.ts hole)
+    let h0 = Infinity, h1 = -Infinity;
+    for (let a = -100; a <= 1500; a += 10) {
+      if (this.hyperspace.riseAhead(a) < -0.6) {
+        h0 = Math.min(h0, a);
+        h1 = Math.max(h1, a);
+      }
+    }
+    if (h1 > h0) {
+      const e = edgesAt(roads.road, dist + (h0 + h1) / 2);
+      this.hyperspace.hole(h0 - 8, h1 + 8, this.laneToX(e.left - 0.5) - 3, this.laneToX(e.right + 0.5) + 3);
+    } else this.hyperspace.hole(0, 0, 0, 0);
     if (!spans.length && !this.canyon.group.visible && !this.geode.group.visible) return;
     // (a geode breather's cave, from mouth to mouth: geode.ts)
     const g = (state.breathers ?? []).find((b) => b.setpiece === 'geode' && b.d1 > dist - 50 && b.d0 < dist + 1500);
@@ -5486,13 +5499,6 @@ export class View {
     for (const s of state.encSpans ?? []) {
       if (s.kind !== 'rift' || d < s.d0 - 10 || d > s.d1 + 10) continue;
       w = Math.max(w, THREE.MathUtils.smoothstep(d, s.d0, s.d0 + 200) * (1 - THREE.MathUtils.smoothstep(d, s.d1 - 200, s.d1)));
-    }
-    // (and through a geode's cave, from a little before its mouth to a little after the other: the cave's walls close round it)
-    for (const b of state.breathers ?? []) {
-      if (b.setpiece !== 'geode') continue;
-      const span = b.d1 - b.d0, c0 = b.d0 + span * GEODE_CAVE[0], c1 = b.d0 + span * GEODE_CAVE[1];
-      if (d < c0 - 160 || d > c1 + 160) continue;
-      w = Math.max(w, THREE.MathUtils.smoothstep(d, c0 - 150, c0 - 20) * (1 - THREE.MathUtils.smoothstep(d, c1 + 20, c1 + 150)));
     }
     if (w <= 0) return null;
     const field = stripField(state, this.t);

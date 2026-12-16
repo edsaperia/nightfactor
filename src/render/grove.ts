@@ -21,6 +21,7 @@ import TreeWorker from './grove.worker?worker&inline';
 import type { BuiltTree, RequestTree } from './grove.worker';
 import { GroveMesh } from './groveMesh';
 import { aside } from './colors';
+import { onFloor } from './bend';
 import { buildGroveShape, pickTree, TREE_RANGES } from './crystalTree';
 import { CrystalTree, GLASS_DEFAULTS, makeCrystalMaterial, ringColours, setColours, setGlass, type ColourRing } from './crystals';
 import type { Palette } from './palettes';
@@ -140,6 +141,9 @@ export class Grove {
 
   constructor(palette: Palette, private gl: WebGLRenderingContext) {
     this.group.name = 'crystal-trees';
+    // (the trees are the floor's, not the road's: where the road takes off they stay on the ground below; Ed, 2026-12-16,
+    // "Trees should be on the floor rather than the road")
+    onFloor(this.material);
     this.palette = palette;
     this.applyGlass();
     // One tree at no growth, so the warm-up compiles the material with the scene (every triangle a point: nothing drawn).
