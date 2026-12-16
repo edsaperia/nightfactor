@@ -74,7 +74,7 @@ describe('the start on a phone, and its floor', () => {
 });
 
 describe('a long ride with a few heavy moments does not lock a phone low (question 686)', () => {
-  it('ten minutes at a steady 60 with four 5 s bursts at 25 frames a second: never at the bottom, nothing locked, the top again later', () => {
+  it('ten minutes at a steady 60 with four 5 s bursts at 25 frames a second (heavy moments): it ends at its best level', () => {
     const levels = ladderFor(3, 390 * 844);
     const l = new QualityLadder(levels, startLevel(levels, 1.5, 3));
     let now = 0;
@@ -84,21 +84,34 @@ describe('a long ride with a few heavy moments does not lock a phone low (questi
       now += ms;
       l.sample(now, ms);
     }
-    // not at the bottom, and nothing locked for the visit (before, every level it had left twice was: it ended at 0.85x)
-    expect(levels[l.level].ratio).toBe(1.5);
-    expect(levels.every((_, i) => l.retryTime(i) !== Infinity)).toBe(true);
-    // the heavy moments did step it down (it judges play)
-    expect(l.log.some((c) => c.to < c.from && !c.failedClimb)).toBe(true);
-    // and once their back-offs are over (they double: 60 s, 120 s, 240 s...) it climbs to the top again
-    const later = now + 10 * 60000;
-    while (now < later) {
-      now += 1000 / 60;
-      l.sample(now, 1000 / 60);
-    }
+    // (before: each burst cost three levels, every level left twice was locked for the visit, and it ended at 0.85x)
     expect(l.level).toBe(levels.length - 1);
+    // the heavy moments did step it down (it judges play), one level each, none of them a failed climb
+    const downs = l.log.filter((c) => c.to < c.from);
+    expect(downs.length).toBeGreaterThan(0);
+    expect(downs.every((c) => !c.failedClimb)).toBe(true);
   });
 
-  it('a climb that fails twice in a visit is still not tried a third time (#514)', () => {
+  it('a 5 s burst costs at most one level (Ed, question 687: "Yes, one level a burst (Recommended)")', () => {
+    for (const burstMs of [40, 60, 100]) {
+      const levels = ladderFor(3, 390 * 844);
+      const l = new QualityLadder(levels, levels.length - 1);
+      let now = 0;
+      // held smooth first, then the burst, then smooth again for 2 s
+      while (now < 20000) { now += 1000 / 60; l.sample(now, 1000 / 60); }
+      const before = l.level;
+      while (now < 25000) { now += burstMs; l.sample(now, burstMs); }
+      while (now < 27000) { now += 1000 / 60; l.sample(now, 1000 / 60); }
+      expect(before - l.level, `${burstMs} ms frames`).toBeLessThanOrEqual(1);
+    }
+    // a device that really is far too slow still comes all the way down, a level every few seconds
+    const slow = new QualityLadder(ladderFor(3), ladderFor(3).length - 1);
+    let t = 0;
+    while (t < 60000) { t += 1000 / 20; slow.sample(t, 1000 / 20); }
+    expect(slow.level).toBe(0);
+  });
+
+  it('a climb that fails twice in a visit is locked for 10 minutes (#514), not the rest of the visit', () => {
     const levels = ladderFor(3, 390 * 844);
     const l = new QualityLadder(levels, 0);
     let now = 0;
@@ -108,7 +121,11 @@ describe('a long ride with a few heavy moments does not lock a phone low (questi
       while (l.level === 1) { now += 40; l.sample(now, 40); }
       now = Math.max(now, l.retryTime(1));
     }
-    expect(l.retryTime(1)).toBe(Infinity);
+    // locked for the back-off's cap (10 minutes), no longer the rest of the visit (question 686)
+    const last = l.log[l.log.length - 1];
+    expect(last.failedClimb).toBe(true);
+    expect(l.retryTime(1) - last.at).toBeCloseTo(T.backOffCapMs, 6);
+    expect(l.retryTime(1)).toBeLessThan(Infinity);
     expect(T.triesPerVisit).toBe(2);
   });
 });

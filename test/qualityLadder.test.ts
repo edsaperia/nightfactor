@@ -43,8 +43,10 @@ describe('the quality ladder', () => {
 
   it('steps down one level at a time while too slow, never below the bottom', () => {
     const l = new QualityLadder(ladderFor(3), 8);
-    const { changes } = run(l, 0, 40, 1000 / 30);
+    // (a level about every 5 s since question 687: each new level is judged 3 s before another step down)
+    const { changes } = run(l, 0, 60, 1000 / 30);
     expect(changes.map((c) => c.to)).toEqual([7, 6, 5, 4, 3, 2, 1, 0]);
+    for (let i = 1; i < changes.length; i++) expect(changes[i].at - changes[i - 1].at).toBeGreaterThanOrEqual(T.settleMs + T.downHoldMs);
     expect(l.level).toBe(0);
   });
 
@@ -83,7 +85,7 @@ describe('the quality ladder', () => {
     expect(wait.changes).toHaveLength(0);
     const retry = run(l, wait.now, 5, 16.7);
     expect(retry.changes.map((c) => c.to)).toEqual([4]);
-    // It fails again, the second time in this visit: not tried again in it (question 682).
+    // It fails again, the second time in this visit: locked for the back-off's cap, 10 minutes (questions 682, 686).
     // (fed until it steps down: the frames after would be the level below's)
     const again = { now: retry.now, changes: [] as ReturnType<QualityLadder['sample']>[] };
     while (!again.changes.length && again.now < retry.now + 4000) {
@@ -92,8 +94,8 @@ describe('the quality ladder', () => {
       if (c) again.changes.push(c);
     }
     expect(again.changes[0]!.failedClimb).toBe(true);
-    expect(l.retryTime(4)).toBe(Infinity);
-    const later = run(l, again.now, 600, 16.7);
+    expect(l.retryTime(4) - again.changes[0]!.at).toBeCloseTo(T.backOffCapMs, 6);
+    const later = run(l, again.now, (T.backOffCapMs - 10000) / 1000, 16.7);
     expect(later.changes).toHaveLength(0);
     expect(l.level).toBe(3);
   });
