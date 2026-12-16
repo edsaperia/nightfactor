@@ -130,8 +130,8 @@ export const BASS_TONE_RANGES: Record<keyof BassTone, [number, number, number, s
 };
 export const defaultBassTone = (): BassTone => ({ bright: 1, resonance: 9, drive: 5, sub: 1, width: 16 });
 
-/** How many tunes the starfield trance has (trance.ts: three hooks, then five pieces; a test keeps the two in step). */
-export const STAR_TRANCE_TUNES = 8;
+/** How many tunes the starfield trance has (trance.ts: three hooks, then eight pieces; a test keeps the two in step). */
+export const STAR_TRANCE_TUNES = 11;
 
 export interface MusicSettings {
   /** the synthwave gear's tempo curve */
@@ -162,7 +162,7 @@ export interface MusicSettings {
   starLead: StarLeadSound;
   /**
    * the starfield trance (src/audio/trance.ts; Ed, 2026-12-15): 0 off (hyperspace's own music and the generated lead, as
-   * in the game); 1 to 3 the trance with that hook (TRANCE_HOOKS); 4 to 8 with that classical piece (TRANCE_PIECES, Ed,
+   * in the game); 1 to 3 the trance with that hook (TRANCE_HOOKS); 4 to 11 with that classical piece (TRANCE_PIECES, Ed,
    * 2026-12-16). The player page only, until Ed picks.
    */
   starTrance: number;

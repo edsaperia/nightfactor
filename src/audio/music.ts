@@ -17,7 +17,7 @@
 import { DnbGear } from './dnb';
 import { HyperGear } from './hyper';
 import { STAR_TAKES, StarLead, starPlace, type StarTake } from './starLead';
-import { TranceGear, tranceSectionStart, type TranceSectionKind } from './trance';
+import { TranceGear, tranceSectionStart, tranceTuneBars, type TranceSectionKind } from './trance';
 import { MusicAhead } from './ahead';
 import { Lookahead } from './scheduler';
 import { A, Am, B, type Chord, hz, type Section, SCALE } from './harmony';
@@ -887,7 +887,7 @@ export class Music {
     else if (this.starPhase === 'off' && want) {
       this.starPhase = 'on';
       this.starBar = 0;
-      this.tranceBar = tranceSectionStart(this.tranceFrom);
+      this.tranceBar = tranceSectionStart(this.tranceFrom, tranceTuneBars(this.settings.starTrance - 1));
       // (the trance's own drop crashes in)
       if (!(st.starTrance > 0)) this.star.impact(plan.beats[0]);
     }
@@ -912,7 +912,7 @@ export class Music {
 
   /** The player's jump: the trance from section `index` (TRANCE_SECTIONS) on, from the next bar laid. */
   tranceJump(index: number): void {
-    this.tranceBar = tranceSectionStart(index);
+    this.tranceBar = tranceSectionStart(index, tranceTuneBars(this.settings.starTrance - 1));
   }
 
   /** Go into hyperspace or come out (heard from the next bar; a change already under way finishes first). */

@@ -113,23 +113,25 @@ export const TRANCE_HOOKS: readonly TranceHook[] = [
 
 /**
  * Slow classical pieces, reinterpreted (Ed, 2026-12-16: "Can we find a slow, moving piece of classical music that's in the
- * public domain and reinterpret that?"; then "Make all of them"). Each a sixteen-bar theme taken from the score (the
- * Mutopia Project's public-domain engravings), its melody for the lead and a chord to each bar, moved to A minor and into
- * the lead's range (A3 to E5), at half time against the music's pulse (a beat of the piece to two of ours). Our own
- * arrangement around them: the beat, bass, riff and pads as the hooks have them. Notes and chords are written as they
- * sound, in A minor.
+ * public domain and reinterpret that?"; then "Make all of them"). Each a theme taken from the score (the Mutopia
+ * Project's public-domain engravings; Dido, the Sarabande and Nimrod from the IMSLP files Ed fetched), its melody for the
+ * lead and the chords under it, moved to A minor (Nimrod to C major) and into the lead's range (A3 to E5), at half time
+ * against the music's pulse (a beat of the piece to two of ours). Our own arrangement around them: the beat, bass, riff and
+ * pads as the hooks have them, each section the theme's length. Notes and chords are written as they sound.
  */
 export interface TrancePiece {
   name: string;
   about: string;
-  /** a chord to each of the theme's bars */
+  /** the theme's length in our bars (a section plays it once; the build its first eight) */
+  bars: number;
+  /** a chord to each half bar of the theme (two to a bar) */
   chords: readonly TranceChord[];
   /** the melody: [sixteenth from the theme's start, length in sixteenths, MIDI] */
   melody: readonly MotifNote[];
 }
 
-/** The theme's length in bars (a section of sixteen plays it once; the build's eight its first half). */
-export const PIECE_BARS = 16;
+/** Each chord for a whole bar (two half bars). */
+const perBar = (names: string[]): TranceChord[] => names.flatMap((n) => [chordOf(n), chordOf(n)]);
 
 const PC: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 /** 'C#4' to MIDI (C4 60). */
@@ -165,17 +167,63 @@ export const TRANCE_PIECES: readonly TrancePiece[] = [
     // 27 to 42) over the theme's harmony; in A minor already, at its own pitch. One bar of the 2/4 to one of ours.
     name: 'Beethoven: Symphony No. 7, Allegretto',
     about: 'the counter-melody that sings over the famous march, at its own pitch',
-    chords: ['A3 C4 E4', 'G#3 B3 E4', 'G#3 B3 E4', 'A3 C4 E4', 'A3 C4 E4', 'A3 C4 E4 G4', 'G3 B3 D4', 'G3 C4 E4', 'G3 C4 E4', 'F#3 B3 D#4', 'F#3 B3 D4', 'E3 A3 C#4', 'A3 C4 E4', 'G#3 B3 E4', 'G#3 B3 E4', 'A3 C4 E4'].map(chordOf),
+    bars: 16,
+    chords: perBar(['A3 C4 E4', 'G#3 B3 E4', 'G#3 B3 E4', 'A3 C4 E4', 'A3 C4 E4', 'A3 C4 E4 G4', 'G3 B3 D4', 'G3 C4 E4', 'G3 C4 E4', 'F#3 B3 D#4', 'F#3 B3 D4', 'E3 A3 C#4', 'A3 C4 E4', 'G#3 B3 E4', 'G#3 B3 E4', 'A3 C4 E4']),
     melody: line(`C4:16 B3:16 D4:12 C4:2 B3:2 B3:4 C4:4 C4:8 C4:12 C4:2 D4:2 D#4:4 E4:4 E4:4 E4:4 F4:12 E4:2 D4:2
       D4:4 E4:4 E4:8 E4:16 D#4:16 D4:4 B3:2 C#4:2 D4:4 E4:2 D4:2 D4:4 C#4:4 C4:8 C4:16 B3:8 C4:8 D4:12 C4:2 B3:2
       A3:4 A3:2 B3:2 C4:4 C4:2 D4:2`),
+  },
+  {
+    // Dido and Aeneas, Z. 626 (1689), "When I am laid in earth": the voice over two turns of the ground (bars 6 to 15),
+    // G minor up a minor third to B flat minor, the voice an octave under the file's pitch, so it fits the lead's range
+    // exactly, A3 to F#4 (Ed, 2026-12-16: "feel free to push the range if you need to; probably bias towards going lower
+    // than higher, the synth gets a bit shrill at higher registers"; "and feel free to transpose things so they fit"; in A
+    // minor its leading note fell a semitone under A3). A crotchet to two of our beats, so each bar of its 3/2 three of
+    // ours. Its upbeat ("When I am") closes the loop.
+    name: "Purcell: Dido's Lament",
+    about: 'the voice over the falling chromatic ground, in B flat minor to fit the lead',
+    bars: 30,
+    chords: [
+      'Bb3 Db4 F4', 'Bb3 Db4 F4', 'A3 Db4 Eb4 F4', 'A3 C4 Eb4 F4', 'A3 C4 Eb4 F4', 'A3 C4 Eb4 F4', 'Ab3 C4 D4 F4',
+      'Ab3 C4 D4 F4', 'G3 Bb3 Eb4 F4', 'G3 Bb3 Db4 F4', 'G3 Bb3 C4 Eb4', 'G3 Bb3 C4 Eb4', 'Gb3 A3 Bb3 Eb4',
+      'Gb3 A3 Bb3 Eb4', 'F3 A3 C4 Eb4', 'F3 A3 C4 Eb4', 'F3 A3 C4 Eb4', 'F3 A3 C4 Eb4', 'Db4 F4 Bb4',
+      'Db4 F4 Gb4 Bb4', 'Eb4 F4 Gb4 C5', 'Eb4 Gb4 Bb4 C5', 'F3 Bb3 C4 Db4', 'F3 Bb3 C4 Db4', 'F3 A3 C4 Db4',
+      'F3 A3 C4', 'Bb3 Db4 F4', 'Bb3 Db4 F4', 'Bb3 Db4 F4', 'Bb3 Db4 F4', 'Bb3 Db4 Gb4', 'Bb3 Db4 Gb4',
+      'A3 C4 Eb4 Gb4', 'A3 C4 Eb4', 'A3 C4 F4', 'A3 C4 F4', 'Ab3 C4 Db4 F4', 'Ab3 C4 F4', 'G3 Bb3 Db4 F4',
+      'G3 Bb3 Db4 F4', 'G3 A3 C4 Eb4', 'G3 A3 C4 Eb4', 'Gb3 Bb3 Eb4', 'Gb3 A3 Bb3 Eb4', 'F3 A3 C4 Eb4',
+      'F3 A3 C4 Eb4', 'F3 A3 C4 Eb4', 'F3 A3 C4 Eb4', 'Db4 F4 Bb4', 'Db4 F4 Bb4', 'Eb4 Gb4 Bb4 C5',
+      'Eb4 Gb4 Bb4 C5', 'F3 A3 C4', 'F3 A3 C4', 'F3 A3 C4', 'F3 A3 C4', 'Bb3 Db4 F4', 'Bb3 Db4 F4', 'Bb3 C4 Eb4 F4',
+      'Bb3 C4 Eb4 F4',
+    ].map(chordOf),
+    melody: line(`Db4:16 Db4:16 C4:16 D4:16 Eb4:12 Db4:4 C4:12 Bb3:4 A3:12 Bb3:4 A3:32 F4:12 Gb4:4 F4:12 Eb4:4 Db4:28 C4:4 Db4:32
+      Gb4:16 Gb4:8 C4:8 C4:16 F4:16 F4:4 Bb3:4 Bb3:8 C4:16 Bb3:12 A3:4 C4:30 r:66 Bb3:16 C4:16`),
+  },
+  {
+    // Keyboard Suite in D minor, HWV 437, Sarabande (1733), its sixteen bars (the theme and its repeat): D minor down a
+    // fourth; a minim (its beat) to two of our beats, so each bar of its 3/2 a bar and a half of ours. The chords from the
+    // score, those under the bass's walking crotchets taken from the bar's harmony.
+    name: 'Handel: Sarabande in D minor',
+    about: 'the stately two-chords-and-a-step of the sarabande, from D minor',
+    bars: 24,
+    chords: [
+      'A3 C4 E4', 'A3 C4 E4', 'A3 C4 E4', 'E3 G#3 B3', 'E3 G#3 B3', 'E3 G#3 B3', 'C4 E4 G4', 'C4 E4 G4', 'C4 E4 G4',
+      'G3 B3 D4', 'G3 B3 D4', 'A3 C#4 E4 G4', 'D4 F4 A4', 'D4 F4 A4', 'D4 F4 A4', 'A3 C4 E4', 'A3 C4 E4',
+      'G3 B3 E4', 'F3 A3 E4', 'F3 A3 D4', 'F3 B3 D4', 'E3 G#3 B3', 'E3 G#3 B3 D4', 'E3 G#3 B3', 'A3 C4 E4',
+      'A3 C4 E4', 'A3 C4 E4', 'E3 G#3 B3', 'E3 G#3 B3', 'E3 G#3 B3', 'C4 E4 G4', 'C4 E4 G4', 'C4 E4 G4', 'G3 B3 D4',
+      'G3 B3 D4', 'A3 C#4 E4 G4', 'D4 F4 A4', 'B3 D4 F4 G4', 'G3 B3 D4', 'C4 E4 G4', 'A3 C4 E4 G4', 'F3 G#3 A3 C4',
+      'D4 F4 A4 B4', 'D4 E4 A4 C5', 'E3 G#3 B3 D4', 'A3 C4 E4', 'A3 C4 E4', 'A3 C4 E4',
+    ].map(chordOf),
+    melody: line(`C4:8 C4:12 D4:4 B3:8 B3:16 E4:8 E4:12 F4:4 D4:8 D4:12 E4:4 F4:8 F4:12 G4:4 E4:8 E4:12 E4:4 A4:8 A4:12 B4:4 G#4:8
+      G#4:16 C4:8 C4:12 D4:4 B3:8 B3:16 E4:8 E4:12 F4:4 D4:8 D4:12 E4:4 F4:8 F4:12 G4:4 E4:12 E4:4 A4:4 G#4:4
+      A4:4 B4:4 C5:8 C5:2 C5:2 C5:2 C5:2 A4:8 A4:16`),
   },
   {
     // Peer Gynt, Op. 46, "Åse's Death" (1875), its first eight bars: B minor down a tone to A minor; a crotchet of the
     // piece to two of our beats, so each of its bars two of ours.
     name: "Grieg: Åse's Death",
     about: 'the rising three-note lament, from B minor down a tone',
-    chords: ['A3 C4 E4', 'G#3 B3 E4', 'A3 C4 E4', 'G#3 B3 E4', 'A3 C4 E4', 'A3 D4 F4', 'B3 D4 F4', 'G#3 B3 E4', 'A3 C4 E4', 'A3 C4 F4', 'A3 C4 E4', 'A3 C4 F4', 'B3 D4 F4', 'G#3 B3 E4', 'A3 C4 E4', 'A3 C4 E4'].map(chordOf),
+    bars: 16,
+    chords: perBar(['A3 C4 E4', 'G#3 B3 E4', 'A3 C4 E4', 'G#3 B3 E4', 'A3 C4 E4', 'A3 D4 F4', 'B3 D4 F4', 'G#3 B3 E4', 'A3 C4 E4', 'A3 C4 F4', 'A3 C4 E4', 'A3 C4 F4', 'B3 D4 F4', 'G#3 B3 E4', 'A3 C4 E4', 'A3 C4 E4']),
     melody: line(`E4:8 A4:8 B4:16 E4:8 A4:8 B4:16 C5:8 B4:8 A4:8 B4:4 C5:4 D5:8 C5:8 B4:12 r:4
       E4:8 A4:8 B4:16 E4:8 A4:8 B4:16 D5:8 C5:8 B4:8 C5:4 D5:4 G#4:8 A4:16 r:8`),
   },
@@ -184,15 +232,34 @@ export const TRANCE_PIECES: readonly TrancePiece[] = [
     // fourth (the falling chords under one held note); a crotchet to two of our beats. Its upbeat closes the loop.
     name: 'Chopin: Prelude in E minor',
     about: 'one note held, a half step above and back, over slowly sinking chords',
-    chords: ['C4 E4 A4', 'C4 E4 A4', 'B3 D4 A4', 'B3 D4 G#4', 'Bb3 D4 G#4', 'Bb3 D4 G4', 'A3 C#4 G4', 'A3 C4 G4', 'A3 C4 F4', 'A3 B3 F4', 'A3 B3 F4', 'G#3 B3 F4', 'G3 B3 F4', 'G3 B3 F4', 'G3 Bb3 F4', 'G3 Bb3 E4'].map(chordOf),
+    bars: 16,
+    chords: perBar(['C4 E4 A4', 'C4 E4 A4', 'B3 D4 A4', 'B3 D4 G#4', 'Bb3 D4 G#4', 'Bb3 D4 G4', 'A3 C#4 G4', 'A3 C4 G4', 'A3 C4 F4', 'A3 B3 F4', 'A3 B3 F4', 'G#3 B3 F4', 'G3 B3 F4', 'G3 B3 F4', 'G3 Bb3 F4', 'G3 Bb3 E4']),
     melody: line(`E4:24 F4:8 E4:24 F4:8 E4:24 F4:8 E4:24 Eb4:8 D4:24 E4:8 D4:24 E4:8 D4:24 E4:6 D4:2 D4:24 E4:6 E4:2`),
   },
   {
+    // Enigma Variations, Op. 36, Variation IX "Nimrod" (1899), its first eight bars: E flat major down a minor third to C
+    // major (A minor's relative major: it is not a minor piece); a crotchet to two of our beats, so each bar of its 3/4 a
+    // bar and a half of ours. Its eight bars fit the lead's range exactly, C4 to E5.
+    name: 'Elgar: Nimrod',
+    about: 'the hymn-like rising theme, in C major, A minor\'s relative',
+    bars: 12,
+    chords: [
+      'C4 E4 G4', 'A3 C4 F4', 'A3 C4 F4', 'E3 G3 C4', 'G3 C4 D4', 'G3 B3 D4 F4', 'C4 E4 G4', 'A3 C4 E4',
+      'A3 C4 D4 F#4', 'G3 B3 D4', 'G3 B3 C4 E4', 'G3 B3 D4 F4', 'C4 E4 G4', 'C4 E4 G4', 'C4 E4 F#4 A4', 'B3 D4 F#4',
+      'B3 D4 E4 G#4', 'A3 C4 G4', 'A3 C4 E4 F#4', 'A3 C4 D4', 'A3 C4 D4 E4', 'D4 E4 A4 C5', 'D4 F#4 A4 C5',
+      'G3 B3 D4 F4',
+    ].map(chordOf),
+    melody: line(`E4:4 C4:4 F4:8 D4:8 G4:8 D4:8 D4:4 F4:4 E4:4 G4:4 C5:8 D4:8 B4:8 C4:8 D4:4 F4:4 E4:4 G4:4 E5:8 F#4:8 D5:8 E4:8
+      F#4:4 A4:4 C5:4 A4:4 F#4:12 G4:4 G4:4 E4:4 D4:12 F4:4`),
+  },
+  {
     // King Arthur, Z. 628, "What power art thou" (the Cold Song, 1691), the voice's first eight bars: C minor to A minor;
-    // a crotchet to two of our beats. Its shivering repeated quavers are already the repeated notes Ed asked for.
+    // a crotchet to two of our beats. Its shivering repeated quavers are already the repeated notes Ed asked for. (First
+    // made in place of Dido, before its score was to hand.)
     name: 'Purcell: the Cold Song',
-    about: 'repeated notes climbing a half step at a time, shivering (for Dido, whose score is not to hand)',
-    chords: ['A3 C4 E4', 'A3 C4 F4', 'A3 B3 D4 F4', 'G#3 B3 D4 E4', 'A3 C4 E4', 'G3 A3 C#4 E4', 'F3 A3 D4', 'F#3 A3 B3 D#4', 'E3 G#3 B3', 'E3 A3 C4 D#4', 'E3 G3 B3', 'E3 G#3 B3 D4', 'C#4 E4 A4', 'B3 D4 F#4 A4', 'A3 C4 E4', 'D4 F4 B4'].map(chordOf),
+    about: 'repeated notes climbing a half step at a time, shivering',
+    bars: 16,
+    chords: perBar(['A3 C4 E4', 'A3 C4 F4', 'A3 B3 D4 F4', 'G#3 B3 D4 E4', 'A3 C4 E4', 'G3 A3 C#4 E4', 'F3 A3 D4', 'F#3 A3 B3 D#4', 'E3 G#3 B3', 'E3 A3 C4 D#4', 'E3 G3 B3', 'E3 G#3 B3 D4', 'C#4 E4 A4', 'B3 D4 F#4 A4', 'A3 C4 E4', 'D4 F4 B4']),
     melody: line(`r:8 A3:4 A3:4 A3:4 A3:4 A3:4 A3:4 B3:4 B3:4 B3:4 B3:4 B3:4 B3:4 B3:4 B3:4
       C4:4 C4:4 C4:4 C4:4 C#4:4 C#4:4 C#4:4 C#4:4 D4:4 D4:4 D4:4 D4:4 D#4:4 D#4:4 D#4:4 D#4:4
       E4:4 E4:4 E4:8 r:8 F#4:4 F#4:4 G4:4 G4:4 G4:4 G4:4 G#4:4 G#4:4 G#4:4 G#4:4
@@ -200,10 +267,11 @@ export const TRANCE_PIECES: readonly TrancePiece[] = [
   },
   {
     // Piano Sonata in C sharp minor, Op. 27 No. 2 ("Moonlight", 1801), first movement, bars 5 to 12: down a major third
-    // to A minor; a crotchet to two of our beats. (For Nimrod, whose score is not to hand, and which is in a major key.)
+    // to A minor; a crotchet to two of our beats. (First made in place of Nimrod, before its score was to hand.)
     name: 'Beethoven: Moonlight Sonata',
     about: 'the dotted repeated note over the slow arpeggios, from C sharp minor',
-    chords: ['A3 C4 E4', 'A3 C4 E4', 'G#3 B3 D4 E4', 'G#3 B3 D4 E4', 'A3 C4 E4', 'A3 D4 F4', 'G3 C4 E4', 'G3 B3 D4 F4', 'G3 C4 E4', 'G3 C4 E4', 'G3 C4 Eb4', 'G3 C4 Eb4', 'G3 Bb3 Db4 Eb4', 'G3 Bb3 Db4 Eb4', 'Ab3 C4 Eb4', 'F#3 A3 C4 D4'].map(chordOf),
+    bars: 16,
+    chords: perBar(['A3 C4 E4', 'A3 C4 E4', 'G#3 B3 D4 E4', 'G#3 B3 D4 E4', 'A3 C4 E4', 'A3 D4 F4', 'G3 C4 E4', 'G3 B3 D4 F4', 'G3 C4 E4', 'G3 C4 E4', 'G3 C4 Eb4', 'G3 C4 Eb4', 'G3 Bb3 Db4 Eb4', 'G3 Bb3 Db4 Eb4', 'Ab3 C4 Eb4', 'F#3 A3 C4 D4']),
     melody: line(`r:24 E4:6 E4:2 E4:24 E4:6 E4:2 E4:16 F4:16 E4:16 D4:8 G4:8 C4:8 r:24 r:24 Eb4:6 Eb4:2 Eb4:24 Eb4:6 Eb4:2 Eb4:24 D4:8`),
   },
 ];
@@ -220,8 +288,8 @@ export const REPEAT_PATTERN = 'qq......';
  * plays once, struck; a longer one is repeated in REPEAT_PATTERN, from its start, as far as the bar.
  */
 export function pieceNotes(piece: TrancePiece, i: number): [number, number, number, boolean | string][] {
-  const { bar } = tranceSection(i);
-  const at = (bar % PIECE_BARS) * 16;
+  const { bar } = tranceSection(i, piece.bars);
+  const at = (bar % piece.bars) * 16;
   const out: [number, number, number, boolean | string][] = [];
   for (const [s, len, m] of piece.melody) {
     if (s + len <= at || s >= at + 16) continue;
@@ -251,20 +319,42 @@ export const TRANCE_SECTIONS: readonly { kind: TranceSectionKind; name: string; 
 /** after the last section, back to this one (the breakdown) */
 export const TRANCE_LOOP_FROM = 2;
 
-/** Where bar `i` of the trance falls: its section's index, and the bar within it. */
-export function tranceSection(i: number): { index: number; bar: number } {
-  let n = Math.max(0, Math.floor(i));
-  for (let k = 0; k < TRANCE_SECTIONS.length; k++) {
-    if (n < TRANCE_SECTIONS[k].bars) return { index: k, bar: n };
-    n -= TRANCE_SECTIONS[k].bars;
-  }
-  const loop = TRANCE_SECTIONS.slice(TRANCE_LOOP_FROM).reduce((a, s) => a + s.bars, 0);
-  return tranceSection(TRANCE_SECTIONS.slice(0, TRANCE_LOOP_FROM).reduce((a, s) => a + s.bars, 0) + (n % loop));
+/**
+ * A section's length in bars when the theme is `len` bars long: the hooks' sixteen as written; a piece's sections its
+ * theme's length, the build eight whatever the theme.
+ */
+function sectionBars(k: number, len: number): number {
+  return len === 16 || TRANCE_SECTIONS[k].kind === 'build' ? TRANCE_SECTIONS[k].bars : len;
 }
 
-/** The first bar of section `index` (for the player's jumps). */
-export function tranceSectionStart(index: number): number {
-  return TRANCE_SECTIONS.slice(0, Math.max(0, index)).reduce((a, s) => a + s.bars, 0);
+/** Where bar `i` of the trance falls (a theme of `len` bars): its section's index, and the bar within it. */
+export function tranceSection(i: number, len = 16): { index: number; bar: number } {
+  let n = Math.max(0, Math.floor(i));
+  for (let k = 0; k < TRANCE_SECTIONS.length; k++) {
+    if (n < sectionBars(k, len)) return { index: k, bar: n };
+    n -= sectionBars(k, len);
+  }
+  let loop = 0;
+  for (let k = TRANCE_LOOP_FROM; k < TRANCE_SECTIONS.length; k++) loop += sectionBars(k, len);
+  return tranceSection(tranceSectionStart(TRANCE_LOOP_FROM, len) + (n % loop), len);
+}
+
+/** The first bar of section `index` (for the player's jumps), a theme of `len` bars. */
+export function tranceSectionStart(index: number, len = 16): number {
+  let at = 0;
+  for (let k = 0; k < Math.max(0, index) && k < TRANCE_SECTIONS.length; k++) at += sectionBars(k, len);
+  return at;
+}
+
+/** The theme's length for tune `tune` (0 to 2 the hooks, sixteen bars; past them the pieces, their own). */
+export function tranceTuneBars(tune: number): number {
+  const piece = tranceTunePiece(tune);
+  return piece ? piece.bars : 16;
+}
+
+/** The piece tune `tune` plays, or null for a hook. */
+export function tranceTunePiece(tune: number): TrancePiece | null {
+  return tune >= TRANCE_HOOKS.length ? TRANCE_PIECES[Math.min(TRANCE_PIECES.length - 1, tune - TRANCE_HOOKS.length)] : null;
 }
 
 /** The chord under bar `i`: two bars each, from the start of each section. */
@@ -328,11 +418,16 @@ export class TranceGear {
    * lead's take. Returns the section it played, for the player.
    */
   bar(p: BarPlan, i: number, hook: number, sound: StarLeadSound): TranceSectionKind {
-    const { index, bar } = tranceSection(i);
+    // (past the hooks, the pieces: TRANCE_HOOKS.length on, each with its theme's length and a chord each half bar)
+    const piece = tranceTunePiece(hook);
+    const len = piece ? piece.bars : 16;
+    const { index, bar } = tranceSection(i, len);
     const kind = TRANCE_SECTIONS[index].kind;
-    // (past the hooks, the pieces: TRANCE_HOOKS.length on)
-    const piece = hook >= TRANCE_HOOKS.length ? TRANCE_PIECES[Math.min(TRANCE_PIECES.length - 1, hook - TRANCE_HOOKS.length)] : null;
-    const chord = piece ? piece.chords[bar % PIECE_BARS] : tranceChord(i);
+    const at = bar % len;
+    const chord = piece ? piece.chords[at * 2] : tranceChord(i);
+    const second = piece ? piece.chords[at * 2 + 1] : chord;
+    /** how far through its section this bar is, 0 to 1 */
+    const through = bar / len;
     const m = this.k.mix();
     const full = kind === 'drop' || kind === 'main' || kind === 'drop2' || kind === 'peak';
     const t0 = p.beats[0];
@@ -347,22 +442,28 @@ export class TranceGear {
     }
 
     if (full || kind === 'build') this.beat(p, kind, bar, m);
-    if (full) this.bass(p, chord, m);
+    if (full) this.bass(p, chord, second, m);
     // the riff: driving in the drops and main parts; in the build its filter opening; creeping in late in a breakdown
-    if (full || kind === 'build' || (kind === 'breakdown' && bar >= 8)) {
-      const open = kind === 'build' ? 0.25 + 0.75 * ((bar + 1) / 8) : kind === 'breakdown' ? 0.12 + 0.1 * ((bar - 8) / 8) : 1;
-      this.riff(p, chord, m, open);
+    if (full || kind === 'build' || (kind === 'breakdown' && through >= 0.5)) {
+      const open = kind === 'build' ? 0.25 + 0.75 * ((bar + 1) / 8) : kind === 'breakdown' ? 0.12 + 0.2 * (through - 0.5) : 1;
+      this.riff(p, chord, second, m, open);
     }
-    // the pads: every chord, their filter opening through a breakdown
-    if (piece || bar % 2 === 0) {
-      const open = kind === 'breakdown' ? 0.15 + 0.85 * (bar / 16) : kind === 'build' ? 1 : 0.7;
-      // (a breakdown quieter going in: the music's compressor, at -10 dB, would press it up to the drop's level)
-      this.pads(p, chord, m, open, kind === 'breakdown' ? 0.55 : 1, piece ? 1 : 2);
+    // the pads: every chord, their filter opening through a breakdown (a piece's each bar, or each half bar where its
+    // chord changes there)
+    const padOpen = kind === 'breakdown' ? 0.15 + 0.85 * through : kind === 'build' ? 1 : 0.7;
+    // (a breakdown quieter going in: the music's compressor, at -10 dB, would press it up to the drop's level)
+    const swell = kind === 'breakdown' ? 0.55 : 1;
+    if (!piece) {
+      if (bar % 2 === 0) this.pads(p, chord, m, padOpen, swell, 0, 2);
+    } else if (second.name === chord.name) this.pads(p, chord, m, padOpen, swell, 0, 1);
+    else {
+      this.pads(p, chord, m, padOpen, swell, 0, 0.5);
+      this.pads(p, second, m, padOpen, swell, 8, 0.5);
     }
     // the lead: a piece's melody the same in every section, its filter and level following the section's
     if (piece) {
       const notes = pieceNotes(piece, i);
-      if (kind === 'breakdown') this.lead.play(p, notes, sound, 0.35 + 0.65 * (bar / 16), 0.35 + 0.2 * (bar / 16));
+      if (kind === 'breakdown') this.lead.play(p, notes, sound, 0.35 + 0.65 * through, 0.35 + 0.2 * through);
       else if (kind === 'build') this.lead.play(p, notes, sound, 0.2 + 0.8 * ((bar + 1) / 8), 0.35 + 0.55 * (bar / 8));
       else {
         this.lead.play(p, notes, sound, 1, 1);
@@ -463,7 +564,7 @@ export class TranceGear {
   }
 
   /** The rolling bass: one voice through the bar, its level and note set on every sixteenth between the kicks. */
-  private bass(p: BarPlan, chord: TranceChord, m: MusicMix): void {
+  private bass(p: BarPlan, chord: TranceChord, second: TranceChord, m: MusicMix): void {
     if (m.bass <= 0) return;
     const ctx = this.k.ctx;
     const osc = ctx.createOscillator();
@@ -481,7 +582,7 @@ export class TranceGear {
         g.gain.setValueAtTime(0, t);
         return;
       }
-      osc.frequency.setValueAtTime(hz(chord.bass + (on === 2 ? 12 : 0)), t);
+      osc.frequency.setValueAtTime(hz((s < 8 ? chord : second).bass + (on === 2 ? 12 : 0)), t);
       g.gain.setValueAtTime(0.0001, t);
       g.gain.linearRampToValueAtTime(0.45 * m.bass, t + 0.004);
       g.gain.linearRampToValueAtTime(0.0001, t + span * 0.85);
@@ -495,10 +596,12 @@ export class TranceGear {
   }
 
   /** The riff: the chord's notes in sixteenths, a plucky saw, `open` how far its filter is open. */
-  private riff(p: BarPlan, chord: TranceChord, m: MusicMix, open: number): void {
+  private riff(p: BarPlan, chord: TranceChord, second: TranceChord, m: MusicMix, open: number): void {
     if (m.chords <= 0) return;
     const ctx = this.k.ctx;
-    const notes = [chord.root + 12, chord.root + 12 + chord.tones[1], chord.root + 12 + chord.tones[2], chord.root + 24];
+    // (a chord's root, two more of its notes and the octave; a chord of two notes uses its fifth twice)
+    const notesOf = (c: TranceChord) => [c.root + 12, c.root + 12 + c.tones[1], c.root + 12 + (c.tones[2] ?? c.tones[1]), c.root + 24];
+    const halves = [notesOf(chord), notesOf(second)];
     const oscs = [-6, 6].map((detune) => {
       const o = ctx.createOscillator();
       o.type = 'sawtooth';
@@ -513,7 +616,7 @@ export class TranceGear {
     RIFF.forEach((k, s) => {
       const t = stepTime(p, s);
       const span = stepTime(p, s + 1) - t;
-      for (const o of oscs) o.frequency.setValueAtTime(hz(notes[k]), t);
+      for (const o of oscs) o.frequency.setValueAtTime(hz(halves[s < 8 ? 0 : 1][k]), t);
       g.gain.setValueAtTime(0.0001, t);
       g.gain.linearRampToValueAtTime(0.11 * m.chords, t + 0.003);
       g.gain.exponentialRampToValueAtTime(0.002, t + span * 0.9);
@@ -534,12 +637,12 @@ export class TranceGear {
     this.k.made(2);
   }
 
-  /** The pads: the chord as a supersaw (two saws a note, spread), for `bars` bars (a hook's two, a piece's one), `open` its filter, `swell` a breakdown's. */
-  private pads(p: BarPlan, chord: TranceChord, m: MusicMix, open: number, swell: number, bars: number): void {
+  /** The pads: the chord as a supersaw (two saws a note, spread), from sixteenth `from`, for `bars` bars (a hook's two, a piece's one or a half), `open` its filter, `swell` a breakdown's. */
+  private pads(p: BarPlan, chord: TranceChord, m: MusicMix, open: number, swell: number, from: number, bars: number): void {
     if (m.chords <= 0) return;
     const ctx = this.k.ctx;
-    const t = p.beats[0];
-    const len = (p.end - t) * bars;
+    const t = stepTime(p, from);
+    const len = (p.end - p.beats[0]) * bars;
     const f = ctx.createBiquadFilter();
     f.type = 'lowpass';
     f.frequency.setValueAtTime(400 + 5000 * open, t);

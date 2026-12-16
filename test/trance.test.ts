@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultMusicSettings, parseMusicSettings, STAR_TRANCE_TUNES } from '../src/audio/tempo';
-import { hookNotes, midiOf, PIECE_BARS, pieceNotes, REPEAT_PATTERN, TRANCE_HIGH, TRANCE_HOOKS, TRANCE_LOW, TRANCE_LOOP_FROM, TRANCE_PIECES, TRANCE_PROGRESSION, TRANCE_SECTIONS, tranceChord, tranceSection, tranceSectionStart } from '../src/audio/trance';
+import { hookNotes, midiOf, pieceNotes, REPEAT_PATTERN, TRANCE_HIGH, TRANCE_HOOKS, TRANCE_LOW, TRANCE_LOOP_FROM, TRANCE_PIECES, TRANCE_PROGRESSION, TRANCE_SECTIONS, tranceChord, tranceSection, tranceSectionStart, tranceTuneBars } from '../src/audio/trance';
 
 /** A natural minor's notes (A B C D E F G), as pitch classes. */
 const A_MINOR = [9, 11, 0, 2, 4, 5, 7];
@@ -9,7 +9,7 @@ describe('the starfield trance (Ed, 2026-12-15: an uplifting trance, a written a
   it('is off in the game until Ed picks: hyperspace\'s own music and the generated lead', () => {
     expect(defaultMusicSettings().starTrance).toBe(0);
     expect(parseMusicSettings('{"starTrance": 2}').starTrance).toBe(2);
-    expect(parseMusicSettings('{"starTrance": 9}').starTrance).toBe(0);
+    expect(parseMusicSettings('{"starTrance": 99}').starTrance).toBe(0);
   });
 
   it('runs its sections in order from the drop, then loops from the breakdown however long the starfield lasts', () => {
@@ -89,9 +89,9 @@ describe('the classical pieces (Ed, 2026-12-16: "a slow, moving piece of classic
     expect(new Set(TRANCE_PIECES.map((p) => p.name)).size).toBe(TRANCE_PIECES.length);
   });
 
-  it('each fills its sixteen bars exactly, a chord to each, the melody in order without overlaps, within the lead\'s range', () => {
+  it('each fills its theme exactly, a chord to each half bar, the melody in order without overlaps, within the lead\'s range', () => {
     for (const p of TRANCE_PIECES) {
-      expect(p.chords).toHaveLength(PIECE_BARS);
+      expect(p.chords).toHaveLength(p.bars * 2);
       let at = 0;
       for (const [s, l, n] of p.melody) {
         expect(s).toBeGreaterThanOrEqual(at);
@@ -100,7 +100,7 @@ describe('the classical pieces (Ed, 2026-12-16: "a slow, moving piece of classic
         expect(n).toBeLessThanOrEqual(TRANCE_HIGH);
         at = s + l;
       }
-      expect(at).toBeLessThanOrEqual(PIECE_BARS * 16);
+      expect(at).toBeLessThanOrEqual(p.bars * 16);
       for (const c of p.chords) {
         expect(c.tones[0]).toBe(0);
         expect(c.bass).toBeLessThanOrEqual(40);
@@ -112,8 +112,16 @@ describe('the classical pieces (Ed, 2026-12-16: "a slow, moving piece of classic
     expect(midiOf('Bb3')).toBe(58);
   });
 
-  it('are taken to A minor: each starts its theme on an A minor chord', () => {
+  it('are taken to A minor (Nimrod, a major piece, to C major, its relative; Dido to B flat minor to fit): each starts on its tonic chord', () => {
     for (const p of TRANCE_PIECES) {
+      if (p.name.includes('Dido')) {
+        expect(p.chords[0].tones.map((t) => (p.chords[0].root + t) % 12).sort((a, b) => a - b)).toEqual([1, 5, 10]);
+        continue;
+      }
+      if (p.name.includes('Nimrod')) {
+        expect(p.chords[0].tones.map((t) => (p.chords[0].root + t) % 12).sort((a, b) => a - b)).toEqual([0, 4, 7]);
+        continue;
+      }
       const first = p.chords[0];
       expect(first.tones.map((t) => (first.root + t) % 12).sort((a, b) => a - b)).toEqual([0, 4, 9]);
     }
@@ -128,14 +136,32 @@ describe('the classical pieces (Ed, 2026-12-16: "a slow, moving piece of classic
     const [b] = pieceNotes(chopin, 1);
     expect(b).toEqual([0, 8, 64, 'qq......']);
     // a short note (up to a crotchet) is struck once
-    const purcell = TRANCE_PIECES.find((p) => p.name.startsWith('Purcell'))!;
+    const purcell = TRANCE_PIECES.find((p) => p.name.includes('Cold Song'))!;
     expect(pieceNotes(purcell, 0).every(([, l, , how]) => l <= 4 && how === true)).toBe(true);
     // nothing in any bar is held as one long envelope
-    for (const p of TRANCE_PIECES) for (let i = 0; i < 16; i++) for (const [, l, , how] of pieceNotes(p, i)) expect(how === true ? l <= 4 : typeof how === 'string').toBe(true);
+    for (const p of TRANCE_PIECES) for (let i = 0; i < p.bars; i++) for (const [, l, , how] of pieceNotes(p, i)) expect(how === true ? l <= 4 : typeof how === 'string').toBe(true);
   });
 
-  it('plays the theme from the start of each section; the build its first half', () => {
-    const p = TRANCE_PIECES[0];
-    for (let k = 0; k < TRANCE_SECTIONS.length; k++) expect(pieceNotes(p, tranceSectionStart(k))).toEqual(pieceNotes(p, 0));
+  it('plays the theme from the start of each section, each section the theme\'s length (the build eight bars)', () => {
+    for (const p of TRANCE_PIECES) {
+      for (let k = 0; k < TRANCE_SECTIONS.length; k++) {
+        const start = tranceSectionStart(k, p.bars);
+        expect(tranceSection(start, p.bars)).toEqual({ index: k, bar: 0 });
+        expect(pieceNotes(p, start)).toEqual(pieceNotes(p, 0));
+      }
+      expect(tranceSectionStart(4, p.bars) - tranceSectionStart(3, p.bars)).toBe(8);
+      // (and loops from the breakdown)
+      const loop = tranceSectionStart(TRANCE_SECTIONS.length, p.bars);
+      expect(tranceSection(loop, p.bars)).toEqual({ index: TRANCE_LOOP_FROM, bar: 0 });
+    }
+    expect(tranceTuneBars(0)).toBe(16);
+    expect(tranceTuneBars(TRANCE_HOOKS.length)).toBe(TRANCE_PIECES[0].bars);
+  });
+
+  it('includes the three whose scores Ed fetched: Dido\'s Lament, Handel\'s Sarabande and Nimrod', () => {
+    const names = TRANCE_PIECES.map((p) => p.name);
+    for (const n of ["Dido's Lament", 'Sarabande', 'Nimrod']) expect(names.some((x) => x.includes(n))).toBe(true);
+    // Dido: two turns of the five-bar ground, three of our bars to each of its 3/2 bars
+    expect(TRANCE_PIECES.find((p) => p.name.includes('Dido'))!.bars).toBe(30);
   });
 });

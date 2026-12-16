@@ -163,7 +163,7 @@ src/audio/     Sound, driven by the same events.
   hyper.ts       hyperspace's music, four directions to choose from (autonomic, atmospheric, dub techno, drumless), a
                  layer over the gears with a two-bar way in and out at the same tempo; in the music lab only, not yet
                  wired to the game (Ed, 2026-12-07)
-  trance.ts      the starfield trance (Ed, 2026-12-15): a written arrangement, its three hooks and five classical pieces (2026-12-16), the progression, the sections; played
+  trance.ts      the starfield trance (Ed, 2026-12-15): a written arrangement, its three hooks and eight classical pieces (2026-12-16), the progression, the sections; played
                  in place of hyperspace's music past the starfield when MusicSettings.starTrance is on (the player only so far)
   starLead.ts    the starfield lead (Ed, 2026-12-12): a gated hard trance lead over hyperspace's music past
                  tuning.starfieldAt, its riser and landing, its melody (our own), its three takes (bright, harsh, raw)
