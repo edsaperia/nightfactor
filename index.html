@@ -599,6 +599,9 @@
           // stretch of the curve to its head.
           var INK = ['#2c3aa8', '#6640b3', '#9345b6', '#b0439d', '#c94285', '#dd426d', '#e4555d', '#ea654d', '#f07537', '#f6923d', '#f7b358', '#f6d474'];
           var t0 = performance.now() + INTRO * 1000, last = t0, s = 0, hi = 0, lo = 0, zi = 0, quick = false, cityAsked = 0, cityAt = 0, said = {}, stopped = false, held = !!opts.hold;
+          // The curve's own frame gaps, for the load profile (src/loadProfile.ts): each gap over 33 ms as (when it ended, how
+          // long), on the wall clock so the page can set them against its phases; and how many frames were drawn.
+          var frames = 0, lastAt = 0, gaps = [];
           var W = 1, H = 1, dpr = 1, sc = 1, ox = 0, oy = 0;
           // The part of the plane in view: at least this, widened (or narrowed) smoothly to take in the visible
           // tail and the next three seconds of curve, always centred across the screen on the origin.
@@ -661,6 +664,9 @@
           }
           function draw(now) {
             if (stopped) return;
+            var at = (performance.timeOrigin || 0) + performance.now();
+            if (lastAt && at - lastAt > 33 && gaps.length < 2000) gaps.push(at, at - lastAt);
+            lastAt = at; frames++;
             if (now < t0) { intro(now); raf(draw); return; }
             var dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
             last = Math.max(last, now);
@@ -718,6 +724,7 @@
             if (m.city) cityAsked = performance.now();
             if (m.stop) stopped = true;
             if (m.hold !== undefined) held = !!m.hold;
+            if (m.gaps) send({ gaps: { frames: frames, list: gaps } });
             if (m.probe) send({ probe: { held: held, t: ts[hi], tailFrom: ts[lo], zeros: zeros.map(function (i) { return ts[i]; }), box: box, head: [xs[hi], ys[hi]], cityAt: cityAt ? (cityAt - t0) / 1000 : null } });
           };
         }
@@ -725,7 +732,7 @@
         var root = document.getElementById('loader'), cv = root.querySelector('canvas'), word = root.querySelector('.word');
         // Scripts that drive the game on their own clock (scripts/bench.cjs, and ?harness: scripts/scene.cjs) skip the loading screen entirely.
         if (window.__noLoader || /[?&]harness(=|&|$)/.test(location.search)) { root.style.display = 'none'; return; }
-        var html = document.documentElement, gone = false, ended = false, quick = false, post;
+        var html = document.documentElement, gone = false, ended = false, quick = false, post, onWorker = false, gapsFor = null;
         html.classList.add('nf-loading'); // holds the title card unseen (the CSS above)
         // LOADING shows once the HUD's face (Zen Dots, registered by the game's script) is in, or after 3 s.
         var fontWait = setInterval(function () {
@@ -757,6 +764,7 @@
           if (m.title) title();
           if (m.end) { title(); end(150); }
           if (m.probe) window.nfLoadProbe = m.probe; // for scripts/loader-frames.cjs
+          if (m.gaps && gapsFor) { m.gaps.worker = onWorker; m.gaps.origin = performance.timeOrigin || 0; gapsFor(m.gaps); gapsFor = null; }
         }
         try {
           if (!window.Worker || !cv.transferControlToOffscreen || typeof OffscreenCanvas === 'undefined' || !OffscreenCanvas.prototype.getContext) throw 0;
@@ -768,6 +776,7 @@
           worker.postMessage({ canvas: off }, [off]);
           worker.onmessage = function (e) { hear(e.data); };
           post = function (m) { worker.postMessage(m); };
+          onWorker = true;
         } catch (err) {
           // No worker canvas here (or it failed): draw on the page itself.
           if (!cv.getContext || !cv.getContext('2d')) { root.style.display = 'none'; html.classList.remove('nf-loading'); gone = true; return; }
@@ -809,6 +818,8 @@
           /** The ending's voice: hold the city out (true) until its last word, then let it in (false). */
           hold: function (on) { post({ hold: !!on }); },
           probe: function () { post({ probe: true }); },
+          /** The curve's frame gaps so far, for the load profile: cb({ frames, list: [ended, ms, ...], worker, origin }). */
+          gaps: function (cb) { gapsFor = cb; post({ gaps: true }); },
         };
         // If the game fails to start, step aside so its problem report can be read.
         window.addEventListener('error', function () { title(); end(350); });

@@ -11,6 +11,17 @@ interface Loader {
   showing(): boolean;
   again?(word: string, opts: { intro: number; minShow: number; hold?: boolean }): void;
   hold?(on: boolean): void;
+  gaps?(cb: (g: LoaderGaps) => void): void;
+}
+
+/** The curve's frame gaps as the loading screen kept them: each gap over 33 ms as (when it ended, ms on the wall clock; how long). */
+export interface LoaderGaps {
+  frames: number;
+  list: number[];
+  /** drawn in a worker (true) or on the page itself */
+  worker: boolean;
+  /** the page's time origin on the same clock */
+  origin: number;
 }
 
 const loader = (): Loader | undefined =>
@@ -64,6 +75,11 @@ export function loadFrameDrawn(now: number): void {
   if (cityAsked || !smooth.drawn(now)) return;
   cityAsked = true;
   loader()?.city();
+}
+
+/** The curve's frame gaps so far (index.html), for the load profile; never called where there is no loading screen. */
+export function loadCurveGaps(cb: (g: LoaderGaps) => void): void {
+  loader()?.gaps?.(cb);
 }
 
 /** True while the loading screen still covers the game (until the title card starts to fade in). */
