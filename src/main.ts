@@ -48,7 +48,7 @@ import { endedText, startCrashLog, type Ended } from './crashLog';
 import { aheadCountsText } from './audio/ahead';
 import { TextureCache } from './render/textureCache';
 import { catalogueStats } from './render/obstacleCatalogue';
-import { perf, perfData, perfFrameEnd, perfFrameStart, perfLast, perfLinks, perfSetUp, perfSlow, perfStart, setPerf } from './perf';
+import { perf, perfData, perfFrameEnd, perfFrameStart, perfLast, perfLinks, perfSetUp, perfUsePrograms, perfSlow, perfStart, setPerf } from './perf';
 import { CLASSIC, DEFAULT_SET, debugLine as mixLine, mixTuning, parseOptions, type MixOptions } from './obstacleMix';
 import { TunePanel } from './tunePanel';
 import { attachPuzzleSliders } from './puzzleSliders';
@@ -830,6 +830,8 @@ function leaveTitle(withTutorial: boolean): void {
     });
     return;
   }
+  // (no program is first used in play: any still unused, were Play pressed in the frame the title warm ended, is used here)
+  if (!params.has('nouseprograms')) perfUsePrograms();
   input.drain();
   hud.hideTitle();
   // After the ending the high score read QED until now: from here it counts this run's peak.
@@ -1419,7 +1421,10 @@ function frame(now: number): void {
       // (behind the loading screen, not the title card: Ed, 2026-12-15, question 677, "In the loading screen")
       .then(() => (pauseWarmWanted ? warmPause() : undefined))
       // (then the first seconds of the ride, rehearsed: Ed, question 663)
-      .then(() => (rehearsalWanted() ? rehearseStart() : undefined));
+      .then(() => (rehearsalWanted() ? rehearseStart() : undefined))
+      // (then every program still unused is used once: its link's wait is here, not at its first draw in play. Where a
+      // title card follows, that is left to the title warm, whose draw uses most of them anyway: finishLoad)
+      .then(() => (warmLater ? undefined : usePrograms()));
     // ('next frame': the wait from everything ready to the frame that says so; long when the graphics card is still busy)
     void Promise.all([warmed, Promise.race([fonts, patience])]).then(() => begin('next frame')).then(() =>
       requestAnimationFrame(() => {
@@ -1510,6 +1515,8 @@ function finishLoad(): void {
     titleWarmed = true;
     const r = titleWarmDone();
     if (r) saveLoad(r);
+    // (and whatever its draw and the rehearsal never drew: used now, behind the title card)
+    void usePrograms();
   });
 }
 /** The load's line kept for the crash report and the next page's debug text; the whole breakdown with `?loadprofile`. */
@@ -1585,9 +1592,23 @@ const frames = {
   },
 };
 
+/**
+ * Every shader program not yet used, used (src/perf.ts, perfUsePrograms): a dozen to a frame where a screen is in front
+ * to keep moving. A program compiled aside in the warm-up waits for its link at its first use, and one the warm-up's
+ * draw and the rehearsal never drew waited in play (Ed's laptop, 2026-12-16, issue #494, REPORT 5: 61 ms, once).
+ */
+async function usePrograms(): Promise<void> {
+  // (?nouseprograms leaves it out, to compare)
+  if (params.has('nouseprograms')) return;
+  const spread = loadingShowing() || mode === 'title';
+  while (perfUsePrograms(spread ? 12 : Infinity) > 0 && spread) await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+}
+
 /** For the debug text: the shader programs linked in play so far (none, it is hoped: src/perf.ts), by kind of material. */
 function linkedInPlay(): string[] {
   const late = perfLinks().filter((l) => l.play);
+  const used = perfLinks().filter((l) => l.usedInPlay && !l.play);
+  if (used.length) return [`${used.length} programs first used in play: ${[...new Set(used.map((l) => l.type.replace('Material', '')))].slice(0, 4).join('; ')}`, ...(late.length ? [`${late.length} linked in play`] : [])];
   if (!late.length) return [];
   const kinds = [...new Set(late.map((l) => `${l.type.replace('Material', '')}${l.uses ? ` (${l.uses})` : ''}`))].slice(0, 4);
   return [`${late.length} programs linked in play: ${kinds.join('; ')}`];
