@@ -704,6 +704,25 @@ The worst frame is no better, and one run's was worse (a single frame; not trace
 
 Measured, honestly: the pieces are smaller, the percentiles are not. The real flow on a real clock, 60 s, two runs each (SwiftShader), `main` then this with all three in: JavaScript 95th percentile 15.2 and 14.7 ms, then 15.6 and 16.2 ms; 99th 22.7 and 18.5 ms, then 22.9 and 23.0 ms; worst frame 35.9 and 29.3 ms, then 34.5 and 29.5 ms. That is within this machine's run-to-run noise, and no better. The slow frames that remain here are a formation's update at a change of number (up to 21 to 23 ms, of which a bike built whole is up to 13) and a model's parts (up to 14 ms).
 
+### A program's first use, behind the title card
+
+(The laptop's REPORT 5, issue #494, 2026-12-16, on the Intel chip: no program is made in play (`battlebike.perf.links()` agrees), but `getProgramInfoLog` took 61 ms once in play, from `renderBufferDirect → setProgram → getUniforms`: a program's first use.)
+
+three.js compiles a program aside but waits for its link the first time it is used, when it fetches the program's uniforms. The warm-up's draw and the rehearsal use most programs before play; the ones neither happens to draw were used first in play, and waited there. Here, in the real flow on the software renderer: 48 to 55 of 117 programs unused when the loading screen goes, 4 or 5 still unused when Play is pressed 20 s later, and in a 45 s ride one of them first used in play (a MeshStandard of the obstacles, linked at frame 18, used at frame 893).
+
+Now every program's first use is logged with the rest (`src/perf.ts`: `usedAt`, `usedFrame`, `usedInPlay` on each of `battlebike.perf.links()`), by standing in for the program's own `getUniforms` and `getAttributes` until the first call, then getting out of the way. And every program still unused is used (`perfUsePrograms`: its uniforms fetched, no draw needed) once the title warm is done, behind the title card, and again as Play is pressed; where no title card follows the loading screen, at the end of the load. Not behind the loading screen where a title card follows: the title warm's draw uses most of them anyway, and using them earlier only moved its waits into the load (4 s more of it here).
+
+| the real flow, real clock, SwiftShader | before (`?nouseprograms`) | after |
+| --- | --- | --- |
+| programs unused when Play is pressed, 20 s after the title card | 4 and 5 of 127 | 0 |
+| unused when Play is pressed half a second after the title card | (not run) | 52 of 124 as it is pressed, 0 as the ride begins |
+| programs first used in play | 1 in a 45 s ride, 0 in a 30 s one | 0, 0 and 0 |
+| the load | 27.2 s | 26.7 s |
+
+The bench lists a problem for a program first used after its warm frames (`programsLinked.firstUsedInPlay`), and the debug text says "N programs first used in play" if any is. On the bench itself none was, before or after: with no loading screen its warm-up draws everything at once.
+
+Not done from the same report: the canvas uploads in play (`texSubImage2D`, up to 3.9 ms, six in 10 s). They are the floating numbers' and the jackets' canvases, 256 pixels wide, sent when a number is first shown; making them smaller would soften the numbers, and they were not looked into further.
+
 ### A bike built in steps
 
 (The next of the slow frames after an obstacle's model, issue #494: a bike built whole in one frame, 10 to 24 ms here. Ed: "we should keep doing optimisations until it runs well".)

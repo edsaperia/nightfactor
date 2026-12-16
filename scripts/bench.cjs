@@ -772,6 +772,12 @@ async function main() {
     const links = await page.evaluate(() => (window.battlebike.perf.links ? window.battlebike.perf.links().map((l) => ({ ...l })) : []));
     const late = links.filter((l) => l.frame > o.warm && (!pauseAt || l.frame <= pauseAt.frame));
     rep.programsLinked = { atLoad: links.length - late.length, inPlay: late.length, list: late.map((l) => ({ frame: l.frame, type: l.type, name: l.name, uses: l.uses, key: l.key })) };
+    // (and those linked before but first used in play: three waits for a program's link at its first use, so a program
+    // compiled aside at load and first drawn in play stalls there: 61 ms once on the Intel chip, REPORT 5)
+    const used = links.filter((l) => l.usedFrame > o.warm && l.frame <= o.warm && (!pauseAt || l.usedFrame <= pauseAt.frame));
+    rep.programsLinked.unusedAtEnd = links.filter((l) => l.usedAt < 0).length;
+    rep.programsLinked.firstUsedInPlay = used.map((l) => ({ frame: l.usedFrame, type: l.type, name: l.name, uses: l.uses }));
+    if (used.length) problems.push(`${used.length} shader programs first used in play (after frame ${o.warm}): ${[...new Set(used.map((l) => `${l.type.replace('Material', '')}${l.name ? ` ${l.name}` : ''}${l.uses ? ` (${l.uses})` : ''}`))].join('; ')}`);
     if (late.length) problems.push(`${late.length} shader programs linked in play (after frame ${o.warm}): ${[...new Set(late.map((l) => `${l.type.replace('Material', '')}${l.name ? ` ${l.name}` : ''}${l.uses ? ` (${l.uses})` : ''}`))].join('; ')}`);
   }
   if (pauseAt) {
