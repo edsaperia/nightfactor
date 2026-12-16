@@ -2184,12 +2184,13 @@ const hugeKey = (level: number, v: number): string => {
  * model built whole in one frame, up to 27 ms, was the commonest of them; about one new model a second is built in
  * play). An obstacle joins the road far ahead, in the haze, wearing only its number until its model is ready, so a
  * frame's wait is not seen. `stageDress` asks for an obstacle's model in stages: the first call makes the variant's
- * parts and keeps them, the next merges them into the model (the two halves of the work, about three to two). Any
+ * parts and keeps them, the next few merge them into the model a kind of part at a time and lay its edge strips (the
+ * two halves of the work, about three to two). Any
  * other caller still gets the whole model at once, finishing one half made if there is one.
  */
 const STAGED = { staged: true };
 let staging = false;
-const halfMade = new Map<string, () => Model>();
+const halfMade = new Map<string, (whole: boolean) => Model | null>();
 /** half-made models kept at most (an obstacle gone before its model was finished leaves one): the oldest is finished */
 const HALF_MADE = 6;
 
@@ -2214,8 +2215,11 @@ export function variantModel(variant: Variant, build: number, cls: SizeClass, va
   if (model) return model;
   const finish = halfMade.get(key);
   if (finish) {
+    // (a stage more of it for a staged caller, a step of the merging; all that is left for any other)
+    const made = finish(!staging);
+    if (!made) throw STAGED;
     halfMade.delete(key);
-    return finish();
+    return made;
   }
   evict();
   const t0 = perfStart();
@@ -2228,8 +2232,7 @@ export function variantModel(variant: Variant, build: number, cls: SizeClass, va
   const base = build % variant.builds;
   const skew = turnFor(Math.floor(build / variant.builds), build, variation);
   const built = variant.build(k, box, base, rng, skew);
-  const merge = (from: number): Model => {
-    const geo = k.build();
+  const finishWith = (geo: ReturnType<Kit['build']>, from: number): Model => {
     const made: Model = {
       ...geo, top: built.top,
       gait: k.gait ? { hip: k.gait.hip, bits: k.gait.bits } : undefined,
@@ -2254,15 +2257,26 @@ export function variantModel(variant: Variant, build: number, cls: SizeClass, va
   if (staging) {
     // The parts are made: the merging is the next call's.
     perfEnd(t0, 'obstacle model parts');
-    halfMade.set(key, () => merge(perfStart()));
+    const merging = k.buildSteps();
+    halfMade.set(key, (whole) => {
+      const from = perfStart();
+      for (;;) {
+        const step = merging.next();
+        if (step.done) return finishWith(step.value, from);
+        if (!whole) {
+          perfEnd(from, 'obstacle model merging');
+          return null;
+        }
+      }
+    });
     if (halfMade.size > HALF_MADE) {
       const [oldest, finishOldest] = halfMade.entries().next().value!;
       halfMade.delete(oldest);
-      finishOldest();
+      finishOldest(true);
     }
     throw STAGED;
   }
-  return merge(t0);
+  return finishWith(k.build(), t0);
 }
 
 

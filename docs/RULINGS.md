@@ -340,6 +340,8 @@ Ed's name for it (Ed, 2026-12-07, questions 449 to 456; mock-ups in draft PR #11
 
 ## Performance
 
+- **The model's merging and the body's cut in steps** (under Ed's "we should keep doing optimisations until it runs well", issue #494; the coordinator's list of 2026-12-16). An obstacle model's merging is a step a frame, and the cutting of a rider's sculpted body a step a bone. Building the swipe-down number's bikes ahead was tried and taken out (no gain measured, twice the background building). [PERFORMANCE](PERFORMANCE.md#the-rest-of-the-slow-frames-the-models-merging-in-steps-the-bodys-cut-in-steps).
+
 - **No program first used in play** (under Ed's "we should keep doing optimisations until it runs well", issue #494, the laptop's REPORT 5; Ed, 2026-12-16, question 680, also chose the laptop's Intel chip on its built-in panel as the low-performance target). A program compiled aside waits for its link at its first use, and one first drawn in play waited there, 61 ms once on that chip. Every program still unused is now used once behind the title card, and "no shaders compiled in play" covers a program's first use as well as its making: logged, checked by the bench, and named in the debug text. [PERFORMANCE](PERFORMANCE.md#a-programs-first-use-behind-the-title-card).
 
 - **A bike built in steps** (under Ed's "we should keep doing optimisations until it runs well", 2026-12-15, issue #494; the next of the slow frames after an obstacle's model). A bike built ahead for the next number, and an enemy rider's bike, are built 3 ms a frame where each was one frame of 10 to 24 ms; a bike needed at once is built whole as before. [PERFORMANCE](PERFORMANCE.md#a-bike-built-in-steps).

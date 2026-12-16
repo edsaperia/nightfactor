@@ -245,7 +245,7 @@ describe('the sculpted riders in the game: rigid pieces', () => {
     const field = __test.bodyField(info as never, rel, p2r, 1, undefined, true);
     const { charts, pick } = __test.chartsFor(info as never, rel, p2r);
     const geo = run(__test.sculpt(field, 0.036, false, new Clock(1e9), charts, pick, true, true)).value;
-    const pieces = __test.cutAtJoints(geo, rel);
+    const pieces = run(__test.cutAtJoints(geo, rel)).value;
     // a piece for the pelvis, the torso, each upper arm and forearm and each leg at least
     expect(pieces.length).toBeGreaterThanOrEqual(8);
     let tris = 0;
