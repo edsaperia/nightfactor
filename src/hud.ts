@@ -1,4 +1,5 @@
 /** On-screen readouts. Plain DOM, driven by state and events; the dial is a small canvas (src/dial.ts). */
+import { TITLE_EXIT_S, titleExitScale } from './titleExit';
 import { makeQr, QR_STEP, QR_URL, QUIET, qrCells, qrGlitch, type QrCell, type QrCode } from './qr';
 import * as THREE from 'three';
 import type { SimEvent, SimState } from './sim/sim';
@@ -524,11 +525,37 @@ export class Hud {
 
   /** Take the title card away and bring up the readouts. */
   hideTitle(): void {
+    const title = document.getElementById('title');
+    const showing = this.root.classList.contains('titled');
+    // (its grow as it fades, set here each frame and not by a transition, which would redraw the card: titleExit.ts)
+    if (title && showing && typeof requestAnimationFrame === 'function') {
+      const run = ++this.titleRun;
+      title.style.transform = 'scale(1)';
+      let from = -1;
+      const step = (now: number) => {
+        if (run !== this.titleRun) return;
+        if (from < 0) from = now;
+        const ms = now - from;
+        if (ms < TITLE_EXIT_S * 1000) {
+          title.style.transform = `scale(${titleExitScale(ms)})`;
+          requestAnimationFrame(step);
+        } else {
+          // (gone: the stylesheet's own hidden state holds from here)
+          title.style.transform = '';
+        }
+      };
+      requestAnimationFrame(step);
+    }
     this.root.classList.remove('titled');
   }
+  /** which of the title card's exits is under way (a later exit, or its return, ends an earlier one) */
+  private titleRun = 0;
 
   /** Bring the title card back (after the ending, as at a first load). */
   showTitle(): void {
+    this.titleRun++;
+    const title = document.getElementById('title');
+    if (title) title.style.transform = '';
     this.root.classList.add('titled');
   }
 

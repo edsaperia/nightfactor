@@ -60,10 +60,21 @@ export function describeLevel(l: Level): string {
   return `${l.ratio}x ${what}${l.liteBloom ? ', light bloom' : ''}`;
 }
 
-/** The ladder for a screen of this device pixel ratio: no level sharper than the screen, none twice. */
-export function ladderFor(dpr: number): Level[] {
+/**
+ * The levels below 1x are for large pictures only: where 1x is over this many pixels (Ed's laptop, for which they were
+ * made, drew 3.4 million at 1x). A phone at 1x is about a third of a million, already soft; below it the picture was too
+ * soft to play (Ed, 2026-12-16, question 686: "frame rate on mobile is now very good but resolution is too low").
+ */
+export const BELOW_1X_FROM_PIXELS = 1.5e6;
+
+/**
+ * The ladder for a screen of this device pixel ratio, in a window of `pixels1x` CSS pixels (the picture's size at 1x): no
+ * level sharper than the screen, none twice, and none below 1x unless 1x is a large picture.
+ */
+export function ladderFor(dpr: number, pixels1x = Infinity): Level[] {
   const out: Level[] = [];
   for (const l of LADDER) {
+    if (l.ratio < 1 && pixels1x <= BELOW_1X_FROM_PIXELS) continue;
     const ratio = Math.min(l.ratio, Math.max(1, dpr));
     // Quality 0 and 1 differ only in the ratio, so at the same ratio they are the same level.
     const quality = l.quality === 0 && ratio > 1 ? 1 : l.quality;
@@ -94,6 +105,8 @@ export interface Change {
   p95Ms: number;
   /** how long the frame after the change took (ms): the cost of the change itself; -1 until known */
   nextMs: number;
+  /** a step down from a level the ladder had climbed to and not yet held: a failed climb (remembered: qualityMemory.ts) */
+  failedClimb?: boolean;
 }
 
 export const LADDER_TIMING = {
@@ -116,11 +129,40 @@ export const LADDER_TIMING = {
    * second early in a ride and say nothing of the GPU: question 657, 2026-12-15; it was 0.01)
    */
   smoothLongShare: 0.15,
+  /**
+   * A frame over this (ms) missed a clean 60: on Ed's laptop's 120 Hz panel it is a third refresh (25 ms), on a 60 Hz
+   * screen a second (33 ms). The median does not see them while most frames still make it (Ed, 2026-12-16, question
+   * 685; the laptop's report 7: at the top level the median held at 16.7 ms while 10 to 30% of frames took 25 ms, 51 to
+   * 55 frames a second, and the ladder stayed there for 3 minutes).
+   */
+  missedMs: 20,
+  /** frames over this are the CPU's hitches, not a missed refresh: left to `smoothLongShare`, as #490 decided */
+  hitchMs: 50,
+  /** more than this share of the last `missedWindow` frames missed (`missedTrialWindow` just after stepping up) steps down */
+  missedDown: 0.2,
+  missedWindow: 300,
+  missedTrialWindow: 120,
+  /** and no climbing unless at most this share of the smooth stretch missed (between the two: stay) */
+  missedUp: 0.08,
   /** frames left unjudged after a change (the resize, new buffers) */
   settleMs: 1000,
-  /** a level that failed is not tried again for this long, doubled each time it fails, up to the cap */
-  backOffMs: 20000,
+  /**
+   * a level that failed is not tried again for this long, doubled each time it fails, up to the cap (60 s since question
+   * 682: at 20 s Ed's laptop's Intel chip tried 1.5x every 25 to 45 s and failed every time, its worst seconds)
+   */
+  backOffMs: 60000,
   backOffCapMs: 600000,
+  /**
+   * a level whose climb failed this many times in one visit is locked for the back-off's cap (10 min), not tried before
+   * (questions 682, 686: it was locked for the rest of the visit)
+   */
+  triesPerVisit: 2,
+  /**
+   * after a step down, no further step down until the new level has been judged this long (ms): a heavy moment (a burst of
+   * hyperspace or a big pack, a few seconds) costs one level, not three (Ed, 2026-12-16, question 687: "Yes, one level a
+   * burst (Recommended)")
+   */
+  downHoldMs: 3000,
   /** a level held this long (ms of judged frames) counts as held */
   heldFor: 10000,
 };
@@ -148,6 +190,8 @@ export class QualityLadder {
   /** the last 20 changes, oldest first */
   readonly log: Change[] = [];
   private block: number[] = [];
+  /** the last `missedWindow` frames at this level: missed (1) or not (0) */
+  private missed: number[] = [];
   /** the frames of the last `smoothFor` ms (for stepping up) */
   private recent: number[] = [];
   private recentMs = 0;
@@ -156,13 +200,29 @@ export class QualityLadder {
   private settleUntil = -Infinity;
   private trialUntil = -Infinity;
   private lastUpCheck = -Infinity;
+  /** how many times each level has been left: in all (with the failed climbs of earlier visits), and in this visit */
   private fails: number[];
+  private visitFails: number[];
   private retryAt: number[];
+  /** the level now was reached by climbing (a step down from it before it is held is a failed climb) */
+  private climbed = false;
+  /** the level now was reached by stepping down (another step down waits `downHoldMs`: question 687) */
+  private steppedDown = false;
 
-  constructor(readonly levels: readonly Level[], start: number, private t = LADDER_TIMING) {
+  /**
+   * `pastFails`: each level's failed climbs on earlier visits to this device (qualityMemory.ts, question 682): its first
+   * try in this visit waits the back-off they earned, from the start of the visit.
+   */
+  constructor(readonly levels: readonly Level[], start: number, private t = LADDER_TIMING, pastFails: readonly number[] = []) {
     this.level = Math.max(0, Math.min(levels.length - 1, start));
-    this.fails = levels.map(() => 0);
-    this.retryAt = levels.map(() => -Infinity);
+    this.fails = levels.map((_, i) => Math.max(0, pastFails[i] ?? 0));
+    this.visitFails = levels.map(() => 0);
+    this.retryAt = this.fails.map((n) => (n > 0 ? Math.min(t.backOffCapMs, t.backOffMs * 2 ** (n - 1)) : -Infinity));
+  }
+
+  /** Whether the level now has been held, run on for `heldFor` of judged time (to be remembered: qualityMemory.ts). */
+  get heldNow(): boolean {
+    return this.here >= this.t.heldFor;
   }
 
   /** When a level that failed may be tried again (ms on the caller's clock; -Infinity: any time). */
@@ -190,11 +250,28 @@ export class QualityLadder {
     this.here += ms;
     if (this.here >= t.heldFor && this.level > this.highestHeld) this.highestHeld = this.level;
 
+    // (just stepped down: the new level is judged for a few seconds before another step down, so a burst costs one level;
+    // the frames of the hold are not kept for the next decision, which is made on the new level's own frames)
+    if (this.steppedDown && this.here < t.downHoldMs) {
+      this.block = [];
+      this.missed = [];
+      return null;
+    }
     // Down: far too slow at once; too slow over a block (a shorter one just after stepping up).
     const heavy = this.block.slice(-t.heavyBlock);
     // (judged on the median, not the mean: a fast GPU with CPU hitches, bikes rebuilt at a number change, kept dropping to
     // the bottom on Ed's RTX 4060, its frames 16 ms with 100 ms spikes; a steadily slow GPU raises the median: question 657)
     if (heavy.length >= t.heavyBlock && median(heavy) > t.heavyMs) return this.down(now, 'far too slow', heavy);
+    // Too many frames missing a clean 60 (question 685): a share of a window, so one hitch is nothing (1 of 300).
+    const miss = ms > t.missedMs && ms <= t.hitchMs ? 1 : 0;
+    this.missed.push(miss);
+    if (this.missed.length > t.missedWindow) this.missed.shift();
+    const window = now < this.trialUntil ? t.missedTrialWindow : t.missedWindow;
+    if (this.missed.length >= window) {
+      let n = 0;
+      for (let i = this.missed.length - window; i < this.missed.length; i++) n += this.missed[i];
+      if (n / window > t.missedDown) return this.down(now, `${Math.round((100 * n) / window)}% of frames over ${t.missedMs} ms`, this.recent.slice(-window));
+    }
     const size = now < this.trialUntil ? t.trialBlock : t.block;
     if (this.block.length >= size) {
       const block = this.block;
@@ -207,9 +284,10 @@ export class QualityLadder {
       this.lastUpCheck = now;
       const r = this.recent;
       const long = r.filter((x) => x > 50).length / r.length;
+      const missedShare = r.filter((x) => x > t.missedMs && x <= t.hitchMs).length / r.length;
       // (the median and the third quartile, not the mean and the 95th percentile: hitches of the CPU do not hold a fast GPU
       // down; a level that proves too much is caught by the shorter blocks just after stepping up)
-      if (median(r) <= t.smoothMeanMs && quantile(r, 0.75) <= t.smoothP95Ms && long <= t.smoothLongShare && now >= this.retryAt[this.level + 1]) {
+      if (median(r) <= t.smoothMeanMs && quantile(r, 0.75) <= t.smoothP95Ms && long <= t.smoothLongShare && missedShare <= t.missedUp && now >= this.retryAt[this.level + 1]) {
         return this.change(now, this.level + 1, `smooth for ${Math.round(t.smoothFor / 1000)} s`, r);
       }
     }
@@ -222,16 +300,31 @@ export class QualityLadder {
       return null;
     }
     const failed = this.level;
-    this.fails[failed]++;
-    this.retryAt[failed] = now + Math.min(this.t.backOffCapMs, this.t.backOffMs * 2 ** (this.fails[failed] - 1));
-    return this.change(now, failed - 1, why, frames);
+    const failedClimb = this.climbed && this.here < this.t.heldFor;
+    // Only a failed climb counts: it doubles the level's back-off, and two in a visit lock the level for the back-off's cap
+    // (question 682). A step down in a heavy moment from a level it had been holding waits the plain back-off, doubled
+    // only by the failed climbs before it (question 686: every heavy moment of a long ride used to lock the levels it left).
+    if (failedClimb) {
+      this.fails[failed]++;
+      this.visitFails[failed]++;
+    }
+    const wait = this.visitFails[failed] >= this.t.triesPerVisit
+      ? this.t.backOffCapMs
+      : Math.min(this.t.backOffCapMs, this.t.backOffMs * 2 ** Math.max(0, this.fails[failed] - 1));
+    this.retryAt[failed] = now + wait;
+    const c = this.change(now, failed - 1, why, frames);
+    if (failedClimb) c.failedClimb = true;
+    return c;
   }
 
   private change(now: number, to: number, why: string, frames: readonly number[]): Change {
     const c: Change = { at: now, from: this.level, to, why, meanMs: mean(frames), p95Ms: p95(frames), nextMs: -1 };
     this.trialUntil = to > this.level ? now + this.t.settleMs + this.t.trialMs : -Infinity;
+    this.climbed = to > this.level;
+    this.steppedDown = to < this.level;
     this.level = to;
     this.block = [];
+    this.missed = [];
     this.recent = [];
     this.recentMs = 0;
     this.here = 0;

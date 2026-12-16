@@ -1,0 +1,132 @@
+/**
+ * Shader programs compiled a few at a time behind the loading screen (src/render/compileQueue.ts), against a stand-in
+ * for WebGL that records what really reaches it.
+ */
+import { describe, expect, it } from 'vitest';
+import { throttleCompiles } from '../src/render/compileQueue';
+
+const DONE = 0x91b1;
+const LINK = 0x8b82;
+
+function fakeGL(parallel = true) {
+  const calls: string[] = [];
+  const finished = new Set<object>();
+  const gl = {
+    calls,
+    finished,
+    getExtension: (n: string) => (parallel && n === 'KHR_parallel_shader_compile' ? {} : null),
+    compileShader: (s: { id: string }) => void calls.push(`compile ${s.id}`),
+    attachShader: (p: { id: string }, s: { id: string }) => void calls.push(`attach ${p.id} ${s.id}`),
+    linkProgram: (p: { id: string }) => void calls.push(`link ${p.id}`),
+    getProgramParameter: (p: { id: string }, n: number) => (n === DONE ? finished.has(p) : (calls.push(`ask ${p.id}`), true)),
+    useProgram: (p: { id: string }) => void calls.push(`use ${p.id}`),
+    getShaderParameter: (s: { id: string }) => (calls.push(`ask ${s.id}`), true),
+    deleteShader: (s: { id: string }) => void calls.push(`delete ${s.id}`),
+    flush: () => void calls.push('flush'),
+  };
+  return gl;
+}
+
+/** A program made as three.js makes one: two shaders compiled, attached, then the link. */
+function make(gl: ReturnType<typeof fakeGL>, id: string) {
+  const p = { id }, v = { id: `${id}v` }, f = { id: `${id}f` };
+  gl.compileShader(v);
+  gl.compileShader(f);
+  gl.attachShader(p, v);
+  gl.attachShader(p, f);
+  gl.linkProgram(p);
+  return { p, v, f };
+}
+
+const started = (gl: ReturnType<typeof fakeGL>) => gl.calls.filter((c) => c.startsWith('link')).map((c) => c.slice(5));
+
+describe('programs compiled a few at a time', () => {
+  it('lets through only so many at once, each with its shaders compiled just before its link, in the order asked', () => {
+    const gl = fakeGL();
+    const timers: (() => void)[] = [];
+    const q = throttleCompiles(gl as never, 2, (fn) => void timers.push(fn));
+    const made = ['a', 'b', 'c', 'd', 'e'].map((id) => make(gl, id));
+    expect(gl.calls.filter((c) => !c.startsWith('attach') && c !== 'flush')).toEqual(['compile av', 'compile af', 'link a', 'compile bv', 'compile bf', 'link b']);
+    expect([q.waiting, q.inFlight]).toEqual([3, 2]);
+    // a waiting program says it is not finished, and nothing reaches WebGL for it
+    expect(gl.getProgramParameter(made[4].p, DONE)).toBe(false);
+    expect(started(gl)).toEqual(['a', 'b']);
+    // the timer's go finds none finished: nothing more goes in
+    expect(timers.length).toBe(1);
+    timers.shift()!();
+    expect(started(gl)).toEqual(['a', 'b']);
+    // one finishes: the next go lets one in
+    gl.finished.add(made[0].p);
+    expect(gl.getProgramParameter(made[0].p, DONE)).toBe(true);
+    timers.shift()!();
+    expect(started(gl)).toEqual(['a', 'b', 'c']);
+    // the rest as they finish, a go at a time
+    gl.finished.add(made[1].p);
+    gl.finished.add(made[2].p);
+    timers.shift()!();
+    expect(started(gl)).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(q.waiting).toBe(0);
+    expect(q.peak).toBe(2);
+  });
+
+  it('lets through no more than a few in one go, each go flushed, however many there is room for', () => {
+    const gl = fakeGL();
+    const timers: (() => void)[] = [];
+    const q = throttleCompiles(gl as never, 8, (fn) => void timers.push(fn), 2);
+    for (const id of ['a', 'b', 'c', 'd', 'e']) make(gl, id);
+    expect(started(gl)).toEqual(['a', 'b']);
+    timers.shift()!();
+    expect(started(gl)).toEqual(['a', 'b', 'c', 'd']);
+    timers.shift()!();
+    expect(started(gl)).toEqual(['a', 'b', 'c', 'd', 'e']);
+    // (each go flushed; the first two were let through as they were asked for, a flush each)
+    expect(gl.calls.filter((c) => c === 'flush').length).toBe(4);
+    expect(q.peak).toBe(5);
+  });
+
+  it('lets a waiting program through at once when it is used, or anything else is asked of it or its shaders', () => {
+    for (const touch of ['use', 'ask', 'shader', 'delete'] as const) {
+      const gl = fakeGL();
+      const q = throttleCompiles(gl as never, 1, () => undefined);
+      make(gl, 'a');
+      const b = make(gl, 'b');
+      const c = make(gl, 'c');
+      expect(started(gl)).toEqual(['a']);
+      if (touch === 'use') gl.useProgram(c.p);
+      if (touch === 'ask') gl.getProgramParameter(c.p, LINK);
+      if (touch === 'shader') gl.getShaderParameter(c.f);
+      if (touch === 'delete') gl.deleteShader(c.v);
+      // c's compiles and link come before the call that needed them; b still waits its turn
+      const tail = gl.calls.filter((x) => !x.startsWith('attach') && x !== 'flush').slice(3);
+      expect(tail.slice(0, 3)).toEqual(['compile cv', 'compile cf', 'link c']);
+      expect(tail.length).toBe(4);
+      expect(q.early).toBe(1);
+      expect(q.waiting).toBe(1);
+      expect(gl.getProgramParameter(b.p, DONE)).toBe(false);
+    }
+  });
+
+  it('stop lets everything through, and nothing is held back after it', () => {
+    const gl = fakeGL();
+    const q = throttleCompiles(gl as never, 1, () => undefined);
+    make(gl, 'a');
+    make(gl, 'b');
+    make(gl, 'c');
+    q.stop();
+    expect(started(gl)).toEqual(['a', 'b', 'c']);
+    expect(q.on).toBe(false);
+    gl.calls.length = 0;
+    make(gl, 'd');
+    expect(gl.calls).toEqual(['compile dv', 'compile df', 'attach d dv', 'attach d df', 'link d']);
+  });
+
+  it('holds nothing back where the browser does not compile in parallel, or when told to hold none', () => {
+    for (const gl of [fakeGL(false), fakeGL(true)]) {
+      const q = throttleCompiles(gl as never, gl.getExtension('KHR_parallel_shader_compile') ? 0 : 4, () => undefined);
+      expect(q.on).toBe(false);
+      make(gl, 'a');
+      make(gl, 'b');
+      expect(gl.calls).toEqual(['compile av', 'compile af', 'attach a av', 'attach a af', 'link a', 'compile bv', 'compile bf', 'attach b bv', 'attach b bf', 'link b']);
+    }
+  });
+});

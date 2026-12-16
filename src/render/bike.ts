@@ -26,7 +26,7 @@ import { buildFutureBike, futureWheel, type FutureKit } from './bikeFuture';
 import { buildLightFigure, figureScale } from './lightFigure';
 import { BODY, GIRTH, armReach, fitFoot, fitGrip, gripArm, holdOn, jointFor, slideFor, type ArmReach } from './armIK';
 import { buildHandlebars, type BarKind } from './handlebars';
-import { stripeGeometry, stripeLook } from './stripes';
+import { stripeGeometrySteps, stripeLook } from './stripes';
 
 /** How bright the lines of light are on the energy machines (phase, light, starship): over the bloom's threshold of 1, so
  * their struts glow and bloom a little (Ed, 2026-12-09); 1.3 until then. The other bikes' neon is 2.2. */
@@ -419,6 +419,15 @@ export function generateBike(seed: number, options: BikeOptions = {}): Bike {
 }
 
 function generateBikeNow(seed: number, options: BikeOptions): Bike {
+  const steps = generateBikeSteps(seed, options);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** `generateBike` in steps (see `buildBikeSteps`): a figure of light, which is cheap, in one. */
+export function* generateBikeSteps(seed: number, options: BikeOptions = {}): Generator<void, Bike> {
   const spec = randomBikeSpec(seed, options);
   if (options.share) spec.share = true;
   if (options.hostile) {
@@ -435,7 +444,7 @@ function generateBikeNow(seed: number, options: BikeOptions): Bike {
     spec.scale = figureScale(spec.scale);
     return buildLightFigure(spec);
   }
-  return buildBike(spec, options.headSeed);
+  return yield* buildBikeSteps(spec, options.headSeed);
 }
 
 /** One cross-section of a lofted body: where its centre is, and its half height and half width. */
@@ -761,7 +770,14 @@ export function nextPaint(): { paint: number; stripe: [number, number, number] }
   return { paint: PAINTS[Math.floor(dice(n, 0) * PAINTS.length)], stripe: [dice(n, 1), dice(n, 2), dice(n, 3)] };
 }
 
-export function buildBike(spec: BikeSpec, headSeed?: number | null): Bike {
+/**
+ * A bike built in steps: the same work as `buildBike`, in the same order, handed back a part at a time (its materials
+ * and kit, its wheels, its bodywork, its lights and armour, its rider, the rider's head, and the merging of it all), so a
+ * bike that is not needed this frame can be built over several (Ed's laptop, 2026-12-15, issue #494: a bike built whole
+ * in one frame, 10 to 20 ms, was the commonest of the slow frames once an obstacle's model took two). Each step must be
+ * run the way the whole build is (aside from the run's random numbers, where the caller does that).
+ */
+export function* buildBikeSteps(spec: BikeSpec, headSeed?: number | null): Generator<void, Bike> {
   const disposables: { dispose(): void }[] = [];
   const track = <T extends { dispose(): void }>(x: T): T => {
     disposables.push(x);
@@ -893,6 +909,7 @@ export function buildBike(spec: BikeSpec, headSeed?: number | null): Bike {
     return add(m, parent);
   };
 
+  yield;
   // --- The new rungs' kit (bikeFuture.ts) -------------------------------------
   const future = isFuture(style);
   const energyClass = isEnergy(style);
@@ -953,6 +970,7 @@ export function buildBike(spec: BikeSpec, headSeed?: number | null): Bike {
     };
   }
 
+  yield;
   // --- The cowl bikes ----------------------------------------------------------
   // (Ed, 2026-12-09, with a photo of a long red cowled bike: "I would love to see more bikes in this kind of
   // style"): two builds in three of today's street bikes and superbikes are one long glossy cowl over the
@@ -960,6 +978,7 @@ export function buildBike(spec: BikeSpec, headSeed?: number | null): Bike {
   // after everything else (spec.variant), so every other bike, and every seeded run, is as it was.
   const cowl = isCowl(spec);
 
+  yield;
   // --- Wheels ---------------------------------------------------------------
   const makeWheel = (radius: number, width: number, x: number) => {
     if (kit) return futureWheel(kit, radius, width, x);
@@ -1035,6 +1054,7 @@ export function buildBike(spec: BikeSpec, headSeed?: number | null): Bike {
   const rearWheel = makeWheel(spec.rearRadius, spec.rearWidth, 0);
   const frontWheel = makeWheel(spec.frontRadius, spec.frontWidth, wb);
 
+  yield;
   // --- Bodywork, by class -----------------------------------------------------
   // Key points every class sets: where the lights, bars and rider go.
   let tailTip = v(-tailLen, sH + kick);
@@ -1283,6 +1303,7 @@ export function buildBike(spec: BikeSpec, headSeed?: number | null): Bike {
     headForward = 0.16;
   }
 
+  yield;
   // Tail fins on the grander machines.
   for (let i = 0; i < (cowl ? 0 : spec.fins); i++) {
     const z = spec.fins === 1 ? 0 : (i === 0 ? -1 : 1) * bw * 0.34;
@@ -1315,6 +1336,7 @@ export function buildBike(spec: BikeSpec, headSeed?: number | null): Bike {
     }
   }
 
+  yield;
   // Handlebars, where the rider's hands are: a rider scaled apart from the machine (spec.riderScale) sits
   // on the same seat, so the grips come back (or forward) to meet the hands. Each kind of machine has bars
   // of its own (handlebars.ts), the grips exactly where the hands are put (armIK.ts).
@@ -1343,16 +1365,28 @@ export function buildBike(spec: BikeSpec, headSeed?: number | null): Bike {
     kind: barKind, mount: barAt, grip: gripAt, hand: (barHalf - 0.04) * rs, rs, forkZ: spec.frontWidth / 2 + 0.035,
   }));
 
+  yield;
   // Go-faster stripes on about two bikes in five (Ed, 2026-12-09: "occasional go-faster stripes would be nice
   // too"), laid over the bodywork from tail to nose (stripes.ts), in a gloss that stands out from the paint:
   // white on a dark paint, black on a light one, now and then another of the paints. One mesh. (Made quietly:
   // a new object's id draws on Math.random, and a seeded run's draws stay as they were.)
   const stripes = spec.hostile || energyClass ? null : stripeLook(sprayed.stripe[0], sprayed.stripe[1], bw);
   if (stripes) {
-    quietly(() => {
-      const paint = profile.children.filter((o) => (o as THREE.Mesh).isMesh && (o as THREE.Mesh).material === body);
-      const geo = stripeGeometry(profile, paint, stripes, tailTip.x - 0.1, nose.x + 0.05, 3);
-      if (!geo) return;
+    const paint = profile.children.filter((o) => (o as THREE.Mesh).isMesh && (o as THREE.Mesh).material === body);
+    // (laid a few rays to a step: they are most of a striped bike's build)
+    const laying = stripeGeometrySteps(profile, paint, stripes, tailTip.x - 0.1, nose.x + 0.05, 3);
+    let geo: THREE.BufferGeometry | null = null;
+    for (;;) {
+      const laid = quietly(() => laying.next());
+      if (laid.done) {
+        geo = laid.value;
+        break;
+      }
+      yield;
+    }
+    const striped = geo;
+    if (striped) quietly(() => {
+      const geo = striped;
       const light = new THREE.Color(sprayed.paint).getHSL({ h: 0, s: 0, l: 0 }).l > 0.45;
       const other = PAINTS[Math.floor(sprayed.stripe[2] * PAINTS.length)];
       const colour = sprayed.stripe[2] < 0.3 && other !== sprayed.paint ? other : light ? 0x101014 : 0xf0efe9;
@@ -1360,6 +1394,7 @@ export function buildBike(spec: BikeSpec, headSeed?: number | null): Bike {
     });
   }
 
+  yield;
   // Exhausts, with a glow at the tips.
   if (cowl) {
     // (no exhausts on the cowl bikes)
@@ -1377,6 +1412,7 @@ export function buildBike(spec: BikeSpec, headSeed?: number | null): Bike {
     }
   }
 
+  yield;
   // --- Lights ---------------------------------------------------------------
   const tailW = tailWidth;
   const tailPos = v(tailTip.x - 0.012, tailTip.y - 0.06, 0);
@@ -1400,6 +1436,7 @@ export function buildBike(spec: BikeSpec, headSeed?: number | null): Bike {
     }
   }
 
+  yield;
   // --- Armour: up to three layers of plating, shown when a prime has a power --
   const armour: THREE.Group[] = [];
   for (let layer = 0; layer < 3; layer++) {
@@ -1422,6 +1459,7 @@ export function buildBike(spec: BikeSpec, headSeed?: number | null): Bike {
     add(g);
   }
 
+  yield;
   // --- Rider ----------------------------------------------------------------
   // The jacket: broad at the shoulders, nipped at the waist, built along the line from hip to shoulder.
   // Riders are drawn big in the body: the back of the jacket has to be read from a distance, at speed.
@@ -1580,6 +1618,7 @@ export function buildBike(spec: BikeSpec, headSeed?: number | null): Bike {
   neck.userData.bone = 'neck';
   neck.position.copy(shoulder).sub(hip);
   upper.add(neck);
+  yield;
   // --- The head: a helmet of some kind, or a bare head with a punk haircut, decided by a seed. A rider
   // keeps their head when their machine changes under them, so it can be rebuilt on any bike.
   // (a little bigger than it was, about the head's middle: a person's head is about 0.13 of their height,
@@ -1983,6 +2022,7 @@ export function buildBike(spec: BikeSpec, headSeed?: number | null): Bike {
     for (const { g, side } of legs) g.rotation.set(0, side * 0.32 * heels - side * 0.12 * fly, -1.25 * fly + 1.45 * heels);
   };
 
+  yield;
   // --- Turn to face down the road (forward is -z) and centre it --------------
   profile.position.x = -wb / 2;
   const facing = new THREE.Group();
@@ -1995,6 +2035,7 @@ export function buildBike(spec: BikeSpec, headSeed?: number | null): Bike {
   const toBikeSpace = (p: THREE.Vector3) =>
     new THREE.Vector3(p.z, p.y, -(p.x - wb / 2)).multiplyScalar(spec.scale);
 
+  yield;
   // --- Coming apart and together ---------------------------------------------
   const centre = new THREE.Vector3(spec.wheelbase / 2, 0.75, 0);
   const pr = makeRng(spec.seed * 7 + 3);
@@ -2019,6 +2060,7 @@ export function buildBike(spec: BikeSpec, headSeed?: number | null): Bike {
   const byHeight = [...parts].sort((a, b) => a.rest.y + range(pr, -0.15, 0.15) - b.rest.y);
   byHeight.forEach((part, i) => (part.order = i / Math.max(1, byHeight.length - 1)));
 
+  yield;
   // --- Fewer draw calls (batch.ts) -------------------------------------------
   // Inside each armour layer, arm, the jacket and the head nothing moves: each is drawn as one mesh per
   // material. The frame's own parts fly about when the bike comes apart, so they are merged only while
@@ -2027,14 +2069,18 @@ export function buildBike(spec: BikeSpec, headSeed?: number | null): Bike {
   const batches: Batch[] = [];
   for (const g of armour) batches.push(new Batch(g, meshesUnder(g)));
   batches.push(new Batch(body_, meshesUnder(body_, [back])));
+  yield;
   arms.forEach((arm, i) => batches.push(new Batch(arm, meshesUnder(arm, [forearms[i]]))));
   for (const fore of forearms) batches.push(new Batch(fore, meshesUnder(fore, pipe ? [pipe] : [])));
   for (const { g } of legs) batches.push(new Batch(g, meshesUnder(g)));
+  yield;
   headBatch = new Batch(headGroup, meshesUnder(headGroup));
   batches.push(headBatch);
   for (const b of batches) b.show(true);
+  yield;
   const frame = new Batch(profile, parts.filter((p) => (p.obj as THREE.Mesh).isMesh).map((p) => p.obj as THREE.Mesh));
   frame.show(true);
+  yield;
   if (spec.share) shareShapes(group);
   const spinQuat = new THREE.Quaternion();
   let assembled = 1;
@@ -2116,4 +2162,12 @@ export function buildBike(spec: BikeSpec, headSeed?: number | null): Bike {
       frame.dispose();
     },
   };
+}
+
+export function buildBike(spec: BikeSpec, headSeed?: number | null): Bike {
+  const steps = buildBikeSteps(spec, headSeed);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
 }

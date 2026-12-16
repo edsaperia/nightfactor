@@ -763,6 +763,23 @@ async function main() {
     rep.pauseRiders = { frames: ms.length, worstMs: ms.length ? Math.max(...ms) : 0, totalMs: ms.reduce((n, x) => n + x, 0) };
     if (rep.pauseRiders.worstMs > 25) problems.push(`pause riders (background) took ${rep.pauseRiders.worstMs} ms in one frame of play (25 at most)`);
   }
+  // (the riders' bodies sculpted in play: how long their longest step, their fitting onto a rider and the bike's re-merge took)
+  rep.gameBodies = await page.evaluate(() => ({ ...(window.battlebike.gameBodies || {}) }));
+  rep.catalogue = await page.evaluate(() => window.battlebike.catalogue || null);
+  // Shader programs linked in play (Ed's laptop, issue #494: whole programs were still being linked while riding): every
+  // program the game's renderer made after the warm frames, with what draws with it. None should be: a problem each.
+  {
+    const links = await page.evaluate(() => (window.battlebike.perf.links ? window.battlebike.perf.links().map((l) => ({ ...l })) : []));
+    const late = links.filter((l) => l.frame > o.warm && (!pauseAt || l.frame <= pauseAt.frame));
+    rep.programsLinked = { atLoad: links.length - late.length, inPlay: late.length, list: late.map((l) => ({ frame: l.frame, type: l.type, name: l.name, uses: l.uses, key: l.key })) };
+    // (and those linked before but first used in play: three waits for a program's link at its first use, so a program
+    // compiled aside at load and first drawn in play stalls there: 61 ms once on the Intel chip, REPORT 5)
+    const used = links.filter((l) => l.usedFrame > o.warm && l.frame <= o.warm && (!pauseAt || l.usedFrame <= pauseAt.frame));
+    rep.programsLinked.unusedAtEnd = links.filter((l) => l.usedAt < 0).length;
+    rep.programsLinked.firstUsedInPlay = used.map((l) => ({ frame: l.usedFrame, type: l.type, name: l.name, uses: l.uses }));
+    if (used.length) problems.push(`${used.length} shader programs first used in play (after frame ${o.warm}): ${[...new Set(used.map((l) => `${l.type.replace('Material', '')}${l.name ? ` ${l.name}` : ''}${l.uses ? ` (${l.uses})` : ''}`))].join('; ')}`);
+    if (late.length) problems.push(`${late.length} shader programs linked in play (after frame ${o.warm}): ${[...new Set(late.map((l) => `${l.type.replace('Material', '')}${l.name ? ` ${l.name}` : ''}${l.uses ? ` (${l.uses})` : ''}`))].join('; ')}`);
+  }
   if (pauseAt) {
     const after = await page.evaluate(() => { const b = window.battlebike; return { game: b.renderer.info.programs.length, pause: b.pauseScene ? b.pauseScene.programCount : 0, ride: b.pauseScene ? b.pauseScene.rideState : null }; });
     const paused = frames.slice(pauseAt.frame);
@@ -779,6 +796,28 @@ async function main() {
     if (o.realBudgets && rep.pauseOpened.framesOver33) problems.push(`opening the pause screen: ${rep.pauseOpened.framesOver33} frames over 33 ms of JavaScript, the worst ${rep.pauseOpened.worstFrameMs} ms`);
     const linked = rep.pauseOpened.programsLinked;
     if (linked.game + linked.pause > 0) problems.push(`opening the pause screen linked ${linked.game + linked.pause} shader programs (${linked.game} in the game's context, ${linked.pause} in its own): the warm-up should have`);
+  }
+  // What the slower frames were doing (--hitches): every measured frame whose JavaScript took over half as long again as
+  // the median, its notes added up by kind (how many such frames each kind was in, and the ms it noted there). The p95 and
+  // p99 are what keep a ride off 60 when the median fits (Ed's laptop, issue #494).
+  if (o.hitches) {
+    const js = measured.map((f) => f.js).sort((a, b) => a - b);
+    const q = (p) => (js.length ? js[Math.min(js.length - 1, Math.floor(js.length * p))] : 0);
+    const over = q(0.5) * 1.5;
+    const slow = measured.filter((f) => f.js > over);
+    const kinds = {};
+    for (const f of slow) {
+      for (const part of (f.what || '(nothing noted)').split(', ')) {
+        const m = /^(?:(\d+)× )?(.*?)(?: (\d+)ms)?$/.exec(part);
+        if (!m || !m[2]) continue;
+        const k = m[2].replace(/^\+\d+ /, '+N ').replace(/ ?\(.*$/, '').replace(/: .*$/, '');
+        const a = (kinds[k] ||= { frames: 0, ms: 0, worst: 0 });
+        a.frames++;
+        a.ms += +(m[3] || 0);
+        a.worst = Math.max(a.worst, +(m[3] || 0));
+      }
+    }
+    rep.slowFrames = { median: +q(0.5).toFixed(1), p95: +q(0.95).toFixed(1), p99: +q(0.99).toFixed(1), over: +over.toFixed(1), frames: slow.length, ms: Math.round(slow.reduce((n, f) => n + f.js, 0)), kinds: Object.fromEntries(Object.entries(kinds).sort((x, y) => y[1].ms - x[1].ms || y[1].frames - x[1].frames)) };
   }
   if (o.hitches) rep.hitches = frames.filter((f) => f.frame > 1 && f.js > 50).map((f) => ({ frame: f.frame, js: +f.js.toFixed(1), dist: f.dist, score: f.score, what: f.what || '' }));
   if (profile) {

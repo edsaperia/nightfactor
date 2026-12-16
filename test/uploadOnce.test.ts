@@ -82,3 +82,99 @@ describe('hidden things skipping the matrix walk', () => {
     expect(new THREE.Vector3().setFromMatrixPosition(child.matrixWorld).toArray()).toEqual([1, 5, 0]);
   });
 });
+
+describe('the matrix walk made cheaper (question 665 (c), the second round)', () => {
+  it('a matrix is recomposed only when its object moved, to the very matrix it would have been', () => {
+    trackRenderer(fakeRenderer() as unknown as THREE.WebGLRenderer);
+    const o = new THREE.Object3D();
+    o.position.set(1, 2, 3);
+    o.rotation.set(0.1, 0.2, 0.3);
+    o.scale.set(2, 2, 2);
+    o.updateMatrix();
+    const first = o.matrix.clone();
+    o.matrixWorldNeedsUpdate = false;
+    o.updateMatrix();
+    // unmoved: the same matrix, not marked for its world to be recomputed
+    expect(o.matrix.equals(first)).toBe(true);
+    expect(o.matrixWorldNeedsUpdate).toBe(false);
+    o.position.x = 4;
+    o.updateMatrix();
+    const fresh = new THREE.Matrix4().compose(o.position, o.quaternion, o.scale);
+    expect(o.matrix.elements).toEqual(fresh.elements);
+    expect(o.matrixWorldNeedsUpdate).toBe(true);
+  });
+
+  it('a hidden branch is skipped only while a tracked renderer renders; outside one every child is walked as before', () => {
+    const scene = new THREE.Scene();
+    const parent = new THREE.Group();
+    const child = new THREE.Mesh();
+    child.position.set(1, 0, 0);
+    parent.add(child);
+    scene.add(parent);
+    // (a renderer whose render walks the scene's matrices, as three.js's does, tracked)
+    const gl = { useProgram: (_p: unknown) => {} };
+    const r = { getContext: () => gl, render: (_s: unknown, _c: unknown) => scene.updateMatrixWorld() };
+    trackRenderer(r as unknown as THREE.WebGLRenderer);
+    parent.visible = false;
+    skipHidden(scene);
+    parent.position.set(0, 5, 0);
+    r.render(null, null);
+    // in the render: the hidden branch not walked (the child's world matrix never computed)
+    expect(new THREE.Vector3().setFromMatrixPosition(child.matrixWorld).x).toBe(0);
+    // outside a render (a model baked): its children walked, as three.js always did
+    scene.updateMatrixWorld(true);
+    expect(new THREE.Vector3().setFromMatrixPosition(child.matrixWorld).x).toBe(1);
+  });
+
+  it('a parent recomputed outside the walk (updateWorldMatrix without its children) passes its change to a child that never moved', () => {
+    // (question 684: a light figure gathering, its scale changing, measured each frame by Box3.setFromObject; its
+    // meshes never move in it, and kept the nearly flat world matrix of its first frame)
+    const scene = new THREE.Scene();
+    const figure = new THREE.Group();
+    const part = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1));
+    part.position.set(0, 1, 0);
+    figure.add(part);
+    scene.add(figure);
+    const gl = { useProgram: (_p: unknown) => {} };
+    const r = { getContext: () => gl, render: (_s: unknown, _c: unknown) => scene.updateMatrixWorld() };
+    trackRenderer(r as unknown as THREE.WebGLRenderer);
+    figure.scale.set(1, 0.04, 1);
+    skipHidden(scene);
+    r.render(null, null);
+    expect(new THREE.Vector3().setFromMatrixPosition(part.matrixWorld).y).toBeCloseTo(0.04);
+    for (let frame = 0; frame < 3; frame++) {
+      figure.scale.set(1, 0.5 + frame * 0.25, 1);
+      // (measured before the frame is drawn, as lightSmear does: three.js's updateWorldMatrix(false, false) on each node)
+      new THREE.Box3().setFromObject(figure);
+      skipHidden(scene);
+      r.render(null, null);
+      const want = new THREE.Matrix4().multiplyMatrices(figure.matrixWorld, part.matrix);
+      expect(part.matrixWorld.elements).toEqual(want.elements);
+      expect(new THREE.Vector3().setFromMatrixPosition(part.matrixWorld).y).toBeCloseTo(0.5 + frame * 0.25);
+    }
+  });
+
+  it('a hidden node reached by updateWorldMatrix keeps its flag, and is computed once shown', () => {
+    const scene = new THREE.Scene();
+    const parent = new THREE.Group();
+    const o = new THREE.Group();
+    parent.add(o);
+    scene.add(parent);
+    const gl = { useProgram: (_p: unknown) => {} };
+    const r = { getContext: () => gl, render: (_s: unknown, _c: unknown) => scene.updateMatrixWorld() };
+    trackRenderer(r as unknown as THREE.WebGLRenderer);
+    skipHidden(scene);
+    r.render(null, null);
+    o.visible = false;
+    skipHidden(scene);
+    o.position.set(0, 3, 0);
+    o.updateWorldMatrix(true, false);
+    // (not computed while hidden, and still marked)
+    expect(new THREE.Vector3().setFromMatrixPosition(o.matrixWorld).y).toBe(0);
+    expect(o.matrixWorldNeedsUpdate).toBe(true);
+    o.visible = true;
+    skipHidden(scene);
+    r.render(null, null);
+    expect(new THREE.Vector3().setFromMatrixPosition(o.matrixWorld).y).toBe(3);
+  });
+});

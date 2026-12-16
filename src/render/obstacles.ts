@@ -18,11 +18,11 @@ import * as THREE from 'three';
 import { calmShare, HAZARD_CALM } from './hazardCalm';
 import { footDistance, kindForLevel, OBSTACLE_SCALE, OBSTACLE_SHAPE, stackHeight, trioParts, type LadderKind, type Obstacle, type ObstacleKind, type Wall } from '../sim/sim';
 import { tuning } from '../sim/tuning';
-import { columnModel, dressFor, dressReady } from './obstacleCatalogue';
+import { columnModel, dressFor, dressReady, stageDress } from './obstacleCatalogue';
 import { ConeColumns } from './coneColumns';
 import { MarketScenery } from './market';
-import { budgetNow, perfNote } from '../perf';
-import { bikeDetail, bikeEnvironment, generateBike, wornTexture, type Bike, type Era } from './bike';
+import { budgetNow, perfEnd, perfNote, perfStart } from '../perf';
+import { bikeDetail, bikeEnvironment, generateBike, generateBikeSteps, wornTexture, type Bike, type Era } from './bike';
 import { basePalette, hazardHolo, live, liveColorVersion, livePrime, primeTier, colourKey } from './colors';
 import { fadeNearCamera, markHoles, markNearFade, nearFade, withBend } from './bend';
 import { HOLES_MAX, holedClone, makeHoleUniforms, rimColour, type HoleUniforms } from './burnHoles';
@@ -750,6 +750,9 @@ export function struckLanes(before: ReadonlyMap<number, Obstacle>, present: Read
   }
   return out;
 }
+
+/** an enemy rider's bike gets this long of a frame (ms) */
+const RIDER_SLICE = 3;
 
 /** the building a rehearsal's frame may do beside the obstacles (the rider's body, bikes ahead), ms */
 const REHEARSAL_ROOM = 60;
@@ -1507,6 +1510,35 @@ if (uWhiteCap > 0.0) {
     v.label.scale.set((w * k) / sx, (h * k) / sy, 1);
   }
 
+  /** An enemy rider's bike under way for `prime`, a slice of it: true once it is among the spares. */
+  private stepRiderBike(prime: number, t0: number): boolean {
+    const key = this.bikeKey(prime);
+    let job = this.riderJobs.get(key);
+    if (!job) {
+      job = generateBikeSteps(prime, { tier: primeTier(prime), era: this.era, neonColor: livePrime(prime).baseColor.getHex(), hostile: true, share: true });
+      this.riderJobs.set(key, job);
+      // (jobs for riders that left before their bikes were done are few: the oldest is let go)
+      if (this.riderJobs.size > 4) this.riderJobs.delete(this.riderJobs.keys().next().value!);
+    }
+    const p0 = perfStart();
+    for (;;) {
+      const step = job.next();
+      if (step.done) {
+        this.riderJobs.delete(key);
+        const spare = this.spareBikes.get(key) ?? [];
+        spare.push(step.value);
+        this.spareBikes.set(key, spare);
+        perfEnd(p0, 'enemy bike ahead');
+        return true;
+      }
+      if (budgetNow() - t0 >= RIDER_SLICE) {
+        perfEnd(p0, 'enemy bike ahead');
+        return false;
+      }
+    }
+  }
+  private riderJobs = new Map<string, Generator<void, Bike>>();
+
   private takeBike(prime: number): Bike {
     const spare = this.spareBikes.get(this.bikeKey(prime));
     if (spare?.length) return spare.pop()!;
@@ -1679,6 +1711,24 @@ if (uWhiteCap > 0.0) {
           return;
         }
         const t0 = budgetNow();
+        // An enemy rider's bike a few milliseconds a frame (bike.ts, buildBikeSteps): built whole it was 10 to 20 ms of
+        // the frame the rider joined the road, far off, where it shows only its number until its bike is ready (issue
+        // #494). (In the rehearsal behind the loading screen, at once.)
+        if (v.kind === 'rider' && !this.unbudgeted && !this.stepRiderBike(level, t0)) {
+          this.built(t0);
+          return;
+        }
+        // A variant's model in two frames, its parts and then their merging (obstacleCatalogue.ts, stageDress): it wears
+        // only its number meanwhile, far off in the haze where it joined the road. (A rider's bike, and everything in the
+        // rehearsal behind the loading screen, at once.)
+        if (v.kind !== 'rider' && !this.unbudgeted && !stageDress(o, v.pairHere, wall, this.peer)) {
+          this.built(t0);
+          if (v.model || v.oid !== -2) {
+            this.unclothe(v, level, OBSTACLE_SHAPE[v.kind].height);
+            v.oid = -2;
+          }
+          return;
+        }
         this.dress(v, o, level);
         this.built(t0);
         return;

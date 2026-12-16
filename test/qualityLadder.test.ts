@@ -43,8 +43,10 @@ describe('the quality ladder', () => {
 
   it('steps down one level at a time while too slow, never below the bottom', () => {
     const l = new QualityLadder(ladderFor(3), 8);
-    const { changes } = run(l, 0, 40, 1000 / 30);
+    // (a level about every 5 s since question 687: each new level is judged 3 s before another step down)
+    const { changes } = run(l, 0, 60, 1000 / 30);
     expect(changes.map((c) => c.to)).toEqual([7, 6, 5, 4, 3, 2, 1, 0]);
+    for (let i = 1; i < changes.length; i++) expect(changes[i].at - changes[i - 1].at).toBeGreaterThanOrEqual(T.settleMs + T.downHoldMs);
     expect(l.level).toBe(0);
   });
 
@@ -77,15 +79,56 @@ describe('the quality ladder', () => {
     expect(fail.changes[0].why).toMatch(/after stepping up|far too slow/);
     now = fail.now;
     const firstBackOff = l.retryTime(4) - fail.changes[0].at;
-    expect(firstBackOff).toBe(T.backOffMs);
+    expect(firstBackOff).toBeCloseTo(T.backOffMs, 6);
     // Smooth again at the bottom: no retry until the back-off is over.
     const wait = run(l, now, (l.retryTime(4) - now - 500) / 1000, 16.7);
     expect(wait.changes).toHaveLength(0);
     const retry = run(l, wait.now, 5, 16.7);
     expect(retry.changes.map((c) => c.to)).toEqual([4]);
-    // It fails again: the back-off doubles.
-    const again = run(l, retry.now, 4, 1000 / 30);
-    expect(l.retryTime(4) - again.changes[0].at).toBeCloseTo(T.backOffMs * 2, 6);
+    // It fails again, the second time in this visit: locked for the back-off's cap, 10 minutes (questions 682, 686).
+    // (fed until it steps down: the frames after would be the level below's)
+    const again = { now: retry.now, changes: [] as ReturnType<QualityLadder['sample']>[] };
+    while (!again.changes.length && again.now < retry.now + 4000) {
+      again.now += 1000 / 30;
+      const c = l.sample(again.now, 1000 / 30);
+      if (c) again.changes.push(c);
+    }
+    expect(again.changes[0]!.failedClimb).toBe(true);
+    expect(l.retryTime(4) - again.changes[0]!.at).toBeCloseTo(T.backOffCapMs, 6);
+    const later = run(l, again.now, (T.backOffCapMs - 10000) / 1000, 16.7);
+    expect(later.changes).toHaveLength(0);
+    expect(l.level).toBe(3);
+  });
+
+  it('waits a minute after a failed climb before trying again (question 682: every 25 to 45 s was too often)', () => {
+    expect(T.backOffMs).toBeGreaterThanOrEqual(60000);
+    expect(T.triesPerVisit).toBe(2);
+  });
+
+  it('marks a step down from a level it climbed to as a failed climb, but not the steps down from where it started', () => {
+    const cascade = new QualityLadder(ladderFor(3), 8);
+    const down = run(cascade, 0, 8, 1000 / 30);
+    expect(down.changes.length).toBeGreaterThan(0);
+    expect(down.changes.every((c) => !c.failedClimb)).toBe(true);
+    const l = new QualityLadder(ladderFor(3), 3);
+    const up = run(l, 0, 11, 16.7);
+    expect(l.level).toBe(4);
+    const fail = run(l, up.now, 2.4, 1000 / 30);
+    expect(fail.changes[0].failedClimb).toBe(true);
+  });
+
+  it('holds back its first try at a level that failed on earlier visits, by the back-off they earned (question 682)', () => {
+    const past = ladderFor(3).map((_, i) => (i === 4 ? 2 : 0));
+    const l = new QualityLadder(ladderFor(3), 3, T, past);
+    expect(l.retryTime(4)).toBe(T.backOffMs * 2);
+    // Smooth at 1x: no try at level 4 before then.
+    const wait = run(l, 0, (T.backOffMs * 2 - 1000) / 1000, 16.7);
+    expect(wait.changes).toHaveLength(0);
+    const after = run(l, wait.now, 12, 16.7);
+    expect(after.changes.map((c) => c.to)).toEqual([4]);
+    // with nothing remembered, it tries after the usual smooth stretch
+    const fresh = new QualityLadder(ladderFor(3), 3);
+    expect(run(fresh, 0, 11, 16.7).changes.map((c) => c.to)).toEqual([4]);
   });
 
   it('judges nothing while a change settles', () => {
@@ -173,10 +216,14 @@ describe('below 1x: the picture drawn smaller and sharpened (Ed, 2026-12-15, que
       now += ms;
       l.sample(now, ms);
     }
-    // 1x: 33 ms and 0.85x: 25 ms, too slow (a median over 1/45 s); 0.75x: 20 ms, about 50 frames a second, held: not
-    // slow enough to step down, nor smooth enough to step up (#490's thresholds, unchanged)
-    expect(levels[l.level].ratio).toBe(0.75);
-    expect(l.log.every((c) => c.to < c.from)).toBe(true);
+    // 1x: 33 ms and 0.85x: 25 ms, too slow (a median over 1/45 s); 0.75x: 20 ms, about 50 frames a second, was held
+    // (#490's thresholds); since question 685 every frame there misses a clean 60, so it goes on to 0.6x (15 ms)
+    expect(levels[l.level].ratio).toBe(0.6);
+    // (a try back at 0.75x after each back-off at most, each failed, and none after the second in the visit: #514's cap,
+    // counted from failed climbs only since question 686; so no swinging between the two)
+    const ups = l.log.filter((c) => c.to > c.from);
+    expect(ups.length).toBeLessThanOrEqual(2);
+    expect(l.log.filter((c) => c.failedClimb).length).toBe(ups.length);
   });
 
   it('a GPU that holds the frame at 1x climbs back from 0.6x', () => {
@@ -187,3 +234,65 @@ describe('below 1x: the picture drawn smaller and sharpened (Ed, 2026-12-15, que
   });
 });
 
+
+describe('frames that miss a clean 60 (Ed, 2026-12-16, question 685: "All, ladder first"; the laptop\'s report 7)', () => {
+  /** `seconds` of frames, `share` of them `slowMs` and the rest `fastMs`, spread evenly; changes made */
+  function mixed(l: QualityLadder, at: number, seconds: number, fastMs: number, slowMs: number, share: number) {
+    const changes = [];
+    let now = at;
+    let acc = 0;
+    while (now < at + seconds * 1000) {
+      acc += share;
+      const slow = acc >= 1;
+      if (slow) acc -= 1;
+      const ms = slow ? slowMs : fastMs;
+      now += ms;
+      const c = l.sample(now, ms);
+      if (c) changes.push(c);
+    }
+    return { now, changes };
+  }
+
+  it('steps down from a level where 30% of frames take a third refresh of a 120 Hz panel (25 ms), though the median is 16.7', () => {
+    const l = new QualityLadder(ladderFor(1.25), ladderFor(1.25).length - 1);
+    const { changes } = mixed(l, 0, 20, 1000 / 60, 25, 0.3);
+    expect(changes.length).toBeGreaterThan(0);
+    expect(changes[0].to).toBe(changes[0].from - 1);
+    expect(changes[0].why).toMatch(/% of frames over 20 ms/);
+  });
+
+  it('does not climb from a level that misses 30% (70% at 17 ms, 30% at 25 ms)', () => {
+    const levels = ladderFor(1.25);
+    const l = new QualityLadder(levels, 5);
+    // too many missed to stay: steps down, and never climbs back to where it was in this trace
+    const { changes } = mixed(l, 0, 120, 17, 25, 0.3);
+    expect(changes.every((c) => c.to < c.from)).toBe(true);
+  });
+
+  it('holds a clean 60 with rare hitches: no step down, and it still climbs (a hitch is 1 frame of 300)', () => {
+    const l = new QualityLadder(ladderFor(3), 3);
+    // a 25 ms frame one in fifty (2%) and a 120 ms hitch one in two hundred
+    let now = 0;
+    const changes = [];
+    for (let i = 0; i < 60 * 60; i++) {
+      const ms = i % 200 === 199 ? 120 : i % 50 === 49 ? 25 : 1000 / 60;
+      now += ms;
+      const c = l.sample(now, ms);
+      if (c) changes.push(c);
+    }
+    expect(changes.length).toBeGreaterThan(0);
+    expect(changes.every((c) => c.to > c.from)).toBe(true);
+  });
+
+  it('between the two (missing 8 to 20%): neither steps down nor climbs, so it does not swing', () => {
+    const l = new QualityLadder(ladderFor(3), 5);
+    const { changes } = mixed(l, 0, 120, 1000 / 60, 25, 0.14);
+    expect(changes).toHaveLength(0);
+  });
+
+  it('counts only missed refreshes: frames over 50 ms are the CPU\'s hitches, left to #490\'s rule', () => {
+    expect(T.missedMs).toBe(20);
+    expect(T.hitchMs).toBe(50);
+    expect(T.missedDown).toBeGreaterThan(T.missedUp);
+  });
+});
