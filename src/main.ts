@@ -1422,6 +1422,8 @@ function frame(now: number): void {
       .then(() => (pauseWarmWanted ? warmPause() : undefined))
       // (then the first seconds of the ride, rehearsed: Ed, question 663)
       .then(() => (rehearsalWanted() ? rehearseStart() : undefined))
+      // (then, on a first visit to this device, the level to start on, from a few frames timed: Ed, question 682)
+      .then(() => (loadingShowing() ? testStart() : undefined))
       // (then every program still unused is used once: its link's wait is here, not at its first draw in play. Where a
       // title card follows, that is left to the title warm, whose draw uses most of them anyway: finishLoad)
       .then(() => (warmLater ? undefined : usePrograms()));
@@ -1480,6 +1482,16 @@ async function rehearseStart(): Promise<void> {
   }
   if (rehearsal) rehearsal.ms = performance.now() - t0;
   end('rehearsal');
+}
+/** The first visit's start level, from a quick test behind the loading screen (src/render/view.ts, testStart; question 682). */
+async function testStart(): Promise<void> {
+  begin('start test');
+  try {
+    await view.testStart(state);
+  } catch (err) {
+    console.warn('The start test could not run:', err);
+  }
+  end('start test');
 }
 /** what the pause screen's warm-up did (for the checks: battlebike.pauseWarm) */
 let pauseWarm: WarmReport | null = null;
@@ -1796,6 +1808,10 @@ crashes = startCrashLog(
   /** the pause screen, for automated checks */
   get pauseScene() {
     return pauseScene;
+  },
+  /** what the first visit's start test did: the levels timed (ms), the level chosen, how long it took (null: it did not run) */
+  get startTest() {
+    return view.startTest;
   },
   /** what the rehearsal of the first seconds behind the loading screen did (null: it did not run) */
   get rehearsal() {

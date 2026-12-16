@@ -53,3 +53,57 @@ export function remember(key: string, level: Level, s: Store | null = store()): 
     // (private browsing, a full store: the next visit starts as before)
   }
 }
+
+/**
+ * Failed climbs, remembered too (Ed, 2026-12-16, question 682; the laptop's report 6 in issue #494: on its built-in panel
+ * the Intel chip held 1x but tried 1.5x every 25 to 45 s, and every try failed within 2 to 4.5 s, its worst seconds).
+ * Each level this device climbed to and had to leave before it held, counted, under the same key: the ladder then waits
+ * the back-off they earned before trying that level in a later visit (QualityLadder's `pastFails`). A level held clears
+ * its count.
+ */
+const climbsKey = (key: string): string => `${key}|climbs`;
+const levelName = (l: Level): string => `${l.ratio}/${l.quality}${l.liteBloom ? '/lite' : ''}`;
+
+function readClimbs(key: string, s: Store | null): Record<string, number> {
+  try {
+    const raw = s?.getItem(climbsKey(key));
+    if (!raw) return {};
+    const v = JSON.parse(raw) as Record<string, unknown>;
+    const out: Record<string, number> = {};
+    for (const [k, n] of Object.entries(v)) if (typeof n === 'number' && n > 0) out[k] = Math.min(20, Math.floor(n));
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeClimbs(key: string, climbs: Record<string, number>, s: Store | null): void {
+  try {
+    s?.setItem(climbsKey(key), JSON.stringify(climbs));
+  } catch {
+    // (refused or full: the next visit tries as before)
+  }
+}
+
+/** Each level's failed climbs on earlier visits under `key`, in the order of `levels`. */
+export function readFailedClimbs(key: string, levels: readonly Level[], s: Store | null = store()): number[] {
+  const climbs = readClimbs(key, s);
+  return levels.map((l) => climbs[levelName(l)] ?? 0);
+}
+
+/** One more failed climb to `level` under `key`. */
+export function rememberFailedClimb(key: string, level: Level, s: Store | null = store()): void {
+  const climbs = readClimbs(key, s);
+  const k = levelName(level);
+  climbs[k] = (climbs[k] ?? 0) + 1;
+  writeClimbs(key, climbs, s);
+}
+
+/** `level` held under `key`: its failed climbs forgotten. */
+export function forgetFailedClimbs(key: string, level: Level, s: Store | null = store()): void {
+  const climbs = readClimbs(key, s);
+  const k = levelName(level);
+  if (!(k in climbs)) return;
+  delete climbs[k];
+  writeClimbs(key, climbs, s);
+}

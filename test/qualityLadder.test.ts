@@ -77,15 +77,50 @@ describe('the quality ladder', () => {
     expect(fail.changes[0].why).toMatch(/after stepping up|far too slow/);
     now = fail.now;
     const firstBackOff = l.retryTime(4) - fail.changes[0].at;
-    expect(firstBackOff).toBe(T.backOffMs);
+    expect(firstBackOff).toBeCloseTo(T.backOffMs, 6);
     // Smooth again at the bottom: no retry until the back-off is over.
     const wait = run(l, now, (l.retryTime(4) - now - 500) / 1000, 16.7);
     expect(wait.changes).toHaveLength(0);
     const retry = run(l, wait.now, 5, 16.7);
     expect(retry.changes.map((c) => c.to)).toEqual([4]);
-    // It fails again: the back-off doubles.
+    // It fails again, the second time in this visit: not tried again in it (question 682).
     const again = run(l, retry.now, 4, 1000 / 30);
-    expect(l.retryTime(4) - again.changes[0].at).toBeCloseTo(T.backOffMs * 2, 6);
+    expect(again.changes[0].failedClimb).toBe(true);
+    expect(l.retryTime(4)).toBe(Infinity);
+    const later = run(l, again.now, 600, 16.7);
+    expect(later.changes).toHaveLength(0);
+    expect(l.level).toBe(3);
+  });
+
+  it('waits a minute after a failed climb before trying again (question 682: every 25 to 45 s was too often)', () => {
+    expect(T.backOffMs).toBeGreaterThanOrEqual(60000);
+    expect(T.triesPerVisit).toBe(2);
+  });
+
+  it('marks a step down from a level it climbed to as a failed climb, but not the steps down from where it started', () => {
+    const cascade = new QualityLadder(ladderFor(3), 8);
+    const down = run(cascade, 0, 8, 1000 / 30);
+    expect(down.changes.length).toBeGreaterThan(0);
+    expect(down.changes.every((c) => !c.failedClimb)).toBe(true);
+    const l = new QualityLadder(ladderFor(3), 3);
+    const up = run(l, 0, 11, 16.7);
+    expect(l.level).toBe(4);
+    const fail = run(l, up.now, 2.4, 1000 / 30);
+    expect(fail.changes[0].failedClimb).toBe(true);
+  });
+
+  it('holds back its first try at a level that failed on earlier visits, by the back-off they earned (question 682)', () => {
+    const past = ladderFor(3).map((_, i) => (i === 4 ? 2 : 0));
+    const l = new QualityLadder(ladderFor(3), 3, T, past);
+    expect(l.retryTime(4)).toBe(T.backOffMs * 2);
+    // Smooth at 1x: no try at level 4 before then.
+    const wait = run(l, 0, (T.backOffMs * 2 - 1000) / 1000, 16.7);
+    expect(wait.changes).toHaveLength(0);
+    const after = run(l, wait.now, 12, 16.7);
+    expect(after.changes.map((c) => c.to)).toEqual([4]);
+    // with nothing remembered, it tries after the usual smooth stretch
+    const fresh = new QualityLadder(ladderFor(3), 3);
+    expect(run(fresh, 0, 11, 16.7).changes.map((c) => c.to)).toEqual([4]);
   });
 
   it('judges nothing while a change settles', () => {

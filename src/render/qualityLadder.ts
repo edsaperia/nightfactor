@@ -94,6 +94,8 @@ export interface Change {
   p95Ms: number;
   /** how long the frame after the change took (ms): the cost of the change itself; -1 until known */
   nextMs: number;
+  /** a step down from a level the ladder had climbed to and not yet held: a failed climb (remembered: qualityMemory.ts) */
+  failedClimb?: boolean;
 }
 
 export const LADDER_TIMING = {
@@ -118,9 +120,14 @@ export const LADDER_TIMING = {
   smoothLongShare: 0.15,
   /** frames left unjudged after a change (the resize, new buffers) */
   settleMs: 1000,
-  /** a level that failed is not tried again for this long, doubled each time it fails, up to the cap */
-  backOffMs: 20000,
+  /**
+   * a level that failed is not tried again for this long, doubled each time it fails, up to the cap (60 s since question
+   * 682: at 20 s Ed's laptop's Intel chip tried 1.5x every 25 to 45 s and failed every time, its worst seconds)
+   */
+  backOffMs: 60000,
   backOffCapMs: 600000,
+  /** a level left this many times in one visit is not tried again in that visit (question 682) */
+  triesPerVisit: 2,
   /** a level held this long (ms of judged frames) counts as held */
   heldFor: 10000,
 };
@@ -156,13 +163,22 @@ export class QualityLadder {
   private settleUntil = -Infinity;
   private trialUntil = -Infinity;
   private lastUpCheck = -Infinity;
+  /** how many times each level has been left: in all (with the failed climbs of earlier visits), and in this visit */
   private fails: number[];
+  private visitFails: number[];
   private retryAt: number[];
+  /** the level now was reached by climbing (a step down from it before it is held is a failed climb) */
+  private climbed = false;
 
-  constructor(readonly levels: readonly Level[], start: number, private t = LADDER_TIMING) {
+  /**
+   * `pastFails`: each level's failed climbs on earlier visits to this device (qualityMemory.ts, question 682): its first
+   * try in this visit waits the back-off they earned, from the start of the visit.
+   */
+  constructor(readonly levels: readonly Level[], start: number, private t = LADDER_TIMING, pastFails: readonly number[] = []) {
     this.level = Math.max(0, Math.min(levels.length - 1, start));
-    this.fails = levels.map(() => 0);
-    this.retryAt = levels.map(() => -Infinity);
+    this.fails = levels.map((_, i) => Math.max(0, pastFails[i] ?? 0));
+    this.visitFails = levels.map(() => 0);
+    this.retryAt = this.fails.map((n) => (n > 0 ? Math.min(t.backOffCapMs, t.backOffMs * 2 ** (n - 1)) : -Infinity));
   }
 
   /** Whether the level now has been held, run on for `heldFor` of judged time (to be remembered: qualityMemory.ts). */
@@ -227,14 +243,22 @@ export class QualityLadder {
       return null;
     }
     const failed = this.level;
+    const failedClimb = this.climbed && this.here < this.t.heldFor;
     this.fails[failed]++;
-    this.retryAt[failed] = now + Math.min(this.t.backOffCapMs, this.t.backOffMs * 2 ** (this.fails[failed] - 1));
-    return this.change(now, failed - 1, why, frames);
+    this.visitFails[failed]++;
+    // (left twice in this visit: not tried again until the next visit; question 682)
+    this.retryAt[failed] = this.visitFails[failed] >= this.t.triesPerVisit
+      ? Infinity
+      : now + Math.min(this.t.backOffCapMs, this.t.backOffMs * 2 ** (this.fails[failed] - 1));
+    const c = this.change(now, failed - 1, why, frames);
+    if (failedClimb) c.failedClimb = true;
+    return c;
   }
 
   private change(now: number, to: number, why: string, frames: readonly number[]): Change {
     const c: Change = { at: now, from: this.level, to, why, meanMs: mean(frames), p95Ms: p95(frames), nextMs: -1 };
     this.trialUntil = to > this.level ? now + this.t.settleMs + this.t.trialMs : -Infinity;
+    this.climbed = to > this.level;
     this.level = to;
     this.block = [];
     this.recent = [];
