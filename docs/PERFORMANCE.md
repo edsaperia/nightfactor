@@ -153,6 +153,13 @@ The scene and bloom fall with the pixels, as on the Intel. The sharpening makes 
 
 **A failed climb is not tried again and again** (Ed, 2026-12-16, question 682; report 6: at 1x the Intel chip tried 1.5x every 25 to 45 s, failed every time within 2 to 4.5 s, and those were its worst windows, 53 to 59 frames a second with a 1% low of 21 to 26). A level the ladder has had to leave waits `backOffMs` (now 60 s, was 20 s) before it is tried again, doubling each time, up to 10 minutes; one left twice in a visit is not tried again in that visit (`triesPerVisit`). A step down from a level it climbed to before holding it is a **failed climb**, remembered per level under the device's key (`…|climbs`; `rememberFailedClimb` in `src/render/qualityMemory.ts`): on the next visit that level's first try waits the back-off it has earned (one failure 60 s, two 120 s, and so on). A level held clears its count (`test/qualityLadder.test.ts`, `test/qualityMemory.test.ts`).
 
+**Frames that miss a clean 60 count too** (Ed, 2026-12-16, question 685: "All, ladder first"; the laptop's report 7 in issue #494: on the Intel chip's built-in panel, 120 Hz, the top level ran at 51 to 62 frames a second for 3 minutes, its median frame 16.7 ms while 10 to 34% of frames took a third refresh, 25 ms, with 1% lows about 30; #490's median rule never saw them). A frame over 20 ms and up to 50 ms (`missedMs`, `hitchMs`) missed a refresh at 60: on a 120 Hz panel it is the 25 ms frame, on a 60 Hz screen the 33 ms one. Frames over 50 ms are the CPU's hitches and stay with #490's rule (`smoothLongShare`), so a fast GPU with a hitch every tenth frame still climbs. In `src/render/qualityLadder.ts`:
+- **Down:** more than 20% (`missedDown`) of the last 300 frames (about 5 s; `missedWindow`) missed, or of the last 120 just after a climb (`missedTrialWindow`), steps down a level.
+- **Up:** a climb needs, besides #490's median and third quartile, at most 8% (`missedUp`) of the smooth stretch's frames missed.
+- **Why these:** report 7's 15 s windows at the top level missed 8 to 34% of frames, 22.5% over the 3 minutes: the 51 to 55 frames-a-second windows 20 to 34%, the 61-frame windows 8 to 10.5%. A level missing more than a fifth is not a clean 60 and is left (on report 7 it would step down to 1.25x with the light bloom within the first window it ran so); one missing a twelfth or less is clean enough to climb to the next. Between the two it stays where it is, and a climb that fails is backed off and tried at most twice a visit (#514), so it cannot swing. A single hitch is one frame in 300, nothing.
+- Steady frames just over 20 ms (about 50 frames a second, the model of Ed's Intel at 2505x1343 at 0.75x) now step down to the level that makes 60 (0.6x there), where #490 held them.
+- Tests: `test/qualityLadder.test.ts`, *frames that miss a clean 60*: 70% at 17 ms with 30% at 25 ms steps down and never climbs back; a clean 60 with a 25 ms frame in fifty and a 120 ms hitch in two hundred climbs and never steps down; 14% missed neither steps down nor climbs.
+
 ### CPU and GPU adding up (2026-12-15)
 
 The laptop's report 4 (issue #494, Intel UHD at 2505x1343, real clock): frames follow the JavaScript's time **plus** the GPU's, not the larger. At 0.75x, 14 ms of GPU and 11 of JavaScript made 25 ms, two vsyncs a frame. At 0.6x, 8.5 + 9.5 made frames flip between one vsync and two. Something might be making the CPU wait for the GPU every frame.
@@ -352,6 +359,20 @@ So the curve now counts its own gaps (`index.html`: each gap over 33 ms, with wh
 **Measured here** with the extension faked (a program "finishes" 150 ms after its link): 34 pipelines drawn ahead, two a frame; the title warm's draw 111 copies where it was 150; a 40 s ride linked no program in play and first used none; at most eight at work at once. Without the fake, the load and the checks are as on `main`. **Not measured:** the gaps themselves, and how much a cold load grows (the draws ahead are about 17 frames, the pacing of the compiles at least 0.25 s); the laptop's cold `battlebike.load.line` is the check, and its `longest:` says what to do next if anything is still over 200 ms. Left alone: `build` (192 ms: the environment map's programs, drawn as they are made) and `pause screen` (128 ms), both under the aim.
 
 `?nodrawahead` leaves out the draws ahead, to compare.
+
+#### The long frame just after Play: the title card drawn again
+
+**The laptop's REPORT 7** (issue #494; Ed, question 685, 2026-12-16): one frame of 175 ms about 0.2 s after Play, with 3.3 ms of JavaScript (REPORT 6: 184 ms on a remembered visit), then 50 and 75 ms.
+
+**Not the game.** In the second after Play the game's WebGL context makes nothing new: no texture is created or resized, no buffer over a few kilobytes is filled, no program is linked (every such call was logged, here, on the real clock). What does happen is in the browser's own drawing of the page: a trace of Chromium around the click shows the title card's layer drawn again (rasterised) just as Play is pressed, 23 to 64 ms of it here on the CPU, where the second before has about 1 ms. Hiding the logo's lettering (its glows and shadows are what cost) or taking the card away with no fade removes it. On the laptop the page is drawn by the graphics chip, in the same graphics process as the game's frames, so they wait for it.
+
+Three things each drew the card again at Play, found by switching them off one at a time:
+
+- the card became a layer of its own only when its fade began;
+- its grow as it fades (to 1.06) was a transition on `transform`, and the browser draws a layer again at the size a transform animation will reach;
+- a pressed button's scale and brightness repainted the card it was part of.
+
+**The fix** (`index.html`, `Hud.hideTitle`, `src/titleExit.ts`): the card is always a layer of its own (`will-change`), and so is each button; the grow is set by the page each frame with the transition's own easing, which only stretches the layer. Taking the layers away again once the card has gone drew what lay under them again half a second into the ride, so they stay. Measured here (Chromium's trace, 2.4 s from the click): 23 to 64 ms of drawing the page, the slowest piece 9.5 to 20.5 ms, down to 2.8 to 3.9 ms, the slowest piece 0.4 to 0.7 ms. The card's opacity and scale read back each frame follow the same course as before, ending hidden at 1.06. **Not measured:** the frame itself on a real chip; the software renderer here draws the page on the CPU, so it shows the work but not the wait.
 
 ### Warm-up and frame costs, 2026-12-12
 

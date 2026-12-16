@@ -84,8 +84,14 @@ describe('the quality ladder', () => {
     const retry = run(l, wait.now, 5, 16.7);
     expect(retry.changes.map((c) => c.to)).toEqual([4]);
     // It fails again, the second time in this visit: not tried again in it (question 682).
-    const again = run(l, retry.now, 4, 1000 / 30);
-    expect(again.changes[0].failedClimb).toBe(true);
+    // (fed until it steps down: the frames after would be the level below's)
+    const again = { now: retry.now, changes: [] as ReturnType<QualityLadder['sample']>[] };
+    while (!again.changes.length && again.now < retry.now + 4000) {
+      again.now += 1000 / 30;
+      const c = l.sample(again.now, 1000 / 30);
+      if (c) again.changes.push(c);
+    }
+    expect(again.changes[0]!.failedClimb).toBe(true);
     expect(l.retryTime(4)).toBe(Infinity);
     const later = run(l, again.now, 600, 16.7);
     expect(later.changes).toHaveLength(0);
@@ -208,10 +214,13 @@ describe('below 1x: the picture drawn smaller and sharpened (Ed, 2026-12-15, que
       now += ms;
       l.sample(now, ms);
     }
-    // 1x: 33 ms and 0.85x: 25 ms, too slow (a median over 1/45 s); 0.75x: 20 ms, about 50 frames a second, held: not
-    // slow enough to step down, nor smooth enough to step up (#490's thresholds, unchanged)
-    expect(levels[l.level].ratio).toBe(0.75);
-    expect(l.log.every((c) => c.to < c.from)).toBe(true);
+    // 1x: 33 ms and 0.85x: 25 ms, too slow (a median over 1/45 s); 0.75x: 20 ms, about 50 frames a second, was held
+    // (#490's thresholds); since question 685 every frame there misses a clean 60, so it goes on to 0.6x (15 ms)
+    expect(levels[l.level].ratio).toBe(0.6);
+    // (one try back at 0.75x at most, failed, and never again in the visit: #514's cap, so no swinging between the two)
+    const ups = l.log.filter((c) => c.to > c.from);
+    expect(ups.length).toBeLessThanOrEqual(1);
+    expect(l.retryTime(levels.findIndex((x) => x.ratio === 0.75))).toBe(Infinity);
   });
 
   it('a GPU that holds the frame at 1x climbs back from 0.6x', () => {
@@ -222,3 +231,65 @@ describe('below 1x: the picture drawn smaller and sharpened (Ed, 2026-12-15, que
   });
 });
 
+
+describe('frames that miss a clean 60 (Ed, 2026-12-16, question 685: "All, ladder first"; the laptop\'s report 7)', () => {
+  /** `seconds` of frames, `share` of them `slowMs` and the rest `fastMs`, spread evenly; changes made */
+  function mixed(l: QualityLadder, at: number, seconds: number, fastMs: number, slowMs: number, share: number) {
+    const changes = [];
+    let now = at;
+    let acc = 0;
+    while (now < at + seconds * 1000) {
+      acc += share;
+      const slow = acc >= 1;
+      if (slow) acc -= 1;
+      const ms = slow ? slowMs : fastMs;
+      now += ms;
+      const c = l.sample(now, ms);
+      if (c) changes.push(c);
+    }
+    return { now, changes };
+  }
+
+  it('steps down from a level where 30% of frames take a third refresh of a 120 Hz panel (25 ms), though the median is 16.7', () => {
+    const l = new QualityLadder(ladderFor(1.25), ladderFor(1.25).length - 1);
+    const { changes } = mixed(l, 0, 20, 1000 / 60, 25, 0.3);
+    expect(changes.length).toBeGreaterThan(0);
+    expect(changes[0].to).toBe(changes[0].from - 1);
+    expect(changes[0].why).toMatch(/% of frames over 20 ms/);
+  });
+
+  it('does not climb from a level that misses 30% (70% at 17 ms, 30% at 25 ms)', () => {
+    const levels = ladderFor(1.25);
+    const l = new QualityLadder(levels, 5);
+    // too many missed to stay: steps down, and never climbs back to where it was in this trace
+    const { changes } = mixed(l, 0, 120, 17, 25, 0.3);
+    expect(changes.every((c) => c.to < c.from)).toBe(true);
+  });
+
+  it('holds a clean 60 with rare hitches: no step down, and it still climbs (a hitch is 1 frame of 300)', () => {
+    const l = new QualityLadder(ladderFor(3), 3);
+    // a 25 ms frame one in fifty (2%) and a 120 ms hitch one in two hundred
+    let now = 0;
+    const changes = [];
+    for (let i = 0; i < 60 * 60; i++) {
+      const ms = i % 200 === 199 ? 120 : i % 50 === 49 ? 25 : 1000 / 60;
+      now += ms;
+      const c = l.sample(now, ms);
+      if (c) changes.push(c);
+    }
+    expect(changes.length).toBeGreaterThan(0);
+    expect(changes.every((c) => c.to > c.from)).toBe(true);
+  });
+
+  it('between the two (missing 8 to 20%): neither steps down nor climbs, so it does not swing', () => {
+    const l = new QualityLadder(ladderFor(3), 5);
+    const { changes } = mixed(l, 0, 120, 1000 / 60, 25, 0.14);
+    expect(changes).toHaveLength(0);
+  });
+
+  it('counts only missed refreshes: frames over 50 ms are the CPU\'s hitches, left to #490\'s rule', () => {
+    expect(T.missedMs).toBe(20);
+    expect(T.hitchMs).toBe(50);
+    expect(T.missedDown).toBeGreaterThan(T.missedUp);
+  });
+});

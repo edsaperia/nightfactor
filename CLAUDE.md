@@ -28,5 +28,6 @@ Keep this file short: it is read every turn. Detail goes in the file for it, in 
 | Frame budget, quality ladder, perf report, benchmark, soak, z-fighting | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) |
 | A URL switch, a debug-panel slider, a frame script, a garage page | [docs/DEVELOPING.md](docs/DEVELOPING.md) |
 | How to run it, or a new top-level doc | [README.md](README.md) |
+| A performance report from someone else's computer | `perf-reports/`, made as [docs/OUTSIDE-REPORTS.md](docs/OUTSIDE-REPORTS.md) says |
 | Screenshots and frames for a PR | the `frames-store` branch, by `scripts/push-frames.sh`; never `main` |
 | How we work (deploys, tests, permissions, the register) | this file |

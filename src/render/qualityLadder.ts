@@ -118,6 +118,21 @@ export const LADDER_TIMING = {
    * second early in a ride and say nothing of the GPU: question 657, 2026-12-15; it was 0.01)
    */
   smoothLongShare: 0.15,
+  /**
+   * A frame over this (ms) missed a clean 60: on Ed's laptop's 120 Hz panel it is a third refresh (25 ms), on a 60 Hz
+   * screen a second (33 ms). The median does not see them while most frames still make it (Ed, 2026-12-16, question
+   * 685; the laptop's report 7: at the top level the median held at 16.7 ms while 10 to 30% of frames took 25 ms, 51 to
+   * 55 frames a second, and the ladder stayed there for 3 minutes).
+   */
+  missedMs: 20,
+  /** frames over this are the CPU's hitches, not a missed refresh: left to `smoothLongShare`, as #490 decided */
+  hitchMs: 50,
+  /** more than this share of the last `missedWindow` frames missed (`missedTrialWindow` just after stepping up) steps down */
+  missedDown: 0.2,
+  missedWindow: 300,
+  missedTrialWindow: 120,
+  /** and no climbing unless at most this share of the smooth stretch missed (between the two: stay) */
+  missedUp: 0.08,
   /** frames left unjudged after a change (the resize, new buffers) */
   settleMs: 1000,
   /**
@@ -155,6 +170,8 @@ export class QualityLadder {
   /** the last 20 changes, oldest first */
   readonly log: Change[] = [];
   private block: number[] = [];
+  /** the last `missedWindow` frames at this level: missed (1) or not (0) */
+  private missed: number[] = [];
   /** the frames of the last `smoothFor` ms (for stepping up) */
   private recent: number[] = [];
   private recentMs = 0;
@@ -216,6 +233,16 @@ export class QualityLadder {
     // (judged on the median, not the mean: a fast GPU with CPU hitches, bikes rebuilt at a number change, kept dropping to
     // the bottom on Ed's RTX 4060, its frames 16 ms with 100 ms spikes; a steadily slow GPU raises the median: question 657)
     if (heavy.length >= t.heavyBlock && median(heavy) > t.heavyMs) return this.down(now, 'far too slow', heavy);
+    // Too many frames missing a clean 60 (question 685): a share of a window, so one hitch is nothing (1 of 300).
+    const miss = ms > t.missedMs && ms <= t.hitchMs ? 1 : 0;
+    this.missed.push(miss);
+    if (this.missed.length > t.missedWindow) this.missed.shift();
+    const window = now < this.trialUntil ? t.missedTrialWindow : t.missedWindow;
+    if (this.missed.length >= window) {
+      let n = 0;
+      for (let i = this.missed.length - window; i < this.missed.length; i++) n += this.missed[i];
+      if (n / window > t.missedDown) return this.down(now, `${Math.round((100 * n) / window)}% of frames over ${t.missedMs} ms`, this.recent.slice(-window));
+    }
     const size = now < this.trialUntil ? t.trialBlock : t.block;
     if (this.block.length >= size) {
       const block = this.block;
@@ -228,9 +255,10 @@ export class QualityLadder {
       this.lastUpCheck = now;
       const r = this.recent;
       const long = r.filter((x) => x > 50).length / r.length;
+      const missedShare = r.filter((x) => x > t.missedMs && x <= t.hitchMs).length / r.length;
       // (the median and the third quartile, not the mean and the 95th percentile: hitches of the CPU do not hold a fast GPU
       // down; a level that proves too much is caught by the shorter blocks just after stepping up)
-      if (median(r) <= t.smoothMeanMs && quantile(r, 0.75) <= t.smoothP95Ms && long <= t.smoothLongShare && now >= this.retryAt[this.level + 1]) {
+      if (median(r) <= t.smoothMeanMs && quantile(r, 0.75) <= t.smoothP95Ms && long <= t.smoothLongShare && missedShare <= t.missedUp && now >= this.retryAt[this.level + 1]) {
         return this.change(now, this.level + 1, `smooth for ${Math.round(t.smoothFor / 1000)} s`, r);
       }
     }
@@ -261,6 +289,7 @@ export class QualityLadder {
     this.climbed = to > this.level;
     this.level = to;
     this.block = [];
+    this.missed = [];
     this.recent = [];
     this.recentMs = 0;
     this.here = 0;
