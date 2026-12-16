@@ -1921,6 +1921,9 @@ export class View {
     this.warmHurry = true;
   }
 
+  /** Resolves once no program asked for still waits its turn to be compiled (src/render/compileQueue.ts; set by main). */
+  compilesSettled: () => Promise<void> = () => Promise.resolve();
+
   /** a full-screen pass's shape (position and uv), for compiling a pass's material aside */
   private quadShape: THREE.BufferGeometry | null = null;
 
@@ -2004,10 +2007,12 @@ export class View {
       return Promise.all([...buffered, this.compileQuads([...outer])]);
     });
     this.renderer.setRenderTarget(was);
-    return done.then(
-      () => undefined,
-      () => undefined,
-    );
+    return done
+      .then(() => this.compilesSettled())
+      .then(
+        () => undefined,
+        () => undefined,
+      );
   }
 
   /**
@@ -2107,7 +2112,7 @@ export class View {
       this.renderer.setRenderTarget(scrap);
       const passes = aside(() => this.compileQuads([this.lens.material]));
       this.renderer.setRenderTarget(was);
-      return Promise.all([done, passes]).then(drawPasses, drawPasses);
+      return Promise.all([done, passes]).then(() => this.compilesSettled()).then(drawPasses, drawPasses);
     };
     if (!spread) {
       for (const step of steps) aside(step);

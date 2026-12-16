@@ -17,8 +17,14 @@
  * drawn with before its turn waits for itself alone, as it always did. Which programs are made, and what each is, does
  * not change: only when their work starts.
  *
- * Only where the browser compiles in parallel (elsewhere compileAsync does not wait, and nor does this), and only
- * until `stop` (the end of the load's warm-up): in play nothing is held back.
+ * Where the browser does not compile in parallel (Firefox: no KHR_parallel_shader_compile) there is no asking whether
+ * a program has finished: the first thing asked of any program waits for every one handed over before it. There the
+ * load handed over a hundred and then drew one, and the page stood still for ten seconds in one piece (Firefox 162 on
+ * Intel UHD, 2026-12-16: "slowest ShaderMaterial 10.4 s"). With `serial`, the same holding back, and each go's programs
+ * are waited for there and then (their link status asked), so the page waits a go at a time, with the timer's turn
+ * between; `settled` says when none is left, for what must not be drawn until then. The compiling takes as long.
+ *
+ * Only until `stop` (the end of the load's warm-up): in play nothing is held back.
  *
  * Tested without a browser in test/compileQueue.test.ts.
  */
@@ -34,8 +40,12 @@ export interface CompileGL {
 }
 
 export interface CompileQueue {
-  /** whether anything is held back at all (the browser compiles in parallel, and it has not been stopped) */
+  /** whether anything is held back at all (the browser compiles in parallel, or `serial` was asked; and not stopped) */
   readonly on: boolean;
+  /** whether the browser compiles in parallel (KHR_parallel_shader_compile) */
+  readonly parallel: boolean;
+  /** Resolves once nothing waits its turn (at once if nothing does). */
+  settled(): Promise<void>;
   /** programs waiting for their turn, and programs let through and not yet finished */
   readonly waiting: number;
   readonly inFlight: number;
@@ -54,6 +64,7 @@ export const COMPILE_BATCH = 8;
 export const COMPILE_PER_TICK = 2;
 
 const COMPLETION_STATUS_KHR = 0x91b1;
+const LINK_STATUS = 0x8b82;
 
 /** Calls taking a program first that need it linked (or at least its work started): they let it through. */
 const PROGRAM_CALLS = [
@@ -71,17 +82,26 @@ interface Held {
 
 /**
  * Stand in front of `gl`'s compile and link calls. `max`: programs at work at once. `timer`: calls back soon, for the
- * next go (setTimeout in the page). `perTick`: programs let through in one go.
+ * next go (setTimeout in the page). `perTick`: programs let through in one go. `serial`: hold back and wait a go at a
+ * time where the browser does not compile in parallel (see above).
  */
 export function throttleCompiles(
   gl: CompileGL,
   max = COMPILE_BATCH,
-  timer: (fn: () => void) => void = (fn) => void setTimeout(fn, 4),
+  timerOrNone?: (fn: () => void) => void,
   perTick = COMPILE_PER_TICK,
+  serial = false,
 ): CompileQueue {
   const g = gl as unknown as Record<string, (...a: unknown[]) => unknown>;
   const orig = <T extends (...a: never[]) => unknown>(name: string): T => (g[name] as (...a: unknown[]) => unknown).bind(gl) as unknown as T;
-  let on = !!gl.getExtension('KHR_parallel_shader_compile') && max > 0;
+  const parallel = !!gl.getExtension('KHR_parallel_shader_compile');
+  // (a go every 4 ms where the work is done aside; where each go is waited for, a frame's length between them)
+  const timer = timerOrNone ?? ((fn: () => void) => void setTimeout(fn, parallel ? 4 : 16));
+  let on = (parallel || serial) && max > 0;
+  const waiters: (() => void)[] = [];
+  const settle = () => {
+    if (!queue.length) for (const w of waiters.splice(0)) w();
+  };
   const state = { peak: 0, early: 0 };
   /** shaders whose compile is held back, programs whose link is, in the order asked */
   const uncompiled = new Set<WebGLShader>();
@@ -122,12 +142,20 @@ export function throttleCompiles(
     if (!queue.length) return;
     for (const p of [...flying]) if (getProgramParameter(p, COMPLETION_STATUS_KHR)) flying.delete(p);
     let n = 0;
-    while (queue.length && flying.size < max && spent < perTick) {
+    const let_in: WebGLProgram[] = [];
+    while (queue.length && (flying.size < max || !parallel) && spent < perTick) {
+      let_in.push(queue[0].program);
       release(queue[0], false);
       spent++;
       n++;
     }
+    // (no asking whether they have finished: they are waited for now, these few, so nothing later waits for them all)
+    if (!parallel) {
+      for (const p of let_in) getProgramParameter(p, LINK_STATUS);
+      flying.clear();
+    }
     if (n) gl.flush?.();
+    settle();
     tick();
   };
   /** The timer comes round while any wait, or any were let through since it last did: then the next go. */
@@ -144,8 +172,10 @@ export function throttleCompiles(
   /** A program is needed now, whatever its turn. */
   const need = (p: unknown) => {
     const h = held.get(p as WebGLProgram);
-    if (h) release(h, true);
-    else flying.delete(p as WebGLProgram);
+    if (h) {
+      release(h, true);
+      settle();
+    } else flying.delete(p as WebGLProgram);
   };
   const needShader = (s: unknown) => {
     const h = shaderOf.get(s as WebGLShader);
@@ -210,6 +240,10 @@ export function throttleCompiles(
     get on() {
       return on;
     },
+    parallel,
+    settled() {
+      return queue.length ? new Promise<void>((resolve) => waiters.push(resolve)) : Promise.resolve();
+    },
     get waiting() {
       return queue.length;
     },
@@ -229,6 +263,7 @@ export function throttleCompiles(
       for (const s of [...uncompiled]) compileNow(s);
       flying.clear();
       attached.clear();
+      settle();
     },
   };
 }

@@ -148,6 +148,8 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?loadprofile` | logs the load's full breakdown | `main.ts` | [The load profile](#the-load-profile) |
 | `?noahead` | the first frame drawn straight away, its programs not compiled aside first | `main.ts` | [The load profile](#the-load-profile) |
 | `?nodrawahead` | the first frame's draws not done ahead, two a frame | `main.ts` | [The load profile](#the-load-profile) |
+| `?gltime` | with `?perf`: every WebGL call timed, and a hitch's line ends with the frame's time inside them and the slowest (`gl 96ms: bufferData 81ms ×4`); costs a millisecond or two a frame | `perf.ts`, `glTiming.ts` | [PERFORMANCE](PERFORMANCE.md#firefox-waits-inside-the-frame) |
+| `?noserial` | where the browser cannot compile shaders aside (Firefox): the load hands them all over at once, as before | `main.ts` | [PERFORMANCE](PERFORMANCE.md#firefox-waits-inside-the-frame) |
 | `?compilebatch=N` | how many shader programs are at work at once behind the loading screen (0: none held back) | `main.ts` | [The load profile](#the-load-profile) |
 | `?warm` | the whole shader warm-up, draw included; `&nodraw` without the draw | `main.ts` | [PERFORMANCE](PERFORMANCE.md) |
 | `?nowarm` | no warm-up: each shader compiles at its first draw | `main.ts` | [The scene harness](#checking-a-visual-change-the-scene-harness) |

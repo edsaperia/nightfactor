@@ -9,11 +9,16 @@
  * frame) and `perfStart`/`perfEnd` (something took this long), so a slow frame can be put down to an
  * obstacle model being built, a shader compiled, a zeta batch, a new sky, a palette step and so on.
  */
+import { timeGlCalls, type GlTiming } from './glTiming';
 import { rendererLabel } from './render/graphicsHealth';
 import type * as THREE from 'three';
 
 /** Whether the overlay is on. Hooks test this and nothing else while it is off. */
-export const perf = { on: false };
+export const perf = {
+  on: false,
+  /** with the overlay on, also time every WebGL call (`?perf&gltime`; glTiming.ts): costs a millisecond or two a frame, so asked for */
+  glTime: typeof location !== 'undefined' && /[?&]gltime(=|&|$)/.test(location.search),
+};
 
 /** A frame longer than this goes in the hitch log (ms). */
 const HITCH_MS = 50;
@@ -121,6 +126,8 @@ let ringCount = 0;
 let frameStart = 0;
 let lastStart = 0;
 let lastJs = 0;
+/** the frame's time inside WebGL calls, while the overlay is on (glTiming.ts) */
+let glTiming: GlTiming | null = null;
 /** the scene's visible lights at the last frame, one letter each (see perfFrameEnd) */
 let lastLights = '';
 /** the usual frame time lately (ms), for telling a hitch from a slow device */
@@ -281,9 +288,13 @@ export function setPerf(on: boolean): void {
     panel = null;
     happened.clear();
     unwatchDraws();
+    glTiming?.stop();
+    glTiming = null;
     return;
   }
   watchDraws(src.renderer);
+  // (the time each frame spends inside WebGL calls, for the hitch lines: glTiming.ts)
+  if (perf.glTime) glTiming = timeGlCalls(src.renderer.getContext(), clock);
   gpuName ||= rendererName(src.renderer);
   startedAt = clock();
   lastStart = 0;
@@ -345,12 +356,14 @@ export function perfFrameStart(): void {
     // A gap of a second or more is a pause or a hidden tab, not a hitch. On a device too slow for 20 frames
     // a second every frame is over 50 ms: there a hitch is a frame more than twice as long as usual.
     if (ms > HITCH_MS && ms < 1000 && ms > 2 * usual) {
-      hitches.push({ at: (now - startedAt) / 1000, ms, js: lastJs, what: describe() || 'nothing noted', where: src.where() });
+      const gl = glTiming?.line();
+      hitches.push({ at: (now - startedAt) / 1000, ms, js: lastJs, what: (describe() || 'nothing noted') + (gl ? ` | ${gl}` : ''), where: src.where() });
       if (hitches.length > KEEP_HITCHES) hitches.shift();
     }
   }
   lastStart = now;
   happened.clear();
+  glTiming?.reset();
   const info = src.renderer.info;
   calls = info.render.calls;
   tris = info.render.triangles;

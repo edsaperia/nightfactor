@@ -130,3 +130,45 @@ describe('programs compiled a few at a time', () => {
     }
   });
 });
+
+describe('where the browser does not compile in parallel', () => {
+  it('with serial, holds back the same and waits for each go there and then; settled says when none is left', async () => {
+    const gl = fakeGL(false);
+    const timers: (() => void)[] = [];
+    const q = throttleCompiles(gl as never, 8, (fn) => void timers.push(fn), 2, true);
+    expect([q.on, q.parallel]).toEqual([true, false]);
+    for (const id of ['a', 'b', 'c', 'd', 'e']) make(gl, id);
+    // the first go: two let through, each then asked its link status (which is where the page waits for them)
+    expect(gl.calls.filter((c) => !c.startsWith('attach'))).toEqual(['compile av', 'compile af', 'link a', 'ask a', 'flush', 'compile bv', 'compile bf', 'link b', 'ask b', 'flush']);
+    let done = false;
+    void q.settled().then(() => (done = true));
+    timers.shift()!();
+    expect(started(gl)).toEqual(['a', 'b', 'c', 'd']);
+    await Promise.resolve();
+    expect(done).toBe(false);
+    timers.shift()!();
+    expect(started(gl)).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(gl.calls.filter((c) => c.startsWith('ask')).length).toBe(5);
+    await Promise.resolve();
+    expect(done).toBe(true);
+    // and at once when nothing waits
+    await q.settled();
+  });
+
+  it('settled also comes when the last one waiting is let through early, or at stop', async () => {
+    const gl = fakeGL(false);
+    const q = throttleCompiles(gl as never, 8, () => undefined, 1, true);
+    make(gl, 'a');
+    const b = make(gl, 'b');
+    let done = 0;
+    void q.settled().then(() => done++);
+    gl.useProgram(b.p);
+    await Promise.resolve();
+    expect(done).toBe(1);
+    make(gl, 'c');
+    void q.settled().then(() => done++);
+    q.stop();
+    await Promise.resolve();
+    expect(done).toBe(2);
+  });
+});
