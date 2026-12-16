@@ -22,6 +22,7 @@ function fakeGL(parallel = true) {
     useProgram: (p: { id: string }) => void calls.push(`use ${p.id}`),
     getShaderParameter: (s: { id: string }) => (calls.push(`ask ${s.id}`), true),
     deleteShader: (s: { id: string }) => void calls.push(`delete ${s.id}`),
+    flush: () => void calls.push('flush'),
   };
   return gl;
 }
@@ -45,23 +46,42 @@ describe('programs compiled a few at a time', () => {
     const timers: (() => void)[] = [];
     const q = throttleCompiles(gl as never, 2, (fn) => void timers.push(fn));
     const made = ['a', 'b', 'c', 'd', 'e'].map((id) => make(gl, id));
-    expect(gl.calls.filter((c) => !c.startsWith('attach'))).toEqual(['compile av', 'compile af', 'link a', 'compile bv', 'compile bf', 'link b']);
+    expect(gl.calls.filter((c) => !c.startsWith('attach') && c !== 'flush')).toEqual(['compile av', 'compile af', 'link a', 'compile bv', 'compile bf', 'link b']);
     expect([q.waiting, q.inFlight]).toEqual([3, 2]);
     // a waiting program says it is not finished, and nothing reaches WebGL for it
     expect(gl.getProgramParameter(made[4].p, DONE)).toBe(false);
     expect(started(gl)).toEqual(['a', 'b']);
-    // one finishes: asked, it says so, and the next goes in
+    // the timer's go finds none finished: nothing more goes in
+    expect(timers.length).toBe(1);
+    timers.shift()!();
+    expect(started(gl)).toEqual(['a', 'b']);
+    // one finishes: the next go lets one in
     gl.finished.add(made[0].p);
     expect(gl.getProgramParameter(made[0].p, DONE)).toBe(true);
+    timers.shift()!();
     expect(started(gl)).toEqual(['a', 'b', 'c']);
-    // nobody asks: the timer lets the rest through as they finish
+    // the rest as they finish, a go at a time
     gl.finished.add(made[1].p);
     gl.finished.add(made[2].p);
-    expect(timers.length).toBe(1);
     timers.shift()!();
     expect(started(gl)).toEqual(['a', 'b', 'c', 'd', 'e']);
     expect(q.waiting).toBe(0);
     expect(q.peak).toBe(2);
+  });
+
+  it('lets through no more than a few in one go, each go flushed, however many there is room for', () => {
+    const gl = fakeGL();
+    const timers: (() => void)[] = [];
+    const q = throttleCompiles(gl as never, 8, (fn) => void timers.push(fn), 2);
+    for (const id of ['a', 'b', 'c', 'd', 'e']) make(gl, id);
+    expect(started(gl)).toEqual(['a', 'b']);
+    timers.shift()!();
+    expect(started(gl)).toEqual(['a', 'b', 'c', 'd']);
+    timers.shift()!();
+    expect(started(gl)).toEqual(['a', 'b', 'c', 'd', 'e']);
+    // (each go flushed; the first two were let through as they were asked for, a flush each)
+    expect(gl.calls.filter((c) => c === 'flush').length).toBe(4);
+    expect(q.peak).toBe(5);
   });
 
   it('lets a waiting program through at once when it is used, or anything else is asked of it or its shaders', () => {
@@ -77,7 +97,7 @@ describe('programs compiled a few at a time', () => {
       if (touch === 'shader') gl.getShaderParameter(c.f);
       if (touch === 'delete') gl.deleteShader(c.v);
       // c's compiles and link come before the call that needed them; b still waits its turn
-      const tail = gl.calls.filter((x) => !x.startsWith('attach')).slice(3);
+      const tail = gl.calls.filter((x) => !x.startsWith('attach') && x !== 'flush').slice(3);
       expect(tail.slice(0, 3)).toEqual(['compile cv', 'compile cf', 'link c']);
       expect(tail.length).toBe(4);
       expect(q.early).toBe(1);

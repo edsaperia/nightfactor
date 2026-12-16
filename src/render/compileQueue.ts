@@ -9,7 +9,9 @@
  * laptop's REPORT 6, issue #494).
  *
  * So the three calls that start a program's work (compileShader for each of its shaders, linkProgram) are held back
- * here and let through `max` programs at a time: the next goes in as one before it finishes. Until its turn a program
+ * here and let through `max` programs at a time: the next goes in as one before it finishes, and no more than
+ * `perTick` in one go, each go a task of its own with the calls flushed, so the graphics process is never handed a long
+ * run of compiles at once (eight in one go held it for 0.24 s on a cold Intel UHD: the laptop's REPORT 7). Until its turn a program
  * answers "not finished" to the question, which is all compileAsync asks. Anything else asked of a waiting program, or
  * of one of its shaders (using it, its uniforms, its log, deleting it), lets it through at once, so a program that is
  * drawn with before its turn waits for itself alone, as it always did. Which programs are made, and what each is, does
@@ -28,6 +30,7 @@ export interface CompileGL {
   attachShader(program: WebGLProgram, shader: WebGLShader): void;
   linkProgram(program: WebGLProgram): void;
   getProgramParameter(program: WebGLProgram, pname: number): unknown;
+  flush?(): void;
 }
 
 export interface CompileQueue {
@@ -39,7 +42,7 @@ export interface CompileQueue {
   /** the most let through and unfinished at once, and how many were let through early (used before their turn) */
   readonly peak: number;
   readonly early: number;
-  /** Let more through if there is room (also done whenever a program is asked whether it has finished). */
+  /** Let the next few through if there is room (done by the timer while any wait). */
   pump(): void;
   /** Everything through at once, and nothing held back from now on. */
   stop(): void;
@@ -47,6 +50,8 @@ export interface CompileQueue {
 
 /** Programs at work at once: enough to keep the browser's compile threads busy, few enough that one drawn early waits behind little. */
 export const COMPILE_BATCH = 8;
+/** Programs let through in one go (one task, then the calls are flushed and the next go waits for the timer). */
+export const COMPILE_PER_TICK = 2;
 
 const COMPLETION_STATUS_KHR = 0x91b1;
 
@@ -65,10 +70,15 @@ interface Held {
 }
 
 /**
- * Stand in front of `gl`'s compile and link calls. `max`: programs at work at once. `timer`: calls back soon, to let
- * more through while nobody asks (setTimeout in the page).
+ * Stand in front of `gl`'s compile and link calls. `max`: programs at work at once. `timer`: calls back soon, for the
+ * next go (setTimeout in the page). `perTick`: programs let through in one go.
  */
-export function throttleCompiles(gl: CompileGL, max = COMPILE_BATCH, timer: (fn: () => void) => void = (fn) => void setTimeout(fn, 4)): CompileQueue {
+export function throttleCompiles(
+  gl: CompileGL,
+  max = COMPILE_BATCH,
+  timer: (fn: () => void) => void = (fn) => void setTimeout(fn, 4),
+  perTick = COMPILE_PER_TICK,
+): CompileQueue {
   const g = gl as unknown as Record<string, (...a: unknown[]) => unknown>;
   const orig = <T extends (...a: never[]) => unknown>(name: string): T => (g[name] as (...a: unknown[]) => unknown).bind(gl) as unknown as T;
   let on = !!gl.getExtension('KHR_parallel_shader_compile') && max > 0;
@@ -105,18 +115,32 @@ export function throttleCompiles(gl: CompileGL, max = COMPILE_BATCH, timer: (fn:
     }
   };
   let ticking = false;
-  const pump = () => {
+  /** programs let through since the timer last came round */
+  let spent = 0;
+  /** One go: those waiting, while fewer than `max` are at work and this go has let through fewer than `perTick`. */
+  const go = () => {
     if (!queue.length) return;
     for (const p of [...flying]) if (getProgramParameter(p, COMPLETION_STATUS_KHR)) flying.delete(p);
-    while (queue.length && flying.size < max) release(queue[0], false);
-    if (queue.length && !ticking) {
-      ticking = true;
-      timer(() => {
-        ticking = false;
-        pump();
-      });
+    let n = 0;
+    while (queue.length && flying.size < max && spent < perTick) {
+      release(queue[0], false);
+      spent++;
+      n++;
     }
+    if (n) gl.flush?.();
+    tick();
   };
+  /** The timer comes round while any wait, or any were let through since it last did: then the next go. */
+  const tick = () => {
+    if (ticking || (!queue.length && !spent)) return;
+    ticking = true;
+    timer(() => {
+      ticking = false;
+      spent = 0;
+      go();
+    });
+  };
+  const pump = go;
   /** A program is needed now, whatever its turn. */
   const need = (p: unknown) => {
     const h = held.get(p as WebGLProgram);
@@ -157,12 +181,9 @@ export function throttleCompiles(gl: CompileGL, max = COMPILE_BATCH, timer: (fn:
   };
   g.getProgramParameter = (p, pname) => {
     if (pname === COMPLETION_STATUS_KHR) {
-      if (held.has(p as WebGLProgram)) {
-        pump();
-        if (held.has(p as WebGLProgram)) return false;
-      }
+      if (held.has(p as WebGLProgram)) return false;
       const done = getProgramParameter(p as WebGLProgram, pname);
-      if (done && flying.delete(p as WebGLProgram)) pump();
+      if (done) flying.delete(p as WebGLProgram);
       return done;
     }
     need(p);

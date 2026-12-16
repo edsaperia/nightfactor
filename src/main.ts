@@ -44,7 +44,7 @@ import { BUILD, buildDefaults, changedSettings, debugLines, MIX_KEYS, replayBloc
 import { deviceNow, appleWebKit, musicDrawnAhead } from './deviceInfo';
 import { installProgramShare } from './render/programShare';
 import { throttleCompiles } from './render/compileQueue';
-import { begin, curveLine, end, fullText, loadDone, loadReport, scriptStarted, setCurve, setWarmMode, summaryLine, titleWarmBegin, titleWarmDone, watchCompiles, type LoadReport } from './loadProfile';
+import { begin, curveLine, doing, end, fullText, loadDone, loadReport, scriptStarted, setCurve, setWarmMode, summaryLine, titleWarmBegin, titleWarmDone, watchCompiles, type LoadReport } from './loadProfile';
 import { endedText, startCrashLog, type Ended } from './crashLog';
 import { aheadCountsText } from './audio/ahead';
 import { TextureCache } from './render/textureCache';
@@ -1362,11 +1362,13 @@ function frame(now: number): void {
   // before it is drawn (View.compileAhead), so drawing it holds the graphics process, and the curve, for none of them.
   // One render with nothing drawn sets the scene up; the frame is drawn once they are in (or have taken too long).
   if (!firstFrame && !ahead && compileQueue.on && loadingShowing() && !params.has('noahead')) {
+    doing('scene set up');
     view.render(state, acc / STEP, gameDt, true);
     ahead = 'going';
-    void Promise.race([view.compileAhead(), new Promise((resolve) => setTimeout(resolve, AHEAD_PATIENCE_MS))]).then(() => (ahead = 'done'));
+    void Promise.race([view.compileAhead().then(() => (params.has('nodrawahead') ? undefined : view.drawAhead())), new Promise((resolve) => setTimeout(resolve, AHEAD_PATIENCE_MS))]).then(() => (ahead = 'done'));
   }
   const waitingAhead = ahead === 'going';
+  if (!firstFrame && !waitingAhead) doing('first frame drawn');
   if (!waitingAhead && (!firstFrame || loadReadyCalled || !loadingShowing())) view.render(state, acc / STEP, gameDt, holdingTitle);
   if (loadReadyCalled && !loadFinished && !loadingShowing()) finishLoad();
   if (revealBikes) {
@@ -1447,6 +1449,7 @@ function frame(now: number): void {
         loadReady(mode !== 'title' || tutorial !== null);
         loadReadyCalled = true;
         begin('hold');
+        doing('hold');
       }),
     );
   }
@@ -1475,6 +1478,7 @@ const rehearsalWanted = () => warmUpMode(params) === 'full' && loadingShowing() 
 let rehearsal: { ms: number; frames: number; models: number; rode: number } | null = null;
 async function rehearseStart(): Promise<void> {
   begin('rehearsal');
+  doing('rehearsal');
   const t0 = performance.now();
   let frames = 0;
   const seen = new Set<number>();
@@ -1503,6 +1507,7 @@ async function rehearseStart(): Promise<void> {
 /** The first visit's start level, from a quick test behind the loading screen (src/render/view.ts, testStart; question 682). */
 async function testStart(): Promise<void> {
   begin('start test');
+  doing('start test');
   try {
     await view.testStart(state);
   } catch (err) {
@@ -1514,6 +1519,7 @@ async function testStart(): Promise<void> {
 let pauseWarm: WarmReport | null = null;
 async function warmPause(): Promise<void> {
   begin('pause screen');
+  doing('pause screen warm-up');
   try {
     pauseScene ??= makePauseScene();
     // A few frames apart, so the loading screen keeps moving and the compiling, done aside, has time to finish; without
