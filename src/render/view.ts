@@ -2981,6 +2981,18 @@ export class View {
       while (i >= 0 && this.builtAhead.has(list[i])) i--;
       pooled = list.splice(i >= 0 ? i : list.length - 1, 1)[0];
     }
+    // (the one being built ahead, if it is this very bike: finished now, the rest of its build in this frame, and not a
+    // second one built whole beside it)
+    if (!pooled && this.aheadJob && this.aheadJob.key === bikeKey(prime, era)) {
+      const job = this.aheadJob;
+      this.aheadJob = null;
+      pooled = aside(() => {
+        for (;;) {
+          const step = job.run.next();
+          if (step.done) return step.value;
+        }
+      });
+    }
     const bike = pooled ?? bikeForPrime(prime, era, true, head === 'defer' ? null : undefined);
     this.primeOfBike.set(bike, prime);
     recolourBike(bike, prime);
@@ -3196,6 +3208,18 @@ export class View {
     if (changed || this.buildRoom() < 1) return;
     // A bike under way: a few milliseconds more of it this frame (bike.ts, buildBikeSteps). Built whole in one frame, a
     // bike ahead was 10 to 20 ms of it, the commonest of the slow frames (issue #494).
+    if (!this.aheadJob) {
+      for (const w of this.prebuildWant) {
+        const key = bikeKey(w.prime, w.era);
+        const pool = this.bikePool.get(key) ?? [];
+        if (pool.length >= Math.min(PREBUILD_MOST, w.n)) continue;
+        // (head-less, as a bike built at the change is: the rider takes its own head when it rides, getBike and makeRider)
+        this.aheadJob = { key, prime: w.prime, ahead: !!w.ahead, run: bikeForPrimeSteps(w.prime, w.era, true, null) };
+        break;
+      }
+    }
+    // (begun in the frame it is chosen, as when it was built whole: a bike takes the next paint as its build begins, and
+    // the paints go round in the order the builds begin)
     if (this.aheadJob) {
       const job = this.aheadJob;
       const t0 = budgetNow();
@@ -3220,14 +3244,6 @@ export class View {
       const pool = this.bikePool.get(job.key) ?? [];
       pool.push(bike);
       this.bikePool.set(job.key, pool);
-      return;
-    }
-    for (const w of this.prebuildWant) {
-      const key = bikeKey(w.prime, w.era);
-      const pool = this.bikePool.get(key) ?? [];
-      if (pool.length >= Math.min(PREBUILD_MOST, w.n)) continue;
-      // (head-less, as a bike built at the change is: the rider takes its own head when it rides, getBike and makeRider)
-      this.aheadJob = { key, prime: w.prime, ahead: !!w.ahead, run: bikeForPrimeSteps(w.prime, w.era, true, null) };
       return;
     }
   }
