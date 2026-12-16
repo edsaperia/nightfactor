@@ -1415,6 +1415,8 @@ function frame(now: number): void {
     // (Never held up for long by either: a slow device starts with what it has compiled.)
     const warmed = Promise.race([warm, new Promise((resolve) => setTimeout(resolve, 8000))])
       // (then the pause screen's own warm-up, with its own patience: Ed, question 663, the loading may be longer)
+      // (behind the loading screen only where no title card follows; with one, behind the title card: finishLoad)
+      // (behind the loading screen, not the title card: Ed, 2026-12-15, question 677, "In the loading screen")
       .then(() => (pauseWarmWanted ? warmPause() : undefined))
       // (then the first seconds of the ride, rehearsed: Ed, question 663)
       .then(() => (rehearsalWanted() ? rehearseStart() : undefined));
@@ -1462,7 +1464,8 @@ async function rehearseStart(): Promise<void> {
       // (aside: nothing it makes draws on the run's random numbers)
       quietly(() => view.rehearse(ghost, REHEARSE_STEP));
       frames++;
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      // (a frame of the loading screen every third: on a slow chip each frame waited for is a third of a second)
+      if (frames % 3 === 0) await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     }
     rehearsal = { ms: 0, frames, models: seen.size, rode: Math.round(ghost.dist - from) };
   } catch (err) {
@@ -1479,12 +1482,12 @@ async function warmPause(): Promise<void> {
   begin('pause screen');
   try {
     pauseScene ??= makePauseScene();
-    // A frame at a time, so the loading screen keeps moving and the compiling, done aside, has time to finish; without a
-    // loading screen (the bench, the frame scripts) all in one go.
+    // A few frames apart, so the loading screen keeps moving and the compiling, done aside, has time to finish; without
+    // a loading screen (the bench, the frame scripts) all in one go.
     pauseWarm = await pauseScene.warm(view.renderer, hud.shownPeak(state), {
       budgetMs: PAUSE_WARM_MS,
       frame: loadingShowing() ? () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())) : undefined,
-      // (bounded as it is: the riders' building by its budget, the drawing by a dozen frames once they are compiled)
+      // (bounded as it is: the riders' building by its budget, the drawing by a few frames once they are compiled)
       alive: () => true,
     });
   } catch (err) {

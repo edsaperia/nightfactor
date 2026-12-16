@@ -1050,6 +1050,8 @@ function stripField(state: SimState, t: Tuning): [number, number] {
 
 /** a bike built ahead gets this long of a frame (ms) */
 const AHEAD_SLICE = 3;
+/** the rehearsal behind the loading screen is drawn this many pixels wide at most */
+const REHEARSAL_WIDTH = 480;
 
 export class View {
   readonly renderer: THREE.WebGLRenderer;
@@ -1772,8 +1774,15 @@ export class View {
    */
   rehearse(ghost: SimState, dt: number): void {
     if (!this.rehearsing) {
-      this.rehearsing = { hidden: this.bikesHidden, onEntry: this.onEntry };
+      this.rehearsing = { hidden: this.bikesHidden, onEntry: this.onEntry, ratio: this.renderer.getPixelRatio() };
       this.onEntry = null;
+      // Drawn small (Ed's laptop, 2026-12-15, issue #494: twelve full-size frames took the Intel chip 3.5 to 4.8 s of the
+      // load): the models, the uploads and the programs are the same at any size; only the picture's own buffers are not.
+      const small = Math.min(this.rehearsing.ratio, REHEARSAL_WIDTH / Math.max(1, window.innerWidth));
+      if (small < this.rehearsing.ratio) {
+        this.renderer.setPixelRatio(small);
+        this.resize();
+      }
       this.bikesHidden = false;
       this.obstacles.unbudgeted = true;
     }
@@ -1786,10 +1795,14 @@ export class View {
     this.obstacles.unbudgeted = false;
     this.bikesHidden = this.rehearsing.hidden;
     this.onEntry = this.rehearsing.onEntry;
+    if (this.renderer.getPixelRatio() !== this.rehearsing.ratio) {
+      this.renderer.setPixelRatio(this.rehearsing.ratio);
+      this.resize();
+    }
     this.rehearsing = null;
     this.reset(state);
   }
-  private rehearsing: { hidden: boolean; onEntry: View['onEntry'] } | null = null;
+  private rehearsing: { hidden: boolean; onEntry: View['onEntry']; ratio: number } | null = null;
 
   reset(state: SimState): void {
     // The scenery is built round the widest the road can get this run.
