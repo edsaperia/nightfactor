@@ -1,0 +1,26 @@
+diff --git a/src/render/uploadOnce.ts b/src/render/uploadOnce.ts
+index 13d6d162..6e6e96ac 100644
+--- a/src/render/uploadOnce.ts
++++ b/src/render/uploadOnce.ts
+@@ -119,6 +119,21 @@ function installMatrixSkips(): void {
+     m[0] = p.x; m[1] = p.y; m[2] = p.z; m[3] = q.x; m[4] = q.y; m[5] = q.z; m[6] = q.w; m[7] = k.x; m[8] = k.y; m[9] = k.z;
+     if (v) { m[10] = v.x; m[11] = v.y; m[12] = v.z; m[13] = 1; } else m[13] = 0;
+   };
++  proto.updateWorldMatrix = function (this: THREE.Object3D, updateParents: boolean, updateChildren: boolean, force = false) {
++    const parent = this.parent;
++    if (updateParents === true && parent !== null) parent.updateWorldMatrix(true, false);
++    if (this.matrixAutoUpdate) this.updateMatrix();
++    if (this.matrixWorldNeedsUpdate || force) {
++      if (this.matrixWorldAutoUpdate === true) {
++        if (parent === null) this.matrixWorld.copy(this.matrix);
++        else this.matrixWorld.multiplyMatrices(parent.matrixWorld, this.matrix);
++        this.matrixWorldNeedsUpdate = false;
++        if (updateChildren !== true) for (const c of this.children) c.matrixWorldNeedsUpdate = true;
++      }
++      force = true;
++    }
++    if (updateChildren === true) for (const c of this.children) c.updateWorldMatrix(false, true, force);
++  } as typeof proto.updateWorldMatrix;
+   proto.updateMatrixWorld = function (this: THREE.Object3D, force?: boolean) {
+     if (this.matrixAutoUpdate) this.updateMatrix();
+     if (this.matrixWorldNeedsUpdate || force) {
