@@ -274,6 +274,75 @@ export const TRANCE_PIECES: readonly TrancePiece[] = [
     chords: perBar(['A3 C4 E4', 'A3 C4 E4', 'G#3 B3 D4 E4', 'G#3 B3 D4 E4', 'A3 C4 E4', 'A3 D4 F4', 'G3 C4 E4', 'G3 B3 D4 F4', 'G3 C4 E4', 'G3 C4 E4', 'G3 C4 Eb4', 'G3 C4 Eb4', 'G3 Bb3 Db4 Eb4', 'G3 Bb3 Db4 Eb4', 'Ab3 C4 Eb4', 'F#3 A3 C4 D4']),
     melody: line(`r:24 E4:6 E4:2 E4:24 E4:6 E4:2 E4:16 F4:16 E4:16 D4:8 G4:8 C4:8 r:24 r:24 Eb4:6 Eb4:2 Eb4:24 Eb4:6 Eb4:2 Eb4:24 D4:8`),
   },
+  {
+    // Pavane, Op. 50 (1887), the melody's first eight bars (the flute in the edition for flute and guitar, Paris 1901),
+    // its first phrase and the answer an octave up: F sharp minor down a major third to D minor, so it fits the lead (A3
+    // to D5); the chords from the guitar's arpeggios, a pair to each of its bars. A crotchet to two of our beats.
+    name: 'Fauré: Pavane',
+    about: 'the gently swaying lament, down to D minor',
+    bars: 16,
+    chords: [
+      'D4 F4 A4', 'D4 F4 A4', 'Bb3 D4 A4', 'Bb3 D4 A4', 'C4 G4', 'C4 G4', 'A3 C4 G4', 'A3 C4 G4', 'Bb3 F4',
+      'Bb3 F4', 'G3 Bb3 F4', 'G3 Bb3 F4', 'A3 C#4 E4', 'A3 C#4 E4', 'G3 C#4 E4', 'G3 C#4 E4', 'F3 A3 D4',
+      'F3 A3 D4', 'D4 F4 A4', 'D4 F4 A4', 'G3 D4 F4', 'G3 D4 F4', 'C4 Eb4 G4', 'C4 Eb4 G4', 'F3 C4 Eb4',
+      'F3 C4 Eb4', 'Bb3 D4 E4', 'Bb3 D4 E4', 'A3 Bb3 E4', 'A3 Bb3 E4', 'E3 F3 G3 A3', 'E3 F3 G3 A3',
+    ].map(chordOf),
+    melody: line(`D4:14 E4:2 F4:14 G4:2 F4:4 E4:4 F4:4 D4:4 E4:14 F4:2 E4:4 D4:4 E4:4 C4:4 D4:12 C#4:4 A3:32 A4:14 Bb4:2 C5:14
+      D5:2 C5:4 Bb4:4 C5:4 A4:4 Bb4:14 C5:2 Bb4:4 A4:4 Bb4:4 G4:4 A4:12 G#4:4 A4:32`),
+  },
+  {
+    // Gymnopédie No. 1 (1888), bars 5 to 20: the melody over the swaying major sevenths, down a fifth so it fits the
+    // lead (A3 to D5). A crotchet to two of our beats, so each bar of its 3/4 a bar and a half of ours.
+    name: 'Satie: Gymnopédie No. 1',
+    about: 'the slow, floating melody over two swaying chords, down a fifth',
+    bars: 24,
+    chords: [
+      'C4 E4 G4 B4', 'C4 E4 G4 B4', 'C4 E4 G4 B4', 'G3 B3 D4 F#4', 'G3 B3 D4 F#4', 'G3 B3 D4 F#4', 'C4 E4 G4 B4',
+      'C4 E4 G4 B4', 'C4 E4 G4 B4', 'G3 B3 D4 F#4', 'G3 B3 D4 F#4', 'G3 B3 D4 F#4', 'C4 E4 G4 B4', 'C4 E4 G4 B4',
+      'C4 E4 G4 B4', 'G3 B3 D4 F#4', 'G3 B3 D4 F#4', 'G3 B3 D4 F#4', 'C4 E4 G4 B4', 'C4 E4 G4 B4', 'C4 E4 G4 B4',
+      'G3 B3 D4 F#4', 'G3 B3 D4 F#4', 'G3 B3 D4 F#4', 'C4 E4 G4 B4', 'C4 E4 G4 B4', 'C4 E4 G4 B4', 'G3 B3 D4 F#4',
+      'G3 B3 D4 F#4', 'G3 B3 D4 F#4', 'C4 E4 G4 B4', 'C4 E4 G4 B4', 'C4 E4 G4 B4', 'G3 B3 D4 F#4', 'G3 B3 D4 F#4',
+      'G3 B3 D4 F#4', 'B3 D4 F#4', 'B3 D4 F#4', 'B3 D4 F#4', 'E3 G3 B3', 'E3 G3 B3', 'E3 G3 B3', 'A3 C4 E4',
+      'A3 C4 E4', 'A3 C4 E4', 'A3 C4 E4', 'A3 C4 E4', 'A3 C4 E4',
+    ].map(chordOf),
+    melody: line(`r:8 B4:8 D5:8 C5:8 B4:8 F#4:8 E4:8 F#4:8 G4:8 D4:24 B3:104 B4:8 D5:8 C5:8 B4:8 F#4:8 E4:8 F#4:8 G4:8 D4:24
+      F#4:24 B4:24 A3:48`),
+  },
+  {
+    // Cello Suite No. 2 in D minor, BWV 1008, Sarabande (c. 1720), its first twelve bars: D minor up a tone to E minor,
+    // so its range fits the lead exactly (A3 to E5); the upper line as the melody (its bass notes left to the bass), the
+    // chords those each bar implies. A crotchet to two of our beats.
+    name: 'Bach: Cello Suite No. 2, Sarabande',
+    about: "the solo cello's grave, singing line, up a tone to E minor",
+    bars: 18,
+    chords: [
+      'E3 G3 B3', 'E3 G3 B3', 'E3 G3 B3', 'E3 G3 B3', 'E3 G3 B3', 'E3 G3 B3', 'A3 C4 E4', 'A3 C4 E4', 'A3 C4 E4',
+      'B3 D#4 F#4 A4', 'B3 D#4 F#4 A4', 'B3 D#4 F#4 A4', 'E3 G3 B3', 'E3 G3 B3', 'E3 G3 B3', 'E3 G3 B3', 'E3 G3 B3',
+      'E3 G3 B3', 'A3 C4 E4', 'A3 C4 E4', 'A3 C4 E4', 'D4 F#4 A4', 'D4 F#4 A4', 'D4 F#4 A4', 'G3 B3 D4', 'G3 B3 D4',
+      'G3 B3 D4', 'A3 C4 E4', 'A3 C4 E4', 'A3 C4 E4', 'D4 F#4 A4', 'D4 F#4 A4', 'D4 F#4 A4', 'G3 B3 D4', 'G3 B3 D4',
+      'G3 B3 D4',
+    ].map(chordOf),
+    melody: line(`E4:6 F#4:2 F#4:12 E4:2 F#4:2 G4:12 F#4:4 E4:4 D4:4 C4:4 A4:4 G4:4 F#4:2 G4:2 A4:2 B4:2 C5:2 E4:2 Eb4:12 C#4:4
+      B3:4 A3:4 B3:6 F#4:2 F#4:12 E4:2 F#4:2 G4:12 E4:4 F#4:4 G4:4 A4:4 C5:2 B4:2 D5:2 C5:2 B4:2 A4:2 E5:4 G4:4
+      F#4:12 E4:4 D4:4 C4:4 G4:4 A4:2 B4:2 B4:12 A4:2 G4:2 A4:4 B4:2 C5:2 C5:12 D5:2 E5:2 F#4:4 G4:8 A3:4 G4:4
+      F#4:4 G4:8 r:16`),
+  },
+  {
+    // Nocturne in E minor, Op. 72 No. 1 (1827), bars 2 to 9: the melody down a fifth to A minor over the left hand's
+    // rolling arpeggios, a chord to each half bar of its. A crotchet to two of our beats.
+    name: 'Chopin: Nocturne in E minor',
+    about: 'the long-breathed opening of the nocturne, over its rolling left hand',
+    bars: 16,
+    chords: [
+      'A3 C4 E4 F4', 'A3 C4 E4 F4', 'A3 C4 E4 F4', 'A3 C4 E4 F4', 'B3 D4 E4 F4', 'B3 D4 E4 F4', 'C4 E4 F4 A4',
+      'C4 E4 F4 A4', 'G#3 B3 D4 E4', 'G#3 B3 D4 E4', 'A3 C4 E4 F4', 'A3 C4 E4 F4', 'E3 C4 Eb4', 'E3 C4 Eb4',
+      'E3 G#3 B3', 'E3 G#3 B3', 'C4 E4 G4 A4', 'C4 E4 G4 A4', 'B3 F#4 A4', 'B3 F#4 A4', 'E3 G3 B3 C4',
+      'E3 G3 B3 C4', 'Bb3 C#4 E4 G4', 'Bb3 C#4 E4 G4', 'B3 C4 F#4 A4', 'B3 C4 F#4 A4', 'B3 Eb4 F#4 A4',
+      'B3 Eb4 F#4 A4', 'E3 F3 B3 D4', 'E3 F3 B3 D4', 'B3 C4 E4 F4', 'B3 C4 E4 F4',
+    ].map(chordOf),
+    melody: line(`C5:24 B4:4 A4:4 G#4:24 A4:6 F4:2 E4:12 B3:4 F4:4 E4:4 D4:4 C4:4 B3:8 C4:8 B3:4 r:12 E4:8 E4:8 B3:8 F#4:8 G4:16
+      G4:8 G4:8 F#4:16 Eb4:16 E4:8 G#3:8 C5:16`),
+  },
 ];
 
 /**
@@ -346,15 +415,41 @@ export function tranceSectionStart(index: number, len = 16): number {
   return at;
 }
 
-/** The theme's length for tune `tune` (0 to 2 the hooks, sixteen bars; past them the pieces, their own). */
-export function tranceTuneBars(tune: number): number {
-  const piece = tranceTunePiece(tune);
+/**
+ * How slowly a piece plays: 1, a crotchet of it to two of our beats, as the pieces are written above; 2, to four, a bar
+ * of ours (Ed, 2026-12-16: "I think in general these should be in half-time when at starfield speed"; he chose slower
+ * melodies with a switch to compare), the default. MusicSettings.pieceSlow.
+ */
+export const PIECE_SLOW_DEFAULT = 2;
+const slowed = new Map<TrancePiece, Map<number, TrancePiece>>();
+/** The piece `k` times as slow: its theme `k` times as long, each chord and note `k` times as long. */
+export function pieceAt(piece: TrancePiece, k: number): TrancePiece {
+  if (k <= 1) return piece;
+  let byK = slowed.get(piece);
+  if (!byK) slowed.set(piece, (byK = new Map()));
+  let out = byK.get(k);
+  if (!out) {
+    out = {
+      ...piece,
+      bars: piece.bars * k,
+      chords: piece.chords.flatMap((c) => Array.from({ length: k }, () => c)),
+      melody: piece.melody.map(([s, l, m]) => [s * k, l * k, m] as const),
+    };
+    byK.set(k, out);
+  }
+  return out;
+}
+
+/** The theme's length for tune `tune` (0 to 2 the hooks, sixteen bars; past them the pieces, their own), `slow` as above. */
+export function tranceTuneBars(tune: number, slow = PIECE_SLOW_DEFAULT): number {
+  const piece = tranceTunePiece(tune, slow);
   return piece ? piece.bars : 16;
 }
 
-/** The piece tune `tune` plays, or null for a hook. */
-export function tranceTunePiece(tune: number): TrancePiece | null {
-  return tune >= TRANCE_HOOKS.length ? TRANCE_PIECES[Math.min(TRANCE_PIECES.length - 1, tune - TRANCE_HOOKS.length)] : null;
+/** The piece tune `tune` plays (`slow` times as slow as written), or null for a hook. */
+export function tranceTunePiece(tune: number, slow = PIECE_SLOW_DEFAULT): TrancePiece | null {
+  if (tune < TRANCE_HOOKS.length) return null;
+  return pieceAt(TRANCE_PIECES[Math.min(TRANCE_PIECES.length - 1, tune - TRANCE_HOOKS.length)], slow);
 }
 
 /** The chord under bar `i`: two bars each, from the start of each section. */
@@ -417,9 +512,9 @@ export class TranceGear {
    * Bar `i` of the trance (0 the drop where the starfield begins). `hook` which candidate (TRANCE_HOOKS); `sound` the
    * lead's take. Returns the section it played, for the player.
    */
-  bar(p: BarPlan, i: number, hook: number, sound: StarLeadSound): TranceSectionKind {
+  bar(p: BarPlan, i: number, hook: number, sound: StarLeadSound, slow = PIECE_SLOW_DEFAULT): TranceSectionKind {
     // (past the hooks, the pieces: TRANCE_HOOKS.length on, each with its theme's length and a chord each half bar)
-    const piece = tranceTunePiece(hook);
+    const piece = tranceTunePiece(hook, slow);
     const len = piece ? piece.bars : 16;
     const { index, bar } = tranceSection(i, len);
     const kind = TRANCE_SECTIONS[index].kind;

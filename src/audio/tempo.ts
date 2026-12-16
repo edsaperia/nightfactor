@@ -130,8 +130,8 @@ export const BASS_TONE_RANGES: Record<keyof BassTone, [number, number, number, s
 };
 export const defaultBassTone = (): BassTone => ({ bright: 1, resonance: 9, drive: 5, sub: 1, width: 16 });
 
-/** How many tunes the starfield trance has (trance.ts: three hooks, then eight pieces; a test keeps the two in step). */
-export const STAR_TRANCE_TUNES = 11;
+/** How many tunes the starfield trance has (trance.ts: three hooks, then twelve pieces; a test keeps the two in step). */
+export const STAR_TRANCE_TUNES = 15;
 
 export interface MusicSettings {
   /** the synthwave gear's tempo curve */
@@ -162,10 +162,15 @@ export interface MusicSettings {
   starLead: StarLeadSound;
   /**
    * the starfield trance (src/audio/trance.ts; Ed, 2026-12-15): 0 off (hyperspace's own music and the generated lead, as
-   * in the game); 1 to 3 the trance with that hook (TRANCE_HOOKS); 4 to 11 with that classical piece (TRANCE_PIECES, Ed,
+   * in the game); 1 to 3 the trance with that hook (TRANCE_HOOKS); 4 to 15 with that classical piece (TRANCE_PIECES, Ed,
    * 2026-12-16). The player page only, until Ed picks.
    */
   starTrance: number;
+  /**
+   * how slowly the trance's classical pieces play (trance.ts PIECE_SLOW_DEFAULT; Ed, 2026-12-16): 2, a crotchet of the
+   * piece to a bar of ours (the default); 1, to two beats, as first made
+   */
+  pieceSlow: number;
   /** each part's level (Ed, 2026-12-06) */
   mix: MusicMix;
   bassTone: BassTone;
@@ -202,6 +207,7 @@ export function defaultMusicSettings(): MusicSettings {
     hyperMode: 'minor',
     starLead: 'harsh',
     starTrance: 0,
+    pieceSlow: 2,
     bpmStep: 4.5,
     // Ed's mix and bass tone from the lab (2026-12-06, third paste); "Bass as made" in the lab is defaultBassTone().
     mix: { drums: 1, bass: 0.7, chords: 1, lead: 0.8, fx: 1 },
@@ -257,6 +263,7 @@ export function parseMusicSettings(text: string | null | undefined): MusicSettin
     hyperStyle: (HYPER_STYLES as readonly string[]).includes(o.hyperStyle as string) ? (o.hyperStyle as HyperStyle) : d.hyperStyle,
     hyperMode: o.hyperMode === 'dorian' || o.hyperMode === 'lydian' ? o.hyperMode : 'minor',
     starLead: (STAR_LEADS as readonly string[]).includes(o.starLead as string) ? (o.starLead as StarLeadSound) : d.starLead,
+    pieceSlow: o.pieceSlow === 1 || o.pieceSlow === 2 ? o.pieceSlow : d.pieceSlow,
     starTrance: typeof o.starTrance === 'number' && o.starTrance >= 0 && o.starTrance <= STAR_TRANCE_TUNES ? Math.round(o.starTrance) : d.starTrance,
     bpmStep: num(o.bpmStep, 0.25, 40, d.bpmStep),
     mix: Object.fromEntries(

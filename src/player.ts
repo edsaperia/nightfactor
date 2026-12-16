@@ -27,6 +27,8 @@ let playing = false;
 let n = 2;
 /** 0 today's starfield; 1 to 3 the trance with that hook; 4 on with that classical piece (TRANCE_PIECES) */
 let trance = 1;
+/** how slowly the pieces play: 2 a crotchet to a bar (the default), 1 to two beats (MusicSettings.pieceSlow) */
+let slow = defaultMusicSettings().pieceSlow;
 
 function start(): void {
   if (!ctx) {
@@ -37,7 +39,7 @@ function start(): void {
     master.connect(lim.input);
     lim.output.connect(ctx.destination);
     const m = new Music(ctx, master);
-    m.settings = { ...defaultMusicSettings(), starTrance: trance };
+    m.settings = { ...defaultMusicSettings(), starTrance: trance, pieceSlow: slow };
     // (as the game sets it, audio.ts: the drum & bass gear, Liquid, where it changes up; Ed: "the music player doesn't have
     // the liquid phase")
     m.dnbEnabled = true;
@@ -67,7 +69,7 @@ function apply(): void {
     music.setEnergy(Math.min(1, speedFeel(v)));
     music.setHyperspace(n >= HYPER);
     music.setStarfield(n >= STAR);
-    music.settings = { ...music.settings, starTrance: trance };
+    music.settings = { ...music.settings, starTrance: trance, pieceSlow: slow };
   }
   $('num').textContent = words(n);
   $('mps').textContent = `${Math.round(v)} m/s`;
@@ -103,6 +105,8 @@ function rows(): void {
     .concat(TRANCE_HOOKS.map((h, i) => `<button data-trance="${i + 1}" aria-pressed="${trance === i + 1}">Trance, hook ${i + 1}: ${h.name}<small>${h.about}</small></button>`))
     .join('');
   const first = TRANCE_HOOKS.length + 1;
+  $('slow').innerHTML = [[2, 'Slower', 'a beat of the piece to a bar of the trance'], [1, 'As first made', 'a beat of the piece to two of the trance\'s']]
+    .map(([k, name, about]) => `<button data-slow="${k}" aria-pressed="${slow === k}">${name}<small>${about}</small></button>`).join('');
   $('pieces').innerHTML = TRANCE_PIECES.map((pc, i) => `<button data-trance="${first + i}" aria-pressed="${trance === first + i}">${pc.name}<small>${pc.about}</small></button>`).join('');
   $('secs').innerHTML = TRANCE_SECTIONS.map((s, i) => `<button data-sec="${i}">${s.name}</button>`).join('');
 }
@@ -132,6 +136,13 @@ document.addEventListener('click', (e) => {
     trance = Number(b.dataset.trance);
     rows();
     apply();
+  } else if (b.dataset.slow) {
+    slow = Number(b.dataset.slow);
+    rows();
+    apply();
+    // (the theme's length changes with it: start the section playing again from its top)
+    const at = TRANCE_SECTIONS.findIndex((s) => s.kind === music?.tranceSection);
+    if (music && at >= 0) music.tranceJump(at);
   } else if (b.dataset.sec) {
     if (trance === 0) trance = 1;
     if (n < STAR) jumpTo(Math.round(STAR * 1.2));

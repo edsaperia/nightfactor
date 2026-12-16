@@ -826,7 +826,7 @@ export class Music {
       this.starfieldBar(plan, hp, this.hyperBar, st);
       // (past the starfield with the trance on: its bar in place of hyperspace's own; MusicSettings.starTrance)
       if (st.starTrance > 0 && this.starPhase === 'on') {
-        this.tranceSection = this.trance.bar(plan, this.tranceBar++, st.starTrance - 1, st.starLead);
+        this.tranceSection = this.trance.bar(plan, this.tranceBar++, st.starTrance - 1, st.starLead, st.pieceSlow);
         this.hyperBar++;
       } else this.hyper.bar(plan, this.hyperBar++, st.hyperStyle, st.hyperMode);
     } else this.starPhase = 'off';
@@ -887,7 +887,7 @@ export class Music {
     else if (this.starPhase === 'off' && want) {
       this.starPhase = 'on';
       this.starBar = 0;
-      this.tranceBar = tranceSectionStart(this.tranceFrom, tranceTuneBars(this.settings.starTrance - 1));
+      this.tranceBar = tranceSectionStart(this.tranceFrom, tranceTuneBars(this.settings.starTrance - 1, this.settings.pieceSlow));
       // (the trance's own drop crashes in)
       if (!(st.starTrance > 0)) this.star.impact(plan.beats[0]);
     }
@@ -912,7 +912,7 @@ export class Music {
 
   /** The player's jump: the trance from section `index` (TRANCE_SECTIONS) on, from the next bar laid. */
   tranceJump(index: number): void {
-    this.tranceBar = tranceSectionStart(index, tranceTuneBars(this.settings.starTrance - 1));
+    this.tranceBar = tranceSectionStart(index, tranceTuneBars(this.settings.starTrance - 1, this.settings.pieceSlow));
   }
 
   /** Go into hyperspace or come out (heard from the next bar; a change already under way finishes first). */
