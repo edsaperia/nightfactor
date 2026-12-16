@@ -14,7 +14,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { CA_GLSL, FlarePass, makeLensPass } from './lens';
+import { CA_GLSL, FlarePass, makeLensPass, lensSwitches } from './lens';
 import { APPROACH_TIME } from '../approach';
 import { headingFor, inHyperspace, OBSTACLE_SCALE, roadView, speedFeel, STEP, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState, type Stretch } from '../sim/sim';
 import { Wrecks } from './wrecks';
@@ -27,7 +27,7 @@ import { Bursts } from './bursts';
 import { BIG, WEAPONS, type DuelSound, type FightEvent } from './duels';
 import { hugeColours } from './hugeColours';
 import { PALETTES } from './palettes';
-import { aside, currentPalette, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
+import { aside, quietly, currentPalette, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
 import { HAZARD, OBSTACLE_LIGHT_DEFAULTS, OBSTACLE_WHITE_CAP, obstacleDebris, Obstacles, type BurnCut, type Footfall } from './obstacles';
 import { columnShift } from './coneColumns';
 import { Roadside } from './roadside';
@@ -78,8 +78,9 @@ import { unroll } from './unroll';
 import { FlockDrop, flockCap, flockFree, rippleDelay, flockLength, flockLong, flockLoose, flockTraits, FLOCK, packRoom, softRoom } from './flock';
 import { riderLean, riderSwingLanes, type RiderTraits, riderTraits, spreadPacks, varietyAmount, varietyReflex } from './riderVariety';
 import { budgetNow, perf, perfEnd, perfNote, perfSlow, perfStart } from '../perf';
-import { describeLevel, ladderFor, QualityLadder, startLevel } from './qualityLadder';
-import { qualityKey, readRemembered, remember, rememberedStart } from './qualityMemory';
+import { describeLevel, LADDER_TIMING, ladderFor, QualityLadder, startLevel, type Level } from './qualityLadder';
+import { forgetFailedClimbs, qualityKey, readFailedClimbs, readRemembered, remember, rememberedStart, rememberFailedClimb } from './qualityMemory';
+import { chooseStart, GpuTimer, medianMs, START_BUDGET, type Timed } from './startProbe';
 import { otherBranchOf } from './otherBranch';
 import { TextureCache } from './textureCache';
 import { shareBloomBlurs, shareUnder } from './programShare';
@@ -1052,6 +1053,8 @@ function stripField(state: SimState, t: Tuning): [number, number] {
 const AHEAD_SLICE = 3;
 /** the rehearsal behind the loading screen is drawn this many pixels wide at most */
 const REHEARSAL_WIDTH = 480;
+/** the start test (question 682): frames drawn at each level before timing (new buffers, first draws), and frames timed */
+const START_TEST = { settle: 1, timed: 2 };
 
 export class View {
   readonly renderer: THREE.WebGLRenderer;
@@ -1592,7 +1595,10 @@ export class View {
     // take half a minute to come down; keyed by the renderer and the screen: qualityMemory.ts)
     this.qualityKey = qualityKey(rendererName(this.renderer.getContext()), screen?.width ?? 0, screen?.height ?? 0, window.devicePixelRatio || 1);
     const usual = startLevel(levels, startRatio, look.quality);
-    this.ladder = new QualityLadder(levels, look.autoQuality ? rememberedStart(levels, readRemembered(this.qualityKey), usual) : usual);
+    const remembered = look.autoQuality ? readRemembered(this.qualityKey) : null;
+    this.startRemembered = !!remembered;
+    // (and each level's failed climbs on earlier visits, which hold its first try back: question 682)
+    this.ladder = new QualityLadder(levels, look.autoQuality ? rememberedStart(levels, remembered, usual) : usual, LADDER_TIMING, readFailedClimbs(this.qualityKey, levels));
     if (look.autoQuality) {
       look.quality = levels[this.ladder.level].quality;
       look.bloomLite = !!levels[this.ladder.level].liteBloom;
@@ -1890,6 +1896,94 @@ export class View {
     this.warmHurry = true;
   }
 
+  /** a full-screen pass's shape (position and uv), for compiling a pass's material aside */
+  private quadShape: THREE.BufferGeometry | null = null;
+
+  /** Full-screen passes' materials compiled aside, for the buffer bound now (a pass is drawn as a scene of its own, unlit). */
+  private compileQuads(materials: THREE.Material[]): Promise<unknown> {
+    if (!this.quadShape) {
+      this.quadShape = new THREE.BufferGeometry();
+      this.quadShape.setAttribute('position', new THREE.Float32BufferAttribute([-1, 3, 0, -1, -1, 0, 3, -1, 0], 3));
+      this.quadShape.setAttribute('uv', new THREE.Float32BufferAttribute([0, 2, 0, 0, 2, 0], 2));
+    }
+    return Promise.all(materials.map((m) => this.renderer.compileAsync(new THREE.Mesh(this.quadShape!, m), this.camera)));
+  }
+
+  /**
+   * The scene's own programs compiled aside, for the buffer bound now. A shape's attributes are part of which shader it
+   * needs. Anything in the scene still waiting for its shape, or holding a placeholder without normals, would be compiled
+   * for that placeholder: a program nothing ever draws with (its real shape has normals), while its material on the
+   * stand-in gets the one that is drawn. So for the compile such a mesh borrows the stand-in's shape, and has its own
+   * back straight after (three.js picks the programs as compileAsync is called; only the linking is waited for).
+   */
+  private compileScene(stub: THREE.BufferGeometry): Promise<unknown> {
+    const borrowed: [THREE.Mesh, THREE.BufferGeometry][] = [];
+    this.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.geometry || mesh === (this.runups as unknown as { mesh?: THREE.Mesh }).mesh) return;
+      if (mesh.geometry.getAttribute('position') && mesh.geometry.getAttribute('normal')) return;
+      const lit = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).some((m) => m && !(m as THREE.MeshBasicMaterial).isMeshBasicMaterial && !(m as THREE.ShaderMaterial).isShaderMaterial);
+      if (!lit && mesh.geometry.getAttribute('position')) return;
+      borrowed.push([mesh, mesh.geometry]);
+      mesh.geometry = stub;
+    });
+    const done = this.renderer.compileAsync(this.scene, this.camera);
+    for (const [mesh, shape] of borrowed) mesh.geometry = shape;
+    return done;
+  }
+
+  /**
+   * Before the first frame is drawn, behind the loading screen: the programs it will draw with, compiled aside (Ed,
+   * 2026-12-16, question 683: "Fix first-visit jerks"). Drawn straight away, each program was compiled and linked as
+   * it was first drawn with, the graphics process held for each one: with a cold shader cache the loading screen's
+   * curve stalled seven to nine times for over 100 ms, 0.5 s at worst (the laptop's REPORT 6, issue #494). Compiled
+   * aside they are worked on off the graphics process's own thread, a few at a time (compileQueue.ts), and the first
+   * frame is drawn once they are in. Call after one render with nothing drawn (holdPicture), so the scene is as the
+   * first frame will find it. The scene's programs and the passes' (the bloom, the flare, the lens or the output);
+   * what it cannot reach (the shadows' depth programs) is compiled at the first draw as before.
+   */
+  compileAhead(): Promise<void> {
+    const stub = new THREE.BufferGeometry();
+    stub.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
+    stub.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
+    stub.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1], 2));
+    stub.setAttribute('color', new THREE.Float32BufferAttribute([1, 1, 1, 1, 1, 1, 1, 1, 1], 3));
+    shareUnder(this.scene);
+    const was = this.renderer.getRenderTarget();
+    this.renderer.setRenderTarget(this.mirrorTarget);
+    // (every material a pass holds, one level down: the bloom's blurs are in a list)
+    // (the last pass is drawn to the screen, tone-mapped: another program than into a buffer. Not the output pass: it
+    // sets its own switches at its first draw, so compiled now it would be a program nothing draws with.)
+    lensSwitches(this.lens, this.renderer);
+    const enabled = this.composer.passes.filter((x) => x.enabled);
+    const last = enabled[enabled.length - 1];
+    const inner = new Set<THREE.Material>();
+    const outer = new Set<THREE.Material>();
+    let found = inner;
+    const take = (v: unknown) => {
+      if (v && (v as THREE.Material).isMaterial) found.add(v as THREE.Material);
+    };
+    for (const pass of enabled) {
+      if (pass === this.output) continue;
+      found = pass === last ? outer : inner;
+      for (const v of Object.values(pass as unknown as Record<string, unknown>)) {
+        take(v);
+        if (Array.isArray(v)) v.forEach(take);
+        else if (v && typeof v === 'object' && (v as { material?: unknown }).material) take((v as { material?: unknown }).material);
+      }
+    }
+    const done = aside(() => {
+      const buffered = [this.compileScene(stub), this.compileQuads([...inner])];
+      this.renderer.setRenderTarget(null);
+      return Promise.all([...buffered, this.compileQuads([...outer])]);
+    });
+    this.renderer.setRenderTarget(was);
+    return done.then(
+      () => undefined,
+      () => undefined,
+    );
+  }
+
   /**
    * `gate`: the draw waits for it (the title card: the loading screen gone, so its smooth frames are not held up).
    * `budgetMs`: behind the title card, each frame's draw stops once it has taken this long (at least one copy a
@@ -1952,34 +2046,39 @@ export class View {
       // with (its real shape has normals), while its material on the stand-in above gets the one that is drawn. So
       // for the compile such a mesh borrows the stand-in's shape, and has its own back straight after (three.js picks
       // the programs as compileAsync is called; only the linking is waited for).
-      const borrowed: [THREE.Mesh, THREE.BufferGeometry][] = [];
-      this.scene.traverse((o) => {
-        const mesh = o as THREE.Mesh;
-        if (!mesh.isMesh || !mesh.geometry || mesh === (this.runups as unknown as { mesh?: THREE.Mesh }).mesh) return;
-        if (mesh.geometry.getAttribute('position') && mesh.geometry.getAttribute('normal')) return;
-        const lit = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).some((m) => m && !(m as THREE.MeshBasicMaterial).isMeshBasicMaterial && !(m as THREE.ShaderMaterial).isShaderMaterial);
-        if (!lit && mesh.geometry.getAttribute('position')) return;
-        borrowed.push([mesh, mesh.geometry]);
-        mesh.geometry = stub;
-      });
       const done = aside(() => Promise.all([
         this.renderer.compileAsync(stage, this.camera, this.scene),
-        this.renderer.compileAsync(this.scene, this.camera),
+        this.compileScene(stub),
       ]));
-      for (const [mesh, shape] of borrowed) mesh.geometry = shape;
       // The last pass to the screen is the lens at quality 2 and over and the plain output below it (updateQuality);
       // whichever is not in use now was compiled in play, the first time the quality ladder crossed 2. Each is drawn
       // once here, into a scrap of a target, so both programs exist before play.
+      // Spread behind the loading screen, each is compiled aside first and drawn only once everything asked for is in:
+      // drawn at once it waited behind every program just asked for, and held the graphics process the whole time, the
+      // loading screen's curve with it (1.1 s on Intel UHD with a cold shader cache: the laptop's REPORT 6, issue #494).
       const scrap = new THREE.WebGLRenderTarget(4, 4);
-      for (const pass of [this.lens, this.output]) {
-        const toScreen = pass.renderToScreen;
-        pass.renderToScreen = false;
-        pass.render(this.renderer, scrap, this.composer.readBuffer, 0, false);
-        pass.renderToScreen = toScreen;
+      const drawPasses = () => {
+        const before = this.renderer.getRenderTarget();
+        for (const pass of [this.lens, this.output]) {
+          const toScreen = pass.renderToScreen;
+          pass.renderToScreen = false;
+          pass.render(this.renderer, scrap, this.composer.readBuffer, 0, false);
+          pass.renderToScreen = toScreen;
+        }
+        scrap.dispose();
+        this.renderer.setRenderTarget(before);
+      };
+      if (!spread) {
+        drawPasses();
+        this.renderer.setRenderTarget(was);
+        return done;
       }
-      scrap.dispose();
+      // (not the output pass: it sets its own switches at its first draw, so compiled now it would be another program)
+      lensSwitches(this.lens, this.renderer);
+      this.renderer.setRenderTarget(scrap);
+      const passes = aside(() => this.compileQuads([this.lens.material]));
       this.renderer.setRenderTarget(was);
-      return done;
+      return Promise.all([done, passes]).then(drawPasses, drawPasses);
     };
     if (!spread) {
       for (const step of steps) aside(step);
@@ -2341,10 +2440,19 @@ export class View {
     if (this.ladder.heldNow && this.rememberedLevel !== this.ladder.level) {
       this.rememberedLevel = this.ladder.level;
       remember(this.qualityKey, this.ladder.levels[this.ladder.level]);
+      forgetFailedClimbs(this.qualityKey, this.ladder.levels[this.ladder.level]);
     }
     if (!change) return;
+    // (a failed climb, remembered for this device's later visits: question 682)
+    if (change.failedClimb) rememberFailedClimb(this.qualityKey, this.ladder.levels[change.from]);
     const level = this.ladder.levels[change.to];
     perfNote(`quality ${change.to > change.from ? 'up' : 'down'} to ${describeLevel(level)} (${change.why}: mean ${change.meanMs.toFixed(1)} ms, p95 ${change.p95Ms.toFixed(1)} ms)`);
+    this.applyLevel(level);
+    this.timeNextFrame = true;
+  }
+
+  /** Draw at `level` from the next frame on. */
+  private applyLevel(level: Level): void {
     look.quality = level.quality;
     const lite = !!level.liteBloom;
     if (level.ratio !== this.renderer.getPixelRatio() || lite !== look.bloomLite) {
@@ -2352,7 +2460,68 @@ export class View {
       this.renderer.setPixelRatio(level.ratio);
       this.resize();
     }
-    this.timeNextFrame = true;
+  }
+
+  /** the start level came from this device's memory: no start test (question 682) */
+  private startRemembered = false;
+  /** what the start test did (null: it did not run), for the checks and the perf report */
+  startTest: { timed: Timed[]; chosen: number; from: number; ms: number; gpu: boolean } | null = null;
+
+  /**
+   * The first visit's start level, from a quick test behind the loading screen (Ed, 2026-12-16, question 682: "Quick test
+   * at load"; startProbe.ts). Only when nothing is remembered for this device and the ladder is on: a few frames of
+   * `state` are drawn at the top level and at 1x, the last few of each timed on the graphics card (timer queries) or, where
+   * there are none, as whole frames; the ladder then starts at the highest level whose estimated cost fits the budget.
+   */
+  async testStart(state: SimState): Promise<void> {
+    if (!look.autoQuality || this.startRemembered || look.renderScale > 0 || this.startTest) return;
+    const levels = this.ladder.levels;
+    const top = levels.length - 1;
+    const oneX = levels.findIndex((l) => l.ratio === 1);
+    const probe = oneX >= 0 && oneX < top ? [top, oneX] : [top];
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    const timer = new GpuTimer(gl);
+    const from = this.ladder.level;
+    const t0 = performance.now();
+    const timed: Timed[] = [];
+    const onEntry = this.onEntry;
+    this.onEntry = null;
+    const px = new Uint8Array(4);
+    try {
+      for (const i of probe) {
+        this.applyLevel(levels[i]);
+        const wall: number[] = [];
+        for (let k = 0; k < START_TEST.settle + START_TEST.timed; k++) {
+          const timedFrame = k >= START_TEST.settle;
+          const a = performance.now();
+          // (quietly: nothing it makes draws on the run's random numbers, as the rehearsal)
+          const draw = () => quietly(() => this.render(state, 1, 0));
+          if (timedFrame && timer.available) timer.time(draw);
+          else draw();
+          if (timedFrame && !timer.available) {
+            // (no timer: the whole frame, waited for)
+            gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+            wall.push(performance.now() - a);
+          }
+          // (a frame of the loading screen after each: its curve keeps moving, question 681)
+          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        }
+        const gpu = timer.available ? await timer.results() : null;
+        const ms = gpu ?? wall;
+        if (ms.length) timed.push({ level: i, ms: medianMs(ms) });
+      }
+    } catch (err) {
+      console.warn('The start test failed:', err);
+    } finally {
+      this.onEntry = onEntry;
+    }
+    const gpu = timer.available && timed.length === probe.length;
+    const chosen = chooseStart(levels, timed, window.innerWidth, window.innerHeight, gpu ? START_BUDGET.gpuMs : START_BUDGET.frameMs);
+    const to = chosen ?? from;
+    this.ladder.level = to;
+    this.applyLevel(levels[to]);
+    this.startTest = { timed, chosen: to, from, ms: performance.now() - t0, gpu };
+    perfNote(`start test: ${timed.map((t) => `${describeLevel(levels[t.level])} ${t.ms.toFixed(1)} ms`).join(', ')} (${gpu ? 'GPU' : 'whole frames'}): start at ${describeLevel(levels[to])}`);
   }
 
   /** The ladder for the perf report: its levels, where it is, the best it has held, and the last changes. */

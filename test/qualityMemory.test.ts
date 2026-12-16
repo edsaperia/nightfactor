@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LADDER_TIMING as T, ladderFor, QualityLadder, startLevel } from '../src/render/qualityLadder';
-import { qualityKey, readRemembered, remember, rememberedStart } from '../src/render/qualityMemory';
+import { forgetFailedClimbs, qualityKey, readFailedClimbs, readRemembered, remember, rememberedStart, rememberFailedClimb } from '../src/render/qualityMemory';
 
 // After the laptop's report 4 (issue #494, 2026-12-15): on Intel graphics every visit started at the top of the ladder and
 // took about 27 s and 7 steps to reach 0.6x. A device starts at the level it last held, keyed by its renderer and screen.
@@ -69,5 +69,40 @@ describe('the quality level a device last held, remembered', () => {
     const ups: number[] = [];
     while (now < 60000) { now += 16; const c = l.sample(now, 16); if (c) ups.push(c.to); }
     expect(ups.slice(0, 3)).toEqual([1, 2, 3]);
+  });
+});
+
+describe('failed climbs, remembered per level per device (question 682)', () => {
+  const levels = ladderFor(2);
+  const key = qualityKey('Intel UHD', 1440, 900, 2);
+
+  it('counts each failed climb under the same key, forgets a level once it is held, and ignores what it cannot read', () => {
+    const s = memoryStore();
+    expect(readFailedClimbs(key, levels, s)).toEqual(levels.map(() => 0));
+    rememberFailedClimb(key, levels[4], s);
+    rememberFailedClimb(key, levels[4], s);
+    rememberFailedClimb(key, levels[5], s);
+    const fails = readFailedClimbs(key, levels, s);
+    expect(fails[4]).toBe(2);
+    expect(fails[5]).toBe(1);
+    // (kept beside the level held, which still reads as before)
+    remember(key, levels[3], s);
+    expect(readRemembered(key, s)).toEqual(levels[3]);
+    forgetFailedClimbs(key, levels[4], s);
+    expect(readFailedClimbs(key, levels, s)[4]).toBe(0);
+    // another screen starts afresh
+    expect(readFailedClimbs(qualityKey('Intel UHD', 2560, 1440, 1), levels, s)).toEqual(levels.map(() => 0));
+    s.setItem(`${key}|climbs`, 'not json');
+    expect(readFailedClimbs(key, levels, s)).toEqual(levels.map(() => 0));
+    expect(readFailedClimbs(key, levels, null)).toEqual(levels.map(() => 0));
+  });
+
+  it('holds back the next visit\'s first try at that level', () => {
+    const s = memoryStore();
+    rememberFailedClimb(key, levels[4], s);
+    rememberFailedClimb(key, levels[4], s);
+    const l = new QualityLadder(levels, 3, T, readFailedClimbs(key, levels, s));
+    expect(l.retryTime(4)).toBe(T.backOffMs * 2);
+    expect(l.retryTime(5)).toBe(-Infinity);
   });
 });
