@@ -140,7 +140,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   trail.ts       tail-light streaks
   wrecks.ts      wipeouts: destroyed bikes going down and sliding
   bend.ts        curves the road in the distance (drawing only; the rules stay straight); and the other per-vertex marks every
-                 material can carry: the near fade, the far mist, the void, the twist, lying on the road as it slopes (layOnRoad, tested in test/onRoad.test.ts)
+                 material can carry: the near fade, the far mist, the void, the twist, lying on the road as it slopes (layOnRoad, tested in test/onRoad.test.ts), and in hyperspace the floor's own shape apart from the road's (onFloor, twistFloor)
   batch.ts       merges the meshes that never move relative to each other into one per material (bikes, lamps, footbridges)
   geometryShare.ts  one copy of each shape for every bike that has it (the game's riders and enemy riders), counted and freed with the last (tested)
   gpuMemory.ts   the graphics memory held, estimated from the WebGL uploads and frees, for the crash report
@@ -241,6 +241,8 @@ src/render/aurora.ts  A mountains breather's aurora (rules 31): three curtains o
                brightest from the top of the breather's climb (hyperspace.ts climbAt), and the sea of mist far below the crest.
 src/render/forest.ts  A gauntlet's forest (rules 31): chooses where the grove's crystal trees stand (fixed spots on the floor, a few to
                a row, never near a road as drawn: view.ts withForest); the grove draws them with the snake's. Scenery only.
+src/render/roadDeck.ts  The road's deck where it rises off the floor (hyperspace.ts riseAt), and its glow on the floor below (bend.ts
+               onFloor); two strips, two draw calls. Branch floor-road.
 src/render/geode.ts  A geode breather's cave (rules 31): the tunnel round the road (agate-banded, following the strip's twist) and its
                crystals (instanced, on fixed spots on the wall). Two draw calls, compiled at load.
 src/render/canyon.ts  A rift's canyon (rules 31): the cliffs falling from the ridge (the strip's floor narrowed, view.ts ridgeEdges),

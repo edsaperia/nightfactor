@@ -245,8 +245,12 @@ export function sinkIntoVoid(root: THREE.Object3D): void {
       x.userData.voidSink = true;
       // Keep whatever told its programs apart before (a material's own key, or the near fade's), told apart from the unmarked.
       const own = x.customProgramCacheKey === THREE.Material.prototype.customProgramCacheKey ? nearCacheKey : x.customProgramCacheKey;
+      // (and it is the floor's world, not the road's: where the road rises off the floor the city's remains stay below
+      // with the floor; Ed, 2026-12-16, twistFloor)
+      x.userData.onFloor = true;
+      (x as THREE.ShaderMaterial).defines = { ...((x as THREE.ShaderMaterial).defines ?? {}), TWIST_FLOOR: '' };
       x.customProgramCacheKey = function (this: THREE.Material) {
-        return `${own.call(this)}|void`;
+        return `${own.call(this)}|void|floor`;
       };
       x.needsUpdate = true;
     }
@@ -271,6 +275,13 @@ export const TWIST_FROM = -125;
 export const twistTable = { value: Array.from({ length: TWIST_SAMPLES }, () => new THREE.Vector4()) };
 export const twistOn = { value: 0 };
 /**
+ * The floor's own table (Ed, 2026-12-16: separate the floor, "purple, mountains, trees", from the road, the lanes, "so
+ * that it can do things like take off and go underground"): as `twistTable`, for whatever is marked `onFloor`. The road's
+ * table carries the road's rise off the floor (hyperspace.ts `riseAt`); the floor's does not, so where the road rises the
+ * floor stays where it was. A program reads one table or the other, never both (the same uniform count as before).
+ */
+export const twistFloor = { value: Array.from({ length: TWIST_SAMPLES }, () => new THREE.Vector4()) };
+/**
  * At each entry: the strip's bow across its width (a U above 0, a ^ below: the centre line's height plus bow · across²),
  * and where its centre line is across (the road's own middle there, smoothed, so a widened road turns about itself).
  */
@@ -281,14 +292,15 @@ export const twistCam = { value: new THREE.Matrix4() };
 // the twist is off, when no shader reads it: uploadOnce.ts, question 665)
 uploadOnce(twistTable, () => twistOn.value < 0.5);
 uploadOnce(twistBow, () => twistOn.value < 0.5);
+uploadOnce(twistFloor, () => twistOn.value < 0.5);
 
-const TWIST_DECL = `uniform vec4 uTwist[${TWIST_SAMPLES}];\nuniform vec2 uTwistBow[${TWIST_SAMPLES}];\nuniform float uTwistOn;\nuniform mat4 uTwistCam;\n`;
+const TWIST_DECL = `#ifdef TWIST_FLOOR\nuniform vec4 uTwistFloor[${TWIST_SAMPLES}];\n#define TW_TABLE uTwistFloor\n#else\nuniform vec4 uTwist[${TWIST_SAMPLES}];\n#define TW_TABLE uTwist\n#endif\nuniform vec2 uTwistBow[${TWIST_SAMPLES}];\nuniform float uTwistOn;\nuniform mat4 uTwistCam;\n`;
 const TWIST = `
   if (uTwistOn > 0.5) {
     vec4 twW = uTwistCam * mvPosition;
     float twF = clamp((-twW.z - (${TWIST_FROM.toFixed(1)})) / ${TWIST_STEP.toFixed(1)}, 0.0, ${(TWIST_SAMPLES - 1.001).toFixed(3)});
     int twI = int(twF);
-    vec4 twA = mix(uTwist[twI], uTwist[twI + 1], twF - float(twI));
+    vec4 twA = mix(TW_TABLE[twI], TW_TABLE[twI + 1], twF - float(twI));
     vec2 twB = mix(uTwistBow[twI], uTwistBow[twI + 1], twF - float(twI));
     vec2 twQ = twW.xy - vec2(twB.y, twA.y);
     // Standing on the bow (Ed, 2026-12-08: "objects on it should point according to the normal vector"): the surface
@@ -333,7 +345,7 @@ function applyTwist(shader: Shader): void {
   if (!shader.vertexShader.includes('gl_Position = projectionMatrix * mvPosition;') || shader.vertexShader.includes('uTwistOn')) return;
   // Before the bend (and the void's sink), on the straight road.
   shader.vertexShader = TWIST_DECL + shader.vertexShader.replace(/\n\s*\{\s*\n\s*float bendDepth|gl_Position = projectionMatrix \* mvPosition;/, (hit) => `${TWIST}${hit}`);
-  Object.assign(shader.uniforms, { uTwist: twistTable, uTwistBow: twistBow, uTwistOn: twistOn, uTwistCam: twistCam });
+  Object.assign(shader.uniforms, { uTwist: twistTable, uTwistFloor: twistFloor, uTwistBow: twistBow, uTwistOn: twistOn, uTwistCam: twistCam });
 }
 
 /**
@@ -347,6 +359,22 @@ export function keepUntwisted(m: THREE.Material): void {
   const own = m.customProgramCacheKey;
   m.customProgramCacheKey = function (this: THREE.Material) {
     return `${own.call(this)}|noTwist`;
+  };
+  m.needsUpdate = true;
+}
+
+/**
+ * Mark a material as the floor's (twistFloor): it follows the floor's shape, not the road's, so it stays put where the
+ * road rises off it or dives under it. Its programs are told apart from the road's.
+ */
+export function onFloor(m: THREE.Material): void {
+  if (m.userData.onFloor) return;
+  m.userData.onFloor = true;
+  const sm = m as THREE.ShaderMaterial;
+  sm.defines = { ...(sm.defines ?? {}), TWIST_FLOOR: '' };
+  const own = m.customProgramCacheKey;
+  m.customProgramCacheKey = function (this: THREE.Material) {
+    return `${own.call(this)}|floor`;
   };
   m.needsUpdate = true;
 }

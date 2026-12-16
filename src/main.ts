@@ -1704,6 +1704,7 @@ crashes = startCrashLog(
   get state() {
     return state;
   },
+
   /** the last 40 steps of the fights between machines (render/duels.ts FightEvent), as their sounds were played */
   get fights() {
     return fightLog;

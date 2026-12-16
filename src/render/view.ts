@@ -6,6 +6,7 @@ import { Aurora } from './aurora';
 import { Canyon } from './canyon';
 import { Forest } from './forest';
 import { Geode } from './geode';
+import { RoadDeck } from './roadDeck';
 import { ringColours } from './crystals';
 import { FrameJudge } from './qualityHold';
 import { watchGpuMemory, type GpuMemory } from './gpuMemory';
@@ -45,9 +46,9 @@ import { RunUps } from './runup';
 import { ARCH_POLY_SECONDS, ringScale, RingRows, rowMid, sidesOf } from './rings';
 import { RowLanes } from './rowLanes';
 import { PUZZLE_BLUE } from './puzzleColours';
-import { bend, BEND_START, installBend, keepUntwisted, nearFade, setOnRoad, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP, updateBend, voidCam, voidFade, voidZone } from './bend';
+import { bend, BEND_START, installBend, keepUntwisted, nearFade, setOnRoad, sinkIntoVoid, twistBow, twistCam, twistFloor, twistOn, twistTable, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP, updateBend, voidCam, voidFade, voidZone } from './bend';
 import { fitJoins } from './curveAway';
-import { CLIMB_SHARE, edgesAt, FLOOR_MARGIN, followRoll, GEODE_CAVE, Hyperspace, starStage, THIN_IN, THIN_OUT } from './hyperspace';
+import { edgesAt, FLOOR_MARGIN, followRoll, GEODE_CAVE, Hyperspace, starStage, THIN_IN, THIN_OUT } from './hyperspace';
 import { groveX } from './groveX';
 import { birthLane } from './birthLane';
 import { Grove, groveDim } from './grove';
@@ -1031,8 +1032,7 @@ const SPLIT_ROUND_MOST = 2000;
 /** The lane edges the strip's floor and its colour lie across with arches: the corridor's (which the rules move round the road) and as many lanes either side as archMaxLanes needs. */
 /** lanes the strip's floor reaches past its field along a rift's ridge (ridgeEdges) */
 const RIDGE_MARGIN = 1.2;
-/** metres the zeta range sinks for each metre up an aurora breather's climb (encounterScenery) */
-const ZETA_SINK = 1.1;
+
 
 function stripField(state: SimState, t: Tuning): [number, number] {
   const extra = Math.max(0, Math.ceil((t.archMaxLanes - (state.corridorRight - state.corridorLeft + 1)) / 2));
@@ -1081,6 +1081,10 @@ export class View {
   private readonly forest = new Forest();
   /** a geode breather's cave (rules 31; geode.ts) */
   private readonly geode = new Geode();
+  /** the road's deck where it rises off the floor, and its glow on the floor below (roadDeck.ts; Ed, 2026-12-16) */
+  private readonly deck = new RoadDeck();
+  private readonly deckEdge = new THREE.Color();
+  private readonly deckBody = new THREE.Color();
   private readonly agate = [new THREE.Color(), new THREE.Color(), new THREE.Color()];
   private readonly canyon = new Canyon();
   private readonly sceneryColours = [new THREE.Color(), new THREE.Color(), new THREE.Color(), new THREE.Color()];
@@ -1653,7 +1657,7 @@ export class View {
       this.onFight?.(e);
     };
     this.brokenDecks = new BrokenDecks(this.t.laneWidth);
-    this.scene.add(this.obstacles.group, this.ramps.group, this.walls.group, this.runups.group, this.rings.group, this.rowLanes.group, this.bursts.group, this.wrecks.group, this.aurora.mesh, this.aurora.mist, this.geode.group, this.canyon.group);
+    this.scene.add(this.obstacles.group, this.ramps.group, this.walls.group, this.runups.group, this.rings.group, this.rowLanes.group, this.bursts.group, this.wrecks.group, this.aurora.mesh, this.geode.group, this.deck.group, this.canyon.group);
     this.scene.add(this.brokenDecks.group);
     this.scene.add(this.headlights.cones, this.tailGlow);
     this.scene.add(this.times.mesh, this.equals.mesh);
@@ -5411,9 +5415,14 @@ export class View {
       this.agate[1].set(pr[Math.floor(pr.length * 0.2)]);
       this.agate[2].set(pal.neon[0]);
     }
-    // (high up an aurora breather's climb, the range sunk below: you look down on it; Ed, 2026-12-15, "Try and give a
-    // strong sense of vertical height with the aurora")
-    this.zeta.sink = Math.max(0, this.hyperspace.climbAt(0)) * ZETA_SINK;
+    // (the road's deck and its glow on the floor, wherever the road stands off the floor)
+    this.deckEdge.copy(this.sceneryColours[0]).lerp(WHITE_LIGHT, 0.35);
+    this.deckBody.copy(this.agate[0]).multiplyScalar(0.6);
+    this.deck.update({
+      dist, here, riseAhead: (a) => this.hyperspace.riseAhead(a),
+      edges: (D) => { const e = edgesAt(roads.road, D); return [this.laneToX(e.left - 0.5), this.laneToX(e.right + 0.5)]; },
+      edge: this.deckEdge, body: this.deckBody,
+    }, dt);
     if (!spans.length && !this.canyon.group.visible && !this.geode.group.visible) return;
     // (a geode breather's cave, from mouth to mouth: geode.ts)
     const g = (state.breathers ?? []).find((b) => b.setpiece === 'geode' && b.d1 > dist - 50 && b.d0 < dist + 1500);
@@ -5478,14 +5487,6 @@ export class View {
       if (s.kind !== 'rift' || d < s.d0 - 10 || d > s.d1 + 10) continue;
       w = Math.max(w, THREE.MathUtils.smoothstep(d, s.d0, s.d0 + 200) * (1 - THREE.MathUtils.smoothstep(d, s.d1 - 200, s.d1)));
     }
-    // (and up an aurora breather's climb, along its top and down: a ridge in the sky, the drop either side; Ed, 2026-12-15,
-    // "Try and give a strong sense of vertical height with the aurora")
-    for (const b of state.breathers ?? []) {
-      if (b.setpiece !== 'aurora') continue;
-      const span = b.d1 - b.d0, c0 = b.d0 + span * CLIMB_SHARE.up[0], c1 = b.d0 + span * CLIMB_SHARE.down[1];
-      if (d < c0 - 10 || d > c1 + 10) continue;
-      w = Math.max(w, THREE.MathUtils.smoothstep(d, c0, c0 + span * 0.15) * (1 - THREE.MathUtils.smoothstep(d, c1 - span * 0.15, c1)));
-    }
     // (and through a geode's cave, from a little before its mouth to a little after the other: the cave's walls close round it)
     for (const b of state.breathers ?? []) {
       if (b.setpiece !== 'geode') continue;
@@ -5500,11 +5501,17 @@ export class View {
     return { left: wide.left + (e.left - RIDGE_MARGIN - wide.left) * w, right: wide.right + (e.right + RIDGE_MARGIN - wide.right) * w };
   }
 
+  /** metres the road is above the floor where the camera is carried (twistCamera; 0 where the road lies on the floor) */
+  private riseCam = 0;
+
   private twistCamera(dt: number): boolean {
     const strip = this.hyperspace;
     twistOn.value = strip.twisting && strip.group.visible ? 1 : 0;
     if (!twistOn.value) {
       this.camRoll = 0;
+      this.riseCam = 0;
+      this.zeta.sink = 0;
+      strip.below = 0;
       strip.far.rotation.z = 0;
       const aim0 = this.roadAim(false);
       strip.pinVortex(this.camera, 0, this.renderer.domElement.width, this.renderer.domElement.height, aim0);
@@ -5520,6 +5527,10 @@ export class View {
     // strip turns between the two, and carried at the camera the bikes, rolled into view, were thrown across the
     // screen by the turn between; halfway halves that, and keeps the strip under the camera close to how it lies.
     const carry = -cam.position.z * 0.5;
+    // (how high the camera's road is above the floor there: the range and the horizon are the floor's)
+    this.riseCam = strip.riseAhead(carry);
+    strip.below = 0.75 * THREE.MathUtils.smoothstep(this.riseCam, 5, 160);
+    this.zeta.sink = this.riseCam;
     const c = strip.twistAt(carry);
     const cy = c.y, rx = c.z, ry = c.w;
     // (the camera rides up and down a U or a ^ with the formation, at its own place across)
@@ -5532,6 +5543,11 @@ export class View {
       const vx = a.z - rx + strip.axisTable[i] - axisX;
       const vy = a.y - cy + a.w - ry;
       twistTable.value[i].set(a.x - this.camRoll, a.y, axisX + cr * vx - sr * vy, cy + sr * vx + cr * vy - lift);
+      // (the floor the same way, from the same camera: where the road has risen off it, it is that much lower here)
+      const f = strip.floorTable[i];
+      const fx = f.z - rx + strip.axisTable[i] - axisX;
+      const fy = f.y - cy + f.w - ry;
+      twistFloor.value[i].set(f.x - this.camRoll, f.y, axisX + cr * fx - sr * fy, cy + sr * fx + cr * fy - lift);
       twistBow.value[i].set(strip.bowTable[i], strip.axisTable[i]);
     }
     // The void wheels round instead: the vortex and the stars turned against the roll.
@@ -5555,9 +5571,11 @@ export class View {
     if (twisting) {
       const f = Math.max(0, Math.min(TWIST_SAMPLES - 1.001, (D - TWIST_FROM) / TWIST_STEP));
       const i = Math.floor(f);
-      const a = twistTable.value[i], b = twistTable.value[i + 1];
+      // (the horizon is the floor's: where the road rises off it, the range and the vortex stay with the floor below)
+      const a = twistFloor.value[i], b = twistFloor.value[i + 1];
       // (on where the floor goes, which runs straight on while a split is ahead: not swung to whichever half the bikes are lined up for)
-      v.set(a.z + (b.z - a.z) * (f - i) + this.floorBend(this.bendDist + D), a.w + (b.w - a.w) * (f - i), -D);
+      // (aimed from the floor under the camera, not from the camera: up off the floor, the horizon stays level, below)
+      v.set(a.z + (b.z - a.z) * (f - i) + this.floorBend(this.bendDist + D), a.w + (b.w - a.w) * (f - i) + this.riseCam, -D);
     } else v.set(this.hyperspace.axisAt(D), 0, -D);
     v.applyMatrix4(cam.matrixWorldInverse);
     const k = Math.max(0, -v.z - BEND_START);

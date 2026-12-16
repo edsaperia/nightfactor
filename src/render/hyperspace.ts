@@ -24,7 +24,7 @@ import * as THREE from 'three';
 import type { BreathSetpiece } from '../sim/encounters';
 import { PUZZLE_HOT } from './puzzleColours';
 import type { AuxRoad, RoadSegment, Stretch } from '../sim/sim';
-import { keepUntwisted, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
+import { keepUntwisted, onFloor, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
 import { live, livePrime, primeColor } from './colors';
 import { linearToOklab, oklabToLinear } from './colorMath';
 import { RING_CAP } from './rings';
@@ -583,6 +583,7 @@ void main() {
  * so the vortex shows through where it fades.
  */
 const RIBBON_OUTER_FRAG = /* glsl */ `
+uniform float uBelow;
 uniform sampler2D uZeta;
 uniform float uRowNow, uRowsPerM;
 uniform vec3 uC0, uC2, uNight, uHot, uHeat;
@@ -616,6 +617,7 @@ void main() {
   col *= 0.72;
   col = skirtTint(col, vX, vAhead);
   col *= 1.0 - 0.6 * smoothstep(200.0, 700.0, vAhead);
+  col = mix(col, uNight * 0.6, uBelow);
   float fade = 1.0 - smoothstep(0.0, ${(MARGIN - 0.02).toFixed(2)}, out1);
   // (from just past the rails, so the rails stay the strip's own bright edges)
   // (with the studs there is no rail glow to fill a gap there, so it meets the strip almost at once: look.ribbonEdge)
@@ -804,6 +806,7 @@ vec3 dotsEdges(float dm, float dr, float sAl, float zs, out float studL, out flo
 const ZERO_SHIFT = typeof location !== 'undefined' ? Number(new URLSearchParams(location.search).get('zeroshift')) || 0 : 0;
 
 const RIBBON_FRAG = /* glsl */ `
+uniform float uBelow;
 uniform sampler2D uZeta;
 uniform float uRowNow, uRowsPerM;
 uniform int uSingN, uZeroN, uGramN;
@@ -988,6 +991,8 @@ void main() {
   // surface beyond: there it fades as its square instead)
   edgeA = mix(edgeA, max(inside, edgeA * glowA), uEdgeK);
   if (inside < 0.5 && edgeA < ${MARGIN_CUT}) discard;
+  // (far below a road risen off it, the floor dims into the night: the drop's aerial perspective; uBelow)
+  col = mix(col, uNight * 0.6, uBelow);
   gl_FragColor = vec4(col, edgeA * vAlpha * (1.0 - smoothstep(350.0, ${AHEAD_MAX - 20}.0, vAhead)));
   if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0);
   gl_FragColor.rgb = clamp(gl_FragColor.rgb, 0.0, 8.0);
@@ -2001,7 +2006,7 @@ export class Hyperspace {
    */
   private breathRolls = new Map<number, { d: number; length: number; dir: 1 | -1; morph: number }>();
   /** the aurora breathers' climbs and dives (as dives, depth below 0 a rise), by their breather's start */
-  private breathClimbs = new Map<number, { d: number; length: number; depth: number; morph: number }[]>();
+  private breathClimbs = new Map<number, { d: number; length: number; depth: number; morph: number; rise?: boolean }[]>();
   /** metres the bikes are up a breather's climb now */
   private climbNow = 0;
   /** the stretches round forks where the twist holds still, and how much twist distance is held behind them */
@@ -2047,6 +2052,7 @@ export class Hyperspace {
         uCritLine: { value: 1 }, uTime: { value: 0 }, uCell: { value: 4 }, uDist: { value: 0 },
         uDots: { value: 0 },
         uEdgeK: { value: 1 }, uEdgeAlong: { value: 0 }, uStudLen: { value: EDGE_STUD_LEN }, uFlat: { value: 0 }, uFieldMirror: { value: 0 },
+        uBelow: { value: 0 },
       },
     });
     this.outerMat = new THREE.ShaderMaterial({
@@ -2072,6 +2078,9 @@ export class Hyperspace {
         uCell: mu.uCell, uZeros: mu.uZeros, uZeroN: mu.uZeroN, uDots: mu.uDots,
       },
     });
+    // (the strip with arches is one floor: its ribbons, rails and curtains are the floor's, staying where they are where
+    // the road rises off it; Ed, 2026-12-16. With no rise anywhere, the floor's table is the road's.)
+    for (const m of [this.mat, this.outerMat, this.curtainMat]) onFloor(m);
     this.main = new Ribbon(this.mat, this.aheads, this.outerMat, this.curtainMat);
     this.branches = [new Ribbon(this.mat, this.aheads, this.outerMat, this.curtainMat), new Ribbon(this.mat, this.aheads, this.outerMat, this.curtainMat)];
     this.joins = [new Ribbon(this.mat, this.aheads, this.outerMat, this.curtainMat), new Ribbon(this.mat, this.aheads, this.outerMat, this.curtainMat)];
@@ -2877,7 +2886,10 @@ export class Hyperspace {
       // (up then down for the aurora; down then up for a geode)
       const H = b.setpiece === 'geode' ? -Math.min(GEODE_DEPTH, span * 0.1) : Math.min(CLIMB_MOST, span * CLIMB_OF_SPAN);
       const part = (sh: readonly [number, number], depth: number) => ({ d: b.d0 + span * sh[0], length: span * (sh[1] - sh[0]), depth, morph: 0 });
-      this.breathClimbs.set(b.d0, [part(CLIMB_SHARE.up, -H), part(CLIMB_SHARE.down, H)]);
+      // (the aurora's climb is the road's alone, a rise off the floor, which stays where it is below: Ed, 2026-12-16, the
+      // floor and the road apart; a geode's dive still takes the floor with it)
+      const rise = b.setpiece === 'aurora' ? { rise: true } : {};
+      this.breathClimbs.set(b.d0, [{ ...part(CLIMB_SHARE.up, -H), ...rise }, { ...part(CLIMB_SHARE.down, H), ...rise }]);
     }
     this.climbNow = 0;
     for (const [k, c] of this.breathClimbs) {
@@ -2990,7 +3002,7 @@ export class Hyperspace {
     const diveAt = (d: number): [number, number] => {
       let fx = 0;
       let fy = 0;
-      for (const v of this.breathClimbs.size ? [...this.dives, ...[...this.breathClimbs.values()].flat()] : this.dives) {
+      for (const v of this.breathClimbs.size ? [...this.dives, ...[...this.breathClimbs.values()].flat().filter((c) => !c.rise)] : this.dives) {
         const end = v.d + v.length;
         for (let k = 0; k < SUB; k++) {
           const x0 = v.d + (v.length * k) / SUB;
@@ -3021,7 +3033,8 @@ export class Hyperspace {
       const rx = env * g.sweep * (24 * Math.sin(sw / 520 + 1) + 7 * Math.sin(sw / 170) + 0.7 * Math.sin(sw / 95 + 1.3)) + fx + wipe * (p.bendAt?.(d) ?? 0);
       const ry = env * updown * g.sweep * (14 * Math.sin(s0 / 430) + 4 * Math.sin(s0 / 120 + 0.5) + 1.2 * Math.sin(s0 / 48)) + fy;
       any ||= Math.abs(this.bowTable[i]) > 1e-6 || Math.abs(angle) > 1e-4 || Math.abs(rx) > 1e-3 || Math.abs(ry) > 1e-3;
-      this.shapeTable[i].set(angle, p.lift(d), rx, ry);
+      this.shapeTable[i].set(angle, p.lift(d), rx, ry + wipe * this.riseAt(d));
+      this.floorTable[i].set(angle, p.lift(d), rx, ry);
     }
     // The centre line across: the road's middle at each entry, smoothed (a fork or a merge moves it over a few entries).
     const raw = Array.from({ length: TWIST_SAMPLES }, (_, i) => {
@@ -3046,6 +3059,17 @@ export class Hyperspace {
     return this.twistOut.copy(this.shapeTable[i]).lerp(this.shapeTable[i + 1], f - i);
   }
   private readonly twistOut = new THREE.Vector4();
+  /** How far the floor has dimmed into the night below a road risen off it (0 to 1; view.ts, from the camera's height over it). */
+  set below(k: number) {
+    this.mat.uniforms.uBelow.value = k;
+  }
+  /** Metres the road stands above the floor at a distance ahead (the two tables' difference: riseAt, eased as drawn). */
+  riseAhead(ahead: number): number {
+    const f = Math.max(0, Math.min(TWIST_SAMPLES - 1.001, (ahead - TWIST_FROM) / TWIST_STEP));
+    const i = Math.floor(f);
+    const r = (k: number) => this.shapeTable[k].w - this.floorTable[k].w;
+    return r(i) + (r(i + 1) - r(i)) * (f - i);
+  }
   /** Metres the bikes are up a breather's climb now (0 off it; below 0 down a geode's dive): the aurora and the range hang that much lower, seen from the top. */
   climbAt(_ahead: number): number {
     return this.climbNow;
@@ -3061,6 +3085,23 @@ export class Hyperspace {
   }
   /** the strip's shape, every TWIST_STEP metres from TWIST_FROM ahead: (angle, its centre line's height, across, up) */
   readonly shapeTable = Array.from({ length: TWIST_SAMPLES }, () => new THREE.Vector4());
+  /** the floor's shape at each entry (as shapeTable, without the road's rise off it: riseAt; bend.ts twistFloor) */
+  readonly floorTable = Array.from({ length: TWIST_SAMPLES }, () => new THREE.Vector4());
+
+  /**
+   * Metres the road stands above the floor d metres along (Ed, 2026-12-16: the road apart from the floor, "so that it
+   * can do things like take off and go underground"): an aurora breather's climb, eased in as placed. 0 elsewhere, where
+   * the road lies on the floor.
+   */
+  riseAt(d: number): number {
+    let up = 0;
+    for (const c of this.breathClimbs.values()) for (const v of c) {
+      if (!v.rise || d <= v.d) continue;
+      const k = Math.min(1, (d - v.d) / v.length);
+      up -= v.depth * v.morph * k * k * (3 - 2 * k);
+    }
+    return up;
+  }
   /** the strip's bow across its width at each entry (a U above 0, a ^ below) */
   readonly bowTable = new Array<number>(TWIST_SAMPLES).fill(0);
   /** where the strip's centre line is across at each entry: the road's own middle there, smoothed over about 50 m either way */
