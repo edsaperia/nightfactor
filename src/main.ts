@@ -666,7 +666,14 @@ if (look.crystals && grovePanel) void openGrovePanel();
 if (lightsPanel) void openLightsPanel();
 // Behind the loading screen, shader programs are compiled a few at a time (src/render/compileQueue.ts; ?compilebatch=N
 // sets how many, 0 none held back). In front of the load profile's own watch, so that times what really happens.
-const compileQueue = throttleCompiles(view.renderer.getContext(), params.has('compilebatch') ? Number(params.get('compilebatch')) || 0 : undefined);
+// Where the browser cannot compile aside (Firefox), behind the loading screen the same holding back, each handful
+// waited for in turn, so the page never stands still for the whole ten seconds of it. Not on iPhones, iPads and Safari,
+// which are left as they were (untried there, and short of memory).
+const compileQueue = throttleCompiles(
+  view.renderer.getContext(), params.has('compilebatch') ? Number(params.get('compilebatch')) || 0 : undefined, undefined, undefined,
+  loadingShowing() && !appleWebKit(navigator.userAgent, navigator.maxTouchPoints) && !params.has('noserial'),
+);
+view.compilesSettled = () => compileQueue.settled();
 watchCompiles(view.renderer.getContext(), () => {
   const names = new Map<WebGLProgram, string>();
   for (const p of (view.renderer.info.programs ?? []) as unknown as { program: WebGLProgram; name: string; type: string }[]) names.set(p.program, `${p.type}${p.name ? ` ${p.name}` : ''}`);
@@ -1875,7 +1882,7 @@ crashes = startCrashLog(
   },
   /** shader programs compiled a few at a time behind the loading screen (src/render/compileQueue.ts) */
   get compileQueue() {
-    return { on: compileQueue.on, waiting: compileQueue.waiting, inFlight: compileQueue.inFlight, peak: compileQueue.peak, early: compileQueue.early };
+    return { on: compileQueue.on, parallel: compileQueue.parallel, waiting: compileQueue.waiting, inFlight: compileQueue.inFlight, peak: compileQueue.peak, early: compileQueue.early };
   },
   /** the load profile (src/loadProfile.ts): the report, and its text */
   get load() {

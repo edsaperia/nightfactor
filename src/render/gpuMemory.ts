@@ -3,8 +3,11 @@
  * report's breadcrumb said `heap ?` and nothing else about memory). The WebGL calls that give memory to the
  * graphics card (bufferData, texImage2D/3D, texStorage2D/3D, compressedTexImage2D, renderbufferStorage) and the
  * ones that take it back (deleteBuffer, deleteTexture, deleteRenderbuffer) are wrapped on the game's one context,
- * and each object's bytes kept. Only those calls, which come when something is uploaded or freed, never every
- * frame: the object bound is asked of the context then (getParameter). A texture's bytes are its width × height ×
+ * and each object's bytes kept. Which object a call is about is the one bound, and that is kept track of here
+ * (bindBuffer, bindVertexArray, activeTexture, bindTexture and bindRenderbuffer are wrapped too), not asked of the
+ * context: asking (getParameter) can make the page wait for the graphics process to finish everything it has been
+ * handed, and a ride makes about four new buffers a frame (Firefox on Intel UHD, 2026-12-16: frames of 50 to 110 ms,
+ * nearly all of it inside the game's frame, while the pack grew). Only a binding made before the watch began is asked for, once. A texture's bytes are its width × height ×
  * the bytes a pixel of its format takes, for every level uploaded, with a third more for mipmaps made by the card;
  * multisampled render targets times their samples. What the driver adds on top is not counted.
  */
@@ -48,10 +51,71 @@ export function watchGpuMemory(gl: GL): GpuMemory {
   const targetBytes = new WeakMap<WebGLRenderbuffer, number>();
   const g = gl as WebGL2RenderingContext;
   const BINDING: Record<number, number> = { 0x8892: 0x8894, 0x8893: 0x8895, 0x8f36: 0x8f36, 0x8f37: 0x8f37, 0x8a11: 0x8a28, 0x88eb: 0x88ed, 0x88ec: 0x88ef, 0x8c8e: 0x8c8f };
-  const boundBuffer = (target: number) => (BINDING[target] ? (gl.getParameter(BINDING[target]) as WebGLBuffer | null) : null);
-  const boundTexture = (target: number) => {
-    const t = CUBE_FACE(target) || target === 0x8513 ? 0x8514 : target === 0x0de1 ? 0x8069 : target === 0x806f ? 0x806a : target === 0x8c1a ? 0x8c1d : 0;
-    return t ? (gl.getParameter(t) as WebGLTexture | null) : null;
+  // What is bound, kept here. The element array's binding belongs to the vertex array object bound (null: the default one).
+  const ELEMENT = 0x8893;
+  const buffers = new Map<number, WebGLBuffer | null>();
+  const elementOf = new Map<object | null, WebGLBuffer | null>();
+  let vao: object | null = null;
+  const bindBuffer = gl.bindBuffer;
+  gl.bindBuffer = (target: number, b: WebGLBuffer | null) => {
+    if (target === ELEMENT) elementOf.set(vao, b);
+    else buffers.set(target, b);
+    return bindBuffer.call(gl, target, b);
+  };
+  if (typeof g.bindVertexArray === 'function') {
+    const bindVertexArray = g.bindVertexArray;
+    g.bindVertexArray = (v: WebGLVertexArrayObject | null) => {
+      vao = v;
+      return bindVertexArray.call(g, v);
+    };
+    const deleteVertexArray = g.deleteVertexArray;
+    g.deleteVertexArray = (v: WebGLVertexArrayObject | null) => {
+      if (v) elementOf.delete(v);
+      if (v === vao) vao = null;
+      return deleteVertexArray.call(g, v);
+    };
+  }
+  const boundBuffer = (target: number): WebGLBuffer | null => {
+    if (!BINDING[target]) return null;
+    const known = target === ELEMENT ? elementOf.get(vao) : buffers.get(target);
+    if (known !== undefined) return known;
+    // (bound before the watch began: asked for, this once)
+    const asked = gl.getParameter(BINDING[target]) as WebGLBuffer | null;
+    if (target === ELEMENT) elementOf.set(vao, asked);
+    else buffers.set(target, asked);
+    return asked;
+  };
+  // Textures: a binding for each kind on each unit.
+  let unit = -1;
+  const units = new Map<number, Map<number, WebGLTexture | null>>();
+  const kindOf = (target: number) => (CUBE_FACE(target) || target === 0x8513 ? 0x8514 : target === 0x0de1 ? 0x8069 : target === 0x806f ? 0x806a : target === 0x8c1a ? 0x8c1d : 0);
+  const activeTexture = gl.activeTexture;
+  gl.activeTexture = (u: number) => {
+    unit = u;
+    return activeTexture.call(gl, u);
+  };
+  const bindTexture = gl.bindTexture;
+  gl.bindTexture = (target: number, t: WebGLTexture | null) => {
+    if (unit >= 0) {
+      let m = units.get(unit);
+      if (!m) units.set(unit, (m = new Map()));
+      m.set(kindOf(target), t);
+    }
+    return bindTexture.call(gl, target, t);
+  };
+  const boundTexture = (target: number): WebGLTexture | null => {
+    const t = kindOf(target);
+    if (!t) return null;
+    const known = unit >= 0 ? units.get(unit)?.get(t) : undefined;
+    if (known !== undefined) return known;
+    // (the unit or the binding is from before the watch began: asked for)
+    return gl.getParameter(t) as WebGLTexture | null;
+  };
+  let renderbuffer: WebGLRenderbuffer | null | undefined;
+  const bindRenderbuffer = gl.bindRenderbuffer;
+  gl.bindRenderbuffer = (target: number, rb: WebGLRenderbuffer | null) => {
+    renderbuffer = rb;
+    return bindRenderbuffer.call(gl, target, rb);
   };
   const setTexture = (target: number, key: string, bytes: number) => {
     const tex = boundTexture(target);
@@ -78,6 +142,9 @@ export function watchGpuMemory(gl: GL): GpuMemory {
       totals.buffers -= bufferBytes.get(b)!;
       bufferBytes.delete(b);
     }
+    // (a deleted buffer is no longer bound)
+    for (const [k, v] of buffers) if (v === b) buffers.set(k, null);
+    if (elementOf.get(vao) === b) elementOf.set(vao, null);
     return deleteBuffer.call(gl, b);
   };
 
@@ -145,7 +212,7 @@ export function watchGpuMemory(gl: GL): GpuMemory {
   }
 
   const setTarget = (bytes: number) => {
-    const rb = gl.getParameter(0x8ca7) as WebGLRenderbuffer | null;
+    const rb = renderbuffer !== undefined ? renderbuffer : (gl.getParameter(0x8ca7) as WebGLRenderbuffer | null);
     if (!rb) return;
     totals.targets += bytes - (targetBytes.get(rb) ?? 0);
     targetBytes.set(rb, bytes);
