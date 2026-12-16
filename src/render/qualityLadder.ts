@@ -60,10 +60,21 @@ export function describeLevel(l: Level): string {
   return `${l.ratio}x ${what}${l.liteBloom ? ', light bloom' : ''}`;
 }
 
-/** The ladder for a screen of this device pixel ratio: no level sharper than the screen, none twice. */
-export function ladderFor(dpr: number): Level[] {
+/**
+ * The levels below 1x are for large pictures only: where 1x is over this many pixels (Ed's laptop, for which they were
+ * made, drew 3.4 million at 1x). A phone at 1x is about a third of a million, already soft; below it the picture was too
+ * soft to play (Ed, 2026-12-16, question 686: "frame rate on mobile is now very good but resolution is too low").
+ */
+export const BELOW_1X_FROM_PIXELS = 1.5e6;
+
+/**
+ * The ladder for a screen of this device pixel ratio, in a window of `pixels1x` CSS pixels (the picture's size at 1x): no
+ * level sharper than the screen, none twice, and none below 1x unless 1x is a large picture.
+ */
+export function ladderFor(dpr: number, pixels1x = Infinity): Level[] {
   const out: Level[] = [];
   for (const l of LADDER) {
+    if (l.ratio < 1 && pixels1x <= BELOW_1X_FROM_PIXELS) continue;
     const ratio = Math.min(l.ratio, Math.max(1, dpr));
     // Quality 0 and 1 differ only in the ratio, so at the same ratio they are the same level.
     const quality = l.quality === 0 && ratio > 1 ? 1 : l.quality;
@@ -141,8 +152,17 @@ export const LADDER_TIMING = {
    */
   backOffMs: 60000,
   backOffCapMs: 600000,
-  /** a level left this many times in one visit is not tried again in that visit (question 682) */
+  /**
+   * a level whose climb failed this many times in one visit is locked for the back-off's cap (10 min), not tried before
+   * (questions 682, 686: it was locked for the rest of the visit)
+   */
   triesPerVisit: 2,
+  /**
+   * after a step down, no further step down until the new level has been judged this long (ms): a heavy moment (a burst of
+   * hyperspace or a big pack, a few seconds) costs one level, not three (Ed, 2026-12-16, question 687: "Yes, one level a
+   * burst (Recommended)")
+   */
+  downHoldMs: 3000,
   /** a level held this long (ms of judged frames) counts as held */
   heldFor: 10000,
 };
@@ -186,6 +206,8 @@ export class QualityLadder {
   private retryAt: number[];
   /** the level now was reached by climbing (a step down from it before it is held is a failed climb) */
   private climbed = false;
+  /** the level now was reached by stepping down (another step down waits `downHoldMs`: question 687) */
+  private steppedDown = false;
 
   /**
    * `pastFails`: each level's failed climbs on earlier visits to this device (qualityMemory.ts, question 682): its first
@@ -228,6 +250,13 @@ export class QualityLadder {
     this.here += ms;
     if (this.here >= t.heldFor && this.level > this.highestHeld) this.highestHeld = this.level;
 
+    // (just stepped down: the new level is judged for a few seconds before another step down, so a burst costs one level;
+    // the frames of the hold are not kept for the next decision, which is made on the new level's own frames)
+    if (this.steppedDown && this.here < t.downHoldMs) {
+      this.block = [];
+      this.missed = [];
+      return null;
+    }
     // Down: far too slow at once; too slow over a block (a shorter one just after stepping up).
     const heavy = this.block.slice(-t.heavyBlock);
     // (judged on the median, not the mean: a fast GPU with CPU hitches, bikes rebuilt at a number change, kept dropping to
@@ -272,12 +301,17 @@ export class QualityLadder {
     }
     const failed = this.level;
     const failedClimb = this.climbed && this.here < this.t.heldFor;
-    this.fails[failed]++;
-    this.visitFails[failed]++;
-    // (left twice in this visit: not tried again until the next visit; question 682)
-    this.retryAt[failed] = this.visitFails[failed] >= this.t.triesPerVisit
-      ? Infinity
-      : now + Math.min(this.t.backOffCapMs, this.t.backOffMs * 2 ** (this.fails[failed] - 1));
+    // Only a failed climb counts: it doubles the level's back-off, and two in a visit lock the level for the back-off's cap
+    // (question 682). A step down in a heavy moment from a level it had been holding waits the plain back-off, doubled
+    // only by the failed climbs before it (question 686: every heavy moment of a long ride used to lock the levels it left).
+    if (failedClimb) {
+      this.fails[failed]++;
+      this.visitFails[failed]++;
+    }
+    const wait = this.visitFails[failed] >= this.t.triesPerVisit
+      ? this.t.backOffCapMs
+      : Math.min(this.t.backOffCapMs, this.t.backOffMs * 2 ** Math.max(0, this.fails[failed] - 1));
+    this.retryAt[failed] = now + wait;
     const c = this.change(now, failed - 1, why, frames);
     if (failedClimb) c.failedClimb = true;
     return c;
@@ -287,6 +321,7 @@ export class QualityLadder {
     const c: Change = { at: now, from: this.level, to, why, meanMs: mean(frames), p95Ms: p95(frames), nextMs: -1 };
     this.trialUntil = to > this.level ? now + this.t.settleMs + this.t.trialMs : -Infinity;
     this.climbed = to > this.level;
+    this.steppedDown = to < this.level;
     this.level = to;
     this.block = [];
     this.missed = [];
