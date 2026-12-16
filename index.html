@@ -353,10 +353,16 @@
       #title {
         position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
         padding: 20px; pointer-events: none; opacity: 0; visibility: hidden;
-        transition: opacity 0.55s ease-out, transform 0.55s ease-out, visibility 0s 0.55s;
+        transition: opacity 0.55s ease-out, visibility 0s 0.55s;
         transform: scale(1.06);
       }
       #hud.titled #title { opacity: 1; visibility: visible; transform: none; transition: none; }
+      /* Nothing of the card is drawn again at Play (src/titleExit.ts): it is a layer of its own, and so is each button
+         (a press's scale and brightness then repaint nothing); the grow as it goes is set by the page each frame
+         (Hud.hideTitle), which only stretches the layer, where a transition would redraw it. Always, shown or not:
+         taking the layers away once it has gone drew what lay under them again, half a second into the ride. */
+      #title { will-change: transform, opacity; }
+      #title button { will-change: transform, filter; }
       /* No panel (Ed, 2026-12-06): the logo and the buttons float over the live game, darkened and blurred
          behind them by the veil, as on the pause screen. */
       #title::before {
