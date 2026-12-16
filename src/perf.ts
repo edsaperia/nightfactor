@@ -171,6 +171,14 @@ export interface Link {
   uses: string;
   /** whether the game was in play (after the title card, not paused) */
   play: boolean;
+  /**
+   * Its first use: when three.js first fetched its uniforms, which is where it waits for the link to finish (ms since the
+   * page opened; -1 not yet), the frame, and whether the game was in play then. A program linked aside at load but first
+   * drawn in play pays its link there: 61 ms once on Ed's laptop's Intel chip (2026-12-16, issue #494, REPORT 5).
+   */
+  usedAt: number;
+  usedFrame: number;
+  usedInPlay: boolean;
 }
 const links: Link[] = [];
 /** the game's frames so far (every call of `perfFrameStart`, overlay on or off) */
@@ -189,15 +197,64 @@ function nameLinks(): void {
   for (const u of unnamed.splice(0)) u.link.uses = whatUses(new Set([u.program])).join(', ');
 }
 
+/** The part of three's WebGLProgram this watches: both fetch what the program's first use fetches. */
+interface FirstUse {
+  getUniforms: () => unknown;
+  getAttributes: () => unknown;
+}
+const unused = new Map<FirstUse, Link>();
+
+/** Note a program's first use, then get out of its way (its own methods are put back: nothing is added to later calls). */
+function watchFirstUse(program: FirstUse, link: Link): void {
+  const { getUniforms, getAttributes } = program;
+  unused.set(program, link);
+  const first = () => {
+    program.getUniforms = getUniforms;
+    program.getAttributes = getAttributes;
+    unused.delete(program);
+    link.usedAt = Math.round(performance.now());
+    link.usedFrame = gameFrame;
+    link.usedInPlay = inPlay();
+    if (link.usedInPlay && perf.on) perfNote(`program first used in play: ${link.type.replace('Material', '')}${link.name ? ` ${link.name}` : ''}`);
+  };
+  program.getUniforms = function () {
+    first();
+    return getUniforms.call(this);
+  };
+  program.getAttributes = function () {
+    first();
+    return getAttributes.call(this);
+  };
+}
+
+/**
+ * Use every program not yet used, `most` of them at a call: three.js fetches its uniforms, which waits for its link, so
+ * the wait is here (behind the loading screen or the title card) and not at its first draw in play. Returns how many are
+ * still unused.
+ */
+export function perfUsePrograms(most = Infinity): number {
+  let n = 0;
+  for (const program of [...unused.keys()]) {
+    if (n++ >= most) break;
+    try {
+      program.getUniforms();
+    } catch {
+      unused.delete(program);
+    }
+  }
+  return unused.size;
+}
+
 function watchLinks(r: THREE.WebGLRenderer): void {
   const programs = r.info.programs as unknown as { type: string; name: string; cacheKey: string }[] | null;
   if (!programs) return;
   const push = programs.push;
   programs.push = function (...made) {
     for (const program of made) {
-      const link: Link = { at: Math.round(performance.now()), frame: gameFrame, type: program.type, name: program.name, key: program.cacheKey, uses: '', play: inPlay() };
+      const link: Link = { at: Math.round(performance.now()), frame: gameFrame, type: program.type, name: program.name, key: program.cacheKey, uses: '', play: inPlay(), usedAt: -1, usedFrame: -1, usedInPlay: false };
       links.push(link);
       unnamed.push({ link, program });
+      watchFirstUse(program as unknown as FirstUse, link);
       if (link.play && perf.on) perfNote(`program linked in play: ${program.type.replace('Material', '')}${program.name ? ` ${program.name}` : ''}`);
     }
     return push.apply(this, made);
