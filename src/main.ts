@@ -1203,6 +1203,8 @@ function frame(now: number): void {
     return;
   }
   const dt = Math.min(0.1, (now - last) / 1000);
+  // (the quality ladder judges frames by this, the display's refresh, not by when the frame's work ends: question 686)
+  view.frameStamp = now;
   // (a hit-stop and slow motion last their real length, however slow the frames: qualityHold.ts, question 657)
   const beat = beatElapsed(now - last);
   last = now;
