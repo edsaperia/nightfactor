@@ -43,6 +43,7 @@ import { graphicsNotes, rendererLabel } from './render/graphicsHealth';
 import { BUILD, buildDefaults, changedSettings, debugLines, MIX_KEYS, replayBlockers, snapshotSettings } from './debugLine';
 import { deviceNow, appleWebKit, musicDrawnAhead } from './deviceInfo';
 import { installProgramShare } from './render/programShare';
+import { throttleCompiles } from './render/compileQueue';
 import { begin, curveLine, end, fullText, loadDone, loadReport, scriptStarted, setCurve, setWarmMode, summaryLine, titleWarmBegin, titleWarmDone, watchCompiles, type LoadReport } from './loadProfile';
 import { endedText, startCrashLog, type Ended } from './crashLog';
 import { aheadCountsText } from './audio/ahead';
@@ -663,6 +664,9 @@ installProgramShare();
 const view = new View(canvas, tuning, state);
 if (look.crystals && grovePanel) void openGrovePanel();
 if (lightsPanel) void openLightsPanel();
+// Behind the loading screen, shader programs are compiled a few at a time (src/render/compileQueue.ts; ?compilebatch=N
+// sets how many, 0 none held back). In front of the load profile's own watch, so that times what really happens.
+const compileQueue = throttleCompiles(view.renderer.getContext(), params.has('compilebatch') ? Number(params.get('compilebatch')) || 0 : undefined);
 watchCompiles(view.renderer.getContext(), () => {
   const names = new Map<WebGLProgram, string>();
   for (const p of (view.renderer.info.programs ?? []) as unknown as { program: WebGLProgram; name: string; type: string }[]) names.set(p.program, `${p.type}${p.name ? ` ${p.name}` : ''}`);
@@ -1354,7 +1358,16 @@ function frame(now: number): void {
   // Opt-in trial. Keep the last city picture while Play or Learn pulses over the offscreen warm-up.
   // Leave the simulation running and draw the two settling frames before the ride as usual.
   const holdingTitle = stillWhileReadying && mode === 'title' && leavingFor !== null && view.warming;
-  if (!firstFrame || loadReadyCalled || !loadingShowing()) view.render(state, acc / STEP, gameDt, holdingTitle);
+  // Behind the loading screen, where the browser compiles shaders aside: the first frame's programs are compiled aside
+  // before it is drawn (View.compileAhead), so drawing it holds the graphics process, and the curve, for none of them.
+  // One render with nothing drawn sets the scene up; the frame is drawn once they are in (or have taken too long).
+  if (!firstFrame && !ahead && compileQueue.on && loadingShowing() && !params.has('noahead')) {
+    view.render(state, acc / STEP, gameDt, true);
+    ahead = 'going';
+    void Promise.race([view.compileAhead(), new Promise((resolve) => setTimeout(resolve, AHEAD_PATIENCE_MS))]).then(() => (ahead = 'done'));
+  }
+  const waitingAhead = ahead === 'going';
+  if (!waitingAhead && (!firstFrame || loadReadyCalled || !loadingShowing())) view.render(state, acc / STEP, gameDt, holdingTitle);
   if (loadReadyCalled && !loadFinished && !loadingShowing()) finishLoad();
   if (revealBikes) {
     revealBikes = false;
@@ -1382,7 +1395,7 @@ function frame(now: number): void {
     replayArrived = false;
     pause();
   }
-  if (!firstFrame) {
+  if (!firstFrame && !waitingAhead) {
     // The first frame has compiled the shaders of what it drew; now every other shader the game can need
     // (src/render/view.ts, warmUp). Ready once the fonts are in too (or have taken too long).
     firstFrame = true;
@@ -1439,6 +1452,10 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 let firstFrame = false;
+/** the first frame's programs compiled aside before it is drawn (View.compileAhead): under way, or in */
+let ahead: '' | 'going' | 'done' = '';
+/** the first frame is drawn with whatever is compiled once this long has passed */
+const AHEAD_PATIENCE_MS = 10000;
 /** the high score's riders get this long to be built behind the loading screen (ms); the rest are built in play, as before */
 const PAUSE_WARM_MS = 3000;
 let pauseWarmWanted = false;
@@ -1512,7 +1529,7 @@ function finishLoad(): void {
     const r = setCurve(g);
     if (r) saveLoad(r);
   });
-  if (!warmLater) return;
+  if (!warmLater) return compileQueue.stop();
   // The title warm: the rest of the warm-up, behind the title card.
   titleWarmBegin();
   openTitle();
@@ -1520,6 +1537,7 @@ function finishLoad(): void {
     titleWarmed = true;
     const r = titleWarmDone();
     if (r) saveLoad(r);
+    compileQueue.stop();
     // (and whatever its draw and the rehearsal never drew: used now, behind the title card)
     void usePrograms();
   });
@@ -1830,6 +1848,10 @@ crashes = startCrashLog(
   /** how many sound takes are rendered so far (they start once the loading screen has gone) */
   get sfxTakes() {
     return preparedTakes();
+  },
+  /** shader programs compiled a few at a time behind the loading screen (src/render/compileQueue.ts) */
+  get compileQueue() {
+    return { on: compileQueue.on, waiting: compileQueue.waiting, inFlight: compileQueue.inFlight, peak: compileQueue.peak, early: compileQueue.early };
   },
   /** the load profile (src/loadProfile.ts): the report, and its text */
   get load() {

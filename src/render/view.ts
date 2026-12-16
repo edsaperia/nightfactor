@@ -14,7 +14,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { CA_GLSL, FlarePass, makeLensPass } from './lens';
+import { CA_GLSL, FlarePass, makeLensPass, lensSwitches } from './lens';
 import { APPROACH_TIME } from '../approach';
 import { headingFor, inHyperspace, OBSTACLE_SCALE, roadView, speedFeel, STEP, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState, type Stretch } from '../sim/sim';
 import { Wrecks } from './wrecks';
@@ -1890,6 +1890,94 @@ export class View {
     this.warmHurry = true;
   }
 
+  /** a full-screen pass's shape (position and uv), for compiling a pass's material aside */
+  private quadShape: THREE.BufferGeometry | null = null;
+
+  /** Full-screen passes' materials compiled aside, for the buffer bound now (a pass is drawn as a scene of its own, unlit). */
+  private compileQuads(materials: THREE.Material[]): Promise<unknown> {
+    if (!this.quadShape) {
+      this.quadShape = new THREE.BufferGeometry();
+      this.quadShape.setAttribute('position', new THREE.Float32BufferAttribute([-1, 3, 0, -1, -1, 0, 3, -1, 0], 3));
+      this.quadShape.setAttribute('uv', new THREE.Float32BufferAttribute([0, 2, 0, 0, 2, 0], 2));
+    }
+    return Promise.all(materials.map((m) => this.renderer.compileAsync(new THREE.Mesh(this.quadShape!, m), this.camera)));
+  }
+
+  /**
+   * The scene's own programs compiled aside, for the buffer bound now. A shape's attributes are part of which shader it
+   * needs. Anything in the scene still waiting for its shape, or holding a placeholder without normals, would be compiled
+   * for that placeholder: a program nothing ever draws with (its real shape has normals), while its material on the
+   * stand-in gets the one that is drawn. So for the compile such a mesh borrows the stand-in's shape, and has its own
+   * back straight after (three.js picks the programs as compileAsync is called; only the linking is waited for).
+   */
+  private compileScene(stub: THREE.BufferGeometry): Promise<unknown> {
+    const borrowed: [THREE.Mesh, THREE.BufferGeometry][] = [];
+    this.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.geometry || mesh === (this.runups as unknown as { mesh?: THREE.Mesh }).mesh) return;
+      if (mesh.geometry.getAttribute('position') && mesh.geometry.getAttribute('normal')) return;
+      const lit = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).some((m) => m && !(m as THREE.MeshBasicMaterial).isMeshBasicMaterial && !(m as THREE.ShaderMaterial).isShaderMaterial);
+      if (!lit && mesh.geometry.getAttribute('position')) return;
+      borrowed.push([mesh, mesh.geometry]);
+      mesh.geometry = stub;
+    });
+    const done = this.renderer.compileAsync(this.scene, this.camera);
+    for (const [mesh, shape] of borrowed) mesh.geometry = shape;
+    return done;
+  }
+
+  /**
+   * Before the first frame is drawn, behind the loading screen: the programs it will draw with, compiled aside (Ed,
+   * 2026-12-16, question 683: "Fix first-visit jerks"). Drawn straight away, each program was compiled and linked as
+   * it was first drawn with, the graphics process held for each one: with a cold shader cache the loading screen's
+   * curve stalled seven to nine times for over 100 ms, 0.5 s at worst (the laptop's REPORT 6, issue #494). Compiled
+   * aside they are worked on off the graphics process's own thread, a few at a time (compileQueue.ts), and the first
+   * frame is drawn once they are in. Call after one render with nothing drawn (holdPicture), so the scene is as the
+   * first frame will find it. The scene's programs and the passes' (the bloom, the flare, the lens or the output);
+   * what it cannot reach (the shadows' depth programs) is compiled at the first draw as before.
+   */
+  compileAhead(): Promise<void> {
+    const stub = new THREE.BufferGeometry();
+    stub.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
+    stub.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
+    stub.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1], 2));
+    stub.setAttribute('color', new THREE.Float32BufferAttribute([1, 1, 1, 1, 1, 1, 1, 1, 1], 3));
+    shareUnder(this.scene);
+    const was = this.renderer.getRenderTarget();
+    this.renderer.setRenderTarget(this.mirrorTarget);
+    // (every material a pass holds, one level down: the bloom's blurs are in a list)
+    // (the last pass is drawn to the screen, tone-mapped: another program than into a buffer. Not the output pass: it
+    // sets its own switches at its first draw, so compiled now it would be a program nothing draws with.)
+    lensSwitches(this.lens, this.renderer);
+    const enabled = this.composer.passes.filter((x) => x.enabled);
+    const last = enabled[enabled.length - 1];
+    const inner = new Set<THREE.Material>();
+    const outer = new Set<THREE.Material>();
+    let found = inner;
+    const take = (v: unknown) => {
+      if (v && (v as THREE.Material).isMaterial) found.add(v as THREE.Material);
+    };
+    for (const pass of enabled) {
+      if (pass === this.output) continue;
+      found = pass === last ? outer : inner;
+      for (const v of Object.values(pass as unknown as Record<string, unknown>)) {
+        take(v);
+        if (Array.isArray(v)) v.forEach(take);
+        else if (v && typeof v === 'object' && (v as { material?: unknown }).material) take((v as { material?: unknown }).material);
+      }
+    }
+    const done = aside(() => {
+      const buffered = [this.compileScene(stub), this.compileQuads([...inner])];
+      this.renderer.setRenderTarget(null);
+      return Promise.all([...buffered, this.compileQuads([...outer])]);
+    });
+    this.renderer.setRenderTarget(was);
+    return done.then(
+      () => undefined,
+      () => undefined,
+    );
+  }
+
   /**
    * `gate`: the draw waits for it (the title card: the loading screen gone, so its smooth frames are not held up).
    * `budgetMs`: behind the title card, each frame's draw stops once it has taken this long (at least one copy a
@@ -1952,34 +2040,39 @@ export class View {
       // with (its real shape has normals), while its material on the stand-in above gets the one that is drawn. So
       // for the compile such a mesh borrows the stand-in's shape, and has its own back straight after (three.js picks
       // the programs as compileAsync is called; only the linking is waited for).
-      const borrowed: [THREE.Mesh, THREE.BufferGeometry][] = [];
-      this.scene.traverse((o) => {
-        const mesh = o as THREE.Mesh;
-        if (!mesh.isMesh || !mesh.geometry || mesh === (this.runups as unknown as { mesh?: THREE.Mesh }).mesh) return;
-        if (mesh.geometry.getAttribute('position') && mesh.geometry.getAttribute('normal')) return;
-        const lit = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).some((m) => m && !(m as THREE.MeshBasicMaterial).isMeshBasicMaterial && !(m as THREE.ShaderMaterial).isShaderMaterial);
-        if (!lit && mesh.geometry.getAttribute('position')) return;
-        borrowed.push([mesh, mesh.geometry]);
-        mesh.geometry = stub;
-      });
       const done = aside(() => Promise.all([
         this.renderer.compileAsync(stage, this.camera, this.scene),
-        this.renderer.compileAsync(this.scene, this.camera),
+        this.compileScene(stub),
       ]));
-      for (const [mesh, shape] of borrowed) mesh.geometry = shape;
       // The last pass to the screen is the lens at quality 2 and over and the plain output below it (updateQuality);
       // whichever is not in use now was compiled in play, the first time the quality ladder crossed 2. Each is drawn
       // once here, into a scrap of a target, so both programs exist before play.
+      // Spread behind the loading screen, each is compiled aside first and drawn only once everything asked for is in:
+      // drawn at once it waited behind every program just asked for, and held the graphics process the whole time, the
+      // loading screen's curve with it (1.1 s on Intel UHD with a cold shader cache: the laptop's REPORT 6, issue #494).
       const scrap = new THREE.WebGLRenderTarget(4, 4);
-      for (const pass of [this.lens, this.output]) {
-        const toScreen = pass.renderToScreen;
-        pass.renderToScreen = false;
-        pass.render(this.renderer, scrap, this.composer.readBuffer, 0, false);
-        pass.renderToScreen = toScreen;
+      const drawPasses = () => {
+        const before = this.renderer.getRenderTarget();
+        for (const pass of [this.lens, this.output]) {
+          const toScreen = pass.renderToScreen;
+          pass.renderToScreen = false;
+          pass.render(this.renderer, scrap, this.composer.readBuffer, 0, false);
+          pass.renderToScreen = toScreen;
+        }
+        scrap.dispose();
+        this.renderer.setRenderTarget(before);
+      };
+      if (!spread) {
+        drawPasses();
+        this.renderer.setRenderTarget(was);
+        return done;
       }
-      scrap.dispose();
+      // (not the output pass: it sets its own switches at its first draw, so compiled now it would be another program)
+      lensSwitches(this.lens, this.renderer);
+      this.renderer.setRenderTarget(scrap);
+      const passes = aside(() => this.compileQuads([this.lens.material]));
       this.renderer.setRenderTarget(was);
-      return done;
+      return Promise.all([done, passes]).then(drawPasses, drawPasses);
     };
     if (!spread) {
       for (const step of steps) aside(step);

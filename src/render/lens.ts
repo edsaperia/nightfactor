@@ -33,6 +33,24 @@ import { frameGlsl } from './bloomFold';
 const DOF_CAP_PX = 3;
 
 /**
+ * The lens pass's own switches: the same tone mapping and encoding as the renderer's. Set at each draw, and before the
+ * pass is compiled aside (View.compileAhead), so that is the program it is drawn with.
+ */
+export function lensSwitches(pass: ShaderPass, renderer: THREE.WebGLRenderer): void {
+  // The same tone mapping and encoding as the renderer's (and as OutputPass would choose).
+  const defines = pass.material.defines;
+  const aces = renderer.toneMapping === THREE.ACESFilmicToneMapping;
+  const srgb = THREE.ColorManagement.getTransfer(renderer.outputColorSpace) === THREE.SRGBTransfer;
+  if (('ACES_FILMIC_TONE_MAPPING' in defines) !== aces || ('SRGB_TRANSFER' in defines) !== srgb) {
+    delete defines.ACES_FILMIC_TONE_MAPPING;
+    delete defines.SRGB_TRANSFER;
+    if (aces) defines.ACES_FILMIC_TONE_MAPPING = '';
+    if (srgb) defines.SRGB_TRANSFER = '';
+    pass.material.needsUpdate = true;
+  }
+}
+
+/**
  * Chromatic aberration on your riders as they reform in hyperspace (Ed, 2026-12-12: "When you switch numbers in
  * hyperspace, there should be a brief chromatic aberration effect on your riders as they reform"). Inside the riders'
  * box on the screen (`uCARect`: x0, y0, x1, y1 in 0..1, fading out softly past it), red is read from one side and blue from
@@ -283,17 +301,7 @@ export function makeLensPass(adaptiveStreak = false): ShaderPass {
   pass.render = (renderer, writeBuffer, readBuffer, deltaTime, maskActive) => {
     pass.uniforms.tDepth.value = readBuffer.depthTexture;
     pass.uniforms.toneMappingExposure.value = renderer.toneMappingExposure;
-    // The same tone mapping and encoding as the renderer's (and as OutputPass would choose).
-    const defines = pass.material.defines;
-    const aces = renderer.toneMapping === THREE.ACESFilmicToneMapping;
-    const srgb = THREE.ColorManagement.getTransfer(renderer.outputColorSpace) === THREE.SRGBTransfer;
-    if (('ACES_FILMIC_TONE_MAPPING' in defines) !== aces || ('SRGB_TRANSFER' in defines) !== srgb) {
-      delete defines.ACES_FILMIC_TONE_MAPPING;
-      delete defines.SRGB_TRANSFER;
-      if (aces) defines.ACES_FILMIC_TONE_MAPPING = '';
-      if (srgb) defines.SRGB_TRANSFER = '';
-      pass.material.needsUpdate = true;
-    }
+    lensSwitches(pass, renderer);
     render(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
   };
   return pass;
