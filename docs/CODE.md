@@ -58,6 +58,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   labels.ts      floating numbers
   numberPlace.ts where an obstacle's floating number sits and how big (over its own real drawn top, `drawnTop`, tall machines' too), shared with clearance.ts
   programShare.ts  fewer shader programs, nothing drawn differently: white maps, zero normals, one pass, one bloom blur (tested)
+  compileQueue.ts  behind the loading screen, shader programs let into the graphics process a few at a time (tested)
   bloomFold.ts   the bloom's blend over the frame done where the frame is read (lens or output pass): one full-screen pass fewer (tested)
   uploadOnce.ts  the CPU cost of a draw: big shared uniform tables uploaded once per program per render, hidden things skipping the matrix walk (tested)
   textureCache.ts  the number caches (holograms, labels, jackets): the most recently used kept, nothing freed that the scene still holds
