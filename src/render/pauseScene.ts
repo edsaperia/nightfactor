@@ -41,7 +41,7 @@ import { eraOf, type Era } from './bikeLadder';
 import { poseFormation, type PosedRider } from './posePlan';
 import { frameFormation } from './poseFrame';
 import { detailBike, detailPhase, type DetailStats } from './closeDetail';
-import { rideFrame, RIDE_FROM, RIDE_STAGGER, waitingDistance } from './rideIn';
+import { rideFrame, rideTime, RIDE_FROM, RIDE_STAGGER, waitingDistance } from './rideIn';
 import { perfEnd, perfStart } from '../perf';
 import { TextureCache } from './textureCache';
 
@@ -165,9 +165,12 @@ const WARM_WAIT = 240;
  * coarsely without them.
  */
 const RIDE_FINE = 1 / 30;
-const RIDE_COARSE = 0.1;
 const RIDE_SECONDS = 4;
-const WARM_SLICE = 10;
+const WARM_SLICE = 60;
+/** frames of the warm-up's ride-in drawn to each frame of the screen in front (a slow chip's frames are a third of a second) */
+const RIDE_YIELD = 40;
+/** seconds into the ride-in by which every rider has arrived and stands */
+const STANDING = 3.2;
 
 /** What the warm-up behind the loading screen did (for the load's report and the checks). */
 export interface WarmReport {
@@ -292,6 +295,42 @@ function makeEnvRig(renderer: THREE.WebGLRenderer, size: number): EnvRig {
     }),
   );
   return { pmrem: new THREE.PMREMGenerator(renderer), scene, cube, box, camera: new THREE.CubeCamera(1, 10, cube) };
+}
+
+/** the pause screen's riders are drawn on at most this many pixels, and never softer than this pixel ratio */
+export const PAUSE_PIXELS = 2_100_000;
+export const PAUSE_FLOOR = 0.75;
+
+/**
+ * The pixel ratio the pause screen's riders are drawn at: the game's, at least 1 (the game may be drawing softer than
+ * that; the posed riders are looked at), but no more pixels than `PAUSE_PIXELS` (about 1920x1080) and never below
+ * `PAUSE_FLOOR`. On Ed's laptop the Intel chip drew the open pause screen at 20 frames a second: 2505x1343 at 1x,
+ * with 4x antialiasing and a bloom (2026-12-15, issue #494). `least`: a device that still struggles takes the floor.
+ */
+export function pauseRatio(game: number, width: number, height: number, least = false): number {
+  const wanted = Math.max(1, game);
+  const capped = Math.min(wanted, Math.max(PAUSE_FLOOR, Math.sqrt(PAUSE_PIXELS / Math.max(1, width * height))));
+  return least ? Math.min(capped, PAUSE_FLOOR) : capped;
+}
+
+/** a slow device's riders while they ride in: this share of the standing pixel ratio, and never below this */
+export const RIDE_SOFT = 0.6;
+export const RIDE_FLOOR = 0.5;
+/** the time the pixel ratio comes back up in once the riders have stopped (seconds), and in how many steps */
+export const RIDE_SHARPEN = 0.5;
+const RIDE_STEPS = 4;
+
+/**
+ * The pause screen's pixel ratio `stopped` seconds after the last rider stopped (negative while they are riding in or
+ * still awaited): `standing` (pauseRatio), but on a `slow` device softer while they are moving, and back up in steps
+ * over `RIDE_SHARPEN` s once they have stopped.
+ */
+export function rideRatio(standing: number, slow: boolean, stopped: number): number {
+  if (!slow) return standing;
+  const soft = Math.min(standing, Math.max(RIDE_FLOOR, standing * RIDE_SOFT));
+  if (stopped < 0) return soft;
+  const k = Math.min(1, Math.ceil((stopped / RIDE_SHARPEN) * RIDE_STEPS + 1e-9) / RIDE_STEPS);
+  return soft + (standing - soft) * k;
 }
 
 export class PauseScene {
@@ -549,7 +588,9 @@ export class PauseScene {
       }
       this.riders.toneMappingExposure = renderer.toneMappingExposure;
       // (never below 1x: the game's lowest levels draw smaller than the window, question 665, but the pause stands still)
-      this.riders.setPixelRatio(this.lighter >= 2 || this.warming ? 1 : Math.max(1, renderer.getPixelRatio()));
+      this.shownRatio = this.warming ? 1 : this.ratioNow(-1);
+      this.riders.setPixelRatio(this.shownRatio);
+      this.riders.shadowMap.autoUpdate = true;
       // (the warm-up behind the loading screen draws small: the programs are the same at any size, the buffers are not)
       if (this.warming) this.riders.setSize(WARM_SIZE, WARM_SIZE, false);
       else this.riders.setSize(window.innerWidth, window.innerHeight, false);
@@ -1003,6 +1044,18 @@ export class PauseScene {
 
     const u = (this.composite!.material as THREE.ShaderMaterial).uniforms;
     u.uFade.value = this.fade * this.fade * (3 - 2 * this.fade);
+    // The pixel ratio for this moment of the ride-in (softer while a slow device's riders are moving: ratioNow).
+    if (!this.warming) {
+      const ratio = this.ratioNow(this.ready ? this.rideT : -1);
+      if (Math.abs(ratio - this.shownRatio) > 0.001) {
+        this.shownRatio = ratio;
+        this.riders.setPixelRatio(ratio);
+        this.riders.setSize(w, h, false);
+        this.ensureComposer(this.riders);
+      }
+    }
+    // (a struggling device: once every rider stands, their shadows are kept as last drawn: `govern`)
+    this.riders.shadowMap.autoUpdate = !(this.lighter >= 1 && !this.warming && this.rideT > STANDING);
     this.composer.render(dt);
   }
 
@@ -1030,6 +1083,23 @@ export class PauseScene {
   private warmOpening = false;
   private warmCancelled = false;
 
+  /**
+   * The riders' pixel ratio `t` seconds into the ride-in (negative: still waiting for them). Standing, `pauseRatio`. On a
+   * slow device (the game itself drawing below 1x, or this screen found slow: `govern`) they are drawn softer while
+   * they ride in (Ed, 2026-12-15, question 678: "pause screen riders can be lower quality while they drive up?"), and
+   * come up to the standing ratio in a few steps as they stop, so no one jump shows.
+   */
+  private ratioNow(t: number): number {
+    const main = this.main;
+    if (!main) return 1;
+    const standing = pauseRatio(main.getPixelRatio(), window.innerWidth, window.innerHeight, this.lighter >= 2);
+    const slow = this.lighter >= 1 || main.getPixelRatio() < 1;
+    // (the last rider to set off is the leader: every rider has stopped a stagger each after the ride's own time)
+    const stopAt = rideTime(this.from) + RIDE_STAGGER * Math.max(0, this.posed.length - 1);
+    return rideRatio(standing, slow, t < 0 ? -1 : t - stopAt);
+  }
+  private shownRatio = 1;
+
   /** How many shader programs this screen's own context holds (for the checks: none should be new at a pause). */
   get programCount(): number {
     return this.riders?.info.programs?.length ?? 0;
@@ -1040,9 +1110,10 @@ export class PauseScene {
    * especially if it means later stutters are avoided"): everything the first pause would otherwise do for the first
    * time. The high score's riders are built (they are who the screen shows), the screen is opened as a pause opens it
    * (its own context made, the blur's and the reflections' programs linked, the environment map prefiltered once), and
-   * it is drawn, small and unseen, until the riders are in: with their shadows, and again without (the lighter setting a
-   * struggling device falls back to: `govern`), so every program either draws with is linked, the bloom's and the
-   * shadow's depth programs among them. Then it is closed again; the programs are kept (`keepPrograms`), the riders stay built.
+   * it is drawn, small and unseen, until the riders are in and through their ride-in, so every program it draws with is
+   * linked, the bloom's and the shadow's depth programs among them (a struggling device keeps the same programs: `govern`
+   * freezes the shadows, it no longer takes them away). Then it is closed again; the programs are kept (`keepPrograms`),
+   * the riders stay built.
    *
    * `frame` waits for the next frame (the loading screen keeps moving; without it, all is done in one go); `alive` says the loading screen is still up
    * (a slow device starts without waiting: nothing is drawn here once the game is on show). The riders get
@@ -1061,21 +1132,26 @@ export class PauseScene {
       return report;
     };
     // The riders, a slice a frame.
-    while (!(report.built = this.buildFor(peak, o.sliceMs ?? WARM_SLICE, true)) && wallNow() - t0 < o.budgetMs) {
-      // (in one go where a slice was given as long as the whole: `buildFor` stops every 48 steps whatever the clock says)
+    // (the budget is of building, not of the frames waited for between: behind a title card drawn slowly the wait is most of it)
+    for (;;) {
+      const s0 = wallNow();
+      report.built = this.buildFor(peak, o.sliceMs ?? WARM_SLICE, true);
+      report.buildMs += wallNow() - s0;
+      if (report.built || report.buildMs >= o.budgetMs) break;
+      // (in one go without a screen to keep moving: `buildFor` stops every 48 steps whatever the clock says)
       if (!spread) continue;
       await o.frame();
       if (!o.alive()) return finish();
     }
     this.trim(peak);
-    report.buildMs = wallNow() - t0;
     if (!o.alive()) return finish();
     this.warming = true;
     try {
       this.warmOpening = true;
+      const opened = wallNow();
       this.open(renderer, peak);
       this.warmOpening = false;
-      report.openMs = wallNow() - t0 - report.buildMs;
+      report.openMs = wallNow() - opened;
       const band = { top: 0.2, bottom: 0.6 };
       const draw = async (frames: number) => {
         for (let i = 0; i < frames && o.alive(); i++) {
@@ -1101,17 +1177,10 @@ export class PauseScene {
           const frames = Math.round(RIDE_SECONDS / dt);
           for (let k = 0; k < frames && o.alive(); k++) {
             quietly(() => this.render(dt, band));
-            if (k % 10 === 9) await o.frame();
+            if (k % RIDE_YIELD === RIDE_YIELD - 1) await o.frame();
           }
         };
         await ride(RIDE_FINE);
-        // The same without shadows, then as it was.
-        const shadows = this.key.castShadow;
-        this.key.castShadow = false;
-        if (spread) await this.compileForBuffer();
-        await ride(RIDE_COARSE);
-        this.key.castShadow = shadows;
-        await draw(1);
         report.drawn = o.alive();
       }
     } finally {
@@ -1137,12 +1206,10 @@ export class PauseScene {
     this.frameTimes.length = 0;
     if (median < 0.025) return;
     this.lighter++;
-    if (this.lighter === 1) this.key.castShadow = false;
-    else if (this.riders) {
-      this.riders.setPixelRatio(1);
-      this.riders.setSize(window.innerWidth, window.innerHeight, false);
-      this.ensureComposer(this.riders);
-    }
+    // First the shadows stop being drawn afresh once the riders stand (`render`: the last ones drawn stay, and the riders
+    // only breathe). They used to go altogether, which made every lit program a different one, compiled then and there,
+    // or a second set to warm up ahead. Then the fewest pixels allowed.
+    // (the pixel ratio follows in `render`: ratioNow)
   }
   private frameTimes: number[] = [];
   /** how far the pause screen has been lightened on this device (0 not at all, 1 no shadows, 2 also 1x) */

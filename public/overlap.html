@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Night Factor: CPU and GPU overlap check</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #ddd; font: 14px/1.4 ui-monospace, monospace; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #out { position: fixed; left: 12px; top: 12px; background: rgba(0,0,0,0.7); padding: 8px 10px; white-space: pre; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="out">starting…</div>
+<script>
+// A control for the laptop's question (issue #494, report 4, 2026-12-15): on Intel graphics the game's frame takes the
+// JavaScript's time plus the GPU's, not the larger of the two. This page does nothing but spend `js` ms of JavaScript and
+// `gpu` ms of GPU a frame (a full-screen shader loop, tuned by the GPU's own timer until it takes that long), with no
+// calls that read anything back. If its frames also take js + gpu, the browser's pipeline (or the driver) is what makes
+// them add up, not the game; if they take the larger of the two, the game is doing something this page does not.
+//   /overlap.html?js=9&gpu=8      &scale=0.6 (the canvas at that share of CSS pixels)   &desync=1 (a low-latency canvas)
+//   &loop=200 (the shader loop's length, where there is no GPU timer to tune it)
+const q = new URLSearchParams(location.search);
+const JS = Number(q.get('js') ?? 9), GPU = Number(q.get('gpu') ?? 8);
+const SCALE = Number(q.get('scale') ?? 1);
+const canvas = document.getElementById('c');
+const gl = canvas.getContext('webgl2', { antialias: false, desynchronized: q.get('desync') === '1', powerPreference: 'high-performance' });
+const out = document.getElementById('out');
+if (!gl) { out.textContent = 'no WebGL2'; throw new Error('no WebGL2'); }
+const timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+const resize = () => {
+  canvas.width = Math.max(1, Math.round(innerWidth * devicePixelRatio * SCALE));
+  canvas.height = Math.max(1, Math.round(innerHeight * devicePixelRatio * SCALE));
+};
+resize();
+addEventListener('resize', resize);
+const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+const prog = gl.createProgram();
+gl.attachShader(prog, sh(gl.VERTEX_SHADER, `#version 300 es
+void main() { vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`));
+gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, `#version 300 es
+precision highp float; uniform int uN; uniform float uT; out vec4 o;
+void main() { vec2 p = gl_FragCoord.xy * 0.001; float a = uT;
+  for (int i = 0; i < 4096; i++) { if (i >= uN) break; a = fract(sin(a + p.x * 13.1 + p.y * 7.7) * 43758.5); }
+  o = vec4(a * 0.2, a * 0.1, 0.3, 1.0); }`));
+gl.linkProgram(prog);
+// (the link status is asked once, before the frames: this page makes no sync calls while it runs)
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { out.textContent = gl.getProgramInfoLog(prog); throw new Error('link'); }
+gl.useProgram(prog);
+const uN = gl.getUniformLocation(prog, 'uN'), uT = gl.getUniformLocation(prog, 'uT');
+// (without the GPU's timer, ?loop= sets the loop's length by hand)
+let n = Number(q.get('loop') ?? 8);
+const queries = [];
+const gaps = [], jss = [], gpus = [];
+let last = 0, frame = 0;
+const median = (xs) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0; };
+function tick(t) {
+  requestAnimationFrame(tick);
+  const t0 = performance.now();
+  if (last) gaps.push(t - last);
+  last = t;
+  // GPU: the loop, timed by the GPU's own clock (read back only when ready, a few frames later: no wait)
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  let qy = null;
+  if (timer) { qy = gl.createQuery(); gl.beginQuery(timer.TIME_ELAPSED_EXT, qy); }
+  gl.uniform1i(uN, n); gl.uniform1f(uT, (t % 1000) / 1000);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  if (qy) { gl.endQuery(timer.TIME_ELAPSED_EXT); queries.push(qy); }
+  while (queries.length && gl.getQueryParameter(queries[0], gl.QUERY_RESULT_AVAILABLE)) {
+    const done = queries.shift();
+    if (!gl.getParameter(timer.GPU_DISJOINT_EXT)) {
+      const ms = gl.getQueryParameter(done, gl.QUERY_RESULT) / 1e6;
+      gpus.push(ms);
+      // (tuned towards the asked GPU time, a little each frame)
+      n = Math.max(1, Math.min(4096, Math.round(n * Math.min(1.25, Math.max(0.8, GPU / Math.max(0.05, ms))))));
+    }
+    gl.deleteQuery(done);
+  }
+  // JavaScript: busy for the asked time
+  while (performance.now() - t0 < JS) { /* busy */ }
+  jss.push(performance.now() - t0);
+  for (const a of [gaps, jss, gpus]) if (a.length > 240) a.shift();
+  if (++frame % 30 === 0) {
+    const r = { js: +median(jss).toFixed(1), gpu: +median(gpus).toFixed(1), gap: +median(gaps).toFixed(1), fps: +(1000 / median(gaps)).toFixed(1), loop: n, size: `${canvas.width}x${canvas.height}`, desync: q.get('desync') === '1', timer: !!timer };
+    window.__overlap = r;
+    const sum = r.js + r.gpu, max = Math.max(r.js, r.gpu);
+    out.textContent = `JS ${r.js} ms (asked ${JS})   GPU ${r.gpu} ms (asked ${GPU}${timer ? '' : ', no timer: untuned'})\n` +
+      `frame gap ${r.gap} ms (${r.fps} fps) at ${r.size}\n` +
+      `JS + GPU = ${sum.toFixed(1)}, larger = ${max.toFixed(1)}: ${Math.abs(r.gap - sum) < Math.abs(r.gap - max) ? 'the frame follows the SUM (no overlap)' : 'the frame follows the LARGER (overlap)'}`;
+  }
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

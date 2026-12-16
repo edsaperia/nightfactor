@@ -705,6 +705,15 @@ export class Kit {
   }
 
   build(): Pick<Model, 'geos' | 'flames' | 'moves' | 'fight' | 'beacons'> {
+    const steps = this.buildSteps();
+    for (;;) {
+      const step = steps.next();
+      if (step.done) return step.value;
+    }
+  }
+
+  /** `build` in steps: a step for each kind of part merged, and one for each set of edge strips laid (obstacleCatalogue.ts, stageDress). */
+  *buildSteps(): Generator<void, Pick<Model, 'geos' | 'flames' | 'moves' | 'fight' | 'beacons'>> {
     this.fitTags();
     const geos: Partial<Record<Slot, THREE.BufferGeometry>> = {};
     // With moving parts, every part of the moving slots carries the turns (the still ones none), so they merge.
@@ -726,10 +735,14 @@ export class Kit {
       const g = mergeGeometries(this.parts[slot], false)!;
       g.computeBoundingSphere();
       g.computeBoundingBox();
-      // The hazard edge strips run along the outer frame of the body.
-      if (slot === 'paint' || slot === 'metal') edgeDistances(g, { minLength: 0.3, keep: outerFrame(box) });
-      geos[slot] = g;
       this.parts[slot].forEach((p) => p.dispose());
+      yield;
+      // The hazard edge strips run along the outer frame of the body.
+      if (slot === 'paint' || slot === 'metal') {
+        edgeDistances(g, { minLength: 0.3, keep: outerFrame(box) });
+        yield;
+      }
+      geos[slot] = g;
     }
     let flames: THREE.BufferGeometry | null = null;
     if (this.flames.length) {

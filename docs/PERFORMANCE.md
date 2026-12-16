@@ -38,6 +38,26 @@ Ed (2026-12-15): "we should keep doing optimisations until it runs well" (a stea
 - **Not a pixel changed:** `scripts/scene.cjs` frames byte-identical to main's at the city, a fork, hyperspace, a fight (roadside mech pairs at 163), the pause screen, a wall and a river, phone and desktop, drawn only at the shots and drawn every frame (34 frames).
 - **Not done yet:** the program switches (241 a frame for 736 draws; three.js already sorts opaque things by program, the rest are see-through things sorted by distance, where a change of order could change pixels) and the draw count itself (instancing or merging repeated meshes). The laptop checks this on the Intel through issue #494.
 
+### The street lamps drawn instanced (question 676, 2026-12-15)
+
+Ed (2026-12-15, question 676, whether pixels may differ to cut draws): "Yes, ≤1 shade is fine". Every lamp's pole and arm, and its head, are now drawn at once, one instanced draw a side for each (`lampPoles`, `lampHeads` in `src/render/world.ts`; they were a draw each per post, about 32 a pass). Each lamp's post keeps its place, lean, missing and taken-away states as before (`dressLamp`, `updateLamp`), and `lampToInstances` copies them each frame: lamp i is instance i, a hidden one scaled to nothing; a head's colour (its brightness, a dead lamp's dark glass) is its instance's colour on a white material. The near and far fades are the lamps' own (by each pixel's place, so per instance). The halos (sprites, which three.js cannot instance) and the pools on the road (laid on the road by each one's own middle) are drawn as before.
+
+- **Draws** (`scripts/gl-calls.cjs`, all passes): city 752 → 696, a fight 562 → 503; uniform calls 3,191 → 3,038 and 2,566 → 2,405; program switches as they were (245, 214). Shader programs: 114 at load, as before (the instanced lamps' programs took the place of the posts' own); none more in play than on main.
+- **Pixels:** of 30 frames (city, fork, hyperspace, wall at phone and desktop, a fight), 23 byte-identical; the other 7 differ in 1 to 3 pixels each (at most 0.001% of the frame), on the edge of a thin pole far off: the pole's place is now computed by the instance's matrix on the graphics card rather than by its own matrix, which moves its edge by a hair, and a pixel on the edge goes from pole to background or back. Such a pixel can differ by more than a shade (up to 49 of 255) though the frame is otherwise the same: no merge or instancing can avoid it. Measured with `scripts/pixdiff.cjs`-style statistics (largest difference, how many pixels).
+- **Not instanced:** the bikes (no two parts of a bike share a material and stay rigid together: a probe of every pair over 120 frames found none; the rider's limbs, head and body all move), the obstacles (each its own model), the halos and the pools (above), and the gantries, signs and barriers, which are a few draws each.
+
+### Draws, program switches and the matrix walk (question 665 (c), the second round, 2026-12-15)
+
+After #498 the laptop measured on the Intel (issue #494, REPORT 2): the frame's JavaScript 42.6 → 8.6 ms median, uniforms 334 → 21.5 kB; and per frame 276 draws, 100 program switches, 210 vertex-array binds, 1,259 uniform calls (579 of them `uniformMatrix4fv`), three.js's render internals 6.9 ms, `updateMatrixWorld` 1.2 ms. Ed (2026-12-15): "we should keep doing optimisations until it runs well". Asked: fewer draws, fewer program switches, static matrices, every frame byte-identical.
+
+- **The matrix walk** (done; `src/render/uploadOnce.ts` `installMatrixSkips`, with the first tracked renderer):
+  - **A matrix recomposed only when its object moved.** three.js's `updateMatrix` composes position, rotation and scale into a matrix every frame for every object; when none of them (nor its pivot) changed, the matrix is the very one it was, so it is left, and its world matrix not marked for recomputing on its account. A probe of every visible object's local place over 120 frames in the city and a fight: about 400 of the 580 drawn never moved in their parent (a model's parts, the lamps', gantries' and strips' pieces, the bikes' rigid parts). No part has to be marked static by hand: parts that do move (a mech's parts as it falls, wheels, lamps) recompose as they always did.
+  - **A hidden branch really skipped.** This three.js walks every child whatever its `matrixWorldAutoUpdate` (the flag spares only the object's own multiply), so #498's `skipHidden` saved less than it seemed. Now, while a tracked renderer renders, a branch `skipHidden` marked hidden is not walked at all; outside a render (a model baked, batch.ts, wreckRest.ts) every child is walked as before.
+  - **A world matrix computed outside the walk passes its change down** (question 684, Ed, 2026-12-16: "Yes, fix and merge"). Ed's report: on his iPhone at 0.6x (seed 12500) the riders of light did not show after the hyperspace entry, only their glow and beam. Bisected on his replay with the scene harness, every frame drawn through the entry (`--draw all`, `replaylead=12`; a short replay builds the riders fresh and hides it): #504 (96126148) draws them, #505 (a94996db, these matrix skips) does not, at 0.6x and at 1x alike. The cause: three.js's `updateWorldMatrix(x, false)`, which `Box3.setFromObject` calls on each node in turn (lightSmear.ts measures every rider so each frame, as do the figure era's colour split and the departing riders' box in view.ts), recomputes a node and clears its flag without telling its children. Before #505 every child's `updateMatrix` marked it anyway each frame; after, a light figure's meshes, which never move within it, kept the world matrix of their first frame of gathering (about 0.04 tall), and the frame's walk, finding the figure's flag cleared, passed nothing down. Now `installMatrixSkips` patches `updateWorldMatrix` too: a node recomputed without its children marks them for recomputing, and its own flag is cleared only when its world matrix was computed (not while `skipHidden` has it hidden). It costs a few flags a frame (the children of the nodes recomputed outside the walk). Tested in `test/uploadOnce.test.ts`.
+  - **Measured** (bench `--real-budgets --profile`, two runs each, main → this): `updateMatrixWorld` and `updateMatrix` together 0.62 → 0.39 and 0.64 → 0.40 ms a frame (about 35% less); the frame's JavaScript median 14.1 → 13.7 and 12.5 → 14.5 ms (p95 20.0 → 18.9 and 18.5 → 20.6, p99 27.9 → 30.4 and 29.8 → 37.0): the saving is under the software renderer's run-to-run spread of about ±2 ms; the Intel, where the walk took 1.2 ms, is the real test.
+- **Program switches** (measured, not changed): `scripts/gl-calls.cjs` now gives each frame's least possible switches (each render's distinct programs, `programFloor`) and the switches among see-through draws (`blendedSwitches`). City (every pass): 245 switches against a floor of 121, 99 of them among see-through draws, whose order is by distance and cannot change without changing pixels; about 25 come from opaque draws in different `renderOrder` groups interleaving (the decals, a road's pieces), whose order matters where surfaces lie at the same depth. three.js already sorts the opaque ones by program within a group. So with every frame byte-identical there are only about 25 switches a frame to gain.
+- **Draws** (not changed): the city's draws are the bikes (127 a pass), the obstacles (75), the lamp posts and halos (33 + 33), the blocks (19), the strips (22). Merging or instancing them changes how each vertex's place is computed (a transform baked into the geometry, or applied in the shader), and so the last bit of some pixels: not byte-identical. Cutting draws needs that allowed (pixels within a least-significant bit, by `scripts/pixdiff.cjs`), and the see-through halos' order would change too.
+
 ### Fewer lens reads on short streaks (on since 2026-12-13; `?streak=full` for the old five reads)
 
 With the lens enabled (quality 3; quality 2 or 3 before question 657) and depth of field off, the lens reads three colour channels at five positions along the streak. The first green sample reuses the centre read. The adaptive streak (the default since 2026-12-13; `?streak=full` turns it off) samples each channel once where there is no streak. For a streak up to three render pixels long, it takes the start, middle and end, counting the middle twice. This keeps the same total weight, centre and variance along the streak with nine scene reads instead of fifteen. Longer streaks keep all five positions. A trial with three positions everywhere broke up thin neon at the edges. The bloom, flares, floating-number protection, grain and tone mapping stay in place.
@@ -124,6 +144,49 @@ Measured on the software renderer (SwiftShader, this container; not a real GPU) 
 | 0.6x, not sharpened | 337 | 22 | 17 | 317 | 0.41 |
 
 The scene and bloom fall with the pixels, as on the Intel. The sharpening makes the output pass about 2.4 times as dear at the same size: on the Intel, where the plain output pass was 3.5 to 4 ms at 1x, that is perhaps 1 to 2 ms more at 0.6x. That's a guess; the laptop will measure it through issue #494.
+
+**It remembers the level a device held** (after the laptop's report 4, issue #494). On Intel graphics every visit started at the top (1.5x with everything, 90 to 100 ms of the GPU) and took about 27 s and 7 steps to reach 0.6x, so the first half minute ran at 5 to 30 frames a second. Now a level held for `heldFor` (10 s of judged play) is written to localStorage under the graphics renderer's name and the screen's size and sharpness (`src/render/qualityMemory.ts`). The next visit starts there if that is below where it would start, and never above it; then it climbs or steps down as ever, with #485's play-only judging and #490's medians. Another GPU or another monitor has another key, and starts afresh. Storage refused or full: it starts as before. A pinned `?quality=` or `?scale=` neither reads nor writes it.
+
+**A first visit starts where a quick test says** (Ed, 2026-12-16, question 682: "Quick test at load"; the laptop's report 6 in issue #494: with nothing remembered, the Intel chip on its built-in panel started at the top, 2x with everything, ran at 5 frames a second for 3 s and about 28 for the first 15 s, and took 19 s to reach 1x, where it held 60). With no level remembered for this device and the ladder on, the loading screen's last phase, *start test*, draws the scene at the top level and at 1x, three frames each (the first settles the new size and is not timed; `View.testStart`), timing the other two on the graphics card with `EXT_disjoint_timer_query_webgl2` (read only once answered, a frame at a time) or, without it, as whole frames waited for. Each level's cost is then read off a line through the two, by its pixels times what a pixel costs at that level (the lens with the light bloom 16% more, the full bloom 29%, the reflection 4%: report 1), and the ladder starts at the highest level that fits **12 ms of the GPU** (15 ms for whole frames): 60 frames a second with room to spare (`chooseStart` in `src/render/startProbe.ts`; `test/startProbe.test.ts`). On report 6's figures (1x 5.6 ms, the top about 35) it starts at 1x; a GPU whose top level takes 12 ms or less starts at the top. Then the ladder judges play as ever and climbs if it can. A device with a level remembered skips the test. `battlebike.startTest` gives the levels timed, the level chosen and how long it took.
+  - What it adds to the load: on SwiftShader at 1280x720 (a software renderer, no timer queries, 160 to 300 ms a frame), 1.4 s, its worst loading-screen frame 293 ms (a frame is yielded to the loading screen after each draw). On a real GPU it is six frames and a few waits for the timer: estimated 0.2 to 0.4 s on the Intel chip (three frames at its top level, about 35 ms each), less on a fast GPU. Not measured on a real GPU here.
+  - A GPU on the edge (the RTX 4060 on Ed's 4K monitor took about 14 ms at its top level, report 1) starts one level below the top and climbs after its first 10 s smooth.
+
+**A failed climb is not tried again and again** (Ed, 2026-12-16, question 682; report 6: at 1x the Intel chip tried 1.5x every 25 to 45 s, failed every time within 2 to 4.5 s, and those were its worst windows, 53 to 59 frames a second with a 1% low of 21 to 26). A level the ladder has had to leave waits `backOffMs` (now 60 s, was 20 s) before it is tried again, doubling each time, up to 10 minutes; one left twice in a visit is not tried again in that visit (`triesPerVisit`). A step down from a level it climbed to before holding it is a **failed climb**, remembered per level under the device's key (`…|climbs`; `rememberFailedClimb` in `src/render/qualityMemory.ts`): on the next visit that level's first try waits the back-off it has earned (one failure 60 s, two 120 s, and so on). A level held clears its count (`test/qualityLadder.test.ts`, `test/qualityMemory.test.ts`).
+
+**Frames that miss a clean 60 count too** (Ed, 2026-12-16, question 685: "All, ladder first"; the laptop's report 7 in issue #494: on the Intel chip's built-in panel, 120 Hz, the top level ran at 51 to 62 frames a second for 3 minutes, its median frame 16.7 ms while 10 to 34% of frames took a third refresh, 25 ms, with 1% lows about 30; #490's median rule never saw them). A frame over 20 ms and up to 50 ms (`missedMs`, `hitchMs`) missed a refresh at 60: on a 120 Hz panel it is the 25 ms frame, on a 60 Hz screen the 33 ms one. Frames over 50 ms are the CPU's hitches and stay with #490's rule (`smoothLongShare`), so a fast GPU with a hitch every tenth frame still climbs. In `src/render/qualityLadder.ts`:
+- **Down:** more than 20% (`missedDown`) of the last 300 frames (about 5 s; `missedWindow`) missed, or of the last 120 just after a climb (`missedTrialWindow`), steps down a level.
+- **Up:** a climb needs, besides #490's median and third quartile, at most 8% (`missedUp`) of the smooth stretch's frames missed.
+- **Why these:** report 7's 15 s windows at the top level missed 8 to 34% of frames, 22.5% over the 3 minutes: the 51 to 55 frames-a-second windows 20 to 34%, the 61-frame windows 8 to 10.5%. A level missing more than a fifth is not a clean 60 and is left (on report 7 it would step down to 1.25x with the light bloom within the first window it ran so); one missing a twelfth or less is clean enough to climb to the next. Between the two it stays where it is, and a climb that fails is backed off and tried at most twice a visit (#514), so it cannot swing. A single hitch is one frame in 300, nothing.
+- Steady frames just over 20 ms (about 50 frames a second, the model of Ed's Intel at 2505x1343 at 0.75x) now step down to the level that makes 60 (0.6x there), where #490 held them.
+- Tests: `test/qualityLadder.test.ts`, *frames that miss a clean 60*: 70% at 17 ms with 30% at 25 ms steps down and never climbs back; a clean 60 with a 25 ms frame in fifty and a 120 ms hitch in two hundred climbs and never steps down; 14% missed neither steps down nor climbs.
+
+**Phones back at their sharpness** (Ed, 2026-12-16, question 686: "Fix all three (Recommended)", after "Reflections on performance work: frame rate on mobile is now very good but resolution is too low" and "Does it ever step up in quality if it's running well?"; his iPhone was at 0.6x, at a steady 59 frames a second, 584 s into a ride). Three faults kept phones low, all fixed (`test/phoneLadder.test.ts`):
+- **Frames judged by the display's refresh.** The ladder timed each frame when its work ended (`performance.now()` after drawing), so a gap was 16.7 ms plus this frame's JavaScript less the last one's: on a steady 60 with JavaScript swinging by 2 to 3 ms, 12 to 21% of frames read as 20 to 50 ms and #517 counted them as missed refreshes. It stepped a phone down to 0.6x within two minutes, and a climb (8% at most) never came. Now it takes the frame's `requestAnimationFrame` timestamp, the display's refresh (`View.frameStamp`, set by the main loop), so the gaps are 16.7, 25 or 33.3 and only real missed refreshes count. This changes what the ladder sees on every device.
+- **No start test on a phone without a timer on its graphics card** (Safari: every iPhone). There only whole frames could be timed, the frame's JavaScript and a wait for the card in them, and #514's test chose 1x or lower on phones that hold 1.5x. Such a device starts where phones always did, 1.5x with everything (`startTestWanted` in `src/render/startProbe.ts`), and the ladder judges play. The test never starts any device above its usual start.
+- **No levels below 1x for small pictures.** 0.85x, 0.75x and 0.6x (#495) are kept only where 1x is over 1.5 million pixels (`BELOW_1X_FROM_PIXELS`; Ed's laptop drew 3.4 million at 1x, for which they were made). A phone at 1x is about a third of a million, already soft: its floor is 1x.
+- **The lock only after failed climbs, and for 10 minutes.** #514 locked a level for the rest of the visit once it had been left twice, for any reason, so on a long ride every heavy moment (hyperspace, a big pack) used up the levels it stepped down from, and a phone ended a 10-minute ride at 0.85x with every level above locked. Now only a failed climb (a step down from a level climbed to and not yet held) counts: it doubles that level's back-off, and two in a visit lock the level for the back-off's cap, 10 minutes, not the rest of the visit. A step down from a level it was holding waits the plain back-off (60 s, doubled only by failed climbs before it).
+- **One level a burst** (Ed, 2026-12-16, question 687: "Yes, one level a burst (Recommended)"). Each 5 s burst (40 ms frames) used to cost three levels, a "far too slow" step every 2 s. Now after a step down the new level is judged for 3 s (`downHoldMs`) on its own frames before another step down. A device that really is far too slow everywhere still comes down to the bottom, about a level every 5 s instead of every 2.
+- The phone trace: 10 minutes at a steady 60 with heavy 5 s bursts at 90, 200, 330 and 450 s ended at 0.85x with everything above locked; it now ends at its top level, each burst having cost one level for about a minute.
+- **What was remembered before is forgotten.** The levels learnt under the old timing are not read (the memory's key is now `nightfactor.quality2|…`, its failed climbs with it), so every device learns its level again.
+
+To re-check on Ed's laptop: where the ladder settles on the built-in panel (report 7's 1.25x screen: now with no levels below 1x there, 1x being 0.87 million pixels; the external monitor's 2505x1343 keeps them), the share of 25 ms frames at that level, and whether #517 still steps down from the top on refresh-timed gaps.
+
+
+### CPU and GPU adding up (2026-12-15)
+
+The laptop's report 4 (issue #494, Intel UHD at 2505x1343, real clock): frames follow the JavaScript's time **plus** the GPU's, not the larger. At 0.75x, 14 ms of GPU and 11 of JavaScript made 25 ms, two vsyncs a frame. At 0.6x, 8.5 + 9.5 made frames flip between one vsync and two. Something might be making the CPU wait for the GPU every frame.
+
+**Counted on SwiftShader** (`node scripts/gl-sync.cjs --query "notitle&seed=3&scale=0.75" --bot`, 15 s, every WebGL call that hands data back or can wait, frame by frame, with its stack):
+- **No `readPixels`, `getError`, `finish`, `flush`, fence or query read in play at all.** The game's own GPU timer queries are only the bench's and the laptop's.
+- `getParameter`: about 6 a frame, but in only 13 of 83 frames. Every one is the graphics-memory tally (`gpuMemory.ts`) asking which buffer or texture is bound when one is uploaded (a trail's or a label's new data). Chrome answers binding queries from the page's own record, without asking the GPU process.
+- One shader program linked in play (`getProgramInfoLog`, `getProgramParameter`, `getActiveUniform`, in one frame): three.js's check of a program met for the first time. It makes the CPU wait, but once, not every frame (the laptop's report 2 also saw it).
+- `texSubImage2D` from a canvas: in 4 frames of 83, at most 2.5 ms (a number's texture painted anew).
+
+So no call in the frame makes the CPU wait for the GPU every frame. The guess is the browser's own pipeline: with one frame in flight (as Chrome on D3D11 with a flip swap chain may allow), the next frame's JavaScript can't start until the last frame's GPU work is done. That isn't anything the game does.
+
+**What the laptop should time to confirm**:
+1. `/overlap.html?js=9&gpu=8` on the Intel at Ed's size (and `&scale=0.6`). The page spends 9 ms of JavaScript and 8 ms of GPU a frame and reads nothing back, and says whether the frame follows the sum or the larger. If the sum, it's the browser or the driver: then try `&desync=1` (a low-latency canvas), the built-in panel against the external monitor, and Edge and Chrome against Playwright's Chromium.
+2. `node scripts/gl-sync.cjs --url https://nightf.actor/ --gpu intel --query "notitle&seed=3&scale=0.75" --size 2505x1343@1.5 --bot`: the same count on the real Intel. Look for any call whose time is in milliseconds rather than microseconds.
 
 ### Savings at every level that change nothing on the screen (2026-12-15)
 
@@ -265,7 +328,71 @@ The one-line summary is the pause screen's debug text's last line but the crash 
 
 `?loadprofile` logs the whole breakdown to the console when the load ends; `battlebike.load` gives the report and its text.
 
+#### The curve's frame gaps
+
+**Why the loading screen is sometimes jerky** (Ed, 2026-12-15; question 681, 2026-12-16: "Measure first (E), then fix"). The curve is drawn in a worker wherever the browser can, so JavaScript on the page does not stall it: on a test page three seconds of busy JavaScript left the worker's worst frame at 17 ms. What stalls it is the graphics process held by one long stretch of work (shader links, and the first draws that wait on them): nothing on the page can present meanwhile, the worker's canvas included. Measured here on the software renderer (which exaggerates it; no real GPU was measured), at 1874408, the curve's worst gap was 0.3 to 8 s in the shaders phase, 1.6 to 2.3 s in the pause screen's warm-up, 6 to 8.5 s at the start of the rehearsal, and 300 to 400 ms on every game frame of the hold; the script, the build and the first frame were smooth. With the worker path off the curve drew 2 to 37 frames a phase.
+
+So the curve now counts its own gaps (`index.html`: each gap over 33 ms, with when it ended, on the wall clock; `nfLoad.gaps`), and once the loading screen has handed over they are set against the phases (`curveGaps` in `src/loadProfile.ts`: a gap belongs to the phase it overlaps most). The load line ends `; curve worst 7.5 s in rehearsal (worst by phase: shaders 5.6 s, …; over 100 ms: shaders 2, …; over 33 ms: 61; 1204 frames, in a worker)`, or `curve smooth (…)`; `?loadprofile`'s text has a line a phase. In the console, once the title card is up: `battlebike.load.curve`. It changes nothing drawn and nothing about the load. The fixes (cutting the long stretches into pieces with a frame between, the hold's frames, browsers without the worker path) wait for a real machine's numbers.
+
 `node scripts/load-profile.cjs [--size 1864x983] [--query …] [--runs 3]` loads the built game in Chromium on the real clock, loading screen and all, and prints the breakdown. On SwiftShader here (desktop, 1864x983, the full warm-up) the load took 28 s, of which the warm-up's draw was 20 s; a software renderer's seconds are not a laptop's, but which phase is long is. Two changes followed (2026-12-09): the warm-up draws one copy a pipeline instead of every mesh (4,225 copies, now 124; the draw 18 to 20 s, now 2.3 to 2.8 s), and the sound takes are rendered once the loading screen has handed over instead of behind it (a smash before its take is ready is built live, as it always was), so they no longer take the main thread from the load. Here the load went from 25.5 to 28.2 s to 22.2 to 23.3 s; what is left on SwiftShader is building the samples (about 4.6 s of work on the main thread), the graphics process finishing the 120 programs at their first draw (`next frame`, about 7 s; with `?nodraw` that waits for play), the hold (the curve's hand-over, about 2.9 s, after up to 2.5 s waiting for smooth frames) and the first frame. The hitch log of a 500-frame bench ride (`--hitches --bot`) is the same before and after (75 programs used, 129 alive, the same one ramp hitch).
+
+#### First-visit jerks: programs compiled aside, a few at a time
+
+**What the laptop's cold loads showed** (REPORT 6, issue #494; Ed, question 683, 2026-12-16: "Fix first-visit jerks"). On a first visit (cold shader cache) the curve's worst gap was 1.1 s in `shaders` on Intel UHD and 0.68 s on the RTX 4060, and `first frame` held 7 and 9 gaps over 100 ms, 0.49 and 0.57 s at worst. Warm, nothing was over about 0.1 s, so the rehearsal and the pause screen's warm-up, the worst here on the software renderer, do not matter on a real chip.
+
+**Why.** A program that is drawn with before it has finished compiling makes the graphics process wait for it, and nothing can be shown meanwhile. Two places did that:
+
+- *The first frame* drew straight away: each of its 42 programs was compiled, linked and waited for as it was first drawn with.
+- *The warm-up* asked for some seventy programs aside in one go, then at once drew the lens and output passes into a scrap buffer; that draw's own program waited behind everything just asked for (the load line's "slowest ShaderMaterial 1.1 s" on Intel, 0.7 s on the RTX: the same figures as the curve's gap).
+
+**What changed**, only behind the loading screen and only where the browser has `KHR_parallel_shader_compile` (elsewhere, and in the bench and the frame scripts, everything is as before):
+
+- **The first frame's programs are compiled aside before it is drawn** (`View.compileAhead`, `src/main.ts`): one render with nothing drawn sets the scene up, the scene's programs and the passes' (the bloom, the flare, the lens with its own switches set: `lensSwitches`) are asked for aside, and the frame is drawn once they are in (or after 10 s). The shadows' depth programs and the output pass cannot be reached that way and are compiled at the draw as before; with the rest already in they wait for themselves alone. It counts in the load line's `first frame`.
+- **Programs go to the graphics process eight at a time** (`src/render/compileQueue.ts`, `COMPILE_BATCH`): the compile and link calls are held back and let through as earlier ones finish; a waiting program answers "not finished", which is all three.js's compileAsync asks, and anything else asked of it lets it through at once. So a program drawn early waits behind at most eight, not a hundred. Nothing is held back once the load's warm-up is done.
+- **The spare lens pass is compiled aside before its scrap draw**, which now waits for everything asked for to be in.
+
+**Measured here**, where the software renderer has no parallel compile and no cache to be cold: with the extension faked by a script (a program "finishes" 150 ms after its link), the programs drawn with before they had finished went from 42 to 0 in the first frame and from 2 to 1 in the shaders phase (the output pass, by itself), and the most at work at once from 58 to 8. With the fake on, a ride of 40 s after the title card linked no program in play and first used none; without it the load, the program count and those checks are as on `main`. One program more is made than before (a hidden obstacle material compiled once before its picture is in). **Not measured:** a real chip, a cold cache, the curve's gaps, and how the load's length changes; the laptop's `battlebike.load.line` on a fresh profile is the check, and `battlebike.compileQueue` says how many were at work at once (`peak`) and how many were drawn with before their turn (`early`). Still there: the build's 0.26 to 0.35 s gaps (the environment map's three programs, drawn at once) and the pause screen's warm-up, which draws its own programs straight away.
+
+`?noahead` draws the first frame straight away, and `?compilebatch=N` sets how many programs are at work at once (0: none held back), to compare.
+
+#### The cold load's remaining jerks: draws and compiles in small pieces
+
+**The laptop's REPORT 7** (issue #494; Ed, question 685, 2026-12-16), a cold Intel visit after #515: the curve's worst gap was 278 ms in `first frame` (2 over 100 ms), 242 ms in `shaders`, 192 ms in `build`, 128 ms in `pause screen`; the slowest wait on a program was down to 0.1 s. So what is left is not a program waited for. Two things it can be, neither of which shows on the software renderer here:
+
+- *A program's first draw is not free even when it is linked*: the driver finishes it for the shape and buffer it is drawn with, and the draw's textures are uploaded. The first frame did all of that for some forty programs in one frame.
+- *Eight programs handed over in one go* is sixteen shaders for the graphics process to take in at once.
+
+**What changed** (behind the loading screen, where the browser compiles in parallel, as #515):
+
+- **The first frame's draws, ahead and spread** (`View.drawAhead`): after `compileAhead`, one copy of each distinct pipeline the scene shows is drawn offscreen, two a frame (`AHEAD_DRAW_BATCH`), the way the warm-up's own draw does it; then the first frame. The warm-up's draw behind the title card leaves those out, so that is shorter by as many.
+- **Programs two at a time** (`COMPILE_PER_TICK` in `src/render/compileQueue.ts`): still at most eight at work, but no more than two let through in one task, the calls flushed and the next two a timer's turn later.
+- **The long gaps are named**: the load notes what it begins (`doing` in `src/loadProfile.ts`: scene set up, compile ahead, draw ahead, first frame drawn, warm-up samples, textures, compile, spare passes drawn, pause screen warm-up, rehearsal, start test, hold), and the curve's part of the load line ends `longest: 278 ms first frame drawn, 242 ms warm-up compile, …`: the six longest gaps over 100 ms, each with the last thing begun when it started.
+
+**Measured here** with the extension faked (a program "finishes" 150 ms after its link): 34 pipelines drawn ahead, two a frame; the title warm's draw 111 copies where it was 150; a 40 s ride linked no program in play and first used none; at most eight at work at once. Without the fake, the load and the checks are as on `main`. **Not measured:** the gaps themselves, and how much a cold load grows (the draws ahead are about 17 frames, the pacing of the compiles at least 0.25 s); the laptop's cold `battlebike.load.line` is the check, and its `longest:` says what to do next if anything is still over 200 ms. Left alone: `build` (192 ms: the environment map's programs, drawn as they are made) and `pause screen` (128 ms), both under the aim.
+
+`?nodrawahead` leaves out the draws ahead, to compare.
+
+#### The long frame just after Play: the title card drawn again
+
+**The laptop's REPORT 7** (issue #494; Ed, question 685, 2026-12-16): one frame of 175 ms about 0.2 s after Play, with 3.3 ms of JavaScript (REPORT 6: 184 ms on a remembered visit), then 50 and 75 ms.
+
+**Not the game.** In the second after Play the game's WebGL context makes nothing new: no texture is created or resized, no buffer over a few kilobytes is filled, no program is linked (every such call was logged, here, on the real clock). What does happen is in the browser's own drawing of the page: a trace of Chromium around the click shows the title card's layer drawn again (rasterised) just as Play is pressed, 23 to 64 ms of it here on the CPU, where the second before has about 1 ms. Hiding the logo's lettering (its glows and shadows are what cost) or taking the card away with no fade removes it. On the laptop the page is drawn by the graphics chip, in the same graphics process as the game's frames, so they wait for it.
+
+Three things each drew the card again at Play, found by switching them off one at a time:
+
+- the card became a layer of its own only when its fade began;
+- its grow as it fades (to 1.06) was a transition on `transform`, and the browser draws a layer again at the size a transform animation will reach;
+- a pressed button's scale and brightness repainted the card it was part of.
+
+**The fix** (`index.html`, `Hud.hideTitle`, `src/titleExit.ts`): the card is always a layer of its own (`will-change`), and so is each button; the grow is set by the page each frame with the transition's own easing, which only stretches the layer. Taking the layers away again once the card has gone drew what lay under them again half a second into the ride, so they stay. Measured here (Chromium's trace, 2.4 s from the click): 23 to 64 ms of drawing the page, the slowest piece 9.5 to 20.5 ms, down to 2.8 to 3.9 ms, the slowest piece 0.4 to 0.7 ms. The card's opacity and scale read back each frame follow the same course as before, ending hidden at 1.06. **Not measured:** the frame itself on a real chip; the software renderer here draws the page on the CPU, so it shows the work but not the wait.
+
+#### Three programs linked in hyperspace: the world's spare materials
+
+**Ed's iPhone, 2026-12-16** (Safari, a 584 s ride, `main` 6017f48): "3 programs linked in play": a MeshStandard in a river bridge's structure and underside, a MeshBasic in its lights and beacons, a MeshBasic in the sky. Not the iPhone's compile-only warm-up, and not fog, lights or a define: it happens on any device (here with `?hyperspace=near&river=near`, the bridge's two; the sky's with `?hyperspace=near` alone, the three known since #507).
+
+**Why.** Everything in the world is marked to sink into hyperspace's void (`sinkIntoVoid` in `bend.ts`), which gives its material another program (its key ends `|void`). The world is marked as it is built, so that variant is the one compiled while loading. But a river bridge's materials are on no mesh until a crossing is built, and the sky's blend is swapped in only while the palette drifts: both were compiled plain by the warm-up's samples, and then marked the first time hyperspace found them in the world's tree (it looks again a few times a second), which made each program again, in play.
+
+**The fix** (`View.reset`): the world's spare materials (`World.warmUpSamples`) are marked with the world. Each now has the one program, compiled while loading. Checked on the real clock as an iPhone and as a desktop: with a bridge in hyperspace, 3 programs linked in play before and 0 after (114 programs in all, where the three made it 117); the river scene's frames (`scripts/scene.cjs --scene river`) are the same picture byte for byte.
 
 ### Warm-up and frame costs, 2026-12-12
 
@@ -588,6 +715,130 @@ Measured (SwiftShader, a real clock; nothing on a real graphics chip), `main` wi
 The median frame is unchanged (100 ms: the software renderer's drawing) and the quality ladder still steps down in those seconds here. The rehearsal's 13 s is twelve full-size frames on a software renderer at about a second each; a graphics chip draws them in a fraction of that, and only Ed's laptop can say how long.
 
 Memory, with the full warm-up forced on the memory check's phone (`mem-check.cjs --query '?warm…'`, peak over the first minute): the warm-up alone 83 MB of graphics memory, 104 MB of heap, 121 programs; with the pause screen's warm-up 110 MB, 126 MB, 164 programs over two contexts (so that warm-up is 27 MB and 22 MB, which a first pause would otherwise allocate); with the rehearsal as well 113 MB, 119 MB, 167 programs (3 MB and three programs, the ones that used to be compiled in play). Building every model at load was not tried: the catalogue's models are let go when long unused, to hold memory down.
+
+### The load and the open pause screen on a slow chip
+
+(The laptop's REPORT 4, issue #494, 2026-12-15, Intel UHD at 2505x1343: the load 39 to 40 s where it had been 23.9 s that afternoon, its `pause screen` phase 12.6 to 13.5 s (2.3 s on the RTX) and its `rehearsal` 3.5 to 4.8 s (0.3 s); and the open pause screen drawn at 20 frames a second, 50 ms frames with little JavaScript. Ed, question 677: the warm-up stays "In the loading screen". Question 678: "pause screen riders can be lower quality while they drive up?")
+
+**Why the warm-up took 13 s there.** Not mostly the linking. Each step waited for the screen's next frame, and behind the loading screen that chip's frames take a third of a second: the riders were built 10 ms to a frame (35 frames and more for one rider), the ride-in was drawn ten frames to a frame, twice over (with shadows, then without), and the rehearsal drew twelve frames at full size, one to a frame. Reasoned from the report's figures; not measured on that chip.
+
+**What changed in the load.**
+- The pause screen's warm-up stays behind the loading screen and waits for fewer frames: the riders 60 ms to a frame, the ride-in forty frames to a frame, and the riders' budget is of building, not of the waiting between.
+- It no longer draws the ride-in a second time without shadows, a second set of every lit program. A device that struggles with the open pause screen (`govern`) now keeps the shadows as last drawn once the riders stand, where it used to take them away: the same programs, and no shadow pass. 34 programs for three riders where it was 45.
+- The rehearsal is drawn 480 pixels wide (the renderer's pixel ratio brought down for it and put back), and waits for a frame every third.
+
+**The open pause screen.**
+- Standing, its riders are drawn at `pauseRatio`: the game's pixel ratio, at least 1, but on no more than `PAUSE_PIXELS` (2.1 million, about 1920x1080) and never below `PAUSE_FLOOR` (0.75). At Ed's size that is 0.79x, 2.1 million pixels where it was 3.4 million at 1x (and 7.6 million when the game was at 1.5x); a 1280x720 window is drawn as before. A device still struggling after the shadows are frozen takes 0.75x.
+- Riding in, on a slow device only (the game itself drawing below 1x, or this screen found slow by `govern`), they are drawn softer (`rideRatio`): 0.6 of the standing ratio, never below 0.5x. At Ed's size 0.5x, 0.84 million pixels; at 1280x720 0.6x. Once the last rider has stopped the ratio comes up to the standing one in four steps over half a second, so no one jump shows. A device that keeps up is drawn at the standing ratio throughout, as before.
+
+**Measured** (SwiftShader, a real clock; nothing on a real graphics chip):
+
+| | `main` | this |
+| --- | --- | --- |
+| the load, 1280x720, `load-profile.cjs`, two runs | 30.1 and 30.2 s | 26.5 and 27.0 s |
+| of it, `pause screen` | 4.7 and 4.9 s | 4.6 and 4.8 s |
+| of it, `rehearsal` | 13.4 and 13.1 s | 9.3 and 9.5 s (4.1 and 4.3 s when the pause screen's warm-up did not run before it: here the software renderer is still working through that when the rehearsal draws) |
+| `bench.cjs --pause --real-budgets`: the pause's worst frame, programs linked | 16.6 ms, 0 | 15.8 ms, 0 |
+| the open pause screen at 1280x720 with the game pinned at 0.6x, a frame riding in | 183 ms (1x) | 67 ms (0.6x) |
+| the same, standing | 183 ms (1x) | 183 ms (1x) |
+
+(The load before #500 and #501 was 12.1 s here.) On the software renderer the load's cost is compiling and drawing, which this does not cut; the Intel chip's was waiting for frames, which it does, so the saving here understates it. The software renderer's pause frames are a proxy only: it draws the standing riders at about 5 frames a second at 1280x720.
+
+**Expected on the Intel chip** (reasoned, for the laptop to time): the load about 24 s plus a few seconds. The open pause screen riding in at 0.84 million pixels where it drew 3.4 million, a quarter, so the ride-in should be several times quicker than its 20 frames a second; standing at 2.1 million, 0.62 of what it drew, so perhaps 30 frames a second, with the shadow pass gone and then 0.75x if `govern` finds it slow. Standing is likely still short of 60; the next things there are 2x antialiasing in place of 4x, or a softer standing limit, which is Ed's to rule on.
+
+### Programs linked in play, and the slow frames
+
+(The laptop's REPORT 2, issue #494, 2026-12-15, Intel UHD on `main` 839d756: `getProgramInfoLog` at 0.39 ms a frame over 10 s of city riding, so whole programs were still being linked in play; and JavaScript at a median of 8.6 ms a frame but 34.7 ms at the 95th percentile. Ed: "we should keep doing optimisations until it runs well".)
+
+**Programs.** Every program the game's renderer makes is now logged as it is made (`src/perf.ts`, `perfLinks`, `battlebike.perf.links()`): when, the material's type, three's cache key, what in the scene draws with it, and whether the game was in play (the loading over, off the title card, not paused). It is always on and costs nothing until a program is made; it also sees a program made again after three let it go, which the count of programs alive does not. Three places report it: the bench (`programsLinked`: a problem is listed for any linked after the warm frames), the perf overlay's notes ("program linked in play"), and the debug text's machine line ("N programs linked in play: …", only when there are any), so a paste from Ed's machine says which.
+
+What the log found here (SwiftShader; the bench at 480x270 with `--bot --real-budgets`, and the real flow on a real clock with a simple rider):
+
+| ride | programs linked in play |
+| --- | --- |
+| city, seeds 3, 7 and 11, 1 to 2.5 minutes, from 2 and from 30 | 0 |
+| city with fights (`score=163&lanes=7&duel=often`), 2 minutes | 0 |
+| quality 0 with `bloom=lite`, quality 1, quality 2, and the ladder left to itself | 0 |
+| the real flow (loading screen, title, Play), 60 and 75 s, `main` and this | 0, and at most one `getProgramInfoLog` call after Play |
+| into hyperspace (`score=10000000019&skip=9459&arches=1`), 2 minutes | 3, all at the entry: the sky plane's MeshBasic in its void variant, and two ShaderMaterials no longer in the scene when looked for |
+
+So the laptop's links were not reproduced in city riding here. Two things it may have been measuring: the title warm (the warm-up's draw, done behind the title card: 8 links and 56 `getProgramInfoLog` calls in the 2 s after the loading screen goes, 210 ms on SwiftShader, none of it in play), or a path this did not take. The three at hyperspace's entry are not fixed: the sky's one is a material given `needsUpdate` at the entry while the lights differ from the load's, so its key is new. The debug text's line is there to name whatever links on Ed's machine.
+
+**The slow frames.** With `--hitches` the bench now reports `slowFrames`: every measured frame whose JavaScript took over half as long again as the median, its notes added up by kind. Two minutes of the bench's rider from 30 (seed 11, 480x270, real budgets): median 11.8 ms, 143 slow frames. In them: an obstacle's model built (42 frames, 281 ms, the worst 30 ms; 106 models are built in those two minutes, none of them twice), a bike built (28 frames, 255 ms, worst 20: mostly the bikes built ahead for the next number, noted under "rider bodies" too, which times the block both are in), an enemy rider's bike (15 frames, worst 11), the pause screen's riders (18 frames, worst 14: a whole bike), and nothing from the collector worth a line. Each is one piece of work landing in one frame.
+
+Done here: **an obstacle's model is built over two frames** (`stageDress` in `src/render/obstacleCatalogue.ts`): its variant's parts in the first (about three fifths of the work), their merging and edge strips in the next. An obstacle joins the road far ahead in the haze and wears only its number until its model is ready, as it already did when the frame's build budget was spent, so the frame's wait is not seen. In the rehearsal behind the loading screen models are still built whole. The bench's frames differ from `main`'s after this (the same scene, the camera a little elsewhere): a model with flames draws one number from `Math.random` when it is worn, now a frame later, so the dice the camera's moves are chosen with fall differently. With the staging off the frames are pixel for pixel `main`'s. And a frame whose formation was rebuilt counts that against the frame's build budget, so the riders' bodies, the bikes built ahead and the pause screen's riders wait for the next.
+
+| the bench's rider, 2 minutes, seed 11 | before | after |
+| --- | --- | --- |
+| an obstacle model's worst frame | 30 ms | 14 ms (parts), 9 ms (merging) |
+| "obstacles update", worst | 33 ms | 17 ms |
+| slow frames, and their time | 143, 3,203 ms | 126, 2,802 ms |
+| JavaScript 95th and 99th percentile | 18.4 and 25.8 ms | 18.1 and 24.6 ms |
+
+| the real flow, real clock, 60 s, two runs each | `main` | this |
+| --- | --- | --- |
+| JavaScript median | 9.2 and 8.0 ms | 7.6 and 7.2 ms |
+| 95th percentile | 19.3 and 17.6 ms | 16.7 and 15.3 ms |
+| 99th percentile | 26.4 and 26.6 ms | 25.3 and 22.3 ms |
+| worst frame | 42.6 and 42.0 ms | 46.8 and 82.6 ms |
+
+The worst frame is no better, and one run's was worse (a single frame; not traced). What is left, in order: a bike built in one piece (the next number's, the formation's at a change, an enemy rider's: 10 to 20 ms here), the half of a model that is its parts (up to 14 ms), and a rider's body where a step runs past its 2 ms (5 to 10 ms). The bike is the next to split.
+
+### The rest of the slow frames: the model's merging in steps, the body's cut in steps
+
+(The three left after the bike, issue #494. Two done, one tried and taken out.)
+
+- **An obstacle's model, its second half** (`Kit.buildSteps` in `src/render/obstacleModels.ts`): the merging is a step for each kind of part and one for each set of edge strips, a step a frame, where it was one frame of up to 9 to 13 ms. In the bench's slow frames it is now "obstacle model merging", 3 ms at worst. **Its first half, the parts, is as it was** (up to 14 ms): each variant's builder is one function calling the kit a few hundred times, and splitting it means rewriting every builder in the catalogue as steps. Not attempted.
+- **A rider's body** (`cutAtJoints` in `src/render/riderBody.ts`): the one step that ran past its 2 ms was the cutting of the sculpted body into a piece a bone, 4 to 12 ms whole. It is now a step for the sorting and a step a bone. The body's longest step in two minutes of the bench's rider: 5.9 ms, then 3.4 ms.
+- **A change of number with no bike ready** (a swipe down): building the number one swipe down ahead, as the number one swipe up is, was tried and taken out. It doubles the bikes built in the background at every change of number, and a real-clock ride showed no gain from it (the rider here swipes up, so it was all cost). The previous number's bikes are already kept in the pool, so a swipe down after a swipe up builds nothing; what is left is a first swipe down to a number not yet ridden.
+
+Measured, honestly: the pieces are smaller, the percentiles are not. The real flow on a real clock, 60 s, two runs each (SwiftShader), `main` then this with all three in: JavaScript 95th percentile 15.2 and 14.7 ms, then 15.6 and 16.2 ms; 99th 22.7 and 18.5 ms, then 22.9 and 23.0 ms; worst frame 35.9 and 29.3 ms, then 34.5 and 29.5 ms. That is within this machine's run-to-run noise, and no better. The slow frames that remain here are a formation's update at a change of number (up to 21 to 23 ms, of which a bike built whole is up to 13) and a model's parts (up to 14 ms).
+
+### A program's first use, behind the title card
+
+(The laptop's REPORT 5, issue #494, 2026-12-16, on the Intel chip: no program is made in play (`battlebike.perf.links()` agrees), but `getProgramInfoLog` took 61 ms once in play, from `renderBufferDirect → setProgram → getUniforms`: a program's first use.)
+
+three.js compiles a program aside but waits for its link the first time it is used, when it fetches the program's uniforms. The warm-up's draw and the rehearsal use most programs before play; the ones neither happens to draw were used first in play, and waited there. Here, in the real flow on the software renderer: 48 to 55 of 117 programs unused when the loading screen goes, 4 or 5 still unused when Play is pressed 20 s later, and in a 45 s ride one of them first used in play (a MeshStandard of the obstacles, linked at frame 18, used at frame 893).
+
+Now every program's first use is logged with the rest (`src/perf.ts`: `usedAt`, `usedFrame`, `usedInPlay` on each of `battlebike.perf.links()`), by standing in for the program's own `getUniforms` and `getAttributes` until the first call, then getting out of the way. And every program still unused is used (`perfUsePrograms`: its uniforms fetched, no draw needed) once the title warm is done, behind the title card, and again as Play is pressed; where no title card follows the loading screen, at the end of the load. Not behind the loading screen where a title card follows: the title warm's draw uses most of them anyway, and using them earlier only moved its waits into the load (4 s more of it here).
+
+| the real flow, real clock, SwiftShader | before (`?nouseprograms`) | after |
+| --- | --- | --- |
+| programs unused when Play is pressed, 20 s after the title card | 4 and 5 of 127 | 0 |
+| unused when Play is pressed half a second after the title card | (not run) | 52 of 124 as it is pressed, 0 as the ride begins |
+| programs first used in play | 1 in a 45 s ride, 0 in a 30 s one | 0, 0 and 0 |
+| the load | 27.2 s | 26.7 s |
+
+The bench lists a problem for a program first used after its warm frames (`programsLinked.firstUsedInPlay`), and the debug text says "N programs first used in play" if any is. On the bench itself none was, before or after: with no loading screen its warm-up draws everything at once.
+
+Not done from the same report: the canvas uploads in play (`texSubImage2D`, up to 3.9 ms, six in 10 s). They are the floating numbers' and the jackets' canvases, 256 pixels wide, sent when a number is first shown; making them smaller would soften the numbers, and they were not looked into further.
+
+### A bike built in steps
+
+(The next of the slow frames after an obstacle's model, issue #494: a bike built whole in one frame, 10 to 24 ms here. Ed: "we should keep doing optimisations until it runs well".)
+
+`buildBike` (`src/render/bike.ts`) is now `buildBikeSteps`, a generator that does the same work in the same order and hands back between its parts: the materials and kit, the wheels, the bodywork, the fins, the handlebars, the stripes, the lights, the armour, the rider, the head, and the merging in four parts. About 44 steps for a striped bike; the longest was 7 ms here where the bodywork's part had been up to 35 ms. Most of that was the go-faster stripes, laid by casting rays down onto the paint (`stripes.ts`): they are now laid six pairs of rays to a step. `buildBike` runs the steps out at once, so a bike that is needed now is built as before.
+
+Who builds in steps:
+- **the bikes built ahead** for the next number and the coming era (`View.prebuildEra`): 3 ms of the build a frame, begun in the frame it is chosen. If the formation needs that very bike before it is done, the rest of it is built then, not a second bike beside it.
+- **an enemy rider's bike** (`Obstacles.stepRiderBike`): 3 ms a frame from the frame the rider joins the road, far off, where it shows only its number until the bike is ready. In the rehearsal behind the loading screen, at once.
+
+Still whole: a bike the formation needs at a change of number with none ready, and the pause screen's riders' bikes (in idle time).
+
+| the bench's rider, 2 minutes, seed 11, `--real-budgets` | `main` | this |
+| --- | --- | --- |
+| a bike built ahead, in the slow frames | 30 frames, 270 ms, worst 24 ms | 28 frames, 105 ms, worst 5 ms |
+| an enemy rider's bike | 15 frames, 147 ms, worst 17 ms | 20 frames, 96 ms, worst 13 ms |
+| a bike built whole (a change with none ready) | (in the first row) | 8 frames, worst 14 ms |
+
+| the real flow, real clock, 60 s, two runs each (SwiftShader) | `main` | this |
+| --- | --- | --- |
+| JavaScript median | 7.1 and 4.7 ms | 7.0 and 5.2 ms |
+| 95th percentile | 14.7 and 12.2 ms | 13.3 and 11.6 ms |
+| 99th percentile | 22.5 and 19.0 ms | 18.1 and 16.2 ms |
+| worst frame | 30.1 and 26.5 ms | 26.8 and 41.5 ms |
+
+The look: the same bikes. A bike takes the next paint as its build begins, and with builds that overlap the order they begin in can differ, so now and then a bike wears another of the paints than it would have (on the bench, frame 200 is pixel for pixel `main`'s; at frame 400 one rider's bike is a different paint).
 
 ### The pause screen's riders, built in play
 

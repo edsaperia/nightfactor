@@ -24,6 +24,10 @@
  * goes in the pause screen's debug text (src/debugLine.ts) and the crash report's storage (the last load's, so it
  * survives a reload); `?loadprofile` logs the whole breakdown to the console as well.
  *
+ * The loading screen's curve (index.html) keeps its own frame gaps, in its worker where there is one; once the load is
+ * done they are set against the phases (curveGaps): the worst gap and the gaps over 100 and 33 ms in each, shown at the
+ * end of the line as "curve worst 7.5 s in rehearsal (…)" (Ed, question 681, 2026-12-16: "Measure first (E), then fix").
+ *
  * The pure parts (the summary line) are tested in test/loadProfile.test.ts.
  */
 
@@ -56,7 +60,30 @@ export interface LoadReport {
   warm?: string;
   /** the warm-up done after the load, while the title card was up (end Infinity while it still goes) */
   title?: TitleWarm;
+  /** the loading screen's curve: its frame gaps, by phase */
+  curve?: CurveGaps;
 }
+
+export interface GapCount {
+  /** the longest gap between two of the curve's frames, ms */
+  worst: number;
+  over100: number;
+  over33: number;
+}
+
+export interface CurveGaps {
+  /** drawn in a worker (true) or on the page itself */
+  worker: boolean;
+  /** frames the curve drew in all */
+  frames: number;
+  /** by phase (only phases with a gap over 33 ms) */
+  phases: Record<string, GapCount>;
+  /** the longest gaps over 100 ms (six at most), with what the game had last begun when each started */
+  long?: { ms: number; phase: string; doing: string }[];
+}
+
+/** What the game began doing, and when (ms since navigation start): for naming the curve's long gaps. */
+export type Doing = readonly [at: number, what: string];
 
 export interface TitleWarm {
   start: number;
@@ -77,7 +104,7 @@ export function durations(phases: readonly Phase[], now: number): Record<string,
 }
 
 /** The phases one after another on the way to the hand-over (they add up to the load, give or take the HTML). */
-export const CRITICAL = ['script', 'build', 'first frame', 'shaders', 'pause screen', 'rehearsal', 'next frame', 'hold'] as const;
+export const CRITICAL = ['script', 'build', 'first frame', 'shaders', 'pause screen', 'rehearsal', 'start test', 'next frame', 'hold'] as const;
 /** The phases that run alongside them (not waited for, or waited for only after the shaders), shown by when they ended. */
 export const ALONGSIDE = ['fonts', 'sounds'] as const;
 
@@ -99,7 +126,59 @@ export function summaryLine(r: LoadReport): string {
     if (!p) return [];
     return [Number.isFinite(p.end) ? `${n} in at ${s1(p.end)} s` : `${n} still going`];
   });
-  return `load ${s1(r.total)} s = ${path.join(' + ')}${side.length ? `; alongside: ${side.join(', ')}` : ''}${r.title ? `; ${titleLine(r.title)}` : ''}`;
+  return `load ${s1(r.total)} s = ${path.join(' + ')}${side.length ? `; alongside: ${side.join(', ')}` : ''}${r.title ? `; ${titleLine(r.title)}` : ''}${r.curve ? `; ${curveLine(r.curve)}` : ''}`;
+}
+
+/**
+ * The curve's gaps set against the load's phases. `list`: each gap over 33 ms as a pair (when it ended, how long), in
+ * ms since navigation start. A gap belongs to the critical phase it overlaps most ('other' if none: before the script).
+ */
+export function curveGaps(list: readonly number[], phases: readonly Phase[], worker: boolean, frames: number, doings: readonly Doing[] = []): CurveGaps {
+  const out: Record<string, GapCount> = {};
+  const long: { ms: number; phase: string; doing: string }[] = [];
+  for (let i = 0; i + 1 < list.length; i += 2) {
+    const to = list[i];
+    const ms = list[i + 1];
+    if (!(ms > 33)) continue;
+    let name = 'other';
+    let best = 0;
+    for (const p of phases) {
+      if (!(CRITICAL as readonly string[]).includes(p.name)) continue;
+      const share = Math.min(to, p.end) - Math.max(to - ms, p.start);
+      if (share > best) [best, name] = [share, p.name];
+    }
+    const c = (out[name] ??= { worst: 0, over100: 0, over33: 0 });
+    c.worst = Math.max(c.worst, ms);
+    c.over33++;
+    if (ms > 100) {
+      c.over100++;
+      // (what was last begun before the gap did: a little after its start counts too, the curve's last frame having
+      // been drawn just before the work reached the graphics process)
+      let doing = '';
+      for (const [at, what] of doings) if (at <= to - ms + 20) doing = what;
+      long.push({ ms, phase: name, doing });
+    }
+  }
+  long.sort((a, b) => b.ms - a.ms);
+  return { worker, frames, phases: out, ...(long.length ? { long: long.slice(0, 6) } : {}) };
+}
+
+const span1 = (ms: number) => (ms >= 1000 ? `${s1(ms)} s` : `${Math.round(ms)} ms`);
+
+/**
+ * "curve worst 7.5 s in rehearsal (worst by phase: shaders 5.6 s, rehearsal 7.5 s, hold 357 ms; over 100 ms: shaders 2,
+ * rehearsal 7, hold 14; over 33 ms: 61; 1,204 frames, in a worker)", or "curve smooth (…)" with no gap over 33 ms.
+ */
+export function curveLine(c: CurveGaps): string {
+  const where = `${c.frames} frames, ${c.worker ? 'in a worker' : 'on the page'}`;
+  const names = [...CRITICAL, 'other'].filter((n) => c.phases[n]);
+  if (!names.length) return `curve smooth (${where})`;
+  const top = names.reduce((a, b) => (c.phases[b].worst > c.phases[a].worst ? b : a));
+  const worst = names.map((n) => `${n} ${span1(c.phases[n].worst)}`).join(', ');
+  const big = names.filter((n) => c.phases[n].over100).map((n) => `${n} ${c.phases[n].over100}`).join(', ');
+  const all = names.reduce((n, x) => n + c.phases[x].over33, 0);
+  const long = c.long?.length ? `; longest: ${c.long.map((g) => `${span1(g.ms)} ${g.doing || g.phase}`).join(', ')}` : '';
+  return `curve worst ${span1(c.phases[top].worst)} in ${top} (worst by phase: ${worst}; over 100 ms: ${big || 'none'}; over 33 ms: ${all}${long}; ${where})`;
 }
 
 /** The warm-up's parts that ran: "samples 1.0, compile 2.8, draw 5.4 (124 copies)". */
@@ -124,6 +203,13 @@ export function fullText(r: LoadReport): string {
   if (r.title) {
     lines.push(`  after the load, while the title card is up:`);
     for (const p of r.title.phases) lines.push(`  ${p.name.padEnd(12)} ${s1(p.start)} s → ${Number.isFinite(p.end) ? `${s1(p.end)} s` : '…'}  (${Number.isFinite(p.end) ? s1(p.end - p.start) : '?'} s)`);
+  }
+  if (r.curve) {
+    lines.push(`  the loading screen's curve: ${r.curve.frames} frames, ${r.curve.worker ? 'in a worker' : 'on the page'}; gaps between its frames:`);
+    for (const n of [...CRITICAL, 'other']) {
+      const c = r.curve.phases[n];
+      if (c) lines.push(`  ${n.padEnd(12)} worst ${span1(c.worst)}, ${c.over100} over 100 ms, ${c.over33} over 33 ms`);
+    }
   }
   return lines.join('\n');
 }
@@ -243,6 +329,13 @@ export function watchCompiles(gl: WebGLRenderingContext | WebGL2RenderingContext
   };
 }
 
+const doings: [number, string][] = [];
+/** Note what the load has begun doing (a few words), so a long gap in the loading screen's curve can be named by it. */
+export function doing(what: string): void {
+  if (finished || doings.length >= 400) return;
+  doings.push([now(), what]);
+}
+
 const counts: Record<string, number> = {};
 /** Note a count for the report (the warm-up draw's copies). */
 export function count(name: string, n: number): void {
@@ -301,6 +394,17 @@ export function loadDone(more = false): LoadReport | null {
     /* old user timing */
   }
   return r;
+}
+
+/**
+ * The curve's gaps as the loading screen kept them (wall-clock ms, `origin` the page's time origin on that clock),
+ * set against the finished load's phases. Returns the report with them (null before the load is done).
+ */
+export function setCurve(g: { frames: number; list: readonly number[]; worker: boolean; origin: number }): LoadReport | null {
+  if (!finished) return null;
+  const list = g.list.map((v, i) => (i % 2 ? v : v - g.origin));
+  finished.curve = curveGaps(list, finished.phases, g.worker, g.frames, doings);
+  return finished;
 }
 
 const compiledMs = () => [...programMs.values()].reduce((n, ms) => n + ms, 0);

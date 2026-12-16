@@ -35,7 +35,7 @@ import { factorise, nextPrime, prevPrime, primeAbove, primeIndex } from './sim/p
 import { holdRoad, Tutorial } from './tutorial';
 import { titleFontLoaded } from './render/titleFont';
 import { numberFontLoaded } from './render/font';
-import { loadAgain, loadFrameDrawn, loadHold, loadingShowing, loadReady } from './loading';
+import { loadAgain, loadCurveGaps, loadFrameDrawn, loadHold, loadingShowing, loadReady } from './loading';
 import { Ending, HANDOVER_AT, PROVED_SHOW_S, PROVED_WORD, rememberProved, SHRINK_S, VOICE_MUSIC, VoiceCue } from './ending';
 import { MAX_SCORE } from './sim/primes';
 import { PauseScene, type WarmReport } from './render/pauseScene';
@@ -43,12 +43,13 @@ import { graphicsNotes, rendererLabel } from './render/graphicsHealth';
 import { BUILD, buildDefaults, changedSettings, debugLines, MIX_KEYS, replayBlockers, snapshotSettings } from './debugLine';
 import { deviceNow, appleWebKit, musicDrawnAhead } from './deviceInfo';
 import { installProgramShare } from './render/programShare';
-import { begin, end, fullText, loadDone, loadReport, scriptStarted, setWarmMode, summaryLine, titleWarmBegin, titleWarmDone, watchCompiles, type LoadReport } from './loadProfile';
+import { throttleCompiles } from './render/compileQueue';
+import { begin, curveLine, doing, end, fullText, loadDone, loadReport, scriptStarted, setCurve, setWarmMode, summaryLine, titleWarmBegin, titleWarmDone, watchCompiles, type LoadReport } from './loadProfile';
 import { endedText, startCrashLog, type Ended } from './crashLog';
 import { aheadCountsText } from './audio/ahead';
 import { TextureCache } from './render/textureCache';
 import { catalogueStats } from './render/obstacleCatalogue';
-import { perf, perfData, perfFrameEnd, perfFrameStart, perfLast, perfSetUp, perfSlow, perfStart, setPerf } from './perf';
+import { perf, perfData, perfFrameEnd, perfFrameStart, perfLast, perfLinks, perfSetUp, perfUsePrograms, perfSlow, perfStart, setPerf } from './perf';
 import { CLASSIC, DEFAULT_SET, debugLine as mixLine, mixTuning, parseOptions, type MixOptions } from './obstacleMix';
 import { TunePanel } from './tunePanel';
 import { attachPuzzleSliders } from './puzzleSliders';
@@ -675,6 +676,9 @@ installProgramShare();
 const view = new View(canvas, tuning, state);
 if (look.crystals && grovePanel) void openGrovePanel();
 if (lightsPanel) void openLightsPanel();
+// Behind the loading screen, shader programs are compiled a few at a time (src/render/compileQueue.ts; ?compilebatch=N
+// sets how many, 0 none held back). In front of the load profile's own watch, so that times what really happens.
+const compileQueue = throttleCompiles(view.renderer.getContext(), params.has('compilebatch') ? Number(params.get('compilebatch')) || 0 : undefined);
 watchCompiles(view.renderer.getContext(), () => {
   const names = new Map<WebGLProgram, string>();
   for (const p of (view.renderer.info.programs ?? []) as unknown as { program: WebGLProgram; name: string; type: string }[]) names.set(p.program, `${p.type}${p.name ? ` ${p.name}` : ''}`);
@@ -699,7 +703,14 @@ perfSetUp({
   // The pause screen's debug text: where, what was around, and a replay code for the spot.
   near: () => whereText(),
   build: BUILD,
-}, params.has('perf'));
+}, params.has('perf'), () => {
+  // (in play: the loading over, off the title card, not paused; asked while the page is still starting, not yet)
+  try {
+    return loadReadyCalled && mode !== 'title' && !paused;
+  } catch {
+    return false;
+  }
+});
 const audio = new GameAudio();
 // Each mech footfall in its walking gait (Ed, 2026-12-13; render/obstacles.ts `Footfall`): its sound, as big as the mech, as near as the foot.
 view.onFootfall = (f) => audio.footfall(mechSize(f.obstacle), f.distance);
@@ -835,6 +846,8 @@ function leaveTitle(withTutorial: boolean): void {
     });
     return;
   }
+  // (no program is first used in play: any still unused, were Play pressed in the frame the title warm ended, is used here)
+  if (!params.has('nouseprograms')) perfUsePrograms();
   input.drain();
   hud.hideTitle();
   // After the ending the high score read QED until now: from here it counts this run's peak.
@@ -1202,6 +1215,8 @@ function frame(now: number): void {
     return;
   }
   const dt = Math.min(0.1, (now - last) / 1000);
+  // (the quality ladder judges frames by this, the display's refresh, not by when the frame's work ends: question 686)
+  view.frameStamp = now;
   // (a hit-stop and slow motion last their real length, however slow the frames: qualityHold.ts, question 657)
   const beat = beatElapsed(now - last);
   last = now;
@@ -1359,7 +1374,18 @@ function frame(now: number): void {
   // Opt-in trial. Keep the last city picture while Play or Learn pulses over the offscreen warm-up.
   // Leave the simulation running and draw the two settling frames before the ride as usual.
   const holdingTitle = stillWhileReadying && mode === 'title' && leavingFor !== null && view.warming;
-  if (!firstFrame || loadReadyCalled || !loadingShowing()) view.render(state, acc / STEP, gameDt, holdingTitle);
+  // Behind the loading screen, where the browser compiles shaders aside: the first frame's programs are compiled aside
+  // before it is drawn (View.compileAhead), so drawing it holds the graphics process, and the curve, for none of them.
+  // One render with nothing drawn sets the scene up; the frame is drawn once they are in (or have taken too long).
+  if (!firstFrame && !ahead && compileQueue.on && loadingShowing() && !params.has('noahead')) {
+    doing('scene set up');
+    view.render(state, acc / STEP, gameDt, true);
+    ahead = 'going';
+    void Promise.race([view.compileAhead().then(() => (params.has('nodrawahead') ? undefined : view.drawAhead())), new Promise((resolve) => setTimeout(resolve, AHEAD_PATIENCE_MS))]).then(() => (ahead = 'done'));
+  }
+  const waitingAhead = ahead === 'going';
+  if (!firstFrame && !waitingAhead) doing('first frame drawn');
+  if (!waitingAhead && (!firstFrame || loadReadyCalled || !loadingShowing())) view.render(state, acc / STEP, gameDt, holdingTitle);
   if (loadReadyCalled && !loadFinished && !loadingShowing()) finishLoad();
   if (revealBikes) {
     revealBikes = false;
@@ -1387,7 +1413,7 @@ function frame(now: number): void {
     replayArrived = false;
     pause();
   }
-  if (!firstFrame) {
+  if (!firstFrame && !waitingAhead) {
     // The first frame has compiled the shaders of what it drew; now every other shader the game can need
     // (src/render/view.ts, warmUp). Ready once the fonts are in too (or have taken too long).
     firstFrame = true;
@@ -1422,9 +1448,16 @@ function frame(now: number): void {
     // (Never held up for long by either: a slow device starts with what it has compiled.)
     const warmed = Promise.race([warm, new Promise((resolve) => setTimeout(resolve, 8000))])
       // (then the pause screen's own warm-up, with its own patience: Ed, question 663, the loading may be longer)
+      // (behind the loading screen only where no title card follows; with one, behind the title card: finishLoad)
+      // (behind the loading screen, not the title card: Ed, 2026-12-15, question 677, "In the loading screen")
       .then(() => (pauseWarmWanted ? warmPause() : undefined))
       // (then the first seconds of the ride, rehearsed: Ed, question 663)
-      .then(() => (rehearsalWanted() ? rehearseStart() : undefined));
+      .then(() => (rehearsalWanted() ? rehearseStart() : undefined))
+      // (then, on a first visit to this device, the level to start on, from a few frames timed: Ed, question 682)
+      .then(() => (loadingShowing() ? testStart() : undefined))
+      // (then every program still unused is used once: its link's wait is here, not at its first draw in play. Where a
+      // title card follows, that is left to the title warm, whose draw uses most of them anyway: finishLoad)
+      .then(() => (warmLater ? undefined : usePrograms()));
     // ('next frame': the wait from everything ready to the frame that says so; long when the graphics card is still busy)
     void Promise.all([warmed, Promise.race([fonts, patience])]).then(() => begin('next frame')).then(() =>
       requestAnimationFrame(() => {
@@ -1432,6 +1465,7 @@ function frame(now: number): void {
         loadReady(mode !== 'title' || tutorial !== null);
         loadReadyCalled = true;
         begin('hold');
+        doing('hold');
       }),
     );
   }
@@ -1439,6 +1473,10 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 let firstFrame = false;
+/** the first frame's programs compiled aside before it is drawn (View.compileAhead): under way, or in */
+let ahead: '' | 'going' | 'done' = '';
+/** the first frame is drawn with whatever is compiled once this long has passed */
+const AHEAD_PATIENCE_MS = 10000;
 /** the high score's riders get this long to be built behind the loading screen (ms); the rest are built in play, as before */
 const PAUSE_WARM_MS = 3000;
 let pauseWarmWanted = false;
@@ -1456,6 +1494,7 @@ const rehearsalWanted = () => warmUpMode(params) === 'full' && loadingShowing() 
 let rehearsal: { ms: number; frames: number; models: number; rode: number } | null = null;
 async function rehearseStart(): Promise<void> {
   begin('rehearsal');
+  doing('rehearsal');
   const t0 = performance.now();
   let frames = 0;
   const seen = new Set<number>();
@@ -1469,7 +1508,8 @@ async function rehearseStart(): Promise<void> {
       // (aside: nothing it makes draws on the run's random numbers)
       quietly(() => view.rehearse(ghost, REHEARSE_STEP));
       frames++;
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      // (a frame of the loading screen every third: on a slow chip each frame waited for is a third of a second)
+      if (frames % 3 === 0) await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     }
     rehearsal = { ms: 0, frames, models: seen.size, rode: Math.round(ghost.dist - from) };
   } catch (err) {
@@ -1480,18 +1520,30 @@ async function rehearseStart(): Promise<void> {
   if (rehearsal) rehearsal.ms = performance.now() - t0;
   end('rehearsal');
 }
+/** The first visit's start level, from a quick test behind the loading screen (src/render/view.ts, testStart; question 682). */
+async function testStart(): Promise<void> {
+  begin('start test');
+  doing('start test');
+  try {
+    await view.testStart(state);
+  } catch (err) {
+    console.warn('The start test could not run:', err);
+  }
+  end('start test');
+}
 /** what the pause screen's warm-up did (for the checks: battlebike.pauseWarm) */
 let pauseWarm: WarmReport | null = null;
 async function warmPause(): Promise<void> {
   begin('pause screen');
+  doing('pause screen warm-up');
   try {
     pauseScene ??= makePauseScene();
-    // A frame at a time, so the loading screen keeps moving and the compiling, done aside, has time to finish; without a
-    // loading screen (the bench, the frame scripts) all in one go.
+    // A few frames apart, so the loading screen keeps moving and the compiling, done aside, has time to finish; without
+    // a loading screen (the bench, the frame scripts) all in one go.
     pauseWarm = await pauseScene.warm(view.renderer, hud.shownPeak(state), {
       budgetMs: PAUSE_WARM_MS,
       frame: loadingShowing() ? () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())) : undefined,
-      // (bounded as it is: the riders' building by its budget, the drawing by a dozen frames once they are compiled)
+      // (bounded as it is: the riders' building by its budget, the drawing by a few frames once they are compiled)
       alive: () => true,
     });
   } catch (err) {
@@ -1506,7 +1558,12 @@ function finishLoad(): void {
   startSounds();
   if (!loadFinished) return;
   saveLoad(loadFinished);
-  if (!warmLater) return;
+  // (the curve's own frame gaps, from its worker, set against the phases: they come back a moment later)
+  loadCurveGaps((g) => {
+    const r = setCurve(g);
+    if (r) saveLoad(r);
+  });
+  if (!warmLater) return compileQueue.stop();
   // The title warm: the rest of the warm-up, behind the title card.
   titleWarmBegin();
   openTitle();
@@ -1514,6 +1571,9 @@ function finishLoad(): void {
     titleWarmed = true;
     const r = titleWarmDone();
     if (r) saveLoad(r);
+    compileQueue.stop();
+    // (and whatever its draw and the rehearsal never drew: used now, behind the title card)
+    void usePrograms();
   });
 }
 /** The load's line kept for the crash report and the next page's debug text; the whole breakdown with `?loadprofile`. */
@@ -1589,6 +1649,28 @@ const frames = {
   },
 };
 
+/**
+ * Every shader program not yet used, used (src/perf.ts, perfUsePrograms): a dozen to a frame where a screen is in front
+ * to keep moving. A program compiled aside in the warm-up waits for its link at its first use, and one the warm-up's
+ * draw and the rehearsal never drew waited in play (Ed's laptop, 2026-12-16, issue #494, REPORT 5: 61 ms, once).
+ */
+async function usePrograms(): Promise<void> {
+  // (?nouseprograms leaves it out, to compare)
+  if (params.has('nouseprograms')) return;
+  const spread = loadingShowing() || mode === 'title';
+  while (perfUsePrograms(spread ? 12 : Infinity) > 0 && spread) await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+}
+
+/** For the debug text: the shader programs linked in play so far (none, it is hoped: src/perf.ts), by kind of material. */
+function linkedInPlay(): string[] {
+  const late = perfLinks().filter((l) => l.play);
+  const used = perfLinks().filter((l) => l.usedInPlay && !l.play);
+  if (used.length) return [`${used.length} programs first used in play: ${[...new Set(used.map((l) => l.type.replace('Material', '')))].slice(0, 4).join('; ')}`, ...(late.length ? [`${late.length} linked in play`] : [])];
+  if (!late.length) return [];
+  const kinds = [...new Set(late.map((l) => `${l.type.replace('Material', '')}${l.uses ? ` (${l.uses})` : ''}`))].slice(0, 4);
+  return [`${late.length} programs linked in play: ${kinds.join('; ')}`];
+}
+
 /** The graphics chip, as the browser names it (once). */
 let gpuName: string | null = null;
 function gpu(): string {
@@ -1642,7 +1724,7 @@ function whereText(): string {
 function debugLinesNow(camera: ReturnType<typeof view.cameraReport> | undefined, near: string): string {
   return debugLines(state, {
     mode, tutorialStage: tutorial?.stage ?? null, camera, follow: cinematic.follow, quality: look.quality,
-    pixelRatio: view.renderer.getPixelRatio(), gpu: [gpu(), ...graphicsNotes()].join(' · '), device: deviceNow(), ...frames.read(), crossings: view.riverCrossings,
+    pixelRatio: view.renderer.getPixelRatio(), gpu: [gpu(), ...graphicsNotes(), ...linkedInPlay()].join(' · '), device: deviceNow(), ...frames.read(), crossings: view.riverCrossings,
     changed: [
       ...changedSettings('look', defaults.look, look, ['quality', 'palette']),
       ...changedSettings('cinematic', defaults.cinematic, cinematic),
@@ -1767,6 +1849,10 @@ crashes = startCrashLog(
   get pauseScene() {
     return pauseScene;
   },
+  /** what the first visit's start test did: the levels timed (ms), the level chosen, how long it took (null: it did not run) */
+  get startTest() {
+    return view.startTest;
+  },
   /** what the rehearsal of the first seconds behind the loading screen did (null: it did not run) */
   get rehearsal() {
     return rehearsal;
@@ -1774,6 +1860,10 @@ crashes = startCrashLog(
   /** what the pause screen's warm-up behind the loading screen did (null: it did not run) */
   get pauseWarm() {
     return pauseWarm;
+  },
+  /** the obstacle catalogue's models: cached, their MB, built so far, and built again after being let go */
+  get catalogue() {
+    return catalogueStats();
   },
   /** the nearest riders' sculpted bodies in play, for the checks (src/render/gameBodies.ts) */
   get gameBodies() {
@@ -1797,10 +1887,14 @@ crashes = startCrashLog(
   get sfxTakes() {
     return preparedTakes();
   },
+  /** shader programs compiled a few at a time behind the loading screen (src/render/compileQueue.ts) */
+  get compileQueue() {
+    return { on: compileQueue.on, waiting: compileQueue.waiting, inFlight: compileQueue.inFlight, peak: compileQueue.peak, early: compileQueue.early };
+  },
   /** the load profile (src/loadProfile.ts): the report, and its text */
   get load() {
     const r = loadFinished ?? loadReport();
-    return { report: r, text: fullText(r), done: !!loadFinished, warmed: !!loadFinished && (!warmLater || titleWarmed), line: summaryLine(r) };
+    return { report: r, text: fullText(r), done: !!loadFinished, warmed: !!loadFinished && (!warmLater || titleWarmed), line: summaryLine(r), curve: r.curve ? curveLine(r.curve) : 'curve: no numbers yet (the load is not done, or there is no loading screen)' };
   },
   /** the past sessions that ended unexpectedly (src/crashLog.ts) */
   get crashes() {
@@ -1843,7 +1937,7 @@ crashes = startCrashLog(
   /** the palette drift: `forceBlend('ink', 'jade', 0.5)` holds a blend, `forceBlend(null)` lets it run */
   palette: { drift, forceBlend, restart: () => restart() },
   /** the performance overlay: on/off, and its hitch log and report */
-  perf: { set: setPerf, data: perfData, last: perfLast },
+  perf: { set: setPerf, data: perfData, last: perfLast, links: perfLinks },
 };
 
 /** the showcase's rows are numbered from here (the ordinary rows never get so far in a page's life) */

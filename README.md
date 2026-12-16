@@ -57,4 +57,5 @@ The whisper heard during play reads *The Riemann Hypothesis for humans* by Olga 
 - [docs/CODE.md](docs/CODE.md): how the code is organised (the rules in `src/sim/`, kept apart from the drawing in `src/render/`), file by file.
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md): the frame budget, the quality ladder, the perf report and overlay, shaders, the benchmark, the soak and z-fighting.
 - [docs/DEVELOPING.md](docs/DEVELOPING.md): the debug panel, URL switches, frame scripts, the garage pages and the workshop.
+- [docs/OUTSIDE-REPORTS.md](docs/OUTSIDE-REPORTS.md): measuring the live game on your own computer and browser, and sending the report as a pull request (`scripts/outside-perf.cjs`, reports in `perf-reports/`).
 - [CLAUDE.md](CLAUDE.md): how the project is run, for the agents that build it.
