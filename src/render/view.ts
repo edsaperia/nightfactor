@@ -22,7 +22,7 @@ import type { Tuning } from '../sim/tuning';
 import { ribbonLaneScale } from './ribbonWidth';
 import { factorise, MAX_SCORE } from '../sim/primes';
 import { guardedEnvironment, noteGraphics } from './graphicsHealth';
-import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose } from './bike';
+import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike, type RiderPose, generateBikeSteps } from './bike';
 import { Bursts } from './bursts';
 import { BIG, WEAPONS, type DuelSound, type FightEvent } from './duels';
 import { hugeColours } from './hugeColours';
@@ -1009,6 +1009,14 @@ export function bikeForPrime(prime: number, era: Era = 'today', share = false, h
   return bike;
 }
 
+/** `bikeForPrime` in steps (bike.ts, buildBikeSteps): for a bike that is not needed this frame. */
+export function* bikeForPrimeSteps(prime: number, era: Era = 'today', share = false, headSeed?: number | null): Generator<void, Bike> {
+  const base = livePrime(prime).baseColor;
+  const bike = yield* generateBikeSteps(prime, { tier: primeTier(prime), era, neonColor: base.getHex(), paint: base.getHex(), share, headSeed });
+  bike.setJacket(String(prime), base);
+  return bike;
+}
+
 /** A bike in its prime's live colours. */
 export function recolourBike(bike: Bike, prime: number): void {
   const lp = livePrime(prime);
@@ -1040,6 +1048,8 @@ function stripField(state: SimState, t: Tuning): [number, number] {
   return [state.corridorLeft - extra - 0.5, state.corridorRight + extra + 0.5];
 }
 
+/** a bike built ahead gets this long of a frame (ms) */
+const AHEAD_SLICE = 3;
 /** the rehearsal behind the loading screen is drawn this many pixels wide at most */
 const REHEARSAL_WIDTH = 480;
 
@@ -1100,6 +1110,8 @@ export class View {
   /** bikes are being built ahead (prebuildEra): for a coming era, or for refactoring a jumped formation */
   private prebuilding = false;
   private prebuildSpent = 0;
+  /** the bike being built ahead, a slice a frame (prebuildEra) */
+  private aheadJob: { key: string; prime: number; ahead: boolean; run: Generator<void, Bike> } | null = null;
   /** the bikes wanted ready for it (worked out once per number) */
   private prebuildWant: { prime: number; era: Era; n: number; ahead?: boolean }[] = [];
   private prebuildKey = '';
@@ -1807,6 +1819,7 @@ export class View {
     for (const l of this.leavers) this.releaseSlot(l.slot);
     this.slots = [];
     this.leavers = [];
+    this.aheadJob = null;
     this.lostPrimes.clear();
     this.hitPrimes.clear();
     this.wrecks.clear();
@@ -2981,6 +2994,18 @@ export class View {
       while (i >= 0 && this.builtAhead.has(list[i])) i--;
       pooled = list.splice(i >= 0 ? i : list.length - 1, 1)[0];
     }
+    // (the one being built ahead, if it is this very bike: finished now, the rest of its build in this frame, and not a
+    // second one built whole beside it)
+    if (!pooled && this.aheadJob && this.aheadJob.key === bikeKey(prime, era)) {
+      const job = this.aheadJob;
+      this.aheadJob = null;
+      pooled = aside(() => {
+        for (;;) {
+          const step = job.run.next();
+          if (step.done) return step.value;
+        }
+      });
+    }
     const bike = pooled ?? bikeForPrime(prime, era, true, head === 'defer' ? null : undefined);
     this.primeOfBike.set(bike, prime);
     recolourBike(bike, prime);
@@ -3194,23 +3219,44 @@ export class View {
     }
     // (never in the frame the formation changed: that frame has built or fetched its own bikes already)
     if (changed || this.buildRoom() < 1) return;
-    for (const w of this.prebuildWant) {
-      const key = bikeKey(w.prime, w.era);
-      const pool = this.bikePool.get(key) ?? [];
-      if (pool.length >= Math.min(PREBUILD_MOST, w.n)) continue;
+    // A bike under way: a few milliseconds more of it this frame (bike.ts, buildBikeSteps). Built whole in one frame, a
+    // bike ahead was 10 to 20 ms of it, the commonest of the slow frames (issue #494).
+    if (!this.aheadJob) {
+      for (const w of this.prebuildWant) {
+        const key = bikeKey(w.prime, w.era);
+        const pool = this.bikePool.get(key) ?? [];
+        if (pool.length >= Math.min(PREBUILD_MOST, w.n)) continue;
+        // (head-less, as a bike built at the change is: the rider takes its own head when it rides, getBike and makeRider)
+        this.aheadJob = { key, prime: w.prime, ahead: !!w.ahead, run: bikeForPrimeSteps(w.prime, w.era, true, null) };
+        break;
+      }
+    }
+    // (begun in the frame it is chosen, as when it was built whole: a bike takes the next paint as its build begins, and
+    // the paints go round in the order the builds begin)
+    if (this.aheadJob) {
+      const job = this.aheadJob;
       const t0 = budgetNow();
-      // (head-less, as a bike built at the change is: the rider takes its own head when it rides, getBike and makeRider)
+      const p0 = perfStart();
       // (all of it aside: nothing drawn on the run's random numbers, so what is on the screen is as without it)
       const bike = aside(() => {
-        const b = bikeForPrime(w.prime, w.era, true, null);
-        recolourBike(b, w.prime);
-        return b;
+        for (;;) {
+          const step = job.run.next();
+          if (step.done) {
+            recolourBike(step.value, job.prime);
+            return step.value;
+          }
+          if (budgetNow() - t0 >= AHEAD_SLICE) return null;
+        }
       });
-      if (w.ahead) this.builtAhead.add(bike);
-      this.primeOfBike.set(bike, w.prime);
-      pool.push(bike);
-      this.bikePool.set(key, pool);
+      perfEnd(p0, 'bike ahead');
       this.prebuildSpent = budgetNow() - t0;
+      if (!bike) return;
+      this.aheadJob = null;
+      if (job.ahead) this.builtAhead.add(bike);
+      this.primeOfBike.set(bike, job.prime);
+      const pool = this.bikePool.get(job.key) ?? [];
+      pool.push(bike);
+      this.bikePool.set(job.key, pool);
       return;
     }
   }

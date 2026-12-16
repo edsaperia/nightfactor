@@ -694,6 +694,33 @@ Done here: **an obstacle's model is built over two frames** (`stageDress` in `sr
 
 The worst frame is no better, and one run's was worse (a single frame; not traced). What is left, in order: a bike built in one piece (the next number's, the formation's at a change, an enemy rider's: 10 to 20 ms here), the half of a model that is its parts (up to 14 ms), and a rider's body where a step runs past its 2 ms (5 to 10 ms). The bike is the next to split.
 
+### A bike built in steps
+
+(The next of the slow frames after an obstacle's model, issue #494: a bike built whole in one frame, 10 to 24 ms here. Ed: "we should keep doing optimisations until it runs well".)
+
+`buildBike` (`src/render/bike.ts`) is now `buildBikeSteps`, a generator that does the same work in the same order and hands back between its parts: the materials and kit, the wheels, the bodywork, the fins, the handlebars, the stripes, the lights, the armour, the rider, the head, and the merging in four parts. About 44 steps for a striped bike; the longest was 7 ms here where the bodywork's part had been up to 35 ms. Most of that was the go-faster stripes, laid by casting rays down onto the paint (`stripes.ts`): they are now laid six pairs of rays to a step. `buildBike` runs the steps out at once, so a bike that is needed now is built as before.
+
+Who builds in steps:
+- **the bikes built ahead** for the next number and the coming era (`View.prebuildEra`): 3 ms of the build a frame, begun in the frame it is chosen. If the formation needs that very bike before it is done, the rest of it is built then, not a second bike beside it.
+- **an enemy rider's bike** (`Obstacles.stepRiderBike`): 3 ms a frame from the frame the rider joins the road, far off, where it shows only its number until the bike is ready. In the rehearsal behind the loading screen, at once.
+
+Still whole: a bike the formation needs at a change of number with none ready, and the pause screen's riders' bikes (in idle time).
+
+| the bench's rider, 2 minutes, seed 11, `--real-budgets` | `main` | this |
+| --- | --- | --- |
+| a bike built ahead, in the slow frames | 30 frames, 270 ms, worst 24 ms | 28 frames, 105 ms, worst 5 ms |
+| an enemy rider's bike | 15 frames, 147 ms, worst 17 ms | 20 frames, 96 ms, worst 13 ms |
+| a bike built whole (a change with none ready) | (in the first row) | 8 frames, worst 14 ms |
+
+| the real flow, real clock, 60 s, two runs each (SwiftShader) | `main` | this |
+| --- | --- | --- |
+| JavaScript median | 7.1 and 4.7 ms | 7.0 and 5.2 ms |
+| 95th percentile | 14.7 and 12.2 ms | 13.3 and 11.6 ms |
+| 99th percentile | 22.5 and 19.0 ms | 18.1 and 16.2 ms |
+| worst frame | 30.1 and 26.5 ms | 26.8 and 41.5 ms |
+
+The look: the same bikes. A bike takes the next paint as its build begins, and with builds that overlap the order they begin in can differ, so now and then a bike wears another of the paints than it would have (on the bench, frame 200 is pixel for pixel `main`'s; at frame 400 one rider's bike is a different paint).
+
 ### The pause screen's riders, built in play
 
 (Ed's laptop report, 2026-12-15, question 657: on a real graphics chip, `--frames 600 --bot --hitches`, the biggest stutter was one frame every few seconds spending 80 to 250 ms on "N× pause rider detail" and "pause riders (background)"; the worst, frame 291, 246.5 ms with 47 steps.)

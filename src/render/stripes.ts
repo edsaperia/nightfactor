@@ -31,6 +31,18 @@ const down = new THREE.Vector3(0, -1, 0);
  * Returns the geometry, or null if the rays found nothing.
  */
 export function stripeGeometry(root: THREE.Object3D, paint: THREE.Object3D[], look: StripeLook, fromX: number, toX: number, top: number): THREE.BufferGeometry | null {
+  const steps = stripeGeometrySteps(root, paint, look, fromX, toX, top);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+/**
+ * `stripeGeometry` in steps, a few rays to each (the rays are most of a striped bike's build, up to 24 ms in one piece:
+ * a bike built ahead over several frames lays them a few at a time, bike.ts buildBikeSteps).
+ */
+export function* stripeGeometrySteps(root: THREE.Object3D, paint: THREE.Object3D[], look: StripeLook, fromX: number, toX: number, top: number): Generator<void, THREE.BufferGeometry | null> {
   root.updateMatrixWorld(true);
   // (laid once for each bodywork: the rays are most of a striped bike's build, and every bike of a prime and era
   // has the same bodywork, so the next one, a pack's or a respawn's, takes a copy of what they found)
@@ -41,13 +53,16 @@ export function stripeGeometry(root: THREE.Object3D, paint: THREE.Object3D[], lo
     laid.set(key, was);
     return was ? was.clone() : null;
   }
-  const g = layStripes(paint, look, fromX, toX, top);
+  const g = yield* layStripes(paint, look, fromX, toX, top);
   if (key !== null) {
     laid.set(key, g ? g.clone() : null);
     if (laid.size > LAID_KEEP) laid.delete(laid.keys().next().value!);
   }
   return g;
 }
+
+/** pairs of rays cast to a step of `stripeGeometrySteps` */
+const RAYS_A_STEP = 6;
 
 /** Stripes laid, by everything the rays see (stripeKey): a copy each, kept for the bodyworks most recently striped. */
 const laid = new Map<string, THREE.BufferGeometry | null>();
@@ -66,7 +81,7 @@ function stripeKey(paint: THREE.Object3D[], look: StripeLook, fromX: number, toX
   return key;
 }
 
-function layStripes(paint: THREE.Object3D[], look: StripeLook, fromX: number, toX: number, top: number): THREE.BufferGeometry | null {
+function* layStripes(paint: THREE.Object3D[], look: StripeLook, fromX: number, toX: number, top: number): Generator<void, THREE.BufferGeometry | null> {
   const ray = new THREE.Raycaster();
   const pos: number[] = [];
   const idx: number[] = [];
@@ -96,6 +111,7 @@ function layStripes(paint: THREE.Object3D[], look: StripeLook, fromX: number, to
         idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
       }
       prev = ok ? [l!, r!] : null;
+      if (i % RAYS_A_STEP === RAYS_A_STEP - 1) yield;
     }
   }
   if (!idx.length) return null;
