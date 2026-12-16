@@ -374,6 +374,14 @@ Three things each drew the card again at Play, found by switching them off one a
 
 **The fix** (`index.html`, `Hud.hideTitle`, `src/titleExit.ts`): the card is always a layer of its own (`will-change`), and so is each button; the grow is set by the page each frame with the transition's own easing, which only stretches the layer. Taking the layers away again once the card has gone drew what lay under them again half a second into the ride, so they stay. Measured here (Chromium's trace, 2.4 s from the click): 23 to 64 ms of drawing the page, the slowest piece 9.5 to 20.5 ms, down to 2.8 to 3.9 ms, the slowest piece 0.4 to 0.7 ms. The card's opacity and scale read back each frame follow the same course as before, ending hidden at 1.06. **Not measured:** the frame itself on a real chip; the software renderer here draws the page on the CPU, so it shows the work but not the wait.
 
+#### Three programs linked in hyperspace: the world's spare materials
+
+**Ed's iPhone, 2026-12-16** (Safari, a 584 s ride, `main` 6017f48): "3 programs linked in play": a MeshStandard in a river bridge's structure and underside, a MeshBasic in its lights and beacons, a MeshBasic in the sky. Not the iPhone's compile-only warm-up, and not fog, lights or a define: it happens on any device (here with `?hyperspace=near&river=near`, the bridge's two; the sky's with `?hyperspace=near` alone, the three known since #507).
+
+**Why.** Everything in the world is marked to sink into hyperspace's void (`sinkIntoVoid` in `bend.ts`), which gives its material another program (its key ends `|void`). The world is marked as it is built, so that variant is the one compiled while loading. But a river bridge's materials are on no mesh until a crossing is built, and the sky's blend is swapped in only while the palette drifts: both were compiled plain by the warm-up's samples, and then marked the first time hyperspace found them in the world's tree (it looks again a few times a second), which made each program again, in play.
+
+**The fix** (`View.reset`): the world's spare materials (`World.warmUpSamples`) are marked with the world. Each now has the one program, compiled while loading. Checked on the real clock as an iPhone and as a desktop: with a bridge in hyperspace, 3 programs linked in play before and 0 after (114 programs in all, where the three made it 117); the river scene's frames (`scripts/scene.cjs --scene river`) are the same picture byte for byte.
+
 ### Warm-up and frame costs, 2026-12-12
 
 Compared with `73d717d`, the sample stage builds 17 throwaway bikes instead of 37. The retained bodies and fixed head seeds covered 33 distinct bike pipelines in a Chromium audit of the original bodies and heads 1–100. Recheck coverage after changing materials or vertex layouts. The offscreen draws use a small scene with the same light types and fog so each batch avoids two walks of the city.

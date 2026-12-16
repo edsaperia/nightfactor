@@ -1822,6 +1822,11 @@ export class View {
       this.scene.add(this.world.group);
       // Marked from the start, so the void's variant of every shader is compiled with the rest while loading.
       sinkIntoVoid(this.world.group);
+      // And the world's spare materials, which are on nothing in its tree yet: a river bridge's (on a mesh only once a
+      // crossing is built) and the sky's blend (swapped in while the palette drifts). Unmarked, each was compiled plain
+      // while loading and then marked the first time it was drawn in hyperspace, which made its program again in play
+      // (Ed's iPhone, 2026-12-16: "3 programs linked in play", the bridge's structure, its lights and the sky).
+      for (const spare of quietly(() => this.world.warmUpSamples())) sinkIntoVoid(spare);
     }
     for (const slot of this.slots) this.releaseSlot(slot);
     for (const l of this.leavers) this.releaseSlot(l.slot);
