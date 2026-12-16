@@ -27,7 +27,7 @@ import { Bursts } from './bursts';
 import { BIG, WEAPONS, type DuelSound, type FightEvent } from './duels';
 import { hugeColours } from './hugeColours';
 import { PALETTES } from './palettes';
-import { aside, currentPalette, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
+import { aside, quietly, currentPalette, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
 import { HAZARD, OBSTACLE_LIGHT_DEFAULTS, OBSTACLE_WHITE_CAP, obstacleDebris, Obstacles, type BurnCut, type Footfall } from './obstacles';
 import { columnShift } from './coneColumns';
 import { Roadside } from './roadside';
@@ -78,8 +78,9 @@ import { unroll } from './unroll';
 import { FlockDrop, flockCap, flockFree, rippleDelay, flockLength, flockLong, flockLoose, flockTraits, FLOCK, packRoom, softRoom } from './flock';
 import { riderLean, riderSwingLanes, type RiderTraits, riderTraits, spreadPacks, varietyAmount, varietyReflex } from './riderVariety';
 import { budgetNow, perf, perfEnd, perfNote, perfSlow, perfStart } from '../perf';
-import { describeLevel, ladderFor, QualityLadder, startLevel } from './qualityLadder';
-import { qualityKey, readRemembered, remember, rememberedStart } from './qualityMemory';
+import { describeLevel, LADDER_TIMING, ladderFor, QualityLadder, startLevel, type Level } from './qualityLadder';
+import { forgetFailedClimbs, qualityKey, readFailedClimbs, readRemembered, remember, rememberedStart, rememberFailedClimb } from './qualityMemory';
+import { chooseStart, GpuTimer, medianMs, START_BUDGET, type Timed } from './startProbe';
 import { otherBranchOf } from './otherBranch';
 import { TextureCache } from './textureCache';
 import { shareBloomBlurs, shareUnder } from './programShare';
@@ -1052,6 +1053,8 @@ function stripField(state: SimState, t: Tuning): [number, number] {
 const AHEAD_SLICE = 3;
 /** the rehearsal behind the loading screen is drawn this many pixels wide at most */
 const REHEARSAL_WIDTH = 480;
+/** the start test (question 682): frames drawn at each level before timing (new buffers, first draws), and frames timed */
+const START_TEST = { settle: 1, timed: 2 };
 
 export class View {
   readonly renderer: THREE.WebGLRenderer;
@@ -1592,7 +1595,10 @@ export class View {
     // take half a minute to come down; keyed by the renderer and the screen: qualityMemory.ts)
     this.qualityKey = qualityKey(rendererName(this.renderer.getContext()), screen?.width ?? 0, screen?.height ?? 0, window.devicePixelRatio || 1);
     const usual = startLevel(levels, startRatio, look.quality);
-    this.ladder = new QualityLadder(levels, look.autoQuality ? rememberedStart(levels, readRemembered(this.qualityKey), usual) : usual);
+    const remembered = look.autoQuality ? readRemembered(this.qualityKey) : null;
+    this.startRemembered = !!remembered;
+    // (and each level's failed climbs on earlier visits, which hold its first try back: question 682)
+    this.ladder = new QualityLadder(levels, look.autoQuality ? rememberedStart(levels, remembered, usual) : usual, LADDER_TIMING, readFailedClimbs(this.qualityKey, levels));
     if (look.autoQuality) {
       look.quality = levels[this.ladder.level].quality;
       look.bloomLite = !!levels[this.ladder.level].liteBloom;
@@ -2341,10 +2347,19 @@ export class View {
     if (this.ladder.heldNow && this.rememberedLevel !== this.ladder.level) {
       this.rememberedLevel = this.ladder.level;
       remember(this.qualityKey, this.ladder.levels[this.ladder.level]);
+      forgetFailedClimbs(this.qualityKey, this.ladder.levels[this.ladder.level]);
     }
     if (!change) return;
+    // (a failed climb, remembered for this device's later visits: question 682)
+    if (change.failedClimb) rememberFailedClimb(this.qualityKey, this.ladder.levels[change.from]);
     const level = this.ladder.levels[change.to];
     perfNote(`quality ${change.to > change.from ? 'up' : 'down'} to ${describeLevel(level)} (${change.why}: mean ${change.meanMs.toFixed(1)} ms, p95 ${change.p95Ms.toFixed(1)} ms)`);
+    this.applyLevel(level);
+    this.timeNextFrame = true;
+  }
+
+  /** Draw at `level` from the next frame on. */
+  private applyLevel(level: Level): void {
     look.quality = level.quality;
     const lite = !!level.liteBloom;
     if (level.ratio !== this.renderer.getPixelRatio() || lite !== look.bloomLite) {
@@ -2352,7 +2367,68 @@ export class View {
       this.renderer.setPixelRatio(level.ratio);
       this.resize();
     }
-    this.timeNextFrame = true;
+  }
+
+  /** the start level came from this device's memory: no start test (question 682) */
+  private startRemembered = false;
+  /** what the start test did (null: it did not run), for the checks and the perf report */
+  startTest: { timed: Timed[]; chosen: number; from: number; ms: number; gpu: boolean } | null = null;
+
+  /**
+   * The first visit's start level, from a quick test behind the loading screen (Ed, 2026-12-16, question 682: "Quick test
+   * at load"; startProbe.ts). Only when nothing is remembered for this device and the ladder is on: a few frames of
+   * `state` are drawn at the top level and at 1x, the last few of each timed on the graphics card (timer queries) or, where
+   * there are none, as whole frames; the ladder then starts at the highest level whose estimated cost fits the budget.
+   */
+  async testStart(state: SimState): Promise<void> {
+    if (!look.autoQuality || this.startRemembered || look.renderScale > 0 || this.startTest) return;
+    const levels = this.ladder.levels;
+    const top = levels.length - 1;
+    const oneX = levels.findIndex((l) => l.ratio === 1);
+    const probe = oneX >= 0 && oneX < top ? [top, oneX] : [top];
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    const timer = new GpuTimer(gl);
+    const from = this.ladder.level;
+    const t0 = performance.now();
+    const timed: Timed[] = [];
+    const onEntry = this.onEntry;
+    this.onEntry = null;
+    const px = new Uint8Array(4);
+    try {
+      for (const i of probe) {
+        this.applyLevel(levels[i]);
+        const wall: number[] = [];
+        for (let k = 0; k < START_TEST.settle + START_TEST.timed; k++) {
+          const timedFrame = k >= START_TEST.settle;
+          const a = performance.now();
+          // (quietly: nothing it makes draws on the run's random numbers, as the rehearsal)
+          const draw = () => quietly(() => this.render(state, 1, 0));
+          if (timedFrame && timer.available) timer.time(draw);
+          else draw();
+          if (timedFrame && !timer.available) {
+            // (no timer: the whole frame, waited for)
+            gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+            wall.push(performance.now() - a);
+          }
+          // (a frame of the loading screen after each: its curve keeps moving, question 681)
+          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        }
+        const gpu = timer.available ? await timer.results() : null;
+        const ms = gpu ?? wall;
+        if (ms.length) timed.push({ level: i, ms: medianMs(ms) });
+      }
+    } catch (err) {
+      console.warn('The start test failed:', err);
+    } finally {
+      this.onEntry = onEntry;
+    }
+    const gpu = timer.available && timed.length === probe.length;
+    const chosen = chooseStart(levels, timed, window.innerWidth, window.innerHeight, gpu ? START_BUDGET.gpuMs : START_BUDGET.frameMs);
+    const to = chosen ?? from;
+    this.ladder.level = to;
+    this.applyLevel(levels[to]);
+    this.startTest = { timed, chosen: to, from, ms: performance.now() - t0, gpu };
+    perfNote(`start test: ${timed.map((t) => `${describeLevel(levels[t.level])} ${t.ms.toFixed(1)} ms`).join(', ')} (${gpu ? 'GPU' : 'whole frames'}): start at ${describeLevel(levels[to])}`);
   }
 
   /** The ladder for the perf report: its levels, where it is, the best it has held, and the last changes. */
