@@ -65,16 +65,29 @@ export const CA_GLSL = /* glsl */ `
   // (a second box: your riders about to be lost at a split, and torn apart as they are: view.ts lossSplit, LOSS)
   uniform float uCA2;
   uniform vec4 uCA2Rect;
+  // The riders alone, white on black (view.ts renderRiderMask; Ed, 2026-12-16, question 688, "Riders on a different
+  // layer? Does that make sense?" ... "Great, go for it!"): only the riders split, never the lanes, the × signs, the
+  // trails or the floor between and round them.
+  uniform sampler2D tRiders;
+  float riderAt(vec2 uv) { return texture2D(tRiders, uv).r; }
   vec3 caBox(vec2 uv, vec3 here, float amt, vec4 rect, float edge) {
     // Whole inside the box, fading out over the edge given, outside it (so no edge of the box is seen).
     vec2 out2 = max(max(rect.xy - uv, uv - rect.zw), 0.0);
     float m = 1.0 - smoothstep(0.0, edge, max(out2.x, out2.y * 0.6));
     if (m <= 0.0) return vec3(0.0);
     vec2 off = vec2(amt, 0.0);
+    vec2 gOff = vec2(-amt * 0.25, amt * 0.12);
+    // Each colour moves only where it comes from a rider or lands on one: a rider's red steps off its edge one way, its
+    // blue the other, and a pixel with no rider at either end keeps its own colour.
+    float here0 = riderAt(uv);
+    float mr = max(here0, riderAt(uv + off));
+    float mb = max(here0, riderAt(uv - off));
+    float mg = max(here0, riderAt(uv + gOff));
+    if (mr + mb + mg <= 0.0) return vec3(0.0);
     float r = frameAt(uv + off).r;
-    float g = frameAt(uv + vec2(-amt * 0.25, amt * 0.12)).g;
+    float g = frameAt(uv + gOff).g;
     float b = frameAt(uv - off).b;
-    return m * (vec3(r, mix(here.g, g, 0.5), b) - here);
+    return m * (vec3(mr * (r - here.r), mg * 0.5 * (g - here.g), mb * (b - here.b)));
   }
   vec3 caSplit(vec2 uv, vec3 here) {
     vec3 d = vec3(0.0);
@@ -132,6 +145,8 @@ export function makeLensPass(adaptiveStreak = false): ShaderPass {
       /** the second split: your riders about to be lost at a split, and torn apart as they are (view.ts lossSplit) */
       uCA2: { value: 0 },
       uCA2Rect: { value: new THREE.Vector4(0, 0, 0, 0) },
+      /** the riders alone, white on black, for the splits (view.ts renderRiderMask) */
+      tRiders: { value: null as THREE.Texture | null },
       /** the renderer's exposure, for the tone mapping this pass finishes with (see below) */
       toneMappingExposure: { value: 1 },
     },

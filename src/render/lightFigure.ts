@@ -25,6 +25,11 @@
  * figure (a light bike is about 12,000), in plain unlit materials (warmed at load with the bikes).
  */
 import * as THREE from 'three';
+/**
+ * The riders' own layer (as well as the scene's): the figure's body, its back digits and its glitter, so the view can
+ * draw them alone into a mask for their colour split (view.ts renderRiderMask; Ed, 2026-12-16, question 688).
+ */
+export const RIDER_LAYER = 2;
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { addRemap } from './remap';
 import { JacketShow } from './jacket';
@@ -299,6 +304,8 @@ export function buildLightFigure(spec: BikeSpec): Bike {
   faceAnchor.rotation.y = Math.PI / 2;
   figure.add(faceAnchor);
 
+  // (on the riders' layer too: RIDER_LAYER)
+  for (const m of [figure.children[0], back, glitter]) m.layers.enable(RIDER_LAYER);
   const group = new THREE.Group();
   group.add(figure, glitter);
   group.scale.setScalar(spec.scale);

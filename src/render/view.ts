@@ -60,7 +60,7 @@ import { bridgeLift, drawbridgeAt, humpY, landing, setLeapSpeed } from './drawbr
 import { SkyDome } from './sky';
 import { HEADLIGHT_WHITE, Headlights } from './headlights';
 import { eraAhead, eraOf, isEnergy, nextEra, type Era } from './bikeLadder';
-import { figureGlitter, figureTilt } from './lightFigure';
+import { figureGlitter, figureTilt, RIDER_LAYER } from './lightFigure';
 import { joinDrift, yPart } from './world';
 import { PathTrail, type TrailPoint } from './convoy';
 import { MAX_TIMES, TIMES_HEIGHT, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
@@ -1141,6 +1141,15 @@ export class View {
   private caK = 1;
   /** the riders of light set off for another lane this frame, and the lane the front one was last making for (laneNext) */
   private hopped = false;
+  /**
+   * The riders alone, white on black, at a quarter of the frame's size, for their colour split (lens.ts tRiders; Ed,
+   * 2026-12-16, question 688): drawn only while a split is live, from the riders' own layer (RIDER_LAYER) with one flat
+   * material, so only the riders split. The material is warmed at load on a hidden stand-in (riderMaskWarm).
+   */
+  private readonly riderMask = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: true });
+  private readonly riderMaskMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  private readonly riderMaskWarm = new THREE.Mesh(new THREE.PlaneGeometry(0.01, 0.01), this.riderMaskMat);
+  private readonly maskClear = new THREE.Color();
   private hopNext: number | null = null;
   private caScore = -1;
   private caBox = new THREE.Box3();
@@ -1716,6 +1725,13 @@ export class View {
     this.bloomFolded = foldBloomBlend(this.bloom, () => this.bloom.enabled && !this.lens.enabled);
     this.camera.layers.enable(NO_REFLECT);
     this.mirrorCam.matrixAutoUpdate = false;
+    // (the riders' mask: read by both passes' splits; its material warmed with the scene, on a hidden stand-in)
+    this.riderMask.texture.name = 'riders';
+    this.lens.uniforms.tRiders.value = this.riderMask.texture;
+    this.output.uniforms.tRiders = { value: this.riderMask.texture };
+    this.riderMaskWarm.visible = false;
+    this.riderMaskWarm.name = 'rider mask (warm)';
+    this.scene.add(this.riderMaskWarm);
 
     this.reset(state);
     this.zeta = new ZetaRange();
@@ -2399,6 +2415,35 @@ export class View {
     this.output.uniforms.uSharpen.value = ratio < 1 ? look.upscaleSharpen : 0;
     (this.output.uniforms.uTexel.value as THREE.Vector2).set(1 / Math.max(1, Math.round(w * ratio)), 1 / Math.max(1, Math.round(h * ratio)));
     this.mirrorTarget.setSize(Math.max(4, Math.floor(w * ratio * look.mirrorScale)), Math.max(4, Math.floor(h * ratio * look.mirrorScale)));
+    this.riderMask.setSize(Math.max(4, Math.floor((w * ratio) / 4)), Math.max(4, Math.floor((h * ratio) / 4)));
+  }
+
+  /**
+   * The riders alone into their mask (lens.ts tRiders), only while one of their splits is live (reformSplit, lossSplit):
+   * the scene drawn from the camera with only the riders' layer on and one flat white material over everything.
+   */
+  private renderRiderMask(): void {
+    const lens = this.lens.uniforms, out = this.output.uniforms;
+    if (!(lens.uCA.value > 0 || lens.uCA2.value > 0 || out.uCA.value > 0 || out.uCA2.value > 0)) return;
+    const r = this.renderer;
+    const cam = this.camera;
+    const layers = cam.layers.mask;
+    const background = this.scene.background;
+    const before = r.getRenderTarget();
+    const alpha = r.getClearAlpha();
+    r.getClearColor(this.maskClear);
+    cam.layers.set(RIDER_LAYER);
+    this.scene.background = null;
+    this.scene.overrideMaterial = this.riderMaskMat;
+    r.setRenderTarget(this.riderMask);
+    r.setClearColor(0x000000, 1);
+    r.clear();
+    r.render(this.scene, cam);
+    this.scene.overrideMaterial = null;
+    this.scene.background = background;
+    cam.layers.mask = layers;
+    r.setClearColor(this.maskClear, alpha);
+    r.setRenderTarget(before);
   }
 
   /**
@@ -5537,6 +5582,7 @@ export class View {
     if (this.hyperspace.here < 0.6 && draw) this.renderMirror();
     pt = perfSlow(pt, 'reflection pass', 12);
     const twisted = this.twistCamera(dt);
+    if (draw) this.renderRiderMask();
     if (draw) this.composer.render(dt);
     if (twisted) this.untwistCamera();
     perfSlow(pt, 'render passes', 25);
