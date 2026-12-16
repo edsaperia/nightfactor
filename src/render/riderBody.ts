@@ -1255,7 +1255,11 @@ function gameRider(bike: Bike, rest = true): {
 }
 
 /** Cut a skinned body at the joints: each triangle to the joint that holds it most, in that joint's own space. */
-function cutAtJoints(geo: THREE.BufferGeometry, rel: THREE.Matrix4[]): { bone: number; geometry: THREE.BufferGeometry }[] {
+/**
+ * (In steps: the triangles sorted by bone, then a step a bone. Whole, it was the rider's body's longest step in play, 4
+ * to 12 ms against the 2 ms the rest keep to: issue #494.)
+ */
+function* cutAtJoints(geo: THREE.BufferGeometry, rel: THREE.Matrix4[]): Generator<void, { bone: number; geometry: THREE.BufferGeometry }[]> {
   const pos = geo.attributes.position;
   const nor = geo.attributes.normal;
   const uv = geo.attributes.uv;
@@ -1277,6 +1281,7 @@ function cutAtJoints(geo: THREE.BufferGeometry, rel: THREE.Matrix4[]): { bone: n
     for (let b = 1; b < NB; b++) if (w[b] > w[bone]) bone = b;
     tri[bone][labelOf[t]].push(t);
   }
+  yield;
   const out: { bone: number; geometry: THREE.BufferGeometry }[] = [];
   const p = new THREE.Vector3();
   const n = new THREE.Vector3();
@@ -1315,6 +1320,7 @@ function cutAtJoints(geo: THREE.BufferGeometry, rel: THREE.Matrix4[]): { bone: n
     g.setIndex(P.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(I, 1) : new THREE.Uint16BufferAttribute(I, 1));
     g.computeBoundingSphere();
     out.push({ bone, geometry: g });
+    yield;
   }
   return out;
 }
@@ -1333,7 +1339,8 @@ export function* sculptGameBody(bike: Bike, opt: { cell: number; clock: Clock })
   const { charts, pick } = chartsFor(c.info, c.rel, p2r);
   yield;
   const geo = yield* sculpt(field, opt.cell, false, opt.clock, charts, pick, true, symmetric(c.info, c.rel));
-  const pieces = cutAtJoints(geo, c.rel);
+  yield;
+  const pieces = yield* cutAtJoints(geo, c.rel);
   geo.dispose();
   yield;
   const laying = yield* layoutFor(bike, c.r, c.bones, c.replaced, field);

@@ -694,6 +694,16 @@ Done here: **an obstacle's model is built over two frames** (`stageDress` in `sr
 
 The worst frame is no better, and one run's was worse (a single frame; not traced). What is left, in order: a bike built in one piece (the next number's, the formation's at a change, an enemy rider's: 10 to 20 ms here), the half of a model that is its parts (up to 14 ms), and a rider's body where a step runs past its 2 ms (5 to 10 ms). The bike is the next to split.
 
+### The rest of the slow frames: the model's merging in steps, the body's cut in steps
+
+(The three left after the bike, issue #494. Two done, one tried and taken out.)
+
+- **An obstacle's model, its second half** (`Kit.buildSteps` in `src/render/obstacleModels.ts`): the merging is a step for each kind of part and one for each set of edge strips, a step a frame, where it was one frame of up to 9 to 13 ms. In the bench's slow frames it is now "obstacle model merging", 3 ms at worst. **Its first half, the parts, is as it was** (up to 14 ms): each variant's builder is one function calling the kit a few hundred times, and splitting it means rewriting every builder in the catalogue as steps. Not attempted.
+- **A rider's body** (`cutAtJoints` in `src/render/riderBody.ts`): the one step that ran past its 2 ms was the cutting of the sculpted body into a piece a bone, 4 to 12 ms whole. It is now a step for the sorting and a step a bone. The body's longest step in two minutes of the bench's rider: 5.9 ms, then 3.4 ms.
+- **A change of number with no bike ready** (a swipe down): building the number one swipe down ahead, as the number one swipe up is, was tried and taken out. It doubles the bikes built in the background at every change of number, and a real-clock ride showed no gain from it (the rider here swipes up, so it was all cost). The previous number's bikes are already kept in the pool, so a swipe down after a swipe up builds nothing; what is left is a first swipe down to a number not yet ridden.
+
+Measured, honestly: the pieces are smaller, the percentiles are not. The real flow on a real clock, 60 s, two runs each (SwiftShader), `main` then this with all three in: JavaScript 95th percentile 15.2 and 14.7 ms, then 15.6 and 16.2 ms; 99th 22.7 and 18.5 ms, then 22.9 and 23.0 ms; worst frame 35.9 and 29.3 ms, then 34.5 and 29.5 ms. That is within this machine's run-to-run noise, and no better. The slow frames that remain here are a formation's update at a change of number (up to 21 to 23 ms, of which a bike built whole is up to 13) and a model's parts (up to 14 ms).
+
 ### A bike built in steps
 
 (The next of the slow frames after an obstacle's model, issue #494: a bike built whole in one frame, 10 to 24 ms here. Ed: "we should keep doing optimisations until it runs well".)
