@@ -101,6 +101,13 @@ export function skipHidden(root: THREE.Object3D): void {
  *   only spares the object's own multiply), so while a tracked renderer is rendering, a child `skipHidden` marked
  *   hidden is not walked at all. Outside a render (a model baked, batch.ts, wreckRest.ts) the walk is as it was, every
  *   child, so whatever reads a hidden part's matrices then still gets them.
+ * - A world matrix computed outside the walk passes its change down (question 684, Ed, 2026-12-16: the riders of light
+ *   missing after the hyperspace entry). three.js's `updateWorldMatrix(x, false)` (Box3.setFromObject calls it on each
+ *   node in turn; lightSmear.ts measures every rider so each frame) recomputes a node and clears its flag without
+ *   telling its children; with the first change above nothing else marks a child whose own place never changes, so a
+ *   light figure's meshes kept the world matrix of the first frame of its gathering, nearly flat. Now a node recomputed
+ *   without its children marks them for recomputing, and its own flag is cleared only when its world matrix was
+ *   actually computed (not while `skipHidden` has it hidden).
  */
 let installed = false;
 function installMatrixSkips(): void {
@@ -119,6 +126,21 @@ function installMatrixSkips(): void {
     m[0] = p.x; m[1] = p.y; m[2] = p.z; m[3] = q.x; m[4] = q.y; m[5] = q.z; m[6] = q.w; m[7] = k.x; m[8] = k.y; m[9] = k.z;
     if (v) { m[10] = v.x; m[11] = v.y; m[12] = v.z; m[13] = 1; } else m[13] = 0;
   };
+  proto.updateWorldMatrix = function (this: THREE.Object3D, updateParents: boolean, updateChildren: boolean, force = false) {
+    const parent = this.parent;
+    if (updateParents === true && parent !== null) parent.updateWorldMatrix(true, false);
+    if (this.matrixAutoUpdate) this.updateMatrix();
+    if (this.matrixWorldNeedsUpdate || force) {
+      if (this.matrixWorldAutoUpdate === true) {
+        if (parent === null) this.matrixWorld.copy(this.matrix);
+        else this.matrixWorld.multiplyMatrices(parent.matrixWorld, this.matrix);
+        this.matrixWorldNeedsUpdate = false;
+        if (updateChildren !== true) for (const c of this.children) c.matrixWorldNeedsUpdate = true;
+      }
+      force = true;
+    }
+    if (updateChildren === true) for (const c of this.children) c.updateWorldMatrix(false, true, force);
+  } as typeof proto.updateWorldMatrix;
   proto.updateMatrixWorld = function (this: THREE.Object3D, force?: boolean) {
     if (this.matrixAutoUpdate) this.updateMatrix();
     if (this.matrixWorldNeedsUpdate || force) {
