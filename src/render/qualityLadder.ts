@@ -60,10 +60,21 @@ export function describeLevel(l: Level): string {
   return `${l.ratio}x ${what}${l.liteBloom ? ', light bloom' : ''}`;
 }
 
-/** The ladder for a screen of this device pixel ratio: no level sharper than the screen, none twice. */
-export function ladderFor(dpr: number): Level[] {
+/**
+ * The levels below 1x are for large pictures only: where 1x is over this many pixels (Ed's laptop, for which they were
+ * made, drew 3.4 million at 1x). A phone at 1x is about a third of a million, already soft; below it the picture was too
+ * soft to play (Ed, 2026-12-16, question 686: "frame rate on mobile is now very good but resolution is too low").
+ */
+export const BELOW_1X_FROM_PIXELS = 1.5e6;
+
+/**
+ * The ladder for a screen of this device pixel ratio, in a window of `pixels1x` CSS pixels (the picture's size at 1x): no
+ * level sharper than the screen, none twice, and none below 1x unless 1x is a large picture.
+ */
+export function ladderFor(dpr: number, pixels1x = Infinity): Level[] {
   const out: Level[] = [];
   for (const l of LADDER) {
+    if (l.ratio < 1 && pixels1x <= BELOW_1X_FROM_PIXELS) continue;
     const ratio = Math.min(l.ratio, Math.max(1, dpr));
     // Quality 0 and 1 differ only in the ratio, so at the same ratio they are the same level.
     const quality = l.quality === 0 && ratio > 1 ? 1 : l.quality;
@@ -141,7 +152,7 @@ export const LADDER_TIMING = {
    */
   backOffMs: 60000,
   backOffCapMs: 600000,
-  /** a level left this many times in one visit is not tried again in that visit (question 682) */
+  /** a level whose climb failed this many times in one visit is not tried again in that visit (questions 682, 686) */
   triesPerVisit: 2,
   /** a level held this long (ms of judged frames) counts as held */
   heldFor: 10000,
@@ -273,8 +284,9 @@ export class QualityLadder {
     const failed = this.level;
     const failedClimb = this.climbed && this.here < this.t.heldFor;
     this.fails[failed]++;
-    this.visitFails[failed]++;
-    // (left twice in this visit: not tried again until the next visit; question 682)
+    // (a level that failed two climbs in this visit is not tried again until the next (question 682); a step down in a
+    // heavy moment from a level it had been holding does not count towards that, only to the back-off: question 686)
+    if (failedClimb) this.visitFails[failed]++;
     this.retryAt[failed] = this.visitFails[failed] >= this.t.triesPerVisit
       ? Infinity
       : now + Math.min(this.t.backOffCapMs, this.t.backOffMs * 2 ** (this.fails[failed] - 1));

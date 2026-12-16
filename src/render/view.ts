@@ -80,7 +80,7 @@ import { riderLean, riderSwingLanes, type RiderTraits, riderTraits, spreadPacks,
 import { budgetNow, perf, perfEnd, perfNote, perfSlow, perfStart } from '../perf';
 import { describeLevel, LADDER_TIMING, ladderFor, QualityLadder, startLevel, type Level } from './qualityLadder';
 import { forgetFailedClimbs, qualityKey, readFailedClimbs, readRemembered, remember, rememberedStart, rememberFailedClimb } from './qualityMemory';
-import { chooseStart, GpuTimer, medianMs, START_BUDGET, type Timed } from './startProbe';
+import { chooseStart, GpuTimer, medianMs, START_BUDGET, startTestWanted, type Timed } from './startProbe';
 import { otherBranchOf } from './otherBranch';
 import { TextureCache } from './textureCache';
 import { shareBloomBlurs, shareUnder } from './programShare';
@@ -1592,7 +1592,9 @@ export class View {
     const startRatio = Math.min(window.devicePixelRatio || 1, touch ? 1.5 : 2);
     this.renderer.setPixelRatio(startRatio);
     // The ladder it steps down and back up (2x only after a long smooth stretch on a phone).
-    const levels = ladderFor(window.devicePixelRatio || 1);
+    // (the levels below 1x only where 1x is a large picture: question 686)
+    const levels = ladderFor(window.devicePixelRatio || 1, window.innerWidth * window.innerHeight);
+    this.touch = touch;
     // (from the level this device last held, if lower: on Intel graphics every visit used to start at the top and
     // take half a minute to come down; keyed by the renderer and the screen: qualityMemory.ts)
     this.qualityKey = qualityKey(rendererName(this.renderer.getContext()), screen?.width ?? 0, screen?.height ?? 0, window.devicePixelRatio || 1);
@@ -2451,8 +2453,17 @@ export class View {
    * hidden tab) says nothing about the device and is skipped, as are slow motion and hit-stops, and
    * everything before `judgeFrom`.
    */
+  /**
+   * The display's refresh time of the frame being drawn (requestAnimationFrame's timestamp), set by the main loop. The
+   * ladder judges the gaps between these, not between the ends of the frames' work: those swing by the frame's
+   * JavaScript (16.7 ms plus this frame's minus the last one's), and a phone at a steady 60 had a fifth of its frames
+   * read as missing it (#517's rule), stepped down to 0.6x and never climbed back (Ed, 2026-12-16, question 686).
+   */
+  frameStamp: number | null = null;
+
   private adaptQuality(): void {
-    const now = performance.now();
+    const now = this.frameStamp ?? performance.now();
+    this.frameStamp = null;
     const gap = this.lastFrameAt ? now - this.lastFrameAt : 0;
     this.lastFrameAt = now;
     // (a long gap only after a pause, a hidden tab or lost graphics is left out, and counts as LONG_COUNTS: qualityHold.ts)
@@ -2491,6 +2502,8 @@ export class View {
     }
   }
 
+  /** a coarse pointer (a phone or tablet) */
+  private touch = false;
   /** the start level came from this device's memory: no start test (question 682) */
   private startRemembered = false;
   /** what the start test did (null: it did not run), for the checks and the perf report */
@@ -2510,6 +2523,9 @@ export class View {
     const probe = oneX >= 0 && oneX < top ? [top, oneX] : [top];
     const gl = this.renderer.getContext() as WebGL2RenderingContext;
     const timer = new GpuTimer(gl);
+    // (a phone with no timer on its graphics card, so Safari: whole frames, its JavaScript and a stall in them, chose 1x or
+    // lower; it starts where phones always did, at 1.5x with everything, and the ladder judges play: question 686)
+    if (!startTestWanted(this.touch, timer.available)) return;
     const from = this.ladder.level;
     const t0 = performance.now();
     const timed: Timed[] = [];
@@ -2546,7 +2562,8 @@ export class View {
     }
     const gpu = timer.available && timed.length === probe.length;
     const chosen = chooseStart(levels, timed, window.innerWidth, window.innerHeight, gpu ? START_BUDGET.gpuMs : START_BUDGET.frameMs);
-    const to = chosen ?? from;
+    // (never above where this device would start: a phone starts at most at 1.5x, as before the test; question 686)
+    const to = Math.min(chosen ?? from, from);
     this.ladder.level = to;
     this.applyLevel(levels[to]);
     this.startTest = { timed, chosen: to, from, ms: performance.now() - t0, gpu };

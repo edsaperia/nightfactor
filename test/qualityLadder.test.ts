@@ -217,10 +217,11 @@ describe('below 1x: the picture drawn smaller and sharpened (Ed, 2026-12-15, que
     // 1x: 33 ms and 0.85x: 25 ms, too slow (a median over 1/45 s); 0.75x: 20 ms, about 50 frames a second, was held
     // (#490's thresholds); since question 685 every frame there misses a clean 60, so it goes on to 0.6x (15 ms)
     expect(levels[l.level].ratio).toBe(0.6);
-    // (one try back at 0.75x at most, failed, and never again in the visit: #514's cap, so no swinging between the two)
+    // (a try back at 0.75x after each back-off at most, each failed, and none after the second in the visit: #514's cap,
+    // counted from failed climbs only since question 686; so no swinging between the two)
     const ups = l.log.filter((c) => c.to > c.from);
-    expect(ups.length).toBeLessThanOrEqual(1);
-    expect(l.retryTime(levels.findIndex((x) => x.ratio === 0.75))).toBe(Infinity);
+    expect(ups.length).toBeLessThanOrEqual(2);
+    expect(l.log.filter((c) => c.failedClimb).length).toBe(ups.length);
   });
 
   it('a GPU that holds the frame at 1x climbs back from 0.6x', () => {

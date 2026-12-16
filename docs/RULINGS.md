@@ -340,6 +340,7 @@ Ed's name for it (Ed, 2026-12-07, questions 449 to 456; mock-ups in draft PR #11
 
 ## Performance
 
+- **Phones back at their sharpness** (Ed, 2026-12-16, question 686: "Fix all three (Recommended)", after "Reflections on performance work: frame rate on mobile is now very good but resolution is too low" and "Does it ever step up in quality if it's running well?"). The ladder judges frames by the display's refresh; a phone without a timer on its graphics card starts at 1.5x with everything, with no start test; no levels below 1x where 1x is a small picture (phones); the visit's lock only after failed climbs; levels remembered before this are forgotten. Performance only ([PERFORMANCE](PERFORMANCE.md#the-quality-ladder)).
 - **The cold load's remaining jerks** (Ed, 2026-12-16, question 685, on the laptop's REPORT 7 in issue #494: on a cold Intel visit the curve still stalled 278 ms in the first frame and 242 ms in the shaders phase, with the build at 192 and the pause screen at 128; the aim is under about 200 ms each, and a longer loading screen is fine if it removes stutters). Before the first frame, one copy of each thing it will draw is drawn offscreen, two a frame; shader programs are handed to the graphics process two at a time, each handful in a task of its own; and the load line names what the game had begun at each of the curve's long gaps, so the next cold run says what is left. [PERFORMANCE](PERFORMANCE.md#the-cold-loads-remaining-jerks-draws-and-compiles-in-small-pieces).
 
 

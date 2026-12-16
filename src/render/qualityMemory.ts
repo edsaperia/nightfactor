@@ -11,7 +11,9 @@ import type { Level } from './qualityLadder';
 
 /** The key for this renderer on this screen. */
 export function qualityKey(renderer: string, screenWidth: number, screenHeight: number, dpr: number): string {
-  return `nightfactor.quality|${renderer}|${Math.round(screenWidth)}x${Math.round(screenHeight)}@${Math.round(dpr * 100) / 100}`;
+  // (".quality2": what was learnt before question 686 was judged by the ends of the frames' work, which put phones at
+  // 0.6x at a steady 60; it is not read, so every device learns its level again)
+  return `nightfactor.quality2|${renderer}|${Math.round(screenWidth)}x${Math.round(screenHeight)}@${Math.round(dpr * 100) / 100}`;
 }
 
 const sameLevel = (a: Level, b: Level): boolean => a.ratio === b.ratio && a.quality === b.quality && !!a.liteBloom === !!b.liteBloom;

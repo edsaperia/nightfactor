@@ -144,3 +144,12 @@ export function medianMs(xs: readonly number[]): number {
   const s = [...xs].sort((a, b) => a - b);
   return s[Math.floor(s.length / 2)];
 }
+
+/**
+ * Whether the start test is worth running here: not on a touch device whose graphics card offers no timer (Safari: every
+ * iPhone). There only whole frames can be timed, and with the frame's JavaScript and the wait for the card in them the
+ * test chose 1x or lower on phones that hold 1.5x (Ed, 2026-12-16, question 686); such a device starts at its usual level.
+ */
+export function startTestWanted(touch: boolean, gpuTimer: boolean): boolean {
+  return gpuTimer || !touch;
+}
