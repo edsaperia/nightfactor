@@ -213,6 +213,7 @@ src/ending.ts  The ending (Ed, 2026-12-08): its clock (the world's fade, the vor
 src/main.ts    Wires it together.
 src/obstacleMix.ts  The obstacle mix and the road's width as options (Ed, questions 573 and 574): the named sets (Spread, Classic; a table), the tuning they set, a − or + press, the "copy options" text and reading it back. Pure; tested in test/obstacleMix.test.ts.
 src/tunePanel.ts   The options panel over play: each option with − and +, the named sets, "copy options" (`?tune`, O, the pause screen's options link).
+src/titleExit.ts The title card's grow as it fades at Play, set by the page each frame so the browser draws nothing again (tested).
 src/loadProfile.ts  The load profile: each phase of the load timed (performance.mark/measure), the shader compiles charged to their
                programs, the summary line for the debug text. Summary and breakdown pure, tested in test/loadProfile.test.ts.
 src/wallClock.ts The wall clock, for time-boxing work that is never drawn in play (the pause screen's riders built in the

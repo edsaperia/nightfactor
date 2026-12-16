@@ -343,6 +343,20 @@ So the curve now counts its own gaps (`index.html`: each gap over 33 ms, with wh
 
 `?noahead` draws the first frame straight away, and `?compilebatch=N` sets how many programs are at work at once (0: none held back), to compare.
 
+#### The long frame just after Play: the title card drawn again
+
+**The laptop's REPORT 7** (issue #494; Ed, question 685, 2026-12-16): one frame of 175 ms about 0.2 s after Play, with 3.3 ms of JavaScript (REPORT 6: 184 ms on a remembered visit), then 50 and 75 ms.
+
+**Not the game.** In the second after Play the game's WebGL context makes nothing new: no texture is created or resized, no buffer over a few kilobytes is filled, no program is linked (every such call was logged, here, on the real clock). What does happen is in the browser's own drawing of the page: a trace of Chromium around the click shows the title card's layer drawn again (rasterised) just as Play is pressed, 23 to 64 ms of it here on the CPU, where the second before has about 1 ms. Hiding the logo's lettering (its glows and shadows are what cost) or taking the card away with no fade removes it. On the laptop the page is drawn by the graphics chip, in the same graphics process as the game's frames, so they wait for it.
+
+Three things each drew the card again at Play, found by switching them off one at a time:
+
+- the card became a layer of its own only when its fade began;
+- its grow as it fades (to 1.06) was a transition on `transform`, and the browser draws a layer again at the size a transform animation will reach;
+- a pressed button's scale and brightness repainted the card it was part of.
+
+**The fix** (`index.html`, `Hud.hideTitle`, `src/titleExit.ts`): the card is always a layer of its own (`will-change`), and so is each button; the grow is set by the page each frame with the transition's own easing, which only stretches the layer. Taking the layers away again once the card has gone drew what lay under them again half a second into the ride, so they stay. Measured here (Chromium's trace, 2.4 s from the click): 23 to 64 ms of drawing the page, the slowest piece 9.5 to 20.5 ms, down to 2.8 to 3.9 ms, the slowest piece 0.4 to 0.7 ms. The card's opacity and scale read back each frame follow the same course as before, ending hidden at 1.06. **Not measured:** the frame itself on a real chip; the software renderer here draws the page on the CPU, so it shows the work but not the wait.
+
 ### Warm-up and frame costs, 2026-12-12
 
 Compared with `73d717d`, the sample stage builds 17 throwaway bikes instead of 37. The retained bodies and fixed head seeds covered 33 distinct bike pipelines in a Chromium audit of the original bodies and heads 1–100. Recheck coverage after changing materials or vertex layouts. The offscreen draws use a small scene with the same light types and fog so each batch avoids two walks of the city.
