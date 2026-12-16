@@ -667,10 +667,12 @@ export class StarLead {
 
   /**
    * Written notes, as they are (the starfield trance, trance.ts): [sixteenth in the bar, length in sixteenths, MIDI note,
-   * held]. A held note is one envelope its whole length (the slow hook of a breakdown); the rest gated as the lead is.
+   * held]. A held note is one envelope its whole length (the slow hook of a breakdown); one given a pattern ('qq......',
+   * trance.ts REPEAT_PATTERN) sounds on its `q` sixteenths from its start, repeating (a long note broken into repeated
+   * ones); the rest gated as the lead is.
    * `open` 0 to 1, how far the filter is open (a build opens it); `gain` its level (an octave doubled softer).
    */
-  play(p: BarPlan, notes: readonly [number, number, number, boolean][], sound: StarLeadSound, open = 1, gain = 1): void {
+  play(p: BarPlan, notes: readonly [number, number, number, boolean | string][], sound: StarLeadSound, open = 1, gain = 1): void {
     if (sound === 'off' || !notes.length) return;
     const lead = this.k.mix().lead * gain;
     if (lead <= 0) return;
@@ -770,8 +772,10 @@ export class StarLead {
    * One note: the stack through a resonant low-pass, gated in sixteenths (GATE), the filter snapping open on each pulse.
    */
   private note(
-    p: BarPlan, take: Take, midi: number, t: number, end: number, ceiling: number, lead: number, out: AudioNode, struck = false,
+    p: BarPlan, take: Take, midi: number, t: number, end: number, ceiling: number, lead: number, out: AudioNode, how: boolean | string = false,
   ): void {
+    const struck = how === true;
+    const pattern = typeof how === 'string' && how.length ? how : null;
     const ctx = this.k.ctx;
     const f = hz(midi);
     const dur = Math.max(0.08, end - t);
@@ -788,10 +792,11 @@ export class StarLead {
     fc.setValueAtTime(ceiling * take.snap, t);
     g.setValueAtTime(0.0001, t);
     // (struck, the reprise's stabs: one pulse the length of the note, not gated)
-    for (let s = this.stepOf(p, t); ; s++) {
+    const first = this.stepOf(p, t);
+    for (let s = first; ; s++) {
       const a = struck ? t : stepTime(p, s);
-      if (a >= end - 0.01 || (struck && s > this.stepOf(p, t))) break;
-      if (!struck && !GATE[((s % 16) + 16) % 16]) continue;
+      if (a >= end - 0.01 || (struck && s > first)) break;
+      if (pattern ? pattern[(s - first) % pattern.length] !== 'q' : !struck && !GATE[((s % 16) + 16) % 16]) continue;
       const span = struck ? end - t : Math.min(end, stepTime(p, s + 1)) - a;
       g.setValueAtTime(0.0001, a);
       g.linearRampToValueAtTime(level, a + 0.004);

@@ -9,7 +9,7 @@
 import { masterLimiter } from './audio/masterLimiter';
 import { Music } from './audio/music';
 import { defaultMusicSettings, numberOfSpeed, speedOfNumber, switchSpeedOf, targetBpm } from './audio/tempo';
-import { TRANCE_HOOKS, TRANCE_SECTIONS } from './audio/trance';
+import { TRANCE_HOOKS, TRANCE_PIECES, TRANCE_SECTIONS } from './audio/trance';
 import { speedFeel } from './sim/sim';
 import { tuning } from './sim/tuning';
 
@@ -25,7 +25,7 @@ let ctx: AudioContext | null = null;
 let music: Music | null = null;
 let playing = false;
 let n = 2;
-/** 0 today's starfield; 1 to 3 the trance with that hook */
+/** 0 today's starfield; 1 to 3 the trance with that hook; 4 on with that classical piece (TRANCE_PIECES) */
 let trance = 1;
 
 function start(): void {
@@ -74,7 +74,7 @@ function apply(): void {
   if (!music) $('bpm').textContent = String(Math.round(n >= HYPER ? 167.5 : targetBpm(defaultMusicSettings(), v, 'synth')));
   const where = $('where');
   where.className = 'where ' + (n >= STAR ? 'star' : n >= HYPER ? 'hyper' : 'city');
-  where.textContent = n >= STAR ? `The starfield · ${trance ? `trance, hook ${TRANCE_HOOKS[trance - 1].name}` : "today's music"}` : n >= HYPER ? 'Hyperspace · the mountains' : `The city · ${cityGear()}`;
+  where.textContent = n >= STAR ? `The starfield · ${tuneName()}` : n >= HYPER ? 'Hyperspace · the mountains' : `The city · ${cityGear()}`;
 }
 
 /** The city's music playing now: the synthwave, or drum & bass (Liquid) past where it changes up. */
@@ -91,10 +91,19 @@ function words(x: number): string {
   return String(x);
 }
 
+/** What the starfield plays, in words. */
+function tuneName(): string {
+  if (!trance) return "today's music";
+  if (trance <= TRANCE_HOOKS.length) return `trance, hook ${TRANCE_HOOKS[trance - 1].name}`;
+  return `trance, ${TRANCE_PIECES[trance - 1 - TRANCE_HOOKS.length].name}`;
+}
+
 function rows(): void {
   $('hooks').innerHTML = [`<button data-trance="0" aria-pressed="${trance === 0}">Today's starfield music<small>hyperspace's music with the generated lead</small></button>`]
     .concat(TRANCE_HOOKS.map((h, i) => `<button data-trance="${i + 1}" aria-pressed="${trance === i + 1}">Trance, hook ${i + 1}: ${h.name}<small>${h.about}</small></button>`))
     .join('');
+  const first = TRANCE_HOOKS.length + 1;
+  $('pieces').innerHTML = TRANCE_PIECES.map((pc, i) => `<button data-trance="${first + i}" aria-pressed="${trance === first + i}">${pc.name}<small>${pc.about}</small></button>`).join('');
   $('secs').innerHTML = TRANCE_SECTIONS.map((s, i) => `<button data-sec="${i}">${s.name}</button>`).join('');
 }
 

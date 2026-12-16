@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { defaultMusicSettings, parseMusicSettings } from '../src/audio/tempo';
-import { hookNotes, TRANCE_HIGH, TRANCE_HOOKS, TRANCE_LOW, TRANCE_LOOP_FROM, TRANCE_PROGRESSION, TRANCE_SECTIONS, tranceChord, tranceSection, tranceSectionStart } from '../src/audio/trance';
+import { defaultMusicSettings, parseMusicSettings, STAR_TRANCE_TUNES } from '../src/audio/tempo';
+import { hookNotes, midiOf, PIECE_BARS, pieceNotes, REPEAT_PATTERN, TRANCE_HIGH, TRANCE_HOOKS, TRANCE_LOW, TRANCE_LOOP_FROM, TRANCE_PIECES, TRANCE_PROGRESSION, TRANCE_SECTIONS, tranceChord, tranceSection, tranceSectionStart } from '../src/audio/trance';
 
 /** A natural minor's notes (A B C D E F G), as pitch classes. */
 const A_MINOR = [9, 11, 0, 2, 4, 5, 7];
@@ -79,5 +79,63 @@ describe('with restraint (Ed, 2026-12-15: "these melodies are too busy; start ag
 describe('more minor (Ed, 2026-12-15: "more sparse, more minor")', () => {
   it('has three minor chords of four', () => {
     expect(TRANCE_PROGRESSION.filter((c) => c.tones[1] === 3).map((c) => c.name)).toEqual(['Am', 'Dm', 'Em']);
+  });
+});
+
+describe('the classical pieces (Ed, 2026-12-16: "a slow, moving piece of classical music that\'s in the public domain"; "Make all of them")', () => {
+  it('are offered past the hooks, in step with the settings\' count', () => {
+    expect(TRANCE_HOOKS.length + TRANCE_PIECES.length).toBe(STAR_TRANCE_TUNES);
+    expect(parseMusicSettings(`{"starTrance": ${STAR_TRANCE_TUNES}}`).starTrance).toBe(STAR_TRANCE_TUNES);
+    expect(new Set(TRANCE_PIECES.map((p) => p.name)).size).toBe(TRANCE_PIECES.length);
+  });
+
+  it('each fills its sixteen bars exactly, a chord to each, the melody in order without overlaps, within the lead\'s range', () => {
+    for (const p of TRANCE_PIECES) {
+      expect(p.chords).toHaveLength(PIECE_BARS);
+      let at = 0;
+      for (const [s, l, n] of p.melody) {
+        expect(s).toBeGreaterThanOrEqual(at);
+        expect(l).toBeGreaterThan(0);
+        expect(n).toBeGreaterThanOrEqual(TRANCE_LOW);
+        expect(n).toBeLessThanOrEqual(TRANCE_HIGH);
+        at = s + l;
+      }
+      expect(at).toBeLessThanOrEqual(PIECE_BARS * 16);
+      for (const c of p.chords) {
+        expect(c.tones[0]).toBe(0);
+        expect(c.bass).toBeLessThanOrEqual(40);
+        expect((c.root - c.bass) % 12).toBe(0);
+      }
+    }
+    expect(midiOf('A3')).toBe(57);
+    expect(midiOf('C#4')).toBe(61);
+    expect(midiOf('Bb3')).toBe(58);
+  });
+
+  it('are taken to A minor: each starts its theme on an A minor chord', () => {
+    for (const p of TRANCE_PIECES) {
+      const first = p.chords[0];
+      expect(first.tones.map((t) => (first.root + t) % 12).sort((a, b) => a - b)).toEqual([0, 4, 9]);
+    }
+  });
+
+  it('breaks a long note into repeated ones (Ed: "qq......qq......"), the pattern kept in step across a bar line', () => {
+    expect(REPEAT_PATTERN).toBe('qq......');
+    const chopin = TRANCE_PIECES.find((p) => p.name.startsWith('Chopin'))!;
+    // its first note, E4 for a bar and a half: a pattern in bar 0, the rest of it in bar 1 from the same place
+    const [a] = pieceNotes(chopin, 0);
+    expect(a).toEqual([0, 16, 64, 'qq......']);
+    const [b] = pieceNotes(chopin, 1);
+    expect(b).toEqual([0, 8, 64, 'qq......']);
+    // a short note (up to a crotchet) is struck once
+    const purcell = TRANCE_PIECES.find((p) => p.name.startsWith('Purcell'))!;
+    expect(pieceNotes(purcell, 0).every(([, l, , how]) => l <= 4 && how === true)).toBe(true);
+    // nothing in any bar is held as one long envelope
+    for (const p of TRANCE_PIECES) for (let i = 0; i < 16; i++) for (const [, l, , how] of pieceNotes(p, i)) expect(how === true ? l <= 4 : typeof how === 'string').toBe(true);
+  });
+
+  it('plays the theme from the start of each section; the build its first half', () => {
+    const p = TRANCE_PIECES[0];
+    for (let k = 0; k < TRANCE_SECTIONS.length; k++) expect(pieceNotes(p, tranceSectionStart(k))).toEqual(pieceNotes(p, 0));
   });
 });
