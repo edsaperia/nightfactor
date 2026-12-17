@@ -1072,6 +1072,15 @@ export function targetSpeed(n: number, t: Tuning = defaultTuning): number {
   return citySpeed(n, t);
 }
 
+/**
+ * The speed the bikes are easing towards now: the number's (targetSpeed), or, in a hyperspace strip the number has
+ * fallen back below its start, hyperspace's entry speed. (The cruise bot, src/cruise.ts, reads it too.)
+ */
+export function aimSpeed(s: Pick<SimState, 'score' | 'dist' | 'hyperspace'>, t: Tuning = defaultTuning): number {
+  return t.hyperspaceSpeed && s.score < t.hyperspaceEnter && s.score >= t.hyperspaceLeave && inHyperspace(s, s.dist)
+    ? t.hyperspaceSpeedEntry : targetSpeed(s.score, t);
+}
+
 /** a change in the target speed larger than this (m/s) eases over tuning.hyperspaceSpeedEase: entering, dropping out */
 export const HYPERSPACE_EASE_OVER = 25;
 /** Hyperspace's own speed at the number n (tuning.hyperspaceSpeed): entry speed at hyperspaceEnter, final at MAX_SCORE. */
@@ -1140,8 +1149,7 @@ export function step(
     }
     // Ease towards the number's speed: a swipe up or a jump ramp opens the throttle, a hit brakes.
     // (hyperspace's own speed: in a strip the number has fallen back below its start, the entry speed)
-    const target = t.hyperspaceSpeed && s.score < t.hyperspaceEnter && s.score >= t.hyperspaceLeave && inHyperspace(s, s.dist)
-      ? t.hyperspaceSpeedEntry : targetSpeed(s.score, t);
+    const target = aimSpeed(s, t);
     const tau = t.hyperspaceSpeed && Math.abs(target - s.speed) > HYPERSPACE_EASE_OVER ? t.hyperspaceSpeedEase : target > s.speed ? t.speedRiseTime : t.speedFallTime;
     s.speed += (target - s.speed) * (tau > 0 ? 1 - Math.exp(-STEP / tau) : 1);
   } else {

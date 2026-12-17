@@ -38,6 +38,10 @@
  *   --real-budgets    let the game's own work budgets (a rider's body sculpted 2 ms at a time, the frame's build budget, the
  *                     bikes built ahead) read the real clock, as they do in play; without it the harness's still clock makes
  *                     every budget endless and that work lands in one frame (perf.ts budgetNow). Frames then vary run to run
+ *   --cruise 150      the cruise bot (?cruise=150: src/cruise.ts) rides at that speed: it plays ahead, undrawn, until it
+ *                     holds it, then holds it through the measured frames (nothing harms the bikes). A schedule too
+ *                     (40,100,150@60), --cruise-loop to go round it. The usual score=30 is left out (the bot plays up
+ *                     from 2). The report's `cruise` lists the bot's line every 10 s of frames: speed wanted, ridden, number
  *   --bot             a simple rider: a swipe up every 1.5 s and a lane change now and then (its own dice), so the
  *                     number climbs and new obstacles, walls and bikes keep arriving
  *
@@ -90,6 +94,8 @@ function args() {
     else if (k === '--alloc') o.alloc = true;
     else if (k === '--eval') o.eval = v();
     else if (k === '--bot') o.bot = true;
+    else if (k === '--cruise') o.cruise = v();
+    else if (k === '--cruise-loop') o.cruiseLoop = true;
     else throw new Error(`unknown option ${k}`);
   }
   return o;
@@ -214,6 +220,8 @@ function harness() {
           if (bb.state) { rec.dist = Math.round(bb.state.dist); rec.score = bb.state.score; }
         }
         if (H.c.trees) rec.trees = H.c.trees;
+        // (?cruise: the cruise bot's line every 10 s of frames)
+        if (bb && bb.cruise && bb.state && H.frame % 600 === 1) rec.cruise = bb.cruise.status(bb.state);
         out.push(rec);
       }
       return out;
@@ -601,8 +609,9 @@ async function main() {
   await page.addInitScript(() => { window.__noLoader = true; });
   // A --query that gives its own skip= or score= replaces the usual 800 m or 30 (the first value of a parameter wins).
   const skip = /(^|&)skip=/.test(o.query) ? '' : '&skip=800';
-  const score = /(^|&)score=/.test(o.query) ? '' : '&score=30';
-  const q = `seed=3${score}${skip}${o.auto ? '' : '&quality=3'}${o.hitches ? '&perf' : ''}${o.query ? `&${o.query}` : ''}`;
+  const score = /(^|&)score=/.test(o.query) || o.cruise ? '' : '&score=30';
+  const cruise = o.cruise ? `&cruise=${o.cruise}${o.cruiseLoop ? '&cruiseLoop' : ''}` : '';
+  const q = `seed=3${score}${skip}${o.auto ? '' : '&quality=3'}${o.hitches ? '&perf' : ''}${cruise}${o.query ? `&${o.query}` : ''}`;
   await page.goto(`http://127.0.0.1:${port}/index.html?${q}`);
   // The loading screen waits a frame before the game starts, and the harness holds frames until stepped.
       await ready(page);
@@ -881,6 +890,7 @@ async function main() {
       last = k;
     }
   }
+  if (o.cruise) rep.cruise = frames.filter((f) => f.cruise).map((f) => `f${f.frame}: ${f.cruise}`);
   if (passTimes) rep.passMs = Object.fromEntries(Object.entries(passTimes).map(([k, v]) => [k, +median(v).toFixed(1)]));
   if (restart) rep.restart = restart;
   const json = path.join(o.out, `${o.label ? `${o.label}-` : ''}${size.name}.json`);

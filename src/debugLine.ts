@@ -47,6 +47,8 @@ export interface DebugContext {
   changed: string[];
   /** the obstacle mix's line (src/obstacleMix.ts debugLine): its named set, or custom, and its options */
   mix?: string;
+  /** the cruise bot's line (?cruise; src/cruise.ts): the speed wanted and ridden, the number, what it is doing */
+  cruise?: string;
   /** the replay code, or null with the reason it cannot replay */
   replay: { code: string; inputs: number } | { off: string; code?: string };
   /** an address that starts a run near here (when there is no replay) */
@@ -96,6 +98,7 @@ export function debugLines(s: SimState, c: DebugContext): string[] {
       .join(' · '),
   );
   if (c.mix) lines.push(c.mix);
+  if (c.cruise) lines.push(c.cruise);
   if (!('off' in c.replay)) {
     const check = c.replayCheck === true ? ' · replayed: same state' : c.replayCheck === false ? ' · replayed: STATE DIFFERS' : '';
     lines.push(`replay (${c.replay.inputs} inputs, ${c.replay.code.replace(/\s/g, '').length} characters)${check}:`);
