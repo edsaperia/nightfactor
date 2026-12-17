@@ -1,8 +1,10 @@
 /**
  * The cruise bot (Ed, 2026-12-17, question 692: "We should have a bot that can get to and maintain any speed we choose.
- * Useful for testing"; mostly for performance runs). `?cruise=100` plays the run up (or down) to the number that rides at
- * 100 m/s and holds it there; `?cruise=40,100,150@60` holds each for 60 s in turn, then holds the last; `&cruiseLoop`
- * goes round the list for ever. Real hits (Ed, 2026-12-17), unless &autopilot too; no replay code is kept.
+ * Useful for testing"; mostly for performance runs). The speed follows the number, so it is given numbers (question 694):
+ * `?cruise=1000000` plays the run up (or down) to a million and holds the numbers that ride within a metre a second of it;
+ * `?cruise=40,1e6,max@60` holds each for 60 s in turn, then holds the last (`max` is one below the ceiling, 2^53 − 2);
+ * `&cruiseLoop` goes round the list for ever; `?cruise=cycle` is nightf.actor/cruise. Real hits (Ed, 2026-12-17), unless
+ * &autopilot too; no replay code is kept.
  *
  * It plays only through the game's inputs (lane changes and swipes, the same Intents the keyboard makes), never by setting
  * the number. Three ways to move the number, each a small function below, so a change to the rules touches one of them:
@@ -22,32 +24,44 @@ import { aimSpeed, roadAt, roadLaneCount as laneCount, rowSolution, step, STEP, 
 import { inRampLanes } from './sim/shapeRows';
 import type { Tuning } from './sim/tuning';
 
-/** What `?cruise=` asks for: the speeds (m/s) in order, how long each is held once reached (s; Infinity: for ever), round again. */
+/** What `?cruise=` asks for: the numbers to ride, in order, how long each is held once reached (s; Infinity: for ever), round again. */
 export interface CruisePlan {
-  speeds: number[];
+  targets: number[];
   hold: number;
   loop: boolean;
 }
 
-/** `40,100,150@60` → speeds 40, 100, 150, each held 60 s. A lone speed is held for ever. null if nothing in it is a speed. */
+/** The highest number the bot will ride to: one below the ceiling (reaching the ceiling plays the ending). `max` in the address. */
+export const CRUISE_MAX = MAX_SCORE - 1;
+
+/**
+ * `40,1000000,max@60` → numbers 40, a million and one below the ceiling, each held 60 s (`1e6` is a million too; case does
+ * not matter: `MAX`, `Cycle`). A lone number is held for ever. Each is kept between 2 and `max`. null if nothing in it is a
+ * number.
+ */
 export function parseCruise(value: string | null, loop = false): CruisePlan | null {
   if (value === null) return null;
-  if (value === 'cycle') return { ...CRUISE_CYCLE, speeds: [...CRUISE_CYCLE.speeds] };
-  const [list, hold] = value.split('@');
-  const speeds = list.split(/[,;\s]+/).map(Number).filter((v) => Number.isFinite(v) && v > 0);
-  if (!speeds.length) return null;
+  const v = value.trim().toLowerCase();
+  if (v === 'cycle') return { ...CRUISE_CYCLE, targets: [...CRUISE_CYCLE.targets] };
+  const [list, hold] = v.split('@');
+  const targets = list
+    .split(/[,;\s]+/)
+    .map((x) => (x === 'max' ? CRUISE_MAX : Number(x.replace(/_/g, ''))))
+    .filter((x) => Number.isFinite(x) && x > 0)
+    .map((x) => Math.min(CRUISE_MAX, Math.max(2, Math.round(x))));
+  if (!targets.length) return null;
   const h = Number(hold);
-  return { speeds, hold: hold !== undefined && h > 0 ? h : speeds.length > 1 ? 60 : Infinity, loop };
+  return { targets, hold: hold !== undefined && h > 0 ? h : targets.length > 1 ? 60 : Infinity, loop };
 }
 
 /**
  * The cycle (`?cruise=cycle`, nightf.actor/cruise; Ed, 2026-12-17): from 2 up to the top and back, for ever, drawn all the
- * way, with real hits. It climbs straight for 260 m/s (about 5 × 10^15, short of the ceiling, so the ending never plays:
- * Ed's choice, stop short and come back down), holds it 20 s, comes back down to 30 by forks, holds that 20 s, and goes
- * round again. (A step at a time, 30, 40 … 260, it held each and turned ramps down while holding, and with real hits it
- * spent its time climbing back to the steps; straight up it reaches the top in about 8 minutes on most seeds.)
+ * way, with real hits. It climbs straight for `max`, one below the ceiling (question 694; the ceiling itself plays the
+ * ending, and the bot never goes to it), holds there 20 s, comes back down to 2 by forks and swipes, holds 20 s, and goes
+ * round again. (A step at a time, it held each step and turned ramps down while holding, and with real hits it spent its
+ * time climbing back to the steps.)
  */
-export const CRUISE_CYCLE: CruisePlan = { speeds: [260, 30], hold: 20, loop: true };
+export const CRUISE_CYCLE: CruisePlan = { targets: [CRUISE_MAX, 2], hold: 20, loop: true };
 
 /** How near the target counts as holding it (m/s either side), unless no whole number is that near. */
 export const CRUISE_TOLERANCE = 1;
@@ -133,6 +147,17 @@ function edge(n: number, dir: -1 | 1, ok: (m: number) => boolean): number {
   return inside;
 }
 
+/**
+ * The band held for the number n: n and every whole number either side of it riding within the tolerance of n's own speed
+ * (the rules' targetSpeed: the city's curve or hyperspace's), never past `max`. 2 (28 m/s) is alone: 3 rides at 30.4.
+ */
+export function bandAround(n: number, t: Tuning, tolerance = CRUISE_TOLERANCE): CruiseBand {
+  const m = Math.min(CRUISE_MAX, Math.max(2, Math.round(n)));
+  const v = targetSpeed(m, t);
+  const ok = (x: number) => x >= 2 && x <= CRUISE_MAX && Math.abs(targetSpeed(x, t) - v) <= tolerance;
+  return { speed: v, n: m, nSpeed: v, lo: edge(m, -1, ok), hi: Math.min(CRUISE_MAX, edge(m, 1, ok)), exact: true, tolerance };
+}
+
 /** Is the number m held for this band? */
 export function inBand(m: number, band: CruiseBand, _t?: Tuning): boolean {
   return m >= band.lo && m <= band.hi;
@@ -180,14 +205,14 @@ export class CruiseSchedule {
   /** seconds held in the band at the current speed (counted only once it is reached) */
   held = 0;
   constructor(public plan: CruisePlan) {}
-  get speed(): number {
-    return this.plan.speeds[this.index];
+  get target(): number {
+    return this.plan.targets[this.index];
   }
   /** Count a step; true when the schedule has moved on to the next speed. */
   tick(dt: number, holding: boolean): boolean {
     if (holding) this.held += dt;
     if (this.held < this.plan.hold) return false;
-    const last = this.index === this.plan.speeds.length - 1;
+    const last = this.index === this.plan.targets.length - 1;
     if (last && !this.plan.loop) return false;
     this.index = last ? 0 : this.index + 1;
     this.held = 0;
@@ -195,7 +220,7 @@ export class CruiseSchedule {
   }
   /** A speed chosen in play (keys, the panel): held for ever, the schedule set aside. */
   set(v: number): void {
-    this.plan = { speeds: [v], hold: Infinity, loop: false };
+    this.plan = { targets: [Math.min(CRUISE_MAX, Math.max(2, Math.round(v)))], hold: Infinity, loop: false };
     this.index = 0;
     this.held = 0;
   }
@@ -266,13 +291,17 @@ export class CruiseBot {
   /** the number the swipe plan was made on */
   private planFrom: number | null = null;
 
-  constructor(plan: CruisePlan, private t: Tuning) {
+  /** real hits: the most steps a search may play on its copies (SEARCH_BUDGET; a test may ask for less) */
+  searchBudget = SEARCH_BUDGET;
+
+  constructor(plan: CruisePlan, private t: Tuning, options: { searchBudget?: number } = {}) {
+    if (options.searchBudget !== undefined) this.searchBudget = options.searchBudget;
     this.schedule = new CruiseSchedule(plan);
-    this.band = bandFor(this.schedule.speed, t);
+    this.band = bandAround(this.schedule.target, t);
   }
 
   get target(): number {
-    return this.schedule.speed;
+    return this.schedule.target;
   }
 
   /** Choose a new speed now (held for ever). */
@@ -282,7 +311,7 @@ export class CruiseBot {
   }
 
   private retarget(): void {
-    this.band = bandFor(this.schedule.speed, this.t);
+    this.band = bandAround(this.schedule.target, this.t);
     this.bestMiss = Infinity;
     this.sinceBetter = 0;
     this.swipeTo = null;
@@ -420,7 +449,7 @@ export class CruiseBot {
       for (let L = s.roadLeft; L <= s.roadRight; L++) order.push(L);
       order.sort((a, b) => Math.abs(a - s.lead) - Math.abs(b - s.lead));
       for (const L of order) {
-        if (spent > SEARCH_BUDGET) break;
+        if (spent > this.searchBudget) break;
         for (const sw of swipes) {
           const v = score(L, sw, delta);
           if (v > best) {
@@ -437,7 +466,7 @@ export class CruiseBot {
         for (const d of [1, -1] as const) {
           for (const sw of [0, -s.facing as -1 | 1] as const) {
             for (const L of order) {
-              if (spent > 2 * SEARCH_BUDGET) break;
+              if (spent > 2 * this.searchBudget) break;
               const v = score(L, sw, d) - 5;
               if (v > best) {
                 best = v;
@@ -746,26 +775,25 @@ export class CruiseBot {
   }
 
   /**
-   * The line on screen (/cruise; Ed, 2026-12-17: "CRUISING AT [number] & [HOLDING / ACCELERATING TO [target number] /
-   * DECELERATING TO [target number]]", "it should be numbers, not m/s"): the number ridden, and the number that rides at
-   * the speed wanted (short past a million: 4.9×10¹⁵). The HUD sets it in capitals.
+   * The line on screen (/cruise; Ed, 2026-12-17: 'can the header just say "Autopilot" (if holding), "Autopilot
+   * accelerating to [number]", or "Autopilot decelerating to [number]"?'): the number it is heading for, short past a
+   * million (4.9×10¹⁵). The HUD sets it in capitals.
    */
   screenLine(s: SimState, t: Tuning = this.t): string {
-    const now = `cruising at ${shortNumber(s.score)}`;
-    if (s.alive && this.near(s, t)) return `${now} & holding`;
-    return `${now} & ${s.score < this.band.n ? 'accelerating' : 'decelerating'} to ${shortNumber(this.band.n)}`;
+    if (s.alive && this.near(s, t)) return 'autopilot';
+    return `autopilot ${s.score < this.band.n ? 'accelerating' : 'decelerating'} to ${shortNumber(this.band.n)}`;
   }
 
 
 
   /** One line for the debug text and the perf line. */
   status(s: SimState, t: Tuning = this.t): string {
-    const sched = this.schedule.plan.speeds.length > 1 ? ` ${this.schedule.index + 1}/${this.schedule.plan.speeds.length}${this.schedule.plan.loop ? '↻' : ''}` : '';
+    const sched = this.schedule.plan.targets.length > 1 ? ` ${this.schedule.index + 1}/${this.schedule.plan.targets.length}${this.schedule.plan.loop ? '↻' : ''}` : '';
     const held = Number.isFinite(this.schedule.plan.hold) && this.near(s, t) ? ` ${Math.floor(this.schedule.held)}/${this.schedule.plan.hold}s` : '';
     const near = this.band.exact ? '' : ` (nearest: ${this.band.n} at ${this.band.nSpeed.toFixed(1)})`;
     const doing = this.mode === 'hold' ? 'holding' : `${this.stuck ? 'stuck at the nearest, ' : this.near(s, t) ? 'near, ' : ''}${this.mode === 'climb' ? 'climbing' : 'coming down'}`;
     const why = this.swipeTo !== null ? `, ${this.why} to ${this.swipeTo}` : '';
-    return `cruise ${this.target} m/s${sched}${near}: ${s.speed.toFixed(1)} m/s (aim ${aimSpeed(s, t).toFixed(1)}) on ${s.score}, ${doing}${why}${held}`;
+    return `cruise ${this.target} (${this.band.speed.toFixed(1)} m/s)${sched}${near}: ${s.speed.toFixed(1)} m/s (aim ${aimSpeed(s, t).toFixed(1)}) on ${s.score}, ${doing}${why}${held}`;
   }
 }
 
@@ -827,7 +855,7 @@ export function rollout(s: SimState, t: Tuning, goal: number, first: Intent | nu
       if (e.type === 'hit') {
         hits++;
         hitTimes.push(i * STEP);
-      } else if (e.type === 'crash') crashed = true;
+      } else if (e.type === 'crash' || e.type === 'proved') crashed = true; // (the ending is never somewhere to go)
       else if (e.type === 'forcedOff') lost++;
     }
     if (!copy.alive) {

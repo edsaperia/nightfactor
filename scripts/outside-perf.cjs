@@ -19,8 +19,8 @@ const out = arg('out', `perf-reports/${new Date().toISOString().slice(0, 10)}-${
 const channel = arg('channel', undefined); // e.g. 'chrome' or 'msedge' with --browser chromium
 const headless = process.argv.includes('--headless'); // only for testing the script: a headless browser may not use the graphics card
 const types = { firefox, chromium, webkit };
-// --cruise 150 (or a schedule, 40,100,150@60; --cruise-loop to go round it): the cruise bot rides the run at that speed
-// (?cruise: src/cruise.ts) instead of the autopilot at whatever number, so the report is at a speed chosen.
+// --cruise 1e9 (a number, or a schedule, 40,1e6,max@60; --cruise-loop to go round it): the cruise bot rides the run at that
+// number, so at its speed (?cruise: src/cruise.ts), instead of the autopilot at whatever number: the report is at a speed chosen.
 const cruise = arg('cruise', undefined);
 const url = base + (base.includes('?') ? '&' : '?') + (cruise ? `perf&autopilot&cruise=${cruise}${process.argv.includes('--cruise-loop') ? '&cruiseLoop' : ''}` : 'perf&autopilot');
 
@@ -113,7 +113,7 @@ function windows(ts) {
   const lines = [
     `# Night Factor performance report: ${browserName} ${version}`,
     '',
-    `Made by \`scripts/outside-perf.cjs\` on ${new Date().toISOString()}, ${url}, ${seconds} s ridden ${cruise ? `by the cruise bot at ${cruise} m/s` : 'on autopilot'} (nothing harms the bikes).`,
+    `Made by \`scripts/outside-perf.cjs\` on ${new Date().toISOString()}, ${url}, ${seconds} s ridden ${cruise ? `by the cruise bot at ${cruise}` : 'on autopilot'} (nothing harms the bikes).`,
     '',
     '## The machine',
     `- OS: ${os.type()} ${os.release()} (${os.arch()}); CPU: ${os.cpus()[0]?.model ?? '?'} (${first.info.cores} threads); memory ${(os.totalmem() / 2 ** 30).toFixed(0)} GB`,
