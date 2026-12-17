@@ -668,7 +668,9 @@ function setUpSplitFork(s: SimState, up: boolean): void {
 }
 // ?cruise: the bot plays ahead, not drawn, until it holds its first speed (at most cruiseAheadCap of riding), so a perf run
 // starts at that speed; the same inputs a player would give, just faster than real time. &cruiseAhead=0 watches the climb.
-if (cruise && params.get('cruiseAhead') !== '0') {
+// (The cycle, nightf.actor/cruise, is watched from 2: no playing ahead.)
+const cruiseCycle = params.get('cruise') === 'cycle';
+if (cruise && !cruiseCycle && params.get('cruiseAhead') !== '0') {
   const t0 = state.time;
   while (state.time - t0 < CRUISE_AHEAD_CAP && !(state.alive && cruise.near(state, tuning))) step(state, cruise.step(state, tuning), tuning);
   console.log(`cruise: played ${(state.time - t0).toFixed(0)} s ahead: ${cruise.status(state, tuning)}`);
@@ -810,7 +812,7 @@ attachSwipe(input, canvas);
 // Play or Tutorial is chosen, then the same ride simply carries on.
 // (The development switches in the address skip it.)
 let mode: 'title' | 'tutorial' | 'play' =
-  ['seed', 'score', 'skip', 'lanes', 'quality', 'notitle', 'slow', 'replay', 'hyperspace', 'harness', 'ending'].some((k) => params.has(k)) ? 'play' : 'title';
+  ['seed', 'score', 'skip', 'lanes', 'quality', 'notitle', 'slow', 'replay', 'hyperspace', 'harness', 'ending'].some((k) => params.has(k)) || cruiseCycle ? 'play' : 'title';
 if (params.has('tutorial')) mode = 'title';
 // No bikes on the street under the title card (Ed, 2026-12-08): the first leaps in when Play or Tutorial is chosen.
 view.bikesHidden = mode === 'title';
@@ -2660,6 +2662,27 @@ window.setInterval(() => {
 window.addEventListener('keydown', (e) => {
   if ((e.key === 'o' || e.key === 'O') && !e.metaKey && !e.ctrlKey && !e.altKey) tunePanel.toggle();
 });
+// The cruise bot's line on screen (the cycle, nightf.actor/cruise; &cruiseShow with any ?cruise, &cruiseShow=0 none): the
+// speed wanted and ridden, the number, what the bot is doing.
+if (cruise && (cruiseCycle ? params.get('cruiseShow') !== '0' : params.has('cruiseShow') && params.get('cruiseShow') !== '0')) {
+  // One line along the top, small, in the HUD's face and the palette's accent with its glow, no background (Ed, 2026-12-17).
+  const line = document.createElement('div');
+  line.id = 'cruiseLine';
+  line.style.cssText = 'position:fixed;left:0;right:0;top:max(4px, env(safe-area-inset-top));padding:0 12px;text-align:center;'
+    + 'font-size:clamp(8px, 2.3vw, 11px);line-height:1.3;letter-spacing:0.12em;text-transform:uppercase;white-space:nowrap;'
+    + 'overflow:hidden;text-overflow:ellipsis;color:rgb(var(--accent-rgb, 207, 234, 255));'
+    + 'text-shadow:0 0 6px rgba(var(--accent-rgb, 0, 220, 255), 0.7);pointer-events:none;z-index:20';
+  (document.getElementById('hud') ?? document.body).appendChild(line);
+  window.setInterval(() => {
+    line.textContent = cruise.screenLine(state, tuning);
+    // (a line too long for a narrow screen shrinks a little, to 7px at the least, before it is cut short)
+    line.style.fontSize = 'clamp(8px, 2.3vw, 11px)';
+    if (line.scrollWidth > line.clientWidth) {
+      const px = parseFloat(getComputedStyle(line).fontSize);
+      line.style.fontSize = `${Math.max(7, (px * line.clientWidth) / line.scrollWidth - 0.1)}px`;
+    }
+  }, 250);
+}
 // ?cruise: [ and ] take the cruise bot's speed down and up 10 m/s, { and } (with Shift) 1 m/s.
 if (cruise) {
   window.addEventListener('keydown', (e) => {

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b0812" />
+    <title>Night Factor: cruise</title>
+    <link rel="icon" href="data:," />
+    <!--
+      nightf.actor/cruise (Ed, 2026-12-17): the cruise bot's cycle, drawn all the way. The game, with ?cruise=cycle: the bot
+      plays from 2 up to 260 m/s (just short of the ceiling, so the ending never plays) a step at a time, holding each 20 s,
+      then comes back down by forks and goes round again (src/cruise.ts, CRUISE_CYCLE). Any switches after /cruise are kept
+      (/cruise?perf adds the perf overlay).
+    -->
+    <script>
+      location.replace('../?cruise=cycle' + (location.search ? '&' + location.search.slice(1) : '') + location.hash);
+    </script>
+    <style>html, body { margin: 0; background: #0b0812; }</style>
+  </head>
+  <body></body>
+</html>

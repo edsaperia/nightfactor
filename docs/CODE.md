@@ -216,6 +216,7 @@ src/ending.ts  The ending (Ed, 2026-12-08): its clock (the world's fade, the vor
                3^32 run, and a search over jumpers near the threshold.
 src/main.ts    Wires it together.
 src/obstacleMix.ts  The obstacle mix and the road's width as options (Ed, questions 573 and 574): the named sets (Spread, Classic; a table), the tuning they set, a − or + press, the "copy options" text and reading it back. Pure; tested in test/obstacleMix.test.ts.
+cruise/index.html  nightf.actor/cruise: sends you on to /?cruise=cycle (the cruise bot's cycle, drawn; DEVELOPING, *The cycle*).
 src/cruise.ts  The cruise bot (?cruise; Ed, question 692): the number and band for a speed (from the rules' targetSpeed), the
                schedule, and the bot, which plays up and down to the band and holds it through the game's inputs (swipes, ramps,
                forks); its status line. Pure (no drawing), tested in test/cruise.test.ts; main.ts feeds its intents to the rules.
