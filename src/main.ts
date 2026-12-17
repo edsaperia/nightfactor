@@ -44,7 +44,7 @@ import { BUILD, buildDefaults, changedSettings, debugLines, MIX_KEYS, replayBloc
 import { deviceNow, appleWebKit, musicDrawnAhead } from './deviceInfo';
 import { installProgramShare } from './render/programShare';
 import { throttleCompiles } from './render/compileQueue';
-import { begin, curveLine, doing, end, fullText, loadDone, loadReport, scriptStarted, setCurve, setWarmMode, summaryLine, titleWarmBegin, titleWarmDone, watchCompiles, type LoadReport } from './loadProfile';
+import { begin, curveLine, doing, end, fullText, loadDone, loadReport, scriptStarted, setCurve, setSerialNote, setWarmMode, summaryLine, titleWarmBegin, titleWarmDone, watchCompiles, type LoadReport } from './loadProfile';
 import { endedText, startCrashLog, type Ended } from './crashLog';
 import { aheadCountsText } from './audio/ahead';
 import { TextureCache } from './render/textureCache';
@@ -687,12 +687,17 @@ if (lightsPanel) void openLightsPanel();
 // sets how many, 0 none held back). In front of the load profile's own watch, so that times what really happens.
 // Where the browser cannot compile aside (Firefox), behind the loading screen the same holding back, each handful
 // waited for in turn, so the page never stands still for the whole ten seconds of it. Not on iPhones, iPads and Safari,
-// which are left as they were (untried there, and short of memory).
+// which are left as they were (untried there, and short of memory). There ?serialpace=full|learnt|now chooses when each
+// is asked whether its link is done, and ?serialpeak=N how many are out at once (compileQueue.ts, SerialPace).
+const serialPace = params.get('serialpace');
 const compileQueue = throttleCompiles(
   view.renderer.getContext(), params.has('compilebatch') ? Number(params.get('compilebatch')) || 0 : undefined, undefined, undefined,
-  loadingShowing() && !appleWebKit(navigator.userAgent, navigator.maxTouchPoints) && !params.has('noserial'),
+  loadingShowing() && !appleWebKit(navigator.userAgent, navigator.maxTouchPoints) && !params.has('noserial'), undefined,
+  serialPace === 'learnt' || serialPace === 'now' ? serialPace : 'full',
+  params.has('serialpeak') ? Math.max(1, Number(params.get('serialpeak')) || 1) : undefined,
 );
 view.compilesSettled = () => compileQueue.settled();
+setSerialNote(() => `${compileQueue.pace}, peak ${compileQueue.peak} of ${compileQueue.max}`);
 watchCompiles(view.renderer.getContext(), () => {
   const names = new Map<WebGLProgram, string>();
   for (const p of (view.renderer.info.programs ?? []) as unknown as { program: WebGLProgram; name: string; type: string }[]) names.set(p.program, `${p.type}${p.name ? ` ${p.name}` : ''}`);
@@ -799,6 +804,8 @@ hud.beat = audio;
 for (const type of ['pointerup', 'touchend', 'click', 'keydown'] as const) {
   window.addEventListener(type, () => audio.unlock(), { passive: true, capture: true });
 }
+// (a mouse press already counts in Chrome and Firefox: the context's resume asked then, a click's length sooner)
+window.addEventListener('pointerdown', (e) => audio.wake(e.pointerType), { passive: true, capture: true });
 
 const input = new IntentQueue();
 attachKeyboard(input);
@@ -1941,7 +1948,7 @@ crashes = startCrashLog(
   },
   /** shader programs compiled a few at a time behind the loading screen (src/render/compileQueue.ts) */
   get compileQueue() {
-    return { on: compileQueue.on, parallel: compileQueue.parallel, waiting: compileQueue.waiting, inFlight: compileQueue.inFlight, peak: compileQueue.peak, early: compileQueue.early };
+    return { on: compileQueue.on, parallel: compileQueue.parallel, pace: compileQueue.pace, max: compileQueue.max, waiting: compileQueue.waiting, inFlight: compileQueue.inFlight, peak: compileQueue.peak, early: compileQueue.early };
   },
   /** the load profile (src/loadProfile.ts): the report, and its text */
   get load() {
@@ -1992,9 +1999,10 @@ crashes = startCrashLog(
   perf: { set: setPerf, data: perfData, last: perfLast, links: perfLinks },
   /**
    * Force the quality ladder to level n (0 the cheapest; `battlebike.perf.data().report` lists them) now, with the hitch
-   * log on, to see what a change of level costs and in which frame (DEVELOPING.md; the laptop's REPORT 8).
+   * log on, to see what a change of level costs and in which frame (DEVELOPING.md; the laptop's REPORT 8). It stays
+   * there, the ladder judging nothing, until the next setLevel; setLevel(null) lets the ladder judge again.
    */
-  setLevel(n: number): string {
+  setLevel(n: number | null): string {
     setPerf(true);
     return view.forceLevel(n);
   },

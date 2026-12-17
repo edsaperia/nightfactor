@@ -59,7 +59,8 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   numberPlace.ts where an obstacle's floating number sits and how big (over its own real drawn top, `drawnTop`, tall machines' too), shared with clearance.ts
   programShare.ts  fewer shader programs, nothing drawn differently: white maps, zero normals, one pass, one bloom blur (tested)
   compileQueue.ts  behind the loading screen, shader programs let into the graphics process a few at a time, and where there is
-                 no parallel compile (Firefox) each asked about only once it should have finished; whether three.js checks
+                 no parallel compile (Firefox) each asked about once it should have finished, or sooner when all eight are
+                 out and more wait (`SerialPace`: ?serialpace, ?serialpeak); whether three.js checks
                  each program at its first use (`shaderChecksWanted`: ?perf, ?shadercheck, development) (tested)
   bloomFold.ts   the bloom's blend over the frame done where the frame is read (lens or output pass): one full-screen pass fewer (tested)
   uploadOnce.ts  the CPU cost of a draw: big shared uniform tables uploaded once per program per render, hidden things skipping the matrix walk (tested)
