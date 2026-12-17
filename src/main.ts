@@ -2621,14 +2621,22 @@ window.addEventListener('keydown', (e) => {
 // The cruise bot's line on screen (the cycle, nightf.actor/cruise; &cruiseShow with any ?cruise, &cruiseShow=0 none): the
 // speed wanted and ridden, the number, what the bot is doing.
 if (cruise && (cruiseCycle ? params.get('cruiseShow') !== '0' : params.has('cruiseShow') && params.get('cruiseShow') !== '0')) {
+  // One line along the top, small, in the HUD's face and the palette's accent with its glow, no background (Ed, 2026-12-17).
   const line = document.createElement('div');
   line.id = 'cruiseLine';
-  line.style.cssText = 'position:fixed;left:50%;bottom:calc(64px + env(safe-area-inset-bottom));transform:translateX(-50%);max-width:94vw;'
-    + 'padding:4px 10px;border-radius:8px;background:rgba(8,6,14,0.55);color:#e4f1ff;font:12px/1.3 ui-monospace,Menlo,monospace;'
-    + 'text-align:center;pointer-events:none;z-index:20;white-space:normal';
-  document.body.appendChild(line);
+  line.style.cssText = 'position:fixed;left:0;right:0;top:max(4px, env(safe-area-inset-top));padding:0 12px;text-align:center;'
+    + 'font-size:clamp(8px, 2.3vw, 11px);line-height:1.3;letter-spacing:0.12em;text-transform:uppercase;white-space:nowrap;'
+    + 'overflow:hidden;text-overflow:ellipsis;color:rgb(var(--accent-rgb, 207, 234, 255));'
+    + 'text-shadow:0 0 6px rgba(var(--accent-rgb, 0, 220, 255), 0.7);pointer-events:none;z-index:20';
+  (document.getElementById('hud') ?? document.body).appendChild(line);
   window.setInterval(() => {
-    line.textContent = cruise.status(state, tuning).replace(/^cruise /, '');
+    line.textContent = cruise.screenLine(state, tuning);
+    // (a line too long for a narrow screen shrinks a little, to 7px at the least, before it is cut short)
+    line.style.fontSize = 'clamp(8px, 2.3vw, 11px)';
+    if (line.scrollWidth > line.clientWidth) {
+      const px = parseFloat(getComputedStyle(line).fontSize);
+      line.style.fontSize = `${Math.max(7, (px * line.clientWidth) / line.scrollWidth - 0.1)}px`;
+    }
   }, 250);
 }
 // ?cruise: [ and ] take the cruise bot's speed down and up 10 m/s, { and } (with Shift) 1 m/s.

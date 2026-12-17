@@ -567,6 +567,17 @@ export class CruiseBot {
     return this.sinceBetter >= STUCK_SECONDS && this.lastAim > 0 && Math.abs(this.lastAim - this.band.speed) <= STUCK_SHARE * this.band.speed;
   }
 
+  /**
+   * The short line on screen (/cruise): the speed wanted, the step, the speed ridden, the number, what the bot is doing
+   * and the time held; one line on a phone.
+   */
+  screenLine(s: SimState, t: Tuning = this.t): string {
+    const plan = this.schedule.plan;
+    const doing = this.mode === 'hold' ? 'holding' : this.stuck ? 'nearest' : this.mode === 'climb' ? 'climbing' : 'coming down';
+    const held = Number.isFinite(plan.hold) && this.near(s, t) ? ` ${Math.floor(this.schedule.held)}/${plan.hold}s` : '';
+    return `cruise ${this.target} → ${s.speed.toFixed(0)} m/s · ${shortNumber(s.score)} · ${doing}${held}`;
+  }
+
   /** One line for the debug text and the perf line. */
   status(s: SimState, t: Tuning = this.t): string {
     const sched = this.schedule.plan.speeds.length > 1 ? ` ${this.schedule.index + 1}/${this.schedule.plan.speeds.length}${this.schedule.plan.loop ? '↻' : ''}` : '';
@@ -612,6 +623,19 @@ function forkMiss(bikes: readonly Factor[], f: NonNullable<SimState['fork']>, ba
     if ((a <= leftW && b <= rightW) || (a <= rightW && b <= leftW)) best = Math.min(best, miss(kept, band, t));
   });
   return best;
+}
+
+/** A number as the screen line shows it: whole up to a million, then 4.6×10¹⁵. */
+export function shortNumber(n: number): string {
+  if (n < 1e6) return String(n);
+  const e = Math.floor(Math.log10(n));
+  let m = n / 10 ** e;
+  let k = e;
+  if (Math.round(m * 10) / 10 >= 10) {
+    m /= 10;
+    k += 1;
+  }
+  return `${m.toFixed(1)}×10${String(k).replace(/\d/g, (d) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[Number(d)])}`;
 }
 
 function roadLaneCount(s: SimState): number {

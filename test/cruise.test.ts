@@ -2,7 +2,7 @@
 // schedule, and the bot itself played headless through the rules' own step, as in the game. When a change to the rules
 // breaks the bot, these say so (the bot is meant to be easy to bring up to date: docs/DEVELOPING.md, *The cruise bot*).
 import { describe, expect, it } from 'vitest';
-import { bandFor, CRUISE_CYCLE, CruiseBot, CruiseSchedule, forkSplits, inBand, jumpAll, jumpOne, miss, parseCruise, reachable } from '../src/cruise';
+import { bandFor, CRUISE_CYCLE, CruiseBot, shortNumber, CruiseSchedule, forkSplits, inBand, jumpAll, jumpOne, miss, parseCruise, reachable } from '../src/cruise';
 import { DEFAULT_SET, mixTuning } from '../src/obstacleMix';
 import { factorise, MAX_SCORE } from '../src/sim/primes';
 import { createState, step, STEP, targetSpeed } from '../src/sim/sim';
@@ -111,6 +111,14 @@ describe('cruise: what a ramp, an arch, a fork and a swipe leave', () => {
     const r = reachable(29, 3, 2);
     expect(r.map((x) => x.m)).toEqual([28, 27, 26]);
     expect(reachable(29, 2, 3).map((x) => x.m).sort((a, b) => a - b)).toEqual([27, 28, 30, 31]);
+  });
+});
+
+describe('cruise: the line on screen', () => {
+  it('shows big numbers short', () => {
+    expect(shortNumber(999_999)).toBe('999999');
+    expect(shortNumber(4_590_990_195_425_281)).toBe('4.6×10¹⁵');
+    expect(shortNumber(9_960_000)).toBe('1.0×10⁷');
   });
 });
 
