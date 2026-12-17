@@ -610,7 +610,8 @@ async function main() {
   // A --query that gives its own skip= or score= replaces the usual 800 m or 30 (the first value of a parameter wins).
   const skip = /(^|&)skip=/.test(o.query) ? '' : '&skip=800';
   const score = /(^|&)score=/.test(o.query) || o.cruise ? '' : '&score=30';
-  const cruise = o.cruise ? `&cruise=${o.cruise}${o.cruiseLoop ? '&cruiseLoop' : ''}` : '';
+  // (with nothing to hit the bikes, so the speed is held for the measuring: &autopilot)
+  const cruise = o.cruise ? `&cruise=${o.cruise}${o.cruiseLoop ? '&cruiseLoop' : ''}&autopilot` : '';
   const q = `seed=3${score}${skip}${o.auto ? '' : '&quality=3'}${o.hitches ? '&perf' : ''}${cruise}${o.query ? `&${o.query}` : ''}`;
   await page.goto(`http://127.0.0.1:${port}/index.html?${q}`);
   // The loading screen waits a frame before the game starts, and the harness holds frames until stepped.

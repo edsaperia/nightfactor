@@ -18,7 +18,7 @@
  * the rules change, `test/cruise.test.ts` runs it headless and says whether it still reaches and holds its speeds.
  */
 import { factorise, MAX_SCORE, type Factor } from './sim/primes';
-import { aimSpeed, roadAt, STEP, targetSpeed, type Intent, type Ramp, type SimState } from './sim/sim';
+import { aimSpeed, roadAt, roadLaneCount as laneCount, rowSolution, step, STEP, targetSpeed, wallSolution, type Intent, type Ramp, type SimState } from './sim/sim';
 import { inRampLanes } from './sim/shapeRows';
 import type { Tuning } from './sim/tuning';
 
@@ -214,6 +214,10 @@ export type CruiseMode = 'hold' | 'climb' | 'descend';
 /** How far ahead the bot looks for ramps and forks (seconds of riding), and how many swipes it will make to set one up. */
 const LOOK_SECONDS = 5;
 const SETUP_SWIPES = 8;
+/** swipes the bot will make to break a smash wall (as the level bots: the nearest way through, up to six away) */
+const WALL_SWIPES = 6;
+/** real hits: how far ahead (seconds of riding) the bot looks for something no lane gets it past */
+const DODGE_SECONDS = 4;
 /** climbing, with no ramp in sight, how many swipes the bot will make to set up a better jump */
 const CLIMB_SWIPES = 40;
 /** within this many swipes of the band, the bot just swipes there */
@@ -236,6 +240,11 @@ export class CruiseBot {
   private forkPlanned = -1;
   /** the number a swipe was sent from last step (to see the rules refuse it) */
   private sentAt: number | null = null;
+  /** which side the bikes line up on for the swipes planned (a mixed row needs one: rowSolution), 0 as they are */
+  private swipeSide: -1 | 0 | 1 = 0;
+  /** the last smash wall planned for, and holding the number until this distance (the wall passed) */
+  private wallSeen = -1;
+  private wallHold = 0;
   /** the number last step, to see it move by more than a swipe */
   private lastScore: number | null = null;
   /** the nearest the number has been to the band since the target was set, and how long since it got nearer (s) */
@@ -292,11 +301,30 @@ export class CruiseBot {
     this.lastScore = s.score;
     // A plan made for another number (a ramp, an arch or a fork moved it): given up.
     if (this.swipeTo !== null && this.planFrom !== null && Math.abs(s.score - this.planFrom) > Math.abs(this.swipeTo - this.planFrom)) this.swipeTo = null;
+    // A smash wall coming (real hits): swipe to the nearest number that breaks it, as the level bots do, and hold that
+    // number until it is passed. It takes over from any other plan.
+    const wall = s.walls.find((w) => !w.done && w.d - s.dist > 0 && w.d - s.dist < s.speed * 6);
+    if (wall && wall.id !== this.wallSeen) {
+      this.wallSeen = wall.id;
+      const road = roadAt(s, wall.d);
+      const across = road.right - road.left + 1;
+      const sol = wall.primes ? rowSolution(s, wall.primes, wall.left, WALL_SWIPES, t, laneCount(s)) : null;
+      const n = wall.primes ? (sol ? sol.score : null) : wallSolution(s.score, wall.prime, Math.min(across, wall.gate ? wall.gate.right - wall.gate.left + 1 : across), WALL_SWIPES);
+      this.wallHold = n !== null ? wall.d : 0;
+      if (n !== null && n !== s.score) {
+        this.swipeTo = n;
+        this.swipeSide = sol ? sol.facing : 0;
+        this.planFrom = s.score;
+        this.why = 'break a wall';
+      }
+    }
+    if (this.wallHold && s.dist > this.wallHold + 2) this.wallHold = 0;
     // A fork coming that has not been set up for takes over from any other plan.
     const forkDue = !!s.fork && s.fork.d !== this.forkPlanned && s.fork.d - s.dist < s.speed * 12;
-    if (this.think <= 0 && (this.swipeTo === null || forkDue)) {
+    if (this.think <= 0 && !this.wallHold && (this.swipeTo === null || forkDue)) {
       this.think = THINK_EVERY;
       if (forkDue) this.swipeTo = null;
+      this.swipeSide = 0;
       this.planSwipes(s, t);
       if (this.swipeTo !== null) this.planFrom = s.score;
     }
@@ -304,8 +332,9 @@ export class CruiseBot {
     // A swipe the rules refused (the road narrowed under a plan): give the plan up and think again.
     if (this.sentAt !== null && s.score === this.sentAt && s.cooldown <= 0) this.swipeTo = null;
     this.sentAt = null;
-    if (this.swipeTo !== null && s.cooldown <= 0 && !s.queued && !this.rampImminent(s, t)) {
-      out.push({ type: 'shift', delta: this.swipeTo > s.score ? 1 : -1, side: 0 });
+    const side = this.swipeTo !== null && s.cooldown <= 0 && !s.queued && !this.rampImminent(s, t) ? this.swipeSafe(s, t) : null;
+    if (this.swipeTo !== null && side !== null) {
+      out.push({ type: 'shift', delta: this.swipeTo > s.score ? 1 : -1, side });
       this.sentAt = s.score;
     }
     if (this.laneWait <= 0) {
@@ -317,6 +346,25 @@ export class CruiseBot {
     }
     return out;
   }
+
+  /**
+   * Real hits: is the next swipe safe, and on which side should the new bikes line up? Its number is a new formation
+   * (other bikes, other lanes); it waits (null) while that formation would ride into something the present one gets past,
+   * in the next second and a half (unless it is breaking a wall, which cannot wait).
+   */
+  private swipeSafe(s: SimState, t: Tuning): -1 | 0 | 1 | null {
+    if (this.swipeTo === null) return null;
+    if (t.noHits || this.why === 'break a wall') return this.swipeSide;
+    const delta = this.swipeTo > s.score ? 1 : -1;
+    // The rules themselves, on a copy, a little way on: what the swipe would ride into before the bot could steer away.
+    // (what is met in the next 0.3 s is met with or without it: no steering gets out of that)
+    const without = hitsAhead(s, t, [], 0.3);
+    const sides: (-1 | 0 | 1)[] = this.swipeSide !== 0 ? [this.swipeSide] : [0, -s.facing as -1 | 1];
+    for (const side of sides) if (hitsAhead(s, t, [{ type: 'shift', delta, side }], SWIPE_LOOK) <= without) return side;
+    return null;
+  }
+
+
 
   /** A ramp the formation is about to go through: no swipe now, so the bikes the bot lined up are the ones that jump. */
   private rampImminent(s: SimState, t: Tuning): boolean {
@@ -352,6 +400,29 @@ export class CruiseBot {
         this.swipeTo = best;
         this.why = 'set up the fork';
         return;
+      }
+    }
+    // Real hits: something ahead that no lane gets this formation past (no gap as wide as it, or nothing it smashes):
+    // the nearby number whose formation gets through best (fewer bikes, or bigger ones), as a player would swipe.
+    if (!t.noHits) {
+      const within = s.speed * DODGE_SECONDS;
+      const here = this.dodgeCost(s, t, s.factors, n, within, now);
+      if (here > 3) {
+        const seconds = Math.max(0, within / Math.max(1, s.speed) - 1);
+        let best = n;
+        let bestCost = here;
+        for (const { m, k, f: fm } of reachable(n, Math.min(SETUP_SWIPES, Math.floor(seconds / t.transformTime)), lanes)) {
+          const c = this.dodgeCost(s, t, fm, m, within, now) + 2 * Math.max(0, miss(m, band, t) - now) + 0.5 * Math.abs(k);
+          if (c < bestCost - 3) {
+            bestCost = c;
+            best = m;
+          }
+        }
+        if (best !== n) {
+          this.swipeTo = best;
+          this.why = 'dodge';
+          return;
+        }
       }
     }
     // A ramp coming that no lane avoids doing harm (a formation as wide as the road leaves it no way round): the nearby
@@ -432,6 +503,43 @@ export class CruiseBot {
   }
 
   /**
+   * What would hit the formation `bikes` (on the number n) led from lane L, over the next `within` metres (real hits):
+   * anything in a bike's lane, or moving into it, that the bike does not smash (its prime at least the bike's number),
+   * the nearer the worse, and the worse the further the hit would take the number off (a wipeout worst). 0 with noHits.
+   */
+  private hitCost(s: SimState, t: Tuning, L: number, bikes: readonly Factor[], n: number, within: number, now: number): number {
+    if (t.noHits) return 0;
+    let c = 0;
+    for (const o of s.obstacles) {
+      const ahead = o.d - s.dist;
+      // (a thing alongside still hits: the bikes have length, and so has it)
+      if (ahead < -4 || ahead > within) continue;
+      const weight = 1 / (1 + Math.max(0, ahead) / Math.max(20, s.speed));
+      for (let i = 0; i < bikes.length; i++) {
+        const b = bikes[i];
+        const l = L + s.facing * i;
+        if (Math.abs(o.lane - l) >= 0.75 && Math.abs(o.targetLane - l) >= 0.75) continue;
+        if (o.level < b.p) continue; // smashed
+        const left = n / b.p;
+        c += weight * (left < 2 ? 80 : 25 + 3 * Math.min(20, Math.max(0, miss(Math.round(left), this.band, t) - now)));
+      }
+    }
+    return c;
+  }
+
+  /** The least hitCost of a formation over every lane it fits on the road. */
+  private dodgeCost(s: SimState, t: Tuning, bikes: readonly Factor[], n: number, within: number, now: number): number {
+    const span = bikes.length - 1;
+    let best = Infinity;
+    for (let L = s.roadLeft; L <= s.roadRight; L++) {
+      const far = L + s.facing * span;
+      if (Math.min(L, far) < s.roadLeft || Math.max(L, far) > s.roadRight) continue;
+      best = Math.min(best, this.hitCost(s, t, L, bikes, n, within, now) + 0.3 * Math.abs(L - s.lead));
+    }
+    return best;
+  }
+
+  /**
    * How far from the band the formation `bikes` on the number n would be once past this ramp, steered the best way it
    * can be (every lane the formation fits on the road there; null jumps count as staying on n).
    */
@@ -503,6 +611,9 @@ export class CruiseBot {
           if (l < r.left || l > r.right) c += 40;
         }
       }
+      // What would hit a bike (real hits): anything in its lane, or moving into it, that it does not smash (its prime at
+      // least the bike's number), the nearer the worse, and the worse the further the hit would take the number off.
+      c += this.hitCost(s, t, L, s.factors, s.score, Math.min(far, within), now);
       for (const r of s.ramps) {
         const ahead = r.d - s.dist;
         if (r.passed || ahead < 2 || ahead > far || ahead > within) continue;
@@ -568,15 +679,15 @@ export class CruiseBot {
   }
 
   /**
-   * The short line on screen (/cruise): the speed wanted, the step, the speed ridden, the number, what the bot is doing
-   * and the time held; one line on a phone.
+   * The line on screen (/cruise; Ed, 2026-12-17): "CRUISING AT 48 M/S & ACCELERATING TO 60 M/S", "… & HOLDING", "… &
+   * DECELERATING TO 40 M/S" (the HUD sets it in capitals).
    */
   screenLine(s: SimState, t: Tuning = this.t): string {
-    const plan = this.schedule.plan;
-    const doing = this.mode === 'hold' ? 'holding' : this.stuck ? 'nearest' : this.mode === 'climb' ? 'climbing' : 'coming down';
-    const held = Number.isFinite(plan.hold) && this.near(s, t) ? ` ${Math.floor(this.schedule.held)}/${plan.hold}s` : '';
-    return `cruise ${this.target} → ${s.speed.toFixed(0)} m/s · ${shortNumber(s.score)} · ${doing}${held}`;
+    const now = `cruising at ${s.speed.toFixed(0)} m/s`;
+    if (s.alive && this.near(s, t)) return `${now} & holding`;
+    return `${now} & ${aimSpeed(s, t) < this.target ? 'accelerating' : 'decelerating'} to ${this.target} m/s`;
   }
+
 
   /** One line for the debug text and the perf line. */
   status(s: SimState, t: Tuning = this.t): string {
@@ -623,6 +734,23 @@ function forkMiss(bikes: readonly Factor[], f: NonNullable<SimState['fork']>, ba
     if ((a <= leftW && b <= rightW) || (a <= rightW && b <= leftW)) best = Math.min(best, miss(kept, band, t));
   });
   return best;
+}
+
+/** How far ahead (s) a swipe is tried on a copy of the rules before it is made (real hits). */
+const SWIPE_LOOK = 0.8;
+
+/**
+ * How many hits the bikes would take in the next `seconds` if these intents were given now and nothing after, played on
+ * a copy of the state by the rules' own step (so whatever the rules count as a hit, this counts).
+ */
+export function hitsAhead(s: SimState, t: Tuning, intents: Intent[], seconds: number): number {
+  const copy = structuredClone(s);
+  let hits = 0;
+  for (let i = 0; i < seconds / STEP; i++) {
+    for (const e of step(copy, i === 0 ? intents : [], t)) if (e.type === 'hit' || e.type === 'crash') hits++;
+    if (!copy.alive) break;
+  }
+  return hits;
 }
 
 /** A number as the screen line shows it: whole up to a million, then 4.6×10¹⁵. */

@@ -524,11 +524,11 @@ if (params.get('crystals') === '0') look.crystals = false;
 // ?autopilot: nothing harms the bikes, every obstacle smashed (tuning.noHits), for looking at the trees without steering.
 if (params.has('autopilot')) tuning.noHits = params.get('autopilot') !== '0';
 // ?cruise=100 (m/s): the cruise bot plays the run to the number that rides at that speed and holds it (src/cruise.ts; Ed,
-// 2026-12-17, question 692); ?cruise=40,100,150@60 holds each 60 s, then the last; &cruiseLoop goes round again. Nothing
-// harms the bikes (as ?autopilot); [ and ] change the speed by 10 m/s in play (with Shift, by 1), as does the debug panel.
+// 2026-12-17, question 692); ?cruise=40,100,150@60 holds each 60 s, then the last; &cruiseLoop goes round again. Real hits
+// (Ed, 2026-12-17: the bot dodges, breaks walls, and loses bikes when it is hit); &autopilot as well for nothing to hit it.
+// [ and ] change the speed by 10 m/s in play (with Shift, by 1), as does the debug panel.
 const cruisePlan = replay ? null : parseCruise(params.get('cruise'), params.has('cruiseLoop') && params.get('cruiseLoop') !== '0');
 const cruise = cruisePlan ? new CruiseBot(cruisePlan, tuning) : null;
-if (cruise) tuning.noHits = true;
 if (tuning.noHits) recorder.spoil(cruise ? 'cruise' : 'autopilot');
 // ?hyperlead=0 (or any strength) sets look.hyperLead, the lead-in to and out of hyperspace on the horizon.
 if (params.has('hyperlead')) look.hyperLead = Number(params.get('hyperlead')) || 0;

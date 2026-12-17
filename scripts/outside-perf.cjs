@@ -22,7 +22,7 @@ const types = { firefox, chromium, webkit };
 // --cruise 150 (or a schedule, 40,100,150@60; --cruise-loop to go round it): the cruise bot rides the run at that speed
 // (?cruise: src/cruise.ts) instead of the autopilot at whatever number, so the report is at a speed chosen.
 const cruise = arg('cruise', undefined);
-const url = base + (base.includes('?') ? '&' : '?') + (cruise ? `perf&cruise=${cruise}${process.argv.includes('--cruise-loop') ? '&cruiseLoop' : ''}` : 'perf&autopilot');
+const url = base + (base.includes('?') ? '&' : '?') + (cruise ? `perf&autopilot&cruise=${cruise}${process.argv.includes('--cruise-loop') ? '&cruiseLoop' : ''}` : 'perf&autopilot');
 
 async function visit(context, ride) {
   const page = await context.newPage();
