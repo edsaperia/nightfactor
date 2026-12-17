@@ -296,3 +296,18 @@ describe('frames that miss a clean 60 (Ed, 2026-12-16, question 685: "All, ladde
     expect(T.missedDown).toBeGreaterThan(T.missedUp);
   });
 });
+
+describe('a level forced (battlebike.setLevel, for measuring a change\'s own cost)', () => {
+  it('goes there at once, logged as a change, clamped to the ladder, and nothing if already there', () => {
+    const l = new QualityLadder(LADDER, 3);
+    const c = l.force(1000, 1);
+    expect(c).toMatchObject({ from: 3, to: 1, why: 'forced', nextMs: -1 });
+    expect(l.level).toBe(1);
+    expect(l.log.length).toBe(1);
+    expect(l.force(2000, 1)).toBeNull();
+    expect(l.force(3000, 99)?.to).toBe(LADDER.length - 1);
+    expect(l.force(4000, -5)?.to).toBe(0);
+    // judged from there as ever: the frames just after are left out (the settle)
+    expect(l.sample(4500, 100)).toBeNull();
+  });
+});

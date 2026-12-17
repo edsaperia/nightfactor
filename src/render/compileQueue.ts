@@ -20,9 +20,14 @@
  * Where the browser does not compile in parallel (Firefox: no KHR_parallel_shader_compile) there is no asking whether
  * a program has finished: the first thing asked of any program waits for every one handed over before it. There the
  * load handed over a hundred and then drew one, and the page stood still for ten seconds in one piece (Firefox 162 on
- * Intel UHD, 2026-12-16: "slowest ShaderMaterial 10.4 s"). With `serial`, the same holding back, and each go's programs
- * are waited for there and then (their link status asked), so the page waits a go at a time, with the timer's turn
- * between; `settled` says when none is left, for what must not be drawn until then. The compiling takes as long.
+ * Intel UHD, 2026-12-16: "slowest ShaderMaterial 10.4 s"). With `serial`, the same holding back: `max` handed over at
+ * a time, never more, so a program drawn early waits behind no more than those. Each is asked its link status only
+ * once it should have finished (`lag` after the one before it was found finished: the graphics side links them one at a
+ * time, in order), so the asking rarely waits; `lag` is learnt from the asks that did wait. Until 2026-12-17 each go's
+ * programs were asked straight after their link, and the page waited for each there and then: in Firefox 162 on Intel
+ * UHD, 67 such waits, 13.2 s of a 14.4 s stage (the laptop's REPORT 10, issue #494; Firefox links in its parent process
+ * there, and asks wait for it). Now the page is free while they link, for the rest of the load. `settled` says when
+ * none is left waiting or unasked, for what must not be drawn until then. The compiling takes as long.
  *
  * Only until `stop` (the end of the load's warm-up): in play nothing is held back.
  *
@@ -62,6 +67,8 @@ export interface CompileQueue {
 export const COMPILE_BATCH = 8;
 /** Programs let through in one go (one task, then the calls are flushed and the next go waits for the timer). */
 export const COMPILE_PER_TICK = 2;
+/** With `serial`: the first guess at a program's link (ms), the bounds on what is learnt, and an ask's own round trip (ms). */
+export const SERIAL_LAG = { startMs: 60, minMs: 2, maxMs: 1500, askMs: 3 };
 
 const COMPLETION_STATUS_KHR = 0x91b1;
 const LINK_STATUS = 0x8b82;
@@ -91,6 +98,7 @@ export function throttleCompiles(
   timerOrNone?: (fn: () => void) => void,
   perTick = COMPILE_PER_TICK,
   serial = false,
+  now: () => number = () => performance.now(),
 ): CompileQueue {
   const g = gl as unknown as Record<string, (...a: unknown[]) => unknown>;
   const orig = <T extends (...a: never[]) => unknown>(name: string): T => (g[name] as (...a: unknown[]) => unknown).bind(gl) as unknown as T;
@@ -100,8 +108,13 @@ export function throttleCompiles(
   let on = (parallel || serial) && max > 0;
   const waiters: (() => void)[] = [];
   const settle = () => {
-    if (!queue.length) for (const w of waiters.splice(0)) w();
+    if (!queue.length && !unasked.length) for (const w of waiters.splice(0)) w();
   };
+  /** with `serial`: programs let through and not yet asked, oldest first, with when each went */
+  const unasked: { program: WebGLProgram; at: number }[] = [];
+  /** with `serial`: when the last one asked was found finished, and how long a link is taking (ms, learnt) */
+  let doneAt = -Infinity;
+  let lag = SERIAL_LAG.startMs;
   const state = { peak: 0, early: 0 };
   /** shaders whose compile is held back, programs whose link is, in the order asked */
   const uncompiled = new Set<WebGLShader>();
@@ -132,6 +145,29 @@ export function throttleCompiles(
     else {
       flying.add(h.program);
       state.peak = Math.max(state.peak, flying.size);
+      if (!parallel) unasked.push({ program: h.program, at: now() });
+    }
+  };
+  /**
+   * With `serial`: ask those that should have finished by now, oldest first. An ask that waits says the link took longer
+   * than guessed (`lag` grows towards it); one that does not, that it may be shorter (`lag` shrinks a little).
+   */
+  const askDue = () => {
+    while (unasked.length) {
+      const u = unasked[0];
+      const from = Math.max(u.at, doneAt);
+      const t0 = now();
+      if (t0 - from < lag) break;
+      unasked.shift();
+      getProgramParameter(u.program, LINK_STATUS);
+      const t1 = now();
+      flying.delete(u.program);
+      // (a round trip of a few ms is the asking itself, not the link)
+      const waited = t1 - t0 > SERIAL_LAG.askMs;
+      if (waited) lag = Math.min(SERIAL_LAG.maxMs, 0.6 * lag + 0.4 * (t1 - from));
+      else lag = Math.max(SERIAL_LAG.minMs, lag * 0.85);
+      // (finished when it answered, if it waited; if not, by when it was expected: the next is timed from there)
+      doneAt = waited ? t1 : Math.min(t0, from + lag);
     }
   };
   let ticking = false;
@@ -139,20 +175,19 @@ export function throttleCompiles(
   let spent = 0;
   /** One go: those waiting, while fewer than `max` are at work and this go has let through fewer than `perTick`. */
   const go = () => {
-    if (!queue.length) return;
-    for (const p of [...flying]) if (getProgramParameter(p, COMPLETION_STATUS_KHR)) flying.delete(p);
+    if (!parallel) askDue();
+    if (!queue.length) {
+      settle();
+      if (unasked.length) tick();
+      return;
+    }
+    if (parallel) for (const p of [...flying]) if (getProgramParameter(p, COMPLETION_STATUS_KHR)) flying.delete(p);
     let n = 0;
-    const let_in: WebGLProgram[] = [];
-    while (queue.length && (flying.size < max || !parallel) && spent < perTick) {
-      let_in.push(queue[0].program);
+    // (where there is no asking whether one has finished, `flying` is those let through and not yet asked: askDue)
+    while (queue.length && flying.size < max && spent < perTick) {
       release(queue[0], false);
       spent++;
       n++;
-    }
-    // (no asking whether they have finished: they are waited for now, these few, so nothing later waits for them all)
-    if (!parallel) {
-      for (const p of let_in) getProgramParameter(p, LINK_STATUS);
-      flying.clear();
     }
     if (n) gl.flush?.();
     settle();
@@ -160,7 +195,7 @@ export function throttleCompiles(
   };
   /** The timer comes round while any wait, or any were let through since it last did: then the next go. */
   const tick = () => {
-    if (ticking || (!queue.length && !spent)) return;
+    if (ticking || (!queue.length && !spent && !unasked.length)) return;
     ticking = true;
     timer(() => {
       ticking = false;
@@ -175,7 +210,16 @@ export function throttleCompiles(
     if (h) {
       release(h, true);
       settle();
-    } else flying.delete(p as WebGLProgram);
+    } else {
+      flying.delete(p as WebGLProgram);
+      // (asked of now by its user, who waits for it: no need to ask again; the next is timed from now)
+      const i = unasked.findIndex((u) => u.program === p);
+      if (i >= 0) {
+        unasked.splice(i, 1);
+        if (i === 0) doneAt = now();
+        settle();
+      }
+    }
   };
   const needShader = (s: unknown) => {
     const h = shaderOf.get(s as WebGLShader);
@@ -242,7 +286,7 @@ export function throttleCompiles(
     },
     parallel,
     settled() {
-      return queue.length ? new Promise<void>((resolve) => waiters.push(resolve)) : Promise.resolve();
+      return queue.length || unasked.length ? new Promise<void>((resolve) => waiters.push(resolve)) : Promise.resolve();
     },
     get waiting() {
       return queue.length;
@@ -262,8 +306,18 @@ export function throttleCompiles(
       while (queue.length) release(queue[0], false);
       for (const s of [...uncompiled]) compileNow(s);
       flying.clear();
+      unasked.length = 0;
       attached.clear();
       settle();
     },
   };
+}
+
+/**
+ * Whether three.js checks each shader program at its first use (View's constructor): with ?perf or ?shadercheck, or in
+ * development; ?noshadercheck leaves it off even then (to time a load with ?perf as players have it).
+ */
+export function shaderChecksWanted(search: string, dev: boolean): boolean {
+  if (/[?&]noshadercheck(=|&|$)/.test(search)) return false;
+  return dev || /[?&](perf|shadercheck)(=|&|$)/.test(search);
 }

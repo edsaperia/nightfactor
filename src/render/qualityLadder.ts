@@ -294,6 +294,16 @@ export class QualityLadder {
     return null;
   }
 
+  /**
+   * Go to `to` now, whatever the frames say (battlebike.setLevel, for measuring a change's own cost: DEVELOPING.md). Logged
+   * as a change like any other, then judged from there as ever. Null if already there.
+   */
+  force(now: number, to: number, why = 'forced'): Change | null {
+    const level = Math.max(0, Math.min(this.levels.length - 1, Math.round(to)));
+    if (level === this.level) return null;
+    return this.change(now, level, why, []);
+  }
+
   private down(now: number, why: string, frames: readonly number[]): Change | null {
     if (this.level <= 0) {
       this.block = [];

@@ -4,11 +4,16 @@
  * screen hands over, then the profile's breakdown printed (src/loadProfile.ts; `battlebike.load`).
  *
  *   node scripts/load-profile.cjs [--dist dist] [--size phone|desktop|WxH[@scale]] [--query a=b] [--runs 1] [--angle default|swiftshader|gl|vulkan]
- *        [--takes SECONDS] [--fake-parallel] [--skip-draws] [--press SECONDS] [--ride-frames N]
+ *        [--takes SECONDS] [--fake-parallel] [--skip-draws] [--press SECONDS] [--ride-frames N] [--gaps]
  *
  * --ride-frames N records the first N animation-frame gaps and shader links after the title closes.
  * Then waits for the title warm (the rest of the warm-up, behind the title card) and prints the load's line with it.
  * `--press S` presses Play S seconds after the hand-over, to see Play wait for the title warm (the button pulsing).
+ * `--gaps` (with --press) lists every animation-frame gap over 50 ms on the title card (from the hand-over to Play) and
+ * in the first 3 s after Play, with the game's hitch lines when the address has ?perf: the title card and Play's first
+ * frames as the laptop's REPORT 9 measured them (issue #494).
+ * `--sync` times every WebGL call that waits for the graphics side's answer (link and compile status, logs, uniform and
+ * attribute queries, getError, readPixels...) up to the hand-over: how many, the time in all, the longest, by call.
  *
  * SwiftShader here: its shader compiles and draws are a software renderer's, not a laptop's graphics chip's, so the
  * shape of the load (which phase, which programs) is what to read, not the seconds.
@@ -34,6 +39,8 @@ function args() {
     else if (k === '--fake-parallel') o.fakeParallel = true;
     else if (k === '--press') o.press = Number(v());
     else if (k === '--ride-frames') o.rideFrames = Number(v());
+    else if (k === '--gaps') o.gaps = true;
+    else if (k === '--sync') o.sync = true;
     else throw new Error(`unknown option ${k}`);
   }
   if (o.rideFrames !== undefined && (!Number.isSafeInteger(o.rideFrames) || o.rideFrames < 1 || o.press === undefined))
@@ -60,6 +67,41 @@ function args() {
       });
     }
     page.on('pageerror', (e) => errors.push(String(e)));
+    // --sync: the WebGL calls that wait for an answer, timed (on the prototypes, so three.js's calls and ours alike)
+    if (o.sync) await page.addInitScript(() => {
+      const w = (window.__sync = { by: {}, stop: false });
+      const names = ['getProgramParameter', 'getShaderParameter', 'getProgramInfoLog', 'getShaderInfoLog', 'getUniformLocation', 'getAttribLocation', 'getActiveUniform', 'getActiveAttrib', 'getError', 'getParameter', 'readPixels', 'getUniformBlockIndex', 'getSyncParameter', 'clientWaitSync', 'getQueryParameter'];
+      for (const P of [WebGLRenderingContext.prototype, WebGL2RenderingContext.prototype]) {
+        for (const n of names) {
+          const f = P[n];
+          if (typeof f !== 'function') continue;
+          P[n] = function (...a) {
+            if (w.stop) return f.apply(this, a);
+            const t0 = performance.now();
+            const r = f.apply(this, a);
+            const ms = performance.now() - t0;
+            const k = n === 'getProgramParameter' ? `${n}(${a[1] === 0x8b82 ? 'LINK_STATUS' : a[1] === 0x91b1 ? 'COMPLETION' : a[1]})` : n;
+            const e = (w.by[k] ??= { n: 0, ms: 0, max: 0, over5: 0 });
+            e.n++;
+            e.ms += ms;
+            e.max = Math.max(e.max, ms);
+            if (ms > 5) e.over5++;
+            return r;
+          };
+        }
+      }
+    });
+    // --gaps: every animation-frame gap over 50 ms from the page's start, stamped on its clock
+    if (o.gaps) await page.addInitScript(() => {
+      const g = (window.__gaps = []);
+      let last = 0;
+      const tick = (t) => {
+        if (last && t - last > 50) g.push({ at: last, ms: t - last });
+        last = t;
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
     // --fake-parallel: a stand-in for KHR_parallel_shader_compile (every compile reported complete), so the code
     // paths a browser with it takes run here, where SwiftShader has none (the timings mean nothing).
     if (o.fakeParallel) await page.addInitScript(() => {
@@ -76,6 +118,16 @@ function args() {
     const text = await page.evaluate(() => window.battlebike.load.text + '\nmarks: ' + performance.getEntriesByType('mark').map((m) => m.name + ' ' + (m.startTime / 1000).toFixed(1)).join(', '));
     const where = await page.evaluate(() => window.battlebike.where.split('\n').filter((l) => l.startsWith('load ') || l.startsWith('last load')).join('\n'));
     console.log(`debug text: ${where}`);
+    if (o.sync) {
+      const by = await page.evaluate(() => {
+        window.__sync.stop = true;
+        return window.__sync.by;
+      });
+      const rows = Object.entries(by).sort((a, b) => b[1].ms - a[1].ms);
+      const total = rows.reduce((t, [, e]) => t + e.ms, 0);
+      console.log(`WebGL calls that wait, up to the hand-over: ${(total / 1000).toFixed(2)} s in all`);
+      for (const [k, e] of rows) console.log(`  ${k}: ${e.n} calls, ${Math.round(e.ms)} ms, longest ${Math.round(e.max)} ms, ${e.over5} over 5 ms`);
+    }
     console.log(`--- run ${run + 1} (${((Date.now() - t0) / 1000).toFixed(1)} s on the wall clock)\n${text}`);
     if (o.press !== undefined) {
       await page.waitForTimeout(o.press * 1000);
@@ -130,6 +182,22 @@ function args() {
       const { delay, pulsing, gaps, links, warming, afterLoad, cityFrames } = await page.evaluate(() => window.rideProfile);
       console.log(`Play pressed ${afterLoad?.toFixed(2) ?? '?'} s after the hand-over (requested ${o.press} s): ${pulsing ? 'the button pulsed, ' : ''}the ride began ${(delay / 1000).toFixed(2)} s later (${cityFrames} city frames)`);
       if (gaps.length) console.log(`Ride RAF gaps from title exit (ms): ${gaps.join(', ')}. Still warming at exit: ${warming}. Program links: ${links}`);
+      if (o.gaps) {
+        await page.waitForTimeout(3500);
+        const r = await page.evaluate(() => {
+          const done = performance.getEntriesByName('nf load done', 'mark')[0]?.startTime ?? 0;
+          const pressed = window.rideProfile.pressed;
+          const at = (x) => x.at + x.ms;
+          const line = (x, from) => `${((at(x) - from) / 1000).toFixed(2)} s ${Math.round(x.ms)} ms`;
+          const title = window.__gaps.filter((x) => at(x) > done && at(x) <= pressed);
+          const play = window.__gaps.filter((x) => at(x) > pressed && at(x) < pressed + 3000);
+          const hitches = window.battlebike.perf?.data().hitches ?? [];
+          return { title: title.map((x) => line(x, done)), play: play.map((x) => line(x, pressed)), titleWorst: Math.round(Math.max(0, ...title.map((x) => x.ms))), playWorst: Math.round(Math.max(0, ...play.map((x) => x.ms))), hitches: hitches.map((h) => `${h.at.toFixed(2)}s ${Math.round(h.ms)}ms (js ${Math.round(h.js)}) ${h.what}`) };
+        });
+        console.log(`title card (hand-over to Play): worst ${r.titleWorst} ms; gaps over 50 ms after the hand-over: ${r.title.join(', ') || 'none'}`);
+        console.log(`Play's first 3 s: worst ${r.playWorst} ms; gaps over 50 ms after Play: ${r.play.join(', ') || 'none'}`);
+        if (r.hitches.length) console.log(`hitch log (perf clock):\n  ${r.hitches.join('\n  ')}`);
+      }
     }
     await page.waitForFunction(() => window.battlebike.load.warmed !== false, null, { timeout: 300000, polling: 200 });
     console.log(`with the title warm: ${await page.evaluate(() => window.battlebike.load.line)}`);
