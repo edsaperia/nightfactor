@@ -35,7 +35,7 @@ export default defineConfig(({ mode }) => ({
     outDir: mode === 'single' ? 'dist-single' : mode === 'lab' ? 'dist-lab' : mode === 'whisperlab' ? 'dist-whisperlab' : mode === 'leadlab' ? 'dist-leadlab' : mode === 'repriselab' ? 'dist-repriselab' : mode === 'losslab' ? 'dist-losslab' : mode === 'fightlab' ? 'dist-fightlab' : 'dist',
     chunkSizeWarningLimit: 1500,
     // The single-file build is just the game; the site also gets the garage and the workshop (workshop/index.html, served at
-    // /workshop: Ed, 2026-12-11, question 602).
-    rollupOptions: mode === 'single' ? {} : mode === 'lab' ? { input: 'music.html' } : mode === 'whisperlab' ? { input: 'whisper.html' } : mode === 'leadlab' ? { input: 'lead.html' } : mode === 'repriselab' ? { input: 'reprise.html' } : mode === 'losslab' ? { input: 'losses.html' } : mode === 'fightlab' ? { input: 'fights.html' } : { input: ['index.html', 'garage.html', 'rhythm.html', 'crystals.html', 'whisper.html', 'lead.html', 'reprise.html', 'losses.html', 'fights.html', 'workshop/index.html'] },
+    // /workshop: Ed, 2026-12-11, question 602), and /cruise, the cruise bot's cycle (cruise/index.html; Ed, 2026-12-17).
+    rollupOptions: mode === 'single' ? {} : mode === 'lab' ? { input: 'music.html' } : mode === 'whisperlab' ? { input: 'whisper.html' } : mode === 'leadlab' ? { input: 'lead.html' } : mode === 'repriselab' ? { input: 'reprise.html' } : mode === 'losslab' ? { input: 'losses.html' } : mode === 'fightlab' ? { input: 'fights.html' } : { input: ['index.html', 'garage.html', 'rhythm.html', 'crystals.html', 'whisper.html', 'lead.html', 'reprise.html', 'losses.html', 'fights.html', 'workshop/index.html', 'cruise/index.html'] },
   },
 }));

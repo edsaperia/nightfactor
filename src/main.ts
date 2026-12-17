@@ -668,7 +668,9 @@ function setUpSplitFork(s: SimState, up: boolean): void {
 }
 // ?cruise: the bot plays ahead, not drawn, until it holds its first speed (at most cruiseAheadCap of riding), so a perf run
 // starts at that speed; the same inputs a player would give, just faster than real time. &cruiseAhead=0 watches the climb.
-if (cruise && params.get('cruiseAhead') !== '0') {
+// (The cycle, nightf.actor/cruise, is watched from 2: no playing ahead.)
+const cruiseCycle = params.get('cruise') === 'cycle';
+if (cruise && !cruiseCycle && params.get('cruiseAhead') !== '0') {
   const t0 = state.time;
   while (state.time - t0 < CRUISE_AHEAD_CAP && !(state.alive && cruise.near(state, tuning))) step(state, cruise.step(state, tuning), tuning);
   console.log(`cruise: played ${(state.time - t0).toFixed(0)} s ahead: ${cruise.status(state, tuning)}`);
@@ -805,7 +807,7 @@ attachSwipe(input, canvas);
 // Play or Tutorial is chosen, then the same ride simply carries on.
 // (The development switches in the address skip it.)
 let mode: 'title' | 'tutorial' | 'play' =
-  ['seed', 'score', 'skip', 'lanes', 'quality', 'notitle', 'slow', 'replay', 'hyperspace', 'harness', 'ending'].some((k) => params.has(k)) ? 'play' : 'title';
+  ['seed', 'score', 'skip', 'lanes', 'quality', 'notitle', 'slow', 'replay', 'hyperspace', 'harness', 'ending'].some((k) => params.has(k)) || cruiseCycle ? 'play' : 'title';
 if (params.has('tutorial')) mode = 'title';
 // No bikes on the street under the title card (Ed, 2026-12-08): the first leaps in when Play or Tutorial is chosen.
 view.bikesHidden = mode === 'title';
@@ -2616,6 +2618,19 @@ window.setInterval(() => {
 window.addEventListener('keydown', (e) => {
   if ((e.key === 'o' || e.key === 'O') && !e.metaKey && !e.ctrlKey && !e.altKey) tunePanel.toggle();
 });
+// The cruise bot's line on screen (the cycle, nightf.actor/cruise; &cruiseShow with any ?cruise, &cruiseShow=0 none): the
+// speed wanted and ridden, the number, what the bot is doing.
+if (cruise && (cruiseCycle ? params.get('cruiseShow') !== '0' : params.has('cruiseShow') && params.get('cruiseShow') !== '0')) {
+  const line = document.createElement('div');
+  line.id = 'cruiseLine';
+  line.style.cssText = 'position:fixed;left:50%;bottom:calc(64px + env(safe-area-inset-bottom));transform:translateX(-50%);max-width:94vw;'
+    + 'padding:4px 10px;border-radius:8px;background:rgba(8,6,14,0.55);color:#e4f1ff;font:12px/1.3 ui-monospace,Menlo,monospace;'
+    + 'text-align:center;pointer-events:none;z-index:20;white-space:normal';
+  document.body.appendChild(line);
+  window.setInterval(() => {
+    line.textContent = cruise.status(state, tuning).replace(/^cruise /, '');
+  }, 250);
+}
 // ?cruise: [ and ] take the cruise bot's speed down and up 10 m/s, { and } (with Shift) 1 m/s.
 if (cruise) {
   window.addEventListener('keydown', (e) => {

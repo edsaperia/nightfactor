@@ -32,12 +32,20 @@ export interface CruisePlan {
 /** `40,100,150@60` → speeds 40, 100, 150, each held 60 s. A lone speed is held for ever. null if nothing in it is a speed. */
 export function parseCruise(value: string | null, loop = false): CruisePlan | null {
   if (value === null) return null;
+  if (value === 'cycle') return { ...CRUISE_CYCLE, speeds: [...CRUISE_CYCLE.speeds] };
   const [list, hold] = value.split('@');
   const speeds = list.split(/[,;\s]+/).map(Number).filter((v) => Number.isFinite(v) && v > 0);
   if (!speeds.length) return null;
   const h = Number(hold);
   return { speeds, hold: hold !== undefined && h > 0 ? h : speeds.length > 1 ? 60 : Infinity, loop };
 }
+
+/**
+ * The cycle (`?cruise=cycle`, nightf.actor/cruise; Ed, 2026-12-17): from 2 up to the top and back, for ever, drawn all the
+ * way. Each speed held 20 s once reached; the top is 260 m/s (about 5 × 10^15), short of the ceiling, so the ending never
+ * plays (Ed's choice: stop short and come back down); after it the bot comes back down to 30 by forks and climbs again.
+ */
+export const CRUISE_CYCLE: CruisePlan = { speeds: [30, 40, 50, 60, 70, 80, 90, 100, 120, 140, 160, 180, 200, 220, 240, 260], hold: 20, loop: true };
 
 /** How near the target counts as holding it (m/s either side), unless no whole number is that near. */
 export const CRUISE_TOLERANCE = 1;
@@ -105,7 +113,7 @@ export function bandFor(v: number, t: Tuning, tolerance = CRUISE_TOLERANCE): Cru
   const exact = Math.abs(nSpeed - v) <= tolerance + 1e-9;
   if (!exact) return { speed: v, n, nSpeed, lo: n, hi: n, exact, tolerance };
   const ok = (m: number) => m >= 2 && m <= MAX_SCORE && Math.abs(sp(m) - v) <= tolerance;
-  return { speed: v, n, nSpeed, lo: edge(n, -1, ok), hi: edge(n, 1, ok), exact, tolerance };
+  return { speed: v, n, nSpeed, lo: edge(n, -1, ok), hi: Math.min(MAX_SCORE - 1, edge(n, 1, ok)), exact, tolerance };
 }
 
 /** The last whole number from n going `dir` for which ok holds all the way (ok(n) true): out by doubling steps, back by halving. */
@@ -130,7 +138,8 @@ export function inBand(m: number, band: CruiseBand, _t?: Tuning): boolean {
 
 /** How far from the band the number m is, in m/s (MISS_PER_EFOLD a factor of e; 0 inside it). The bot's one measure of better and worse. */
 export function miss(m: number, band: CruiseBand, _t?: Tuning): number {
-  if (m < 2) return Infinity;
+  // (the ceiling, or past it, is never somewhere to go: reaching it, or a jump the rules refuse past it, plays the ending)
+  if (m < 2 || m >= MAX_SCORE) return Infinity;
   if (m < band.lo) return MISS_PER_EFOLD * Math.log(band.lo / m);
   if (m > band.hi) return MISS_PER_EFOLD * Math.log(m / band.hi);
   return 0;
@@ -227,6 +236,8 @@ export class CruiseBot {
   private forkPlanned = -1;
   /** the number a swipe was sent from last step (to see the rules refuse it) */
   private sentAt: number | null = null;
+  /** the number last step, to see it move by more than a swipe */
+  private lastScore: number | null = null;
   /** the nearest the number has been to the band since the target was set, and how long since it got nearer (s) */
   private bestMiss = Infinity;
   private sinceBetter = 0;
@@ -276,6 +287,9 @@ export class CruiseBot {
     }
     const out: Intent[] = [];
     this.mode = holding ? 'hold' : s.score < this.band.lo ? 'climb' : 'descend';
+    // The number moved by more than a swipe (a ramp, an arch, a fork): the fork ahead is set up afresh for the new formation.
+    if (this.lastScore !== null && Math.abs(s.score - this.lastScore) > 1) this.forkPlanned = -1;
+    this.lastScore = s.score;
     // A plan made for another number (a ramp, an arch or a fork moved it): given up.
     if (this.swipeTo !== null && this.planFrom !== null && Math.abs(s.score - this.planFrom) > Math.abs(this.swipeTo - this.planFrom)) this.swipeTo = null;
     // A fork coming that has not been set up for takes over from any other plan.
@@ -405,8 +419,12 @@ export class CruiseBot {
   private bestJump(n: number, bikes: readonly Factor[], now: number, t: Tuning, s: SimState): number {
     let g = 0;
     // In hyperspace the arches pay every bike at once; in the city a ramp pays one.
-    if (s.ramps.some((r) => r.arch) || (t.hyperspace && n >= t.hyperspaceEnter)) {
-      if (bikes.length >= 4 && bikes.length <= 7) g = Math.max(g, now - miss(jumpAll(bikes), this.band, t));
+    // An arch pays only a formation exactly as wide as it (as many bikes as its lanes): aim at the next one's width; with
+    // none in sight, at any arch width.
+    const arch = s.ramps.filter((r) => r.arch && r.span && !r.passed && r.d > s.dist).sort((a, b) => a.d - b.d)[0];
+    if (arch || (t.hyperspace && n >= t.hyperspaceEnter)) {
+      const fits = arch ? bikes.length === arch.span : bikes.length >= 4 && bikes.length <= 7;
+      if (fits) g = Math.max(g, now - miss(jumpAll(bikes), this.band, t));
       return g;
     }
     for (let i = 0; i < bikes.length; i++) g = Math.max(g, now - miss(jumpOne(n, bikes, i), this.band, t));
@@ -473,10 +491,12 @@ export class CruiseBot {
     const far = s.speed * LOOK_SECONDS;
     const now = miss(s.score, this.band, t);
     const swiping = this.swipeTo !== null;
-    const cost = (L: number): number => {
+    // `within`: only what the bikes reach in that many metres (a lane passed through on the way is ridden only briefly)
+    const cost = (L: number, within = Infinity): number => {
       let c = 0.4 * Math.abs(L - lead);
       // Every bike on the road over the next stretch.
-      for (const dd of [8, s.speed * 0.6, s.speed * 1.5]) {
+      // (up to a fork only: past it the road is the branch taken, not yet known)
+      for (const dd of [8, s.speed * 0.6, s.speed * 1.5].filter((x) => (!s.fork || x < s.fork.d - s.dist || x === 8) && x <= Math.max(8, within))) {
         const r = roadAt(s, s.dist + dd);
         for (let i = 0; i < width; i++) {
           const l = L + s.facing * i;
@@ -485,7 +505,7 @@ export class CruiseBot {
       }
       for (const r of s.ramps) {
         const ahead = r.d - s.dist;
-        if (r.passed || ahead < 2 || ahead > far) continue;
+        if (r.passed || ahead < 2 || ahead > far || ahead > within) continue;
         const m = this.jumpFor(s, r, L, s.factors);
         if (m === null) continue;
         const after = miss(m, this.band, t);
@@ -493,13 +513,14 @@ export class CruiseBot {
         // A jump that brings the band nearer is worth taking (not mid-swipe to something better); one that takes the number
         // further off costs the more the further; one that does neither (a jump within the band) a little: turned down if it can be.
         if (after < now) c -= swiping ? 0 : 20 * weight * Math.min(1, (now - after) / Math.max(1, now));
+        else if (after === Infinity) c += 1000; // (past the ceiling: the ending)
         else if (after > now) c += weight * (20 + 2 * Math.min(20, after - now));
         else c += 2 * weight;
       }
       // The fork, unless a ramp comes first (the lanes are changed for the ramp, then for the fork: a lane change is quick),
       // or it is too near for that.
       const rampFirst = s.ramps.some((r) => !r.passed && r.d > s.dist && s.fork && r.d < s.fork.d - s.speed * 1.5);
-      if (s.fork && s.fork.d > s.dist && s.fork.d - s.dist < far * 2 && (!rampFirst || s.fork.d - s.dist < s.speed * 1.5)) {
+      if (s.fork && s.fork.d > s.dist && s.fork.d - s.dist < far * 2 && s.fork.d - s.dist <= within && (!rampFirst || s.fork.d - s.dist < s.speed * 1.5)) {
         const m = this.forkFor(s, L);
         // (mid-swipe the formation is not yet the one set up for the fork: lose nothing yet)
         if (m !== s.score) c += swiping ? 60 : Math.max(-30, Math.min(60, 4 * (miss(m, this.band, t) - now)));
@@ -507,14 +528,24 @@ export class CruiseBot {
       return c;
     };
     const lanes = roadLaneCount(s);
+    const memo = new Map<number, number>();
+    const at = (L: number) => {
+      if (!memo.has(L)) memo.set(L, cost(L));
+      return memo.get(L)!;
+    };
     let best = lead;
-    let bestCost = cost(lead);
+    let bestCost = at(lead);
     for (let L = s.roadLeft - lanes; L <= s.roadRight + lanes; L++) {
       const lo = Math.min(L, L + s.facing * (width - 1));
       const hi = Math.max(L, L + s.facing * (width - 1));
       if (lo < s.roadLeft || hi > s.roadRight || L === lead) continue;
-      // each lane on the way is ridden through too
-      let c = cost(L);
+      // each lane on the way is ridden through too (a fork or a ramp can come while the formation is between)
+      let c = at(L);
+      for (let k = lead + Math.sign(L - lead); k !== L; k += Math.sign(L - lead)) {
+        // (the formation is in lane k until about this far on, at a lane change per LANE_WAIT)
+        const until = (Math.abs(k - lead) + 1) * LANE_WAIT * s.speed + s.speed * 0.3;
+        c += cost(k, until);
+      }
       if (c < bestCost - 0.2) {
         bestCost = c;
         best = L;
@@ -556,7 +587,7 @@ export function reachable(n: number, reach: number, lanes: number): { m: number;
   for (const dir of [1, -1]) {
     for (let k = 1; k <= reach; k++) {
       const m = n + dir * k;
-      if (m < 2 || m > MAX_SCORE) break;
+      if (m < 2 || m >= MAX_SCORE) break;
       const f = factorise(m);
       if (f.length > lanes) break;
       out.push({ m, k: dir * k, f });

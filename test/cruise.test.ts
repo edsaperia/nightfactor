@@ -2,9 +2,9 @@
 // schedule, and the bot itself played headless through the rules' own step, as in the game. When a change to the rules
 // breaks the bot, these say so (the bot is meant to be easy to bring up to date: docs/DEVELOPING.md, *The cruise bot*).
 import { describe, expect, it } from 'vitest';
-import { bandFor, CruiseBot, CruiseSchedule, forkSplits, inBand, jumpAll, jumpOne, miss, parseCruise, reachable } from '../src/cruise';
+import { bandFor, CRUISE_CYCLE, CruiseBot, CruiseSchedule, forkSplits, inBand, jumpAll, jumpOne, miss, parseCruise, reachable } from '../src/cruise';
 import { DEFAULT_SET, mixTuning } from '../src/obstacleMix';
-import { factorise } from '../src/sim/primes';
+import { factorise, MAX_SCORE } from '../src/sim/primes';
 import { createState, step, STEP, targetSpeed } from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
 
@@ -31,6 +31,35 @@ describe('cruise: the address', () => {
     expect(parseCruise('40,100', true)).toEqual({ speeds: [40, 100], hold: 60, loop: true });
     expect(parseCruise('fast')).toBeNull();
     expect(parseCruise(null)).toBeNull();
+  });
+});
+
+describe('cruise: the cycle (nightf.actor/cruise)', () => {
+  it('goes from the bottom to 260 m/s and round again', () => {
+    const p = parseCruise('cycle')!;
+    expect(p).toEqual(CRUISE_CYCLE);
+    expect(p.loop).toBe(true);
+    expect(p.speeds[p.speeds.length - 1]).toBe(260);
+    expect([...p.speeds].sort((a, b) => a - b)).toEqual(p.speeds);
+  });
+
+  it('never goes to the ceiling, which plays the ending', () => {
+    const b = bandFor(270, game);
+    expect(b.hi).toBeLessThan(MAX_SCORE);
+    expect(miss(MAX_SCORE, b)).toBe(Infinity);
+    expect(reachable(MAX_SCORE - 2, 5, 9).map((x) => x.m)).not.toContain(MAX_SCORE);
+  });
+
+  it('near the top, holds 260 m/s and never sets off the ending', () => {
+    const { s, log } = ride('260', 240, 1, bandFor(250, game).n);
+    expect(s.proved).toBe(false);
+    expect(log.some((r) => r.near)).toBe(true);
+  });
+
+  it('climbs through hyperspace by its arches', () => {
+    const { s, log } = ride('200', 240, 1, 48_074_850_288);
+    expect(s.proved).toBe(false);
+    expect(log.some((r) => r.held)).toBe(true);
   });
 });
 
