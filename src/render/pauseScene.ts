@@ -27,6 +27,7 @@
  * before (three.js and the bike generator both draw on Math.random).
  */
 import * as THREE from 'three';
+import { shaderChecksWanted } from './compileQueue';
 import { trackRenderer } from './uploadOnce';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -579,6 +580,8 @@ export class PauseScene {
       if (!this.riders) {
         this.riders = new THREE.WebGLRenderer({ canvas: this.canvas, alpha: true, antialias: false, premultipliedAlpha: true });
         trackRenderer(this.riders);
+        // (no link status asked at each program's first use but with ?perf or ?shadercheck: compileQueue.ts shaderChecksWanted)
+        this.riders.debug.checkShaderErrors = shaderChecksWanted(typeof location === 'undefined' ? '' : location.search, !!import.meta.env?.DEV);
         this.riders.setClearColor(0, 0);
         this.riders.toneMapping = THREE.ACESFilmicToneMapping;
         this.riders.shadowMap.enabled = true;

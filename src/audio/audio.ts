@@ -1,7 +1,7 @@
 /**
  * Sound for the game. Listens to the same events as the drawing does.
- * Browsers only allow sound after a tap or key press, so nothing exists until
- * `unlock()` is called from one.
+ * Browsers only allow sound after a tap or key press: the engine is made in the load (`prepare()`), on a context left
+ * suspended, and `unlock()`, called from a tap or key, starts it.
  */
 import { APPROACH_TIME } from '../approach';
 import type { FightEvent } from '../render/duels';
@@ -190,67 +190,115 @@ export class GameAudio {
   }
 
   /**
+   * The whole sound engine made before any tap (Ed, 2026-12-17, after question 693: loading belongs behind the loading
+   * screen, not in play's first frames): the context, the limiter, the buses, the whisper's and the ending voice's
+   * nodes, the effects and the music, all built now, on a context that browsers leave suspended until a gesture. The
+   * first tap or key (`unlock`) then only resumes it. Before, all of this was built inside the first gesture, usually
+   * Play, and its first frame was 175 to 275 ms with 4 ms of the game's JavaScript (the laptop's REPORT 9, issue #494).
+   * The effects are not played until the context runs (`sfx` stays null till then: a sound started on a clock that
+   * stands still would all go off at once at the tap). A browser that refuses a context before a gesture is left to
+   * `unlock`, as before. Safe to call more than once.
+   */
+  prepare(): void {
+    if (this.ctx) return;
+    try {
+      const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!Ctor) return;
+      // A 60 ms output buffer, not Chrome's 10 ms (src/audio/buffer.ts: Ed's crackle, the fix from Witch).
+      let query: string | null = null;
+      try {
+        query = new URLSearchParams(location.search).get('latency');
+      } catch {
+        /* no address */
+      }
+      let ctx: AudioContext;
+      try {
+        ctx = new Ctor({ latencyHint: bufferHint(BUFFER, query, learntBuffer()) });
+      } catch {
+        ctx = new Ctor(); // (an old browser that takes no options)
+      }
+      this.ctx = ctx;
+      // (a browser that lets this page sound without a tap starts it running: held until the first tap or key all the
+      // same, as before, so nothing is heard during the load or on the title card before one)
+      if (ctx.state === 'running' && !this.unlocked) void ctx.suspend().catch(() => {});
+      this.master = ctx.createGain();
+      this.master.gain.value = this.muted ? 0 : 1;
+      // A gentle limiter on everything (Ed, 2026-12-08: "the audio is crackling"): the smashes alone peaked at
+      // +2.6 dBFS straight into the speakers, and the music, the effects and the voice summed past full scale.
+      const limiter = masterLimiter(ctx);
+      this.limiter = limiter.output;
+      this.master.connect(limiter.input);
+      limiter.output.connect(ctx.destination);
+      // (the music through its own level, which the ending fades)
+      this.musicBus = ctx.createGain();
+      // (a short dip under a big near hit in a fight: fightDuck)
+      this.musicDuck = ctx.createGain();
+      this.musicBus.connect(this.musicDuck);
+      // (the world: the music and the effects, but not the fights or the voice, through a low-pass and a level that a
+      // big near hit drops for a moment: fightShock)
+      this.worldFilter = ctx.createBiquadFilter();
+      this.worldFilter.type = 'lowpass';
+      this.worldFilter.frequency.value = 20000;
+      this.worldFilter.Q.value = 0.5;
+      this.worldGain = ctx.createGain();
+      this.worldFilter.connect(this.worldGain);
+      this.worldGain.connect(this.master);
+      this.musicDuck.connect(this.worldFilter);
+      this.whisper = new Whisper(ctx, this.master);
+      this.applyWhisper();
+      this.endingVoice = new EndingVoice(ctx, this.master);
+      // (the Sound switch mutes it; the Voice switch, the whisper's, does not: Ed, 2026-12-09)
+      this.endingVoice.setMuted(this.muted);
+      this.sfxReady = new Sfx(ctx, this.worldFilter);
+      this.sfxReady.front = this.master;
+      // (its clock stands still until the tap: nothing is laid until then, src/audio/music.ts pump)
+      this.buildMusic();
+    } catch {
+      /* refused before a gesture: unlock tries again */
+      this.ctx = null;
+    }
+  }
+
+  /** the effects, made by `prepare`, played from once the context runs */
+  private sfxReady: Sfx | null = null;
+
+  /**
    * Call from a finished tap, a click or a key press: browsers only start
-   * sound from those. Safe to call every time.
+   * sound from those. Safe to call every time. With the engine made in the load (`prepare`) it only resumes the
+   * context, plays a sample of silence (older iPhones start a context only for a sound begun in the gesture) and starts
+   * the watchdog.
    */
   unlock(): void {
     this.beatSilentSwitch();
+    this.unlocked = true;
     try {
-      if (!this.ctx) {
-        const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        if (!Ctor) return;
-        // A 60 ms output buffer, not Chrome's 10 ms (src/audio/buffer.ts: Ed's crackle, the fix from Witch).
-        let query: string | null = null;
-        try {
-          query = new URLSearchParams(location.search).get('latency');
-        } catch {
-          /* no address */
-        }
-        try {
-          this.ctx = new Ctor({ latencyHint: bufferHint(BUFFER, query, learntBuffer()) });
-        } catch {
-          this.ctx = new Ctor(); // (an old browser that takes no options)
-        }
-        this.master = this.ctx.createGain();
-        this.master.gain.value = this.muted ? 0 : 1;
-        // A gentle limiter on everything (Ed, 2026-12-08: "the audio is crackling"): the smashes alone peaked at
-        // +2.6 dBFS straight into the speakers, and the music, the effects and the voice summed past full scale.
-        const limiter = masterLimiter(this.ctx);
-        this.limiter = limiter.output;
-        this.master.connect(limiter.input);
-        limiter.output.connect(this.ctx.destination);
-        // (the music through its own level, which the ending fades)
-        this.musicBus = this.ctx.createGain();
-        // (a short dip under a big near hit in a fight: fightDuck)
-        this.musicDuck = this.ctx.createGain();
-        this.musicBus.connect(this.musicDuck);
-        // (the world: the music and the effects, but not the fights or the voice, through a low-pass and a level that a
-        // big near hit drops for a moment: fightShock)
-        this.worldFilter = this.ctx.createBiquadFilter();
-        this.worldFilter.type = 'lowpass';
-        this.worldFilter.frequency.value = 20000;
-        this.worldFilter.Q.value = 0.5;
-        this.worldGain = this.ctx.createGain();
-        this.worldFilter.connect(this.worldGain);
-        this.worldGain.connect(this.master);
-        this.musicDuck.connect(this.worldFilter);
-        this.whisper = new Whisper(this.ctx, this.master);
-        this.applyWhisper();
-        this.endingVoice = new EndingVoice(this.ctx, this.master);
-        // (the Sound switch mutes it; the Voice switch, the whisper's, does not: Ed, 2026-12-09)
-        this.endingVoice.setMuted(this.muted);
-        this.sfx = new Sfx(this.ctx, this.worldFilter);
-        this.sfx.front = this.master;
-        this.buildMusic();
-        this.startWatchdog();
-      }
+      this.prepare();
+      if (!this.ctx) return;
+      this.startWatchdog();
       if (this.paused) {
         if (this.ctx.state === 'running') void this.ctx.suspend().catch(() => {});
-      } else if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => {});
+      } else {
+        // (asked even if it says running: a suspend asked in prepare may still be on its way)
+        void this.ctx.resume().catch(() => {});
+        if (!this.kicked) {
+          this.kicked = true;
+          const src = this.ctx.createBufferSource();
+          src.buffer = this.ctx.createBuffer(1, 1, this.ctx.sampleRate);
+          src.connect(this.ctx.destination);
+          src.start();
+        }
+      }
+      // (the effects from the first gesture on: before it, the clock stood still)
+      this.sfx ??= this.sfxReady;
     } catch {
       /* sound refused: the game plays on in silence */
     }
   }
+
+  /** a tap or key has come (unlock): from then on the context is meant to run */
+  private unlocked = false;
+    /** the sample of silence has been played in a gesture (unlock) */
+  private kicked = false;
 
   /** Make the music (again, after the watchdog finds it silent or broken), told everything the last one was. */
   private buildMusic(): void {
@@ -304,7 +352,7 @@ export class GameAudio {
       } catch {
         /* already */
       }
-      this.sfx = new Sfx(this.ctx, this.worldFilter ?? this.master);
+      this.sfx = this.sfxReady = new Sfx(this.ctx, this.worldFilter ?? this.master);
       this.sfx.front = this.master;
     }
   }

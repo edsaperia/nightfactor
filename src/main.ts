@@ -723,13 +723,18 @@ perfSetUp({
 const audio = new GameAudio();
 // Each mech footfall in its walking gait (Ed, 2026-12-13; render/obstacles.ts `Footfall`): its sound, as big as the mech, as near as the foot.
 view.onFootfall = (f) => audio.footfall(mechSize(f.obstacle), f.distance);
-// The smash and wall sounds are rendered into buffers once the loading screen has handed over (finishLoad), so a
-// smash in play plays one node rather than building about 150 (src/audio/sfx.ts; Ed, 2026-12-07). Behind the
-// loading screen they took the main thread from the load itself (Ed's laptop's 30 s load, 2026-12-09); the title
-// card leaves them seconds before the first smash, and until a take is ready a smash is built live as before.
-function startSounds(): void {
-  begin('sounds');
-  void prepareSfxTakes().then(() => end('sounds'));
+// The smash and wall sounds are rendered into buffers, so a smash in play plays one node rather than building about
+// 150 (src/audio/sfx.ts; Ed, 2026-12-07). Behind the loading screen again, from its first frame on, alongside the rest
+// of the load, and waited for before it hands over (Ed, 2026-12-17, after question 693: "it is better to have loading
+// during the loading screen, where players expect to wait, than as stutters during play"; from 2026-12-09 they were
+// rendered behind the title card, which the ruling treats as nearly play). Until a take is ready a smash is built live.
+let soundsStarted: Promise<void> | null = null;
+function startSounds(): Promise<void> {
+  if (!soundsStarted) {
+    begin('sounds');
+    soundsStarted = prepareSfxTakes().then(() => end('sounds'));
+  }
+  return soundsStarted;
 }
 // The soundtrack (Ed, 2026-12-06): the tempo follows the speed, and above the number 100 the Liquid drum &
 // bass gear takes over at the same tempo (Ed: "include the liquid gear"). ?music=synth keeps to the
@@ -1427,6 +1432,8 @@ function frame(now: number): void {
     // (src/render/view.ts, warmUp). Ready once the fonts are in too (or have taken too long).
     firstFrame = true;
     end('first frame');
+    // (the sound effects' takes from here, alongside: waited for in the 'sound' phase)
+    if (loadingShowing()) void startSounds();
     // Spread over frames behind the loading screen; all at once without one (the bench, the frame scripts).
     const how = warmUpMode(params);
     setWarmMode(how);
@@ -1434,7 +1441,10 @@ function frame(now: number): void {
     // title warm); the samples and the compiling stay in the load, mostly while it waits for the fonts anyway. Play
     // waits for whatever is left of the draw when it is pressed (leaveTitle). Ed's laptop, 2026-12-10: the draw was
     // 5.4 s of a 22 s load.
-    warmLater = how === 'full' && loadingShowing() && mode === 'title' && tutorial === null;
+    // Since 2026-12-17 (Ed, after question 693: loading belongs behind the loading screen; the title card is nearly play)
+    // the draw is behind the loading screen again: on the title card it made frames of 794 to 880 ms (the laptop's REPORT 9,
+    // issue #494). ?titlewarm brings back the title warm.
+    warmLater = how === 'full' && loadingShowing() && mode === 'title' && tutorial === null && params.has('titlewarm');
     let warm: Promise<unknown> = Promise.resolve();
     if (how !== 'off') {
       begin('shaders');
@@ -1454,8 +1464,10 @@ function frame(now: number): void {
     const fonts = Promise.all([numberFontLoaded, titleFontLoaded]);
     void fonts.then(() => end('fonts'));
     const patience = new Promise((resolve) => setTimeout(resolve, 4000));
-    // (Never held up for long by either: a slow device starts with what it has compiled.)
-    const warmed = Promise.race([warm, new Promise((resolve) => setTimeout(resolve, 8000))])
+    // (Never held up for long by either: a slow device starts with what it has compiled. With the warm-up's draw behind
+    // the loading screen, longer: what is not drawn here is drawn in front of the player.)
+    const warmPatience = how === 'full' && loadingShowing() && !warmLater ? WARM_DRAW_PATIENCE_MS : 8000;
+    const warmed = Promise.race([warm, new Promise((resolve) => setTimeout(resolve, warmPatience))])
       // (then the pause screen's own warm-up, with its own patience: Ed, question 663, the loading may be longer)
       // (behind the loading screen only where no title card follows; with one, behind the title card: finishLoad)
       // (behind the loading screen, not the title card: Ed, 2026-12-15, question 677, "In the loading screen")
@@ -1464,6 +1476,8 @@ function frame(now: number): void {
       .then(() => (rehearsalWanted() ? rehearseStart() : undefined))
       // (then, on a first visit to this device, the level to start on, from a few frames timed: Ed, question 682)
       .then(() => (loadingShowing() ? testStart() : undefined))
+      // (then the sound engine made and the effects' takes waited for: the first tap only resumes it, question 693)
+      .then(() => loadSound())
       // (then every program still unused is used once: its link's wait is here, not at its first draw in play. Where a
       // title card follows, that is left to the title warm, whose draw uses most of them anyway: finishLoad)
       .then(() => (warmLater ? undefined : usePrograms()));
@@ -1482,6 +1496,28 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 let firstFrame = false;
+/** how long the load waits for the warm-up when its draw is behind the loading screen (ms): a safety net, not a budget */
+const WARM_DRAW_PATIENCE_MS = 45000;
+/** how long the load waits for the sound effects' takes (ms); any not ready are built live, as before */
+const SOUNDS_PATIENCE_MS = 15000;
+/**
+ * The sound engine made behind the loading screen, on a context the browser leaves suspended (GameAudio.prepare), so
+ * the first tap, usually Play, only resumes it; and the effects' takes, rendered since the first frame, waited for
+ * (Ed, 2026-12-17, after question 693; the laptop's REPORT 9: the engine built in Play's gesture made its first frame
+ * 175 to 275 ms). ?nosoundload builds it in the first gesture as before.
+ */
+async function loadSound(): Promise<void> {
+  if (params.has('nosoundload')) return;
+  begin('sound');
+  doing('sound');
+  try {
+    audio.prepare();
+    if (loadingShowing()) await Promise.race([startSounds(), new Promise((resolve) => setTimeout(resolve, SOUNDS_PATIENCE_MS))]);
+  } catch (err) {
+    console.warn('The sound could not be made in the load:', err);
+  }
+  end('sound');
+}
 /** the first frame's programs compiled aside before it is drawn (View.compileAhead): under way, or in */
 let ahead: '' | 'going' | 'done' = '';
 /** the first frame is drawn with whatever is compiled once this long has passed */
@@ -1564,7 +1600,7 @@ async function warmPause(): Promise<void> {
 let loadFinished: LoadReport | null = null;
 function finishLoad(): void {
   loadFinished = loadDone(warmLater);
-  startSounds();
+  void startSounds();
   if (!loadFinished) return;
   saveLoad(loadFinished);
   // (the curve's own frame gaps, from its worker, set against the phases: they come back a moment later)
@@ -1949,6 +1985,14 @@ crashes = startCrashLog(
   palette: { drift, forceBlend, restart: () => restart() },
   /** the performance overlay: on/off, and its hitch log and report */
   perf: { set: setPerf, data: perfData, last: perfLast, links: perfLinks },
+  /**
+   * Force the quality ladder to level n (0 the cheapest; `battlebike.perf.data().report` lists them) now, with the hitch
+   * log on, to see what a change of level costs and in which frame (DEVELOPING.md; the laptop's REPORT 8).
+   */
+  setLevel(n: number): string {
+    setPerf(true);
+    return view.forceLevel(n);
+  },
 };
 
 /** the showcase's rows are numbered from here (the ordinary rows never get so far in a page's life) */

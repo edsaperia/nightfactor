@@ -3,7 +3,7 @@
  * for WebGL that records what really reaches it.
  */
 import { describe, expect, it } from 'vitest';
-import { throttleCompiles } from '../src/render/compileQueue';
+import { shaderChecksWanted, throttleCompiles } from '../src/render/compileQueue';
 
 const DONE = 0x91b1;
 const LINK = 0x8b82;
@@ -132,37 +132,86 @@ describe('programs compiled a few at a time', () => {
 });
 
 describe('where the browser does not compile in parallel', () => {
-  it('with serial, holds back the same and waits for each go there and then; settled says when none is left', async () => {
+  it('with serial, holds back the same, never asks right after a link, and asks each once it should have finished', async () => {
     const gl = fakeGL(false);
     const timers: (() => void)[] = [];
-    const q = throttleCompiles(gl as never, 8, (fn) => void timers.push(fn), 2, true);
+    let clock = 0;
+    const q = throttleCompiles(gl as never, 3, (fn) => void timers.push(fn), 2, true, () => clock);
     expect([q.on, q.parallel]).toEqual([true, false]);
     for (const id of ['a', 'b', 'c', 'd', 'e']) make(gl, id);
-    // the first go: two let through, each then asked its link status (which is where the page waits for them)
-    expect(gl.calls.filter((c) => !c.startsWith('attach'))).toEqual(['compile av', 'compile af', 'link a', 'ask a', 'flush', 'compile bv', 'compile bf', 'link b', 'ask b', 'flush']);
+    // the first go: two let through, and nothing asked (asking is where the page would wait for them)
+    expect(gl.calls.filter((c) => !c.startsWith('attach'))).toEqual(['compile av', 'compile af', 'link a', 'flush', 'compile bv', 'compile bf', 'link b', 'flush']);
     let done = false;
     void q.settled().then(() => (done = true));
+    // the next go, at once: one more (no more than three handed over and not yet asked), still nothing asked
     timers.shift()!();
+    expect(started(gl)).toEqual(['a', 'b', 'c']);
+    expect(gl.calls.filter((c) => c.startsWith('ask'))).toEqual([]);
+    // a while later: the first is asked (it should be done), which makes room for the next
+    clock = 100;
+    timers.shift()!();
+    expect(gl.calls.filter((c) => c.startsWith('ask'))).toEqual(['ask a']);
     expect(started(gl)).toEqual(['a', 'b', 'c', 'd']);
-    await Promise.resolve();
-    expect(done).toBe(false);
-    timers.shift()!();
+    // the rest in later goes, each asked in turn, the oldest first
+    for (let k = 0; k < 40 && timers.length; k++) {
+      clock += 100;
+      timers.shift()!();
+    }
     expect(started(gl)).toEqual(['a', 'b', 'c', 'd', 'e']);
-    expect(gl.calls.filter((c) => c.startsWith('ask')).length).toBe(5);
+    expect(gl.calls.filter((c) => c.startsWith('ask'))).toEqual(['ask a', 'ask b', 'ask c', 'ask d', 'ask e']);
     await Promise.resolve();
     expect(done).toBe(true);
+    expect(timers.length).toBe(0);
     // and at once when nothing waits
     await q.settled();
   });
 
-  it('settled also comes when the last one waiting is let through early, or at stop', async () => {
+  it('with serial, an ask that waits teaches it how long a link takes, so later asks come later', () => {
+    const gl = fakeGL(false);
+    const timers: (() => void)[] = [];
+    let clock = 0;
+    // each link takes 300 ms on the graphics side: an ask waits until then
+    const linked = new Map<object, number>();
+    const link = gl.linkProgram;
+    gl.linkProgram = (p) => {
+      linked.set(p, Math.max(clock, ...linked.values()) + 300);
+      link(p);
+    };
+    const ask = gl.getProgramParameter;
+    const waits: number[] = [];
+    gl.getProgramParameter = (p, n) => {
+      if (n !== DONE) {
+        const w = Math.max(0, (linked.get(p) ?? 0) - clock);
+        waits.push(w);
+        clock += w;
+      }
+      return ask(p, n);
+    };
+    const q = throttleCompiles(gl as never, 2, (fn) => void timers.push(fn), 1, true, () => clock);
+    for (const id of 'abcdefgh') make(gl, id);
+    for (let k = 0; k < 400 && timers.length; k++) {
+      clock += 16;
+      timers.shift()!();
+    }
+    expect(q.waiting).toBe(0);
+    expect(waits.length).toBe(8);
+    // the first asks wait (the guess was short); once learnt, the asks wait far less
+    expect(waits[0]).toBeGreaterThan(100);
+    expect(Math.max(...waits.slice(-3))).toBeLessThan(waits[0] / 2);
+  });
+
+  it('settled also comes when the last ones waiting are let through early and used, or at stop', async () => {
     const gl = fakeGL(false);
     const q = throttleCompiles(gl as never, 8, () => undefined, 1, true);
-    make(gl, 'a');
+    const a = make(gl, 'a');
     const b = make(gl, 'b');
     let done = 0;
     void q.settled().then(() => done++);
     gl.useProgram(b.p);
+    await Promise.resolve();
+    // (a, let through in its turn, is not yet asked: settled waits for it too)
+    expect(done).toBe(0);
+    gl.useProgram(a.p);
     await Promise.resolve();
     expect(done).toBe(1);
     make(gl, 'c');
@@ -170,5 +219,16 @@ describe('where the browser does not compile in parallel', () => {
     q.stop();
     await Promise.resolve();
     expect(done).toBe(2);
+  });
+});
+
+describe('three.js shader checks', () => {
+  it('are on only with ?perf or ?shadercheck, or in development, and ?noshadercheck turns them off', () => {
+    expect(shaderChecksWanted('', false)).toBe(false);
+    expect(shaderChecksWanted('?seed=3&perfx=1', false)).toBe(false);
+    expect(shaderChecksWanted('?perf', false)).toBe(true);
+    expect(shaderChecksWanted('?seed=3&shadercheck', false)).toBe(true);
+    expect(shaderChecksWanted('', true)).toBe(true);
+    expect(shaderChecksWanted('?perf&noshadercheck', true)).toBe(false);
   });
 });

@@ -78,6 +78,7 @@ import { unroll } from './unroll';
 import { FlockDrop, flockCap, flockFree, rippleDelay, flockLength, flockLong, flockLoose, flockTraits, FLOCK, packRoom, softRoom } from './flock';
 import { riderLean, riderSwingLanes, type RiderTraits, riderTraits, spreadPacks, varietyAmount, varietyReflex } from './riderVariety';
 import { budgetNow, perf, perfEnd, perfNote, perfSlow, perfStart } from '../perf';
+import { shaderChecksWanted } from './compileQueue';
 import { describeLevel, LADDER_TIMING, ladderFor, QualityLadder, startLevel, type Level } from './qualityLadder';
 import { forgetFailedClimbs, qualityKey, readFailedClimbs, readRemembered, remember, rememberedStart, rememberFailedClimb } from './qualityMemory';
 import { chooseStart, GpuTimer, medianMs, START_BUDGET, startTestWanted, type Timed } from './startProbe';
@@ -1591,6 +1592,10 @@ export class View {
     // The number caches (holograms, labels, jackets) never free what this scene still holds (src/render/textureCache.ts).
     TextureCache.roots.add(this.scene);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    // Each program's link status and logs asked at its first use only with ?perf or ?shadercheck, or in development: the
+    // asking waits for the link, and in Firefox each wait is a round trip to the process that links (67 of them, 13.2 s of
+    // a cold load on Intel UHD: the laptop's REPORT 10, issue #494). Shaders that never compile still fail to draw.
+    this.renderer.debug.checkShaderErrors = shaderChecksWanted(typeof location === 'undefined' ? '' : location.search, !!import.meta.env?.DEV);
     // (the shared uniform tables uploaded once per program per render: uploadOnce.ts, question 665)
     trackRenderer(this.renderer);
     // (the graphics memory held, estimated from the uploads, for the crash report: src/render/gpuMemory.ts)
@@ -2544,6 +2549,22 @@ export class View {
     perfNote(`quality ${change.to > change.from ? 'up' : 'down'} to ${describeLevel(level)} (${change.why}: mean ${change.meanMs.toFixed(1)} ms, p95 ${change.p95Ms.toFixed(1)} ms)`);
     this.applyLevel(level);
     this.timeNextFrame = true;
+  }
+
+  /**
+   * Force the quality ladder to level `n` (0 the cheapest) now, as if it had stepped there: logged, applied, and the
+   * frame after it timed into the change's log and, with the hitch log on, noted (battlebike.setLevel; DEVELOPING.md). For
+   * measuring what a change of level costs (the laptop's REPORT 8: a 1008 ms frame 1.3 s after a step down). The ladder
+   * judges on from there as ever (look.autoQuality off pins it).
+   */
+  forceLevel(n: number): string {
+    const change = this.ladder.force(performance.now(), n);
+    const level = this.ladder.levels[this.ladder.level];
+    if (!change) return `already at ${this.ladder.level}: ${describeLevel(level)}`;
+    perfNote(`quality forced to ${describeLevel(level)} (from ${describeLevel(this.ladder.levels[change.from])})`);
+    this.applyLevel(level);
+    this.timeNextFrame = true;
+    return `${change.from} -> ${change.to}: ${describeLevel(level)}`;
   }
 
   /** Draw at `level` from the next frame on. */
@@ -5892,3 +5913,4 @@ const WHITE_LIGHT = new THREE.Color(1, 1, 1);
 function nearStrip(hyperspace: readonly Stretch[], d0: number, d1: number): boolean {
   return hyperspace.some((x) => d1 > x.from - THIN_IN && d0 < x.to + THIN_OUT);
 }
+
