@@ -17,33 +17,13 @@
  * the ticks at rest are kept on a second canvas and copied in during a change.
  */
 
-/** The seven segments a to g of each digit (a top, b top right, c bottom right, d bottom, e bottom left, f top left, g middle). */
-export const DIGIT_SEGMENTS: readonly number[] = [
-  0b0111111, // 0: a b c d e f
-  0b0000110, // 1: b c
-  0b1011011, // 2: a b d e g
-  0b1001111, // 3: a b c d g
-  0b1100110, // 4: b c f g
-  0b1101101, // 5: a c d f g
-  0b1111101, // 6: a c d e f g
-  0b0000111, // 7: a b c
-  0b1111111, // 8: all
-  0b1101111, // 9: a b c d f g
-];
+import { DIAL_TICKS, DIGIT_SEGMENTS, DIGIT_TALL, GAP, SLANT, segmentPath, tickPath } from './dialShape';
+import { DialGlow } from './dialGlow';
+
+export { DIAL_TICKS, DIGIT_SEGMENTS } from './dialShape';
 
 /** how much of the number one time round the ticks counts */
 export const DIAL_LAP = 60;
-/** ticks round the half ring, one per 2; every fifth (10) is longer */
-export const DIAL_TICKS = 31;
-/** the arc: from 8 o'clock, clockwise over the top, to 2 o'clock (canvas angles: 0 at 3 o'clock, clockwise) */
-const ARC_START = (Math.PI * 5) / 6;
-const ARC = Math.PI;
-
-/** a digit's height for its width, its slant (sideways per unit up), and the gaps, all in digit widths */
-const DIGIT_TALL = 1.8;
-const SLANT = 0.16;
-const GAP = 0.34;
-
 /**
  * Which lap the number is on and how many of its ticks are lit (from 8 o'clock): 2 lights two
  * ticks, 58 thirty, 60 starts the second lap with one, 360 is the seventh lap's first tick. The
@@ -177,14 +157,27 @@ export const RECRYSTAL = { time: 0.6, seeds: 12 };
 /** A way of laying the tiles over the dial: offset (in tiles), turn (radians), and size (× the usual). */
 interface LcLayout { x: number; y: number; rot: number; s: number }
 
+/** `?dialshadow`: the dial's glow drawn with `shadowBlur` every redraw, as before 2026-12-17 (to compare: src/dialGlow.ts) */
+const DIAL_SHADOW = typeof location !== 'undefined' && new URLSearchParams(location.search).has('dialshadow');
+
+/**
+ * What the dial's drawing has cost (for the checks: `battlebike.dial`): its redraws and their time in all (ms), the
+ * slowest, and the glows made ahead (src/dialGlow.ts): how many times, the last making's time and its masks' pixels.
+ */
+export const dialStats = { draws: 0, drawMs: 0, worstMs: 0, glowBuilds: 0, glowMs: 0, glowPixels: 0, shadow: DIAL_SHADOW };
+
 const reducedMotion = typeof window !== 'undefined' ? window.matchMedia?.('(prefers-reduced-motion: reduce)') : undefined;
 
 export class Dial {
   private g: CanvasRenderingContext2D;
+  /** the glows made ahead (src/dialGlow.ts), and how strong the glow is (1, fading out as the liquid crystals come in) */
+  private glows = new DialGlow();
+  private glowK = 1;
   /** the ticks at rest, drawn once per change of what they show and copied in each frame of a change */
   private ticks = document.createElement('canvas');
   private tg = this.ticks.getContext('2d')!;
   private ticksStale = true;
+  private ticksVersion = 0;
   /** what is drawn now: anything different from these redraws */
   private number = -1;
   private lap = -1;
@@ -258,7 +251,12 @@ export class Dial {
   height = 0;
   centre = 0;
 
-  constructor(private canvas: HTMLCanvasElement) {
+  /** @param shadow the glow drawn with `shadowBlur` every redraw, as before 2026-12-17 (`?dialshadow`; dialBench) */
+  constructor(
+    private canvas: HTMLCanvasElement,
+    private shadow = DIAL_SHADOW,
+    private stats = dialStats,
+  ) {
     this.g = canvas.getContext('2d')!;
   }
 
@@ -328,6 +326,17 @@ export class Dial {
     if (resized || moved || ticks.lit !== this.lit || ticks.lap !== this.lap) this.ticksStale = true;
     this.radius = radius;
     this.glow = `rgba(${Math.round(r * 255)},${Math.round(g * 255)},${Math.round(b * 255)},${(1 - this.hyper).toFixed(3)})`;
+    this.glowK = Number((1 - this.hyper).toFixed(3));
+    // The glows, made for this size (the first draw is behind the loading screen; again only if the window changes size), in the accent.
+    if (!this.shadow) {
+      if (!this.glows.fits(radius, ratio)) {
+        this.glows.build(radius, ratio);
+        this.stats.glowBuilds = this.glows.builds;
+        this.stats.glowMs = this.glows.buildMs;
+        this.stats.glowPixels = this.glows.pixels;
+      }
+      this.glows.colour(`${Math.round(r * 255)},${Math.round(g * 255)},${Math.round(b * 255)}`);
+    }
     this.room = room;
     this.ratio = ratio;
     const c = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 255);
@@ -356,7 +365,12 @@ export class Dial {
     this.number = number;
     this.lap = ticks.lap;
     this.lit = ticks.lit;
+    const t0 = performance.now();
     this.draw(moving ? now - this.changeAt : -1);
+    const ms = performance.now() - t0;
+    this.stats.draws++;
+    this.stats.drawMs += ms;
+    this.stats.worstMs = Math.max(this.stats.worstMs, ms);
   }
 
   /** Draw the dial, `t` ms into a change (or at rest, t < 0). */
@@ -375,7 +389,8 @@ export class Dial {
     this.centre = R + pad;
     const pw = Math.round(cssW * ratio);
     const ph = Math.round(cssH * ratio);
-    if (this.canvas.width !== pw || this.canvas.height !== ph) {
+    const sized = this.canvas.width !== pw || this.canvas.height !== ph;
+    if (sized) {
       this.canvas.width = pw;
       this.canvas.height = ph;
       this.canvas.style.width = `${cssW}px`;
@@ -388,11 +403,14 @@ export class Dial {
     }
     if (this.ticksStale) {
       this.ticksStale = false;
+      this.ticksVersion++;
       this.drawTicks(cssW, cssH);
     }
     const g = this.g;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, pw, ph);
+    // (the halo the ticks have had since 2026-12-10: see `shadowUnder`; none on a canvas just sized, whose state starts afresh)
+    if (!this.shadow && this.leak > 0 && !sized) this.shadowUnder('ticks', this.ticks, pw, ph, pw, ph, this.leak, String(this.ticksVersion));
     g.drawImage(this.ticks, 0, 0);
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
     const reduced = Boolean(reducedMotion?.matches);
@@ -426,7 +444,7 @@ export class Dial {
         this.g.setTransform(ratio * s, 0, 0, ratio * s, ratio * (at - s * centre), ratio * (cy - s * cy));
         if (!mask) this.segments(x, top, w, h, 0x7f, this.ghost, 0, true);
         const before = i < this.from.length ? this.from[i] : -1;
-        if (roll >= 1 || before === digits[i]) (mask ? this.segments(x, top, w, h, DIGIT_SEGMENTS[digits[i]], '#fff', 0, true) : this.litDigit(x, top, w, h, DIGIT_SEGMENTS[digits[i]], lit, blur, bloom, bloomBlur));
+        if (roll >= 1 || before === digits[i]) (mask ? this.segments(x, top, w, h, DIGIT_SEGMENTS[digits[i]], '#fff', 0, true) : this.litDigit(x, top, w, h, digits[i], lit, blur, bloom, bloomBlur, flash));
         else {
           // Rolling, like an odometer: up brings the new digit up from below, down brings it down from
           // above, each fading as it goes (no clip: a clipped shadow leaves a dark box in some browsers).
@@ -434,18 +452,20 @@ export class Dial {
           if (before >= 0) {
             this.g.globalAlpha = (1 - roll) ** 1.5;
             this.g.translate(0, -travel * roll);
-            (mask ? this.segments(x, top, w, h, DIGIT_SEGMENTS[before], '#fff', 0, true) : this.litDigit(x, top, w, h, DIGIT_SEGMENTS[before], lit, blur, bloom, bloomBlur));
+            (mask ? this.segments(x, top, w, h, DIGIT_SEGMENTS[before], '#fff', 0, true) : this.litDigit(x, top, w, h, before, lit, blur, bloom, bloomBlur, flash));
             this.g.translate(0, travel * roll);
           }
           this.g.globalAlpha = Math.min(1, roll * 1.4);
           this.g.translate(0, travel * (1 - roll));
-          (mask ? this.segments(x, top, w, h, DIGIT_SEGMENTS[digits[i]], '#fff', 0, true) : this.litDigit(x, top, w, h, DIGIT_SEGMENTS[digits[i]], lit, blur, bloom, bloomBlur));
+          (mask ? this.segments(x, top, w, h, DIGIT_SEGMENTS[digits[i]], '#fff', 0, true) : this.litDigit(x, top, w, h, digits[i], lit, blur, bloom, bloomBlur, flash));
           this.g.globalAlpha = 1;
         }
         x += w * (1 + GAP);
       }
     };
     pass(false);
+    // (the bloom's blur, which the drawing with shadowBlur left set for what came next: `shadowUnder`)
+    this.leak = bloomBlur;
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
     if (this.hyper > 0) this.drawCrystal(pass, pw, ph);
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -457,6 +477,8 @@ export class Dial {
    * ticks likewise, dimmer, read further back round the polariser.
    */
   private drawCrystal(pass: (mask: boolean) => void, pw: number, ph: number): void {
+    // (while the glow still shows, the shadow the drawing with shadowBlur left on falls under the crystals: shadowUnder)
+    const crossing = !this.shadow && this.glowK > 0 && this.leak > 0;
     const turnNow = this.lcReadyAt < 0 ? 0 : ((this.lcNow - this.lcReadyAt) / LC_TURN_MS) * LC_FRAMES;
     if (!this.lc.frames(0)) return;
     if (this.layer.width !== pw || this.layer.height !== ph) {
@@ -541,6 +563,7 @@ export class Dial {
     const lay = (alpha: number) => {
       main.setTransform(1, 0, 0, 1, 0, 0);
       main.globalAlpha = alpha;
+      if (crossing) this.shadowUnder('layer', this.layer, pw, ph, pw, ph, this.leak);
       main.drawImage(this.layer, 0, 0);
       main.globalAlpha = 1;
       main.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
@@ -579,6 +602,7 @@ export class Dial {
    * back over the dial at full size, added, so each domain's colour spreads softly round it. Two small draws a redraw.
    */
   private crystalGlow(pw: number, ph: number): void {
+    const crossing = !this.shadow && this.glowK > 0 && this.leak > 0;
     const a = this.glowA;
     const b = this.glowB;
     const aw = Math.max(1, Math.round(pw / 4));
@@ -603,9 +627,11 @@ export class Dial {
     // (an alpha tops out at 1: a strength over 1 is drawn twice)
     for (let left = CRYSTAL_GLOW.wide * this.hyper; left > 0.01; left -= 1) {
       main.globalAlpha = Math.min(1, left);
+      if (crossing) this.shadowUnder('glow wide', b, bw, bh, pw, ph, this.leak);
       main.drawImage(b, 0, 0, pw, ph);
     }
     main.globalAlpha = CRYSTAL_GLOW.near * this.hyper;
+    if (crossing) this.shadowUnder('glow near', a, aw, ah, pw, ph, this.leak);
     main.drawImage(a, 0, 0, pw, ph);
     main.restore();
   }
@@ -638,10 +664,13 @@ export class Dial {
       const on = i < this.lit;
       g.strokeStyle = on ? (i === this.lit - 1 ? this.lead : this.lapNow) : this.lapBefore;
       g.globalAlpha = on || this.lap === 0 ? 1 : 0.42;
-      g.shadowColor = this.glow;
-      g.shadowBlur = on ? R * 0.08 : 0;
+      if (this.shadow) {
+        g.shadowColor = this.glow;
+        g.shadowBlur = on ? R * 0.08 : 0;
+      } else if (on) this.glows.tickGlow(g, i, this.glowK);
       tick(g, cx, cy, R, i, 1);
     }
+    g.shadowBlur = 0;
     g.globalAlpha = 1;
   }
 
@@ -660,8 +689,10 @@ export class Dial {
     g.save();
     g.globalCompositeOperation = 'lighter';
     g.lineCap = 'butt';
-    g.shadowColor = this.glow;
-    g.shadowBlur = R * 0.16;
+    if (this.shadow) {
+      g.shadowColor = this.glow;
+      g.shadowBlur = R * 0.16;
+    }
     const c = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 255);
     for (let i = 0; i < this.lit; i++) {
       const k = reduced ? still : sweepGlow(i, head) * fade;
@@ -670,6 +701,7 @@ export class Dial {
       const ch = (j: number) => c(this.lapRgb[j] + (1 - this.lapRgb[j]) * hot);
       g.strokeStyle = `rgb(${ch(0)},${ch(1)},${ch(2)})`;
       g.globalAlpha = Math.min(1, k);
+      if (!this.shadow) this.glows.sweepGlow(g, i, 1 + 0.5 * k, this.glowK);
       tick(g, R + pad, R + pad, R, i, 1 + 0.5 * k);
     }
     g.restore();
@@ -681,88 +713,132 @@ export class Dial {
    * added on top at `bloom` of their strength with a wider glow (`bloomBlur`), so the strokes are a
    * little brighter in their own colour and a soft light spreads round them. No white, nothing dark.
    * The bloom is scaled by the context's alpha, so a rolling digit's fades with it.
+   *
+   * The glows are copied from the ones made ahead (src/dialGlow.ts) at the flash's level `flash`; only the sharp
+   * segments are drawn here. (With `?dialshadow`, drawn with `shadowBlur` as before 2026-12-17, to compare.)
    */
-  private litDigit(x: number, y: number, w: number, h: number, mask: number, colour: string, blur: number, bloom: number, bloomBlur: number): void {
+  private litDigit(x: number, y: number, w: number, h: number, digit: number, colour: string, blur: number, bloom: number, bloomBlur: number, flash: number): void {
     const g = this.g;
-    this.segments(x, y, w, h, mask, colour, blur, false);
+    const mask = DIGIT_SEGMENTS[digit];
     const alpha = g.globalAlpha;
-    g.globalCompositeOperation = 'lighter';
-    g.globalAlpha = alpha * Math.min(1, bloom);
-    this.segments(x, y, w, h, mask, colour, bloomBlur, false);
+    if (this.shadow) {
+      this.segments(x, y, w, h, mask, colour, blur, false);
+      g.globalCompositeOperation = 'lighter';
+      g.globalAlpha = alpha * Math.min(1, bloom);
+      this.segments(x, y, w, h, mask, colour, bloomBlur, false);
+    } else {
+      const glow = this.glowK;
+      // Each segment's glow, then the segment, in turn (as the shadows were: each laid over the segments before it).
+      g.fillStyle = colour;
+      g.shadowBlur = 0;
+      for (let s = 0; s < 7; s++) {
+        if (!((mask >> s) & 1)) continue;
+        this.glows.digitGlow(g, 0, s, flash, x, y, w, alpha * glow);
+        g.beginPath();
+        segmentPath(g, s, x, y, w);
+        g.fill();
+      }
+      g.globalCompositeOperation = 'lighter';
+      g.globalAlpha = alpha * Math.min(1, bloom);
+      this.glows.digitGlow(g, 1, digit, flash, x, y, w, alpha * Math.min(1, bloom) * glow);
+      this.segments(x, y, w, h, mask, colour, 0, true);
+    }
     g.globalCompositeOperation = 'source-over';
     g.globalAlpha = alpha;
   }
 
   /**
-   * The segments of one slanted seven-segment digit in `mask`, in one colour: the ghosts (`ghosts`,
-   * no glow) or the lit ones. (x, y) is the top left of its upright box; the slant leans the top right.
+   * The segments of one slanted seven-segment digit in `mask`, in one colour: with no glow (`plain`),
+   * or with the accent's glow `blur` wide (a `shadowBlur`, `?dialshadow` only). (x, y) is the top left
+   * of its upright box; the slant leans the top right.
    */
-  private segments(x: number, y: number, w: number, h: number, mask: number, colour: string, blur: number, ghosts: boolean): void {
-    const t = w * 0.2;
-    const half = h / 2;
+  private segments(x: number, y: number, w: number, h: number, mask: number, colour: string, blur: number, plain: boolean): void {
+    void h;
     const g = this.g;
     g.fillStyle = colour;
     g.shadowColor = this.glow;
-    g.shadowBlur = ghosts ? 0 : blur;
+    g.shadowBlur = plain ? 0 : blur;
+    if (plain) {
+      // (one path: the segments never touch, so one fill is the same as one each)
+      g.beginPath();
+      for (let s = 0; s < 7; s++) if ((mask >> s) & 1) segmentPath(g, s, x, y, w);
+      g.fill();
+      return;
+    }
     for (let s = 0; s < 7; s++) {
       if (!((mask >> s) & 1)) continue;
-      const seg = SEGS[s];
-      if (seg[0] === 0) this.bar(x + seg[1] * w, y + seg[2] * half, w, t, h, y);
-      else this.post(x + seg[1] * w, y + seg[2] * half, half, t, h, y);
+      g.beginPath();
+      segmentPath(g, s, x, y, w);
+      g.fill();
     }
   }
 
-  /** A horizontal segment centred on height `cy`, `w` wide, with pointed ends, slanted with the digit (whose top is `top`). */
-  private bar(x: number, cy: number, w: number, t: number, h: number, top: number): void {
-    const g = this.g;
-    const k = t / 2;
-    const gap = t * 0.18;
-    // The slant: points higher up the digit sit further right.
-    const lean = (py: number) => SLANT * (top + h - py);
-    const x0 = x + k + gap;
-    const x1 = x + w - k - gap;
-    g.beginPath();
-    g.moveTo(x0 - k + lean(cy), cy);
-    g.lineTo(x0 + lean(cy - k), cy - k);
-    g.lineTo(x1 + lean(cy - k), cy - k);
-    g.lineTo(x1 + k + lean(cy), cy);
-    g.lineTo(x1 + lean(cy + k), cy + k);
-    g.lineTo(x0 + lean(cy + k), cy + k);
-    g.closePath();
-    g.fill();
-  }
+  /** the blur the last redraw's bloom left set (device pixels; 0 before the first) */
+  private leak = 0;
+  /** the shadows' working canvases, by what they are under (the ticks', kept while the ticks are the same) */
+  private shadows = new Map<string, { steps: HTMLCanvasElement[]; out: HTMLCanvasElement; key: string }>();
 
-  /** A vertical segment at `cx`, from `y0` down half a digit, with pointed ends, slanted. */
-  private post(cx: number, y0: number, len: number, t: number, h: number, top: number): void {
+  /**
+   * The shadow the dial's drawing with `shadowBlur` left on: it left the bloom's blur set after its last digit, in the
+   * glow's colour, so whatever it drew next on the canvas had that blur as a shadow (from 2026-12-10, when the bloom
+   * came in, to 2026-12-17). Each redraw after the first laid the ticks in with it, a wide soft halo round the whole
+   * half ring; and while crossing into hyperspace, the crystals and their glow too, a halo round them. It is part of
+   * the look, so it is kept, cheaply: what casts it is halved down to a few pixels of blur, blurred there on a canvas a
+   * few dozen pixels across, and drawn back up under it, at the context's alpha and composite operation (the same
+   * blur, a little smoother). `src`'s (0, 0, sw, sh) is what is drawn to (0, 0, dw, dh) in device pixels; `site` names
+   * the working canvases, and `key`, if given, keeps the halving while it is the same.
+   */
+  private shadowUnder(site: string, src: HTMLCanvasElement, sw: number, sh: number, dw: number, dh: number, blur: number, key?: string): void {
+    let s = this.shadows.get(site);
+    if (!s) this.shadows.set(site, (s = { steps: [], out: document.createElement('canvas'), key: '' }));
+    // its blur in the source's pixels, halved until a few pixels are left
+    const sigma = (blur / 2) * (sw / dw);
+    const n = Math.max(0, Math.floor(Math.log2(sigma / 3)));
+    const full = `${n}|${sw}|${sh}|${key}`;
+    if (key === undefined || full !== s.key) {
+      s.key = full;
+      let from: HTMLCanvasElement = src;
+      let w = sw;
+      for (let i = 0; i < n; i++) {
+        const c = (s.steps[i] ??= document.createElement('canvas'));
+        const nw = Math.max(1, Math.ceil(sw / 2 ** (i + 1)));
+        const nh = Math.max(1, Math.ceil(sh / 2 ** (i + 1)));
+        if (c.width !== nw || c.height !== nh) (c.width = nw), (c.height = nh);
+        const cg = c.getContext('2d')!;
+        cg.clearRect(0, 0, nw, nh);
+        cg.imageSmoothingEnabled = true;
+        cg.drawImage(from, 0, 0, w, (w / sw) * sh, 0, 0, w / 2, (w / sw / 2) * sh);
+        from = c;
+        w /= 2;
+      }
+    }
+    const small = n > 0 ? s.steps[n - 1] : src;
+    const q = 2 ** -n;
+    const out = s.out;
+    if (out.width !== small.width || out.height !== small.height) (out.width = small.width), (out.height = small.height);
+    const og = out.getContext('2d')!;
+    og.clearRect(0, 0, out.width, out.height);
+    og.shadowColor = this.glow;
+    og.shadowBlur = blur * (sw / dw) * q;
+    og.shadowOffsetX = SHADOW_AWAY;
+    og.drawImage(small, -SHADOW_AWAY, 0);
     const g = this.g;
-    const k = t / 2;
-    const gap = t * 0.18;
-    const lean = (py: number) => SLANT * (top + h - py);
-    const a = y0 + k + gap;
-    const b = y0 + len - k - gap;
-    g.beginPath();
-    g.moveTo(cx + lean(a - k), a - k);
-    g.lineTo(cx + k + lean(a), a);
-    g.lineTo(cx + k + lean(b), b);
-    g.lineTo(cx + lean(b + k), b + k);
-    g.lineTo(cx - k + lean(b), b);
-    g.lineTo(cx - k + lean(a), a);
-    g.closePath();
-    g.fill();
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.imageSmoothingEnabled = true;
+    g.drawImage(out, 0, 0, sw * q, sh * q, 0, 0, dw, dh);
+    g.restore();
   }
 }
 
+/** drawn this far off to the left, so only its shadow lands (Dial.shadowUnder) */
+const SHADOW_AWAY = 1 << 14;
+
 /** Tick `i` of the half ring round (cx, cy) at radius R, its width times `wide`, in the context's current style. */
 function tick(g: CanvasRenderingContext2D, cx: number, cy: number, R: number, i: number, wide: number): void {
-  const major = i % 5 === 0;
-  const a = ARC_START + (ARC * i) / (DIAL_TICKS - 1);
-  const len = R * (major ? 0.22 : 0.13);
-  const cos = Math.cos(a);
-  const sin = Math.sin(a);
-  g.lineWidth = R * (major ? 0.05 : 0.03) * wide;
+  g.lineWidth = R * (i % 5 === 0 ? 0.05 : 0.03) * wide;
   g.beginPath();
-  g.moveTo(cx + cos * R, cy + sin * R);
-  g.lineTo(cx + cos * (R - len), cy + sin * (R - len));
+  tickPath(g, cx, cy, R, i);
   g.stroke();
 }
 
@@ -771,16 +847,57 @@ export const BLOOM = 0.22;
 export const BLOOM_FLASH = 1.2;
 
 /**
- * Each segment: kind (0 horizontal, 1 vertical), across (in digit widths: 0 left, 1 right) and
- * down (in half heights: 0 top, 1 middle, 2 bottom). A horizontal one's `down` is its centre line,
- * a vertical one's its top end.
+ * The dial's drawing timed, old against new (issue #494: Firefox's long frames were the dial's `shadowBlur`), for any
+ * browser's console: `battlebike.dialBench()`. A dial of its own, off the page, at this screen's pixel ratio, is taken
+ * through `changes` changes of a `digits`-digit number, each drawn for the third of a second it plays (21 frames at
+ * 60 Hz) and then a step of the palette's drift at rest; once with the glow drawn with `shadowBlur` every redraw (as
+ * before 2026-12-17), once with the glows made ahead (src/dialGlow.ts). Each redraw is timed twice over: the script
+ * alone (`js`), and with the canvas made to finish drawing before the clock stops (`done`: a one-pixel read, which a
+ * browser that draws a canvas later, off the main thread, must wait for). Milliseconds a redraw: mean, median, 95th
+ * percentile and worst; the glows' making, once, is `glowMs`.
  */
-const SEGS: readonly (readonly [number, number, number])[] = [
-  [0, 0, 0.1], // a (its centre a hair below the top edge)
-  [1, 1, 0], // b
-  [1, 1, 1], // c
-  [0, 0, 1.9], // d
-  [1, 0, 1], // e
-  [1, 0, 0], // f
-  [0, 0, 1], // g
-];
+export async function dialBench(o: { changes?: number; digits?: number; radius?: number } = {}): Promise<Record<string, unknown>> {
+  const changes = o.changes ?? 40;
+  const radius = o.radius ?? 120;
+  let n = Number('1'.padEnd(o.digits ?? 5, '0')) + 2345;
+  const start = n;
+  const out: Record<string, unknown> = { ratio: Math.min(3, window.devicePixelRatio || 1), radius, digits: String(start).length, changes };
+  for (const shadow of [true, false]) {
+    const canvas = document.createElement('canvas');
+    const stats = { draws: 0, drawMs: 0, worstMs: 0, glowBuilds: 0, glowMs: 0, glowPixels: 0, shadow };
+    const dial = new Dial(canvas, shadow, stats);
+    const g = canvas.getContext('2d')!;
+    const js: number[] = [];
+    const done: number[] = [];
+    let t = 0;
+    n = start;
+    const frame = (r: number) => {
+      const before = stats.drawMs;
+      const a = performance.now();
+      dial.update(n, r, 0.72, 0.3, radius, 4000, t, true, 0);
+      const drew = stats.drawMs !== before;
+      g.getImageData(0, 0, 1, 1);
+      const b = performance.now();
+      if (drew) {
+        js.push(stats.drawMs - before);
+        done.push(b - a);
+      }
+      t += 1000 / 60;
+    };
+    frame(1);
+    frame(1);
+    for (let c = 0; c < changes; c++) {
+      n += c % 3 === 2 ? -1 : 1;
+      for (let k = 0; k < 21; k++) frame(1);
+      frame(c % 2 ? 1 : 0.97);
+      await new Promise((res) => setTimeout(res, 0));
+    }
+    const sum = (a: number[]) => {
+      const s = [...a].sort((x, y) => x - y);
+      const at = (p: number) => Math.round(s[Math.min(s.length - 1, Math.floor(p * s.length))] * 100) / 100;
+      return { mean: Math.round((s.reduce((x, y) => x + y, 0) / Math.max(1, s.length)) * 100) / 100, median: at(0.5), p95: at(0.95), worst: at(1) };
+    };
+    out[shadow ? 'shadowBlur' : 'madeAhead'] = { draws: js.length, js: sum(js), done: sum(done), glowMs: Math.round(stats.glowMs * 10) / 10 };
+  }
+  return out;
+}

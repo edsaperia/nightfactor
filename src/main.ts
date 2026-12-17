@@ -16,7 +16,7 @@ import { cityLook } from './render/city';
 import { SMEAR } from './render/lightSmear';
 import { STARS } from './render/hyperspace';
 import { ARCHCHEV } from './render/rowLanes';
-import { RECRYSTAL } from './dial';
+import { RECRYSTAL, dialBench, dialStats } from './dial';
 import { graffitiPreview } from './render/graffiti';
 import { farMist } from './render/bend';
 import { drift, forceBlend, paletteBlend, quietly, setPalette } from './render/colors';
@@ -1937,6 +1937,12 @@ crashes = startCrashLog(
     return preparedTakes();
   },
   /** shader programs compiled a few at a time behind the loading screen (src/render/compileQueue.ts) */
+  /** what the dial's drawing has cost: redraws, their time, the glows made ahead (src/dial.ts, dialStats) */
+  get dial() {
+    return { ...dialStats };
+  },
+  /** the dial's drawing timed, old (shadowBlur) against new (the glows made ahead): `await battlebike.dialBench()` (src/dial.ts) */
+  dialBench,
   get compileQueue() {
     return { on: compileQueue.on, parallel: compileQueue.parallel, waiting: compileQueue.waiting, inFlight: compileQueue.inFlight, peak: compileQueue.peak, early: compileQueue.early };
   },

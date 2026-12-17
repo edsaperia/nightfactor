@@ -429,6 +429,38 @@ Three things each drew the card again at Play, found by switching them off one a
 
 Earlier runs on a busy machine gave the same shape (the title card 1383 and 2000 ms on main, 133 and 167 ms with this). **Not measured here:** Firefox (none here; its waits are cross-process there, where SwiftShader's are Chrome's GPU process), the laptop's Intel UHD, and iPhone Safari's sound at Play (a context made before the tap and resumed in it).
 
+#### The dial's glow made ahead (Firefox, 2026-12-17)
+
+**What was found** (the laptop's REPORT 10, issue #494, the Graphics profile of the friend's replay in Firefox 162: https://share.firefox.dev/4ARZIAE). About 77% of the samples in the 177 frames over 50 ms (100 to 317 ms each) were the dial's seven-segment painter (`src/dial.ts`): each lit segment filled with a `shadowBlur` glow and filled again with a wider one for the bloom, on every redraw (each change of the number, each frame of the third of a second a change plays, each visible step of the palette's drift), plus the ticks' glow. Firefox's 2D canvas blurs a shadow in software, a segment at a time; Chrome's does it off the main thread. GC was about 3% of those frames.
+
+**The fix** (`src/dialGlow.ts`, `src/dialShape.ts`; Ed chose "all of it" for the Firefox work, question 693, under his ruling that loading belongs behind the loading screen, not in play). Nothing is blurred on a redraw any more:
+
+- **Every glow is made once, as a white mask on a small canvas of its own**: each segment's own glow and each digit's bloom at the flash levels a change passes through (the blur widens with the flash: levels a tenth apart in blur, 14 for the segments' and 7 for the bloom's, `GLOW_LEVELS`; a redraw takes the nearest), each tick's glow at rest, and each tick's glow in the sweep at three widths. They are drawn exactly as the dial drew them, `shadowBlur` and all, but shadows only (the shape thrown far off the canvas, its shadow thrown back), the wide ones at a lower resolution (never under 4 pixels of blur) and drawn back up smoothly. 292 cells, 1.1 to 1.4 million pixels (about 5 MB) at a desktop's or a phone's size, and a tinted copy of each cell once it is first drawn (about 50 at rest); made in 14 to 20 ms here, at the dial's first draw (behind the loading screen) and again only if the window changes size (the old ones then dropped). `npm run mem`: 2D canvases 30 MB on main, 35 MB with this (budget 44).
+- **The colour costs nothing to change**: each cell is tinted in the accent on a second small canvas when it is next drawn after the colour moves (a palette change, or the drift's steps), so a palette change in play remakes nothing and tints only the cells drawn. (One sheet for all the cells, tinted whole or a cell at a time, was tried first: a canvas drawn into is copied whole the next time it is drawn from, and the sheet's tinting cost more than the shadows had.)
+- **A redraw copies the glows and draws only the sharp shapes**, in the old order: each segment's glow and then the segment (each glow laid over the segments before it, which shows in the flash), then the bloom added. The ghost segments, the ticks and the sweep's strokes are plain paths as before.
+- **The halo the old drawing left is kept.** Drawn with `shadowBlur`, the dial left the bloom's blur set after its last digit, so each redraw after the first laid the ticks in with that blur as a shadow: a wide soft halo round the whole half ring (and, while crossing into hyperspace, round the crystals and their glow). It was never meant, but it is the look players have had since the bloom came in (2026-12-10), so it stays: the ticks (or the crystals) halved down to a few pixels of blur, blurred on a canvas a few dozen pixels across, and drawn back up under them (`Dial.shadowUnder`).
+- `?dialshadow` draws the glow the old way, to compare.
+
+**Does it look the same?** The dial's own canvas over a plain ground (`node scripts/dial-change-frames.cjs --canvas`), main at c28ead5 against this, every frame of six scenes (up and down, 99 to 100, a second lap, 15 to 16 digits, a palette change at rest and a change after it, a change in hyperspace) on a desktop and a phone (pixel ratio 2): the mean difference per channel 1.1 to 2.3 levels of 255 by scene; the largest in any pixel 33; at rest about 0.75. The two runs of main against each other: 0 (the harness is exact). What differs is faint: the wide glows' nearly clear pixels round a level differently (8-bit sums of a blur made ahead against one made on the spot), most where many digits roll at once at low alpha (16 digits rolling: up to 5 levels' mean for the fifth of a second the roll takes). By eye, side by side, they are the same.
+
+**What it costs now.** `battlebike.dialBench()` (`node scripts/dial-time.cjs`, Chromium here, software 2D canvas): a dial off the page through 30 changes, each drawn for its third of a second, a drift step at rest after each; per redraw, the script alone (`js`) and with the canvas made to finish drawing (`done`, which is what a browser drawing the canvas on the main thread pays), median / 95th percentile / worst, ms:
+
+| | `shadowBlur` (before) | made ahead (this) |
+|---|---|---|
+| desktop, 5 digits, done | 9.3 / 14.4 / 19.6 | 3.6 / 7.4 / 24.3 |
+| desktop, 12 digits, done | 26.6 / 38.9 / 64.6 | 5.7 / 12.7 / 52.4 |
+| phone (ratio 2), 5 digits, done | 33.1 / 48.7 / 63.4 | 7.9 / 15.3 / 37.7 |
+| phone (ratio 2), 12 digits, done | 442 / 723 / 1081 | 17.4 / 36.3 / 65.6 |
+| script alone (any) | 0.2 to 0.4 median | 0.5 to 0.7 median |
+
+The script alone is a little more (more calls, each cheap); what the canvas has to do is 3 to 25 times less, most for long numbers at a high pixel ratio, where the old blur's area grew with every digit. The glows' making: 14 to 19 ms, once.
+
+**The friend's replay on the bench** (`node scripts/replay-hitches.cjs CODE --lead 30 --over 50`, Chromium on SwiftShader at 236x420, 1950 frames; the code from `perf-reports/2026-12-16-firefox-parshendi.md`): 12 frames over 50 ms on main and 12 with this, run one after the other on an otherwise idle machine (an earlier pair, run beside other work, gave 6 and 10). None is the dial: every one is rider bodies, obstacle models, the bike ahead or the reflection pass. Chromium draws the dial's canvas off the main thread, so this replay could not show the dial's cost here; the long frames it fixes are Firefox's.
+
+**Two allocations in play** from the same report's JS Allocations profile (https://share.firefox.dev/4k0OiDp): the programs' evening-out hook on every object's `onBeforeRender` (`shareObject` in `src/render/programShare.ts`) made an array of one material per object per draw (10% of the sampled bytes): it no longer makes one. The road's height at a distance (`src/render/elevation.ts`, called many times a frame) looked for the fork with `find` and a closure on every call (17%): a plain loop now.
+
+**Not measured:** Firefox (no Firefox here); `await battlebike.dialBench()` in the laptop's Firefox console gives its numbers, and the friend's replay under its profiler whether the long frames have gone.
+
 ### Warm-up and frame costs, 2026-12-12
 
 Compared with `73d717d`, the sample stage builds 17 throwaway bikes instead of 37. The retained bodies and fixed head seeds covered 33 distinct bike pipelines in a Chromium audit of the original bodies and heads 1–100. Recheck coverage after changing materials or vertex layouts. The offscreen draws use a small scene with the same light types and fog so each batch avoids two walks of the city.
