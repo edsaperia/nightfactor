@@ -104,7 +104,7 @@ export function durations(phases: readonly Phase[], now: number): Record<string,
 }
 
 /** The phases one after another on the way to the hand-over (they add up to the load, give or take the HTML). */
-export const CRITICAL = ['script', 'build', 'first frame', 'shaders', 'pause screen', 'rehearsal', 'start test', 'next frame', 'hold'] as const;
+export const CRITICAL = ['script', 'build', 'first frame', 'shaders', 'pause screen', 'rehearsal', 'start test', 'sound', 'next frame', 'hold'] as const;
 /** The phases that run alongside them (not waited for, or waited for only after the shaders), shown by when they ended. */
 export const ALONGSIDE = ['fonts', 'sounds'] as const;
 
