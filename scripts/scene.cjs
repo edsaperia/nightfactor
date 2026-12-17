@@ -24,6 +24,10 @@
  *   --final           full-size pictures (phone and landscape at scale 2)
  *   --query "a=b&c"   extra address switches (e.g. wall=near5, palette=jade, sky=storm, quality=2)
  *   --seed N, --palette NAME, --quality N, --score N   shortcuts for the same switches
+ *   --cruise 150      the cruise bot (?cruise=150: src/cruise.ts) plays the run to that speed and holds it; a schedule
+ *                     40,100,150@60 too, --cruise-loop to go round it. The scene's own score is dropped (the bot plays
+ *                     up from 2) unless --score is given; the bot plays ahead, undrawn, until it holds the first speed
+ *                     (--query cruiseAhead=0 to watch the climb). Each shot's line carries the bot's status.
  *   --card NAME       tutorial: play the tutorial (a pupil steering with the arrow intents) until this card is up
  *                     (goal, steer, factors, thirty, smash, crash, luck); NAME:done plays on until its task is done (> lit)
  *   --inputs 30:up,90:left,200:pause   inputs at steps: up, down, left, right, upleft, upright, downleft,
@@ -185,6 +189,8 @@ function sceneApi() {
         quality: g.look.quality, palette: g.look.palette,
         // (obstacles ahead drawn without their numbers: battlebike.unnumbered, where the build has it)
         unnumbered: g.unnumbered,
+        // (?cruise: the cruise bot's line, the speed wanted and ridden)
+        cruise: g.cruise ? g.cruise.status(s) : undefined,
       };
     },
     /**
@@ -263,6 +269,11 @@ async function start(o = {}) {
           if (!base) throw new Error(`unknown scene ${spec.scene} (${Object.keys(SCENES).join(', ')})`);
           const q = new URLSearchParams(base.query);
           for (const [k, v] of new URLSearchParams(spec.query || '')) q.set(k, v);
+          if (spec.cruise !== undefined) {
+            q.set('cruise', String(spec.cruise));
+            if (spec.cruiseLoop) q.set('cruiseLoop', '');
+            if (spec.score === undefined && !new URLSearchParams(spec.query || '').has('score')) q.delete('score');
+          }
           for (const k of ['seed', 'palette', 'quality', 'score']) if (spec[k] !== undefined) q.set(k, String(spec[k]));
           q.set('harness', '');
           // The full shader warm-up costs about 15 s a load under SwiftShader and changes no picture (each shader
@@ -355,6 +366,8 @@ function args() {
     else if (k === '--quality') o.quality = v();
     else if (k === '--score') o.score = v();
     else if (k === '--card') o.card = v();
+    else if (k === '--cruise') o.cruise = v();
+    else if (k === '--cruise-loop') o.cruiseLoop = true;
     else if (k === '--inputs') {
       for (const pair of v().split(',')) {
         const [at, what] = pair.split(':');
@@ -381,7 +394,7 @@ async function main() {
     const s = await h.open(sizeName, { scale: o.scale, final: o.final });
     for (const scene of o.scene.split(',')) {
       const t1 = Date.now();
-      await s.load({ scene, query: o.query, seed: o.seed, palette: o.palette, quality: o.quality, score: o.score, card: o.card, warm: o.warm });
+      await s.load({ scene, query: o.query, seed: o.seed, palette: o.palette, quality: o.quality, score: o.score, card: o.card, warm: o.warm, cruise: o.cruise, cruiseLoop: o.cruiseLoop });
       const loaded = (Date.now() - t1) / 1000;
       const shots = [...(o.shots || [o.steps ?? 120])].sort((x, y) => x - y);
       const steps = Math.max(o.steps ?? 0, shots[shots.length - 1]);
@@ -398,7 +411,7 @@ async function main() {
           const file = path.join(o.out, `${scene}${o.card ? `-${o.card.replace(':', '-')}` : ''}-${s.size.name}-${String(m).padStart(4, '0')}.${ext}`);
           await s.shoot(file, o.format);
           rows.push({ file, ...info });
-          console.log(file, JSON.stringify({ number: info.number, dist: info.dist, alive: info.alive, card: info.card.text || undefined, tutorial: info.tutorial || undefined, paused: info.paused || undefined, hyperspace: info.hyperspace || undefined }));
+          console.log(file, JSON.stringify({ number: info.number, dist: info.dist, alive: info.alive, card: info.card.text || undefined, tutorial: info.tutorial || undefined, paused: info.paused || undefined, hyperspace: info.hyperspace || undefined, cruise: info.cruise }));
         }
       }
       const secs = (Date.now() - t1) / 1000;
