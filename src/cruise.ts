@@ -2,7 +2,7 @@
  * The cruise bot (Ed, 2026-12-17, question 692: "We should have a bot that can get to and maintain any speed we choose.
  * Useful for testing"; mostly for performance runs). `?cruise=100` plays the run up (or down) to the number that rides at
  * 100 m/s and holds it there; `?cruise=40,100,150@60` holds each for 60 s in turn, then holds the last; `&cruiseLoop`
- * goes round the list for ever. Nothing harms the bikes (tuning.noHits, as ?autopilot), so no replay code is kept.
+ * goes round the list for ever. Real hits (Ed, 2026-12-17), unless &autopilot too; no replay code is kept.
  *
  * It plays only through the game's inputs (lane changes and swipes, the same Intents the keyboard makes), never by setting
  * the number. Three ways to move the number, each a small function below, so a change to the rules touches one of them:
@@ -42,10 +42,12 @@ export function parseCruise(value: string | null, loop = false): CruisePlan | nu
 
 /**
  * The cycle (`?cruise=cycle`, nightf.actor/cruise; Ed, 2026-12-17): from 2 up to the top and back, for ever, drawn all the
- * way. Each speed held 20 s once reached; the top is 260 m/s (about 5 × 10^15), short of the ceiling, so the ending never
- * plays (Ed's choice: stop short and come back down); after it the bot comes back down to 30 by forks and climbs again.
+ * way, with real hits. It climbs straight for 260 m/s (about 5 × 10^15, short of the ceiling, so the ending never plays:
+ * Ed's choice, stop short and come back down), holds it 20 s, comes back down to 30 by forks, holds that 20 s, and goes
+ * round again. (A step at a time, 30, 40 … 260, it held each and turned ramps down while holding, and with real hits it
+ * spent its time climbing back to the steps; straight up it reaches the top in about 8 minutes on most seeds.)
  */
-export const CRUISE_CYCLE: CruisePlan = { speeds: [30, 40, 50, 60, 70, 80, 90, 100, 120, 140, 160, 180, 200, 220, 240, 260], hold: 20, loop: true };
+export const CRUISE_CYCLE: CruisePlan = { speeds: [260, 30], hold: 20, loop: true };
 
 /** How near the target counts as holding it (m/s either side), unless no whole number is that near. */
 export const CRUISE_TOLERANCE = 1;
@@ -216,8 +218,15 @@ const LOOK_SECONDS = 5;
 const SETUP_SWIPES = 8;
 /** swipes the bot will make to break a smash wall (as the level bots: the nearest way through, up to six away) */
 const WALL_SWIPES = 6;
-/** real hits: how far ahead (seconds of riding) the bot looks for something no lane gets it past */
-const DODGE_SECONDS = 4;
+/** real hits: how often the bot searches (s), and how far ahead at most (s; never past the road in sight) */
+const SEARCH_EVERY = 0.1;
+const SEARCH_SECONDS = 2.5;
+/** real hits, climbing: how much (m/s of the band's measure) each bike past one counts against a formation to jump on */
+const ONE_BIKE_WISH = 4;
+/** real hits: a planned swipe waits until nothing would meet the new formation for this long (s) */
+const CLEAR_AFTER_SWIPE = 1.2;
+/** real hits: the most steps a search may play on its copies (about 0.03 ms each; a way-out search twice this) */
+const SEARCH_BUDGET = 900;
 /** climbing, with no ramp in sight, how many swipes the bot will make to set up a better jump */
 const CLIMB_SWIPES = 40;
 /** within this many swipes of the band, the bot just swipes there */
@@ -240,6 +249,9 @@ export class CruiseBot {
   private forkPlanned = -1;
   /** the number a swipe was sent from last step (to see the rules refuse it) */
   private sentAt: number | null = null;
+  /** real hits: the next search (s), and the lane the move chosen is heading for */
+  private searchWait = 0;
+  private laneGoal: number | null = null;
   /** which side the bikes line up on for the swipes planned (a mixed row needs one: rowSolution), 0 as they are */
   private swipeSide: -1 | 0 | 1 = 0;
   /** the last smash wall planned for, and holding the number until this distance (the wall passed) */
@@ -332,7 +344,9 @@ export class CruiseBot {
     // A swipe the rules refused (the road narrowed under a plan): give the plan up and think again.
     if (this.sentAt !== null && s.score === this.sentAt && s.cooldown <= 0) this.swipeTo = null;
     this.sentAt = null;
-    const side = this.swipeTo !== null && s.cooldown <= 0 && !s.queued && !this.rampImminent(s, t) ? this.swipeSafe(s, t) : null;
+    // Real hits: every move is tried on copies of the rules first (search).
+    if (!t.noHits) return this.search(s, t, out);
+    const side = this.swipeTo !== null && s.cooldown <= 0 && !s.queued && !this.rampImminent(s, t) ? this.swipeSide : null;
     if (this.swipeTo !== null && side !== null) {
       out.push({ type: 'shift', delta: this.swipeTo > s.score ? 1 : -1, side });
       this.sentAt = s.score;
@@ -348,23 +362,107 @@ export class CruiseBot {
   }
 
   /**
-   * Real hits: is the next swipe safe, and on which side should the new bikes line up? Its number is a new formation
-   * (other bikes, other lanes); it waits (null) while that formation would ride into something the present one gets past,
-   * in the next second and a half (unless it is breaking a wall, which cannot wait).
+   * Real hits (Ed, 2026-12-17: "you can write a bot that can win this game"): the move is chosen by playing the
+   * candidates forward on copies of the state with the rules' own step, no further than the road in sight, and taking the
+   * one whose future is best: no hits (a wipeout worst), then the number nearest the band (ramps, arches and forks on the
+   * way count as the rules play them), then the steering's own wish (`steer`), then fewest lane changes. The candidates:
+   * every lane of the road, reached a lane change at a time, with and without the next swipe of the plan
+   * (its new bikes lined up either side). The full search runs only when the plain way on would be hit, a swipe is waiting,
+   * or the steering wants to move; otherwise one look ahead says all is well.
    */
-  private swipeSafe(s: SimState, t: Tuning): -1 | 0 | 1 | null {
-    if (this.swipeTo === null) return null;
-    if (t.noHits || this.why === 'break a wall') return this.swipeSide;
-    const delta = this.swipeTo > s.score ? 1 : -1;
-    // The rules themselves, on a copy, a little way on: what the swipe would ride into before the bot could steer away.
-    // (what is met in the next 0.3 s is met with or without it: no steering gets out of that)
-    const without = hitsAhead(s, t, [], 0.3);
-    const sides: (-1 | 0 | 1)[] = this.swipeSide !== 0 ? [this.swipeSide] : [0, -s.facing as -1 | 1];
-    for (const side of sides) if (hitsAhead(s, t, [{ type: 'shift', delta, side }], SWIPE_LOOK) <= without) return side;
-    return null;
+  private search(s: SimState, t: Tuning, out: Intent[]): Intent[] {
+    this.searchWait -= STEP;
+    if (this.searchWait > 0) {
+      // Between searches, carry on with the move chosen (its further lane changes).
+      if (this.laneGoal !== null && this.laneWait <= 0 && this.laneGoal !== s.lead) {
+        out.push({ type: 'lane', dir: this.laneGoal > s.lead ? 1 : -1 });
+        this.laneWait = LANE_WAIT;
+      }
+      return out;
+    }
+    this.searchWait = SEARCH_EVERY;
+    const horizon = Math.max(1.2, Math.min(SEARCH_SECONDS, (t.spawnAhead * 0.9) / Math.max(1, s.speed)));
+    const now = miss(s.score, this.band, t);
+    const swipeReady = this.swipeTo !== null && s.cooldown <= 0 && !s.queued && !this.rampImminent(s, t);
+    const delta: 1 | -1 = this.swipeTo !== null && this.swipeTo > s.score ? 1 : -1;
+    const wish = this.laneWait <= 0 ? this.steer(s, t) : 0;
+    let spent = 0;
+    const wishLane = s.lead + wish;
+    const score = (goal: number, swipe: -1 | 0 | 1 | null, d: 1 | -1): number => {
+      spent += Math.ceil(horizon / STEP);
+      const r = rollout(s, t, goal, swipe === null ? null : { type: 'shift', delta: d, side: swipe }, horizon);
+      // (the plan's swipes, a wall's apart, are made only where nothing meets the new formation for a while: further on it
+      // can still steer)
+      if (swipe !== null && d === delta && this.swipeTo !== null && this.why !== 'break a wall' && (r.crashed || r.hitTimes.some((h) => h < CLEAR_AFTER_SWIPE))) return -Infinity;
+      // (a hit soon is certain; one near the horizon may yet be steered round on a later search)
+      let v = -r.hitTimes.reduce((a, h) => a + 100 * (1 - 0.6 * (h / horizon)), 0) - (r.crashed ? 2000 : 0) - r.lost * 40;
+      v -= 6 * Math.max(0, miss(r.score, this.band, t) - now) - 2 * Math.min(0, miss(r.score, this.band, t) - now);
+      v -= 0.3 * Math.abs(goal - s.lead);
+      if (goal === wishLane && wish !== 0) v += 1;
+      if (swipe !== null && r.hits === 0) v += 0.5; // (the plan's swipe, all else equal, made)
+      return v;
+    };
+    // The plain way on (stay, the swipe if one is due, the steering's wish): if its future is clean, take it.
+    const plainSwipe = swipeReady ? this.swipeSide : null;
+    const plain = rollout(s, t, wishLane, plainSwipe === null ? null : { type: 'shift', delta, side: plainSwipe }, horizon);
+    let goal = wishLane;
+    let swipe: -1 | 0 | 1 | null = plainSwipe;
+    let swipeDelta: 1 | -1 = delta;
+    if (plain.hits > 0 || plain.crashed || plain.lost > 0) {
+      let best = -Infinity;
+      const swipes: (-1 | 0 | 1 | null)[] = [null];
+      if (swipeReady && this.why !== 'break a wall') swipes.push(0, -s.facing as -1 | 1);
+      else if (swipeReady) swipes.push(this.swipeSide);
+      // Nearest lanes first, within a budget of steps played (SEARCH_BUDGET; the same on every machine) so the game never
+      // stalls on it.
+      spent = 0;
+      const order: number[] = [];
+      for (let L = s.roadLeft; L <= s.roadRight; L++) order.push(L);
+      order.sort((a, b) => Math.abs(a - s.lead) - Math.abs(b - s.lead));
+      for (const L of order) {
+        if (spent > SEARCH_BUDGET) break;
+        for (const sw of swipes) {
+          const v = score(L, sw, delta);
+          if (v > best) {
+            best = v;
+            goal = L;
+            swipe = sw;
+            swipeDelta = delta;
+          }
+        }
+      }
+      // Nowhere clean: a swipe up or down as a way out (another formation: fewer bikes, bigger ones, other lanes), as a
+      // player would, if one is free to make.
+      if (best < -50 && s.cooldown <= 0 && !s.queued && this.why !== 'break a wall') {
+        for (const d of [1, -1] as const) {
+          for (const sw of [0, -s.facing as -1 | 1] as const) {
+            for (const L of order) {
+              if (spent > 2 * SEARCH_BUDGET) break;
+              const v = score(L, sw, d) - 5;
+              if (v > best) {
+                best = v;
+                goal = L;
+                swipe = sw;
+                swipeDelta = d;
+              }
+            }
+          }
+        }
+      }
+    }
+    this.laneGoal = goal;
+    if (swipe !== null && (this.swipeTo !== null || swipeDelta !== delta || this.swipeTo === null)) {
+      out.push({ type: 'shift', delta: swipeDelta, side: swipe });
+      // (a way-out swipe is not the plan's: the plan is made afresh from the new number)
+      if (this.swipeTo === null || swipeDelta !== delta) this.swipeTo = null;
+      else this.sentAt = s.score;
+    }
+    if (this.laneWait <= 0 && goal !== s.lead) {
+      out.push({ type: 'lane', dir: goal > s.lead ? 1 : -1 });
+      this.laneWait = LANE_WAIT;
+    }
+    return out;
   }
-
-
 
   /** A ramp the formation is about to go through: no swipe now, so the bikes the bot lined up are the ones that jump. */
   private rampImminent(s: SimState, t: Tuning): boolean {
@@ -400,29 +498,6 @@ export class CruiseBot {
         this.swipeTo = best;
         this.why = 'set up the fork';
         return;
-      }
-    }
-    // Real hits: something ahead that no lane gets this formation past (no gap as wide as it, or nothing it smashes):
-    // the nearby number whose formation gets through best (fewer bikes, or bigger ones), as a player would swipe.
-    if (!t.noHits) {
-      const within = s.speed * DODGE_SECONDS;
-      const here = this.dodgeCost(s, t, s.factors, n, within, now);
-      if (here > 3) {
-        const seconds = Math.max(0, within / Math.max(1, s.speed) - 1);
-        let best = n;
-        let bestCost = here;
-        for (const { m, k, f: fm } of reachable(n, Math.min(SETUP_SWIPES, Math.floor(seconds / t.transformTime)), lanes)) {
-          const c = this.dodgeCost(s, t, fm, m, within, now) + 2 * Math.max(0, miss(m, band, t) - now) + 0.5 * Math.abs(k);
-          if (c < bestCost - 3) {
-            bestCost = c;
-            best = m;
-          }
-        }
-        if (best !== n) {
-          this.swipeTo = best;
-          this.why = 'dodge';
-          return;
-        }
       }
     }
     // A ramp coming that no lane avoids doing harm (a formation as wide as the road leaves it no way round): the nearby
@@ -499,6 +574,9 @@ export class CruiseBot {
       return g;
     }
     for (let i = 0; i < bikes.length; i++) g = Math.max(g, now - miss(jumpOne(n, bikes, i), this.band, t));
+    // Real hits: a formation of one bike (a stack of one prime, 2^k) is the one to climb on: one lane to dodge with, a hit
+    // costing a rider (the number halved or a third off), and every ramp a big jump (2^k to 3^k, 3^k to 4^k = 2^2k).
+    if (!t.noHits) g -= ONE_BIKE_WISH * (bikes.length - 1);
     return g;
   }
 
@@ -525,18 +603,6 @@ export class CruiseBot {
       }
     }
     return c;
-  }
-
-  /** The least hitCost of a formation over every lane it fits on the road. */
-  private dodgeCost(s: SimState, t: Tuning, bikes: readonly Factor[], n: number, within: number, now: number): number {
-    const span = bikes.length - 1;
-    let best = Infinity;
-    for (let L = s.roadLeft; L <= s.roadRight; L++) {
-      const far = L + s.facing * span;
-      if (Math.min(L, far) < s.roadLeft || Math.max(L, far) > s.roadRight) continue;
-      best = Math.min(best, this.hitCost(s, t, L, bikes, n, within, now) + 0.3 * Math.abs(L - s.lead));
-    }
-    return best;
   }
 
   /**
@@ -623,7 +689,8 @@ export class CruiseBot {
         const weight = 1 / (1 + ahead / Math.max(20, s.speed));
         // A jump that brings the band nearer is worth taking (not mid-swipe to something better); one that takes the number
         // further off costs the more the further; one that does neither (a jump within the band) a little: turned down if it can be.
-        if (after < now) c -= swiping ? 0 : 20 * weight * Math.min(1, (now - after) / Math.max(1, now));
+        // (by the jump's own size: a ×7 jump far below the band is worth as much as one that lands in it)
+        if (after < now) c -= swiping ? 0 : weight * Math.min(60, 3 * (now - after));
         else if (after === Infinity) c += 1000; // (past the ceiling: the ending)
         else if (after > now) c += weight * (20 + 2 * Math.min(20, after - now));
         else c += 2 * weight;
@@ -679,14 +746,16 @@ export class CruiseBot {
   }
 
   /**
-   * The line on screen (/cruise; Ed, 2026-12-17): "CRUISING AT 48 M/S & ACCELERATING TO 60 M/S", "… & HOLDING", "… &
-   * DECELERATING TO 40 M/S" (the HUD sets it in capitals).
+   * The line on screen (/cruise; Ed, 2026-12-17: "CRUISING AT [number] & [HOLDING / ACCELERATING TO [target number] /
+   * DECELERATING TO [target number]]", "it should be numbers, not m/s"): the number ridden, and the number that rides at
+   * the speed wanted (short past a million: 4.9×10¹⁵). The HUD sets it in capitals.
    */
   screenLine(s: SimState, t: Tuning = this.t): string {
-    const now = `cruising at ${s.speed.toFixed(0)} m/s`;
+    const now = `cruising at ${shortNumber(s.score)}`;
     if (s.alive && this.near(s, t)) return `${now} & holding`;
-    return `${now} & ${aimSpeed(s, t) < this.target ? 'accelerating' : 'decelerating'} to ${this.target} m/s`;
+    return `${now} & ${s.score < this.band.n ? 'accelerating' : 'decelerating'} to ${shortNumber(this.band.n)}`;
   }
+
 
 
   /** One line for the debug text and the perf line. */
@@ -736,8 +805,39 @@ function forkMiss(bikes: readonly Factor[], f: NonNullable<SimState['fork']>, ba
   return best;
 }
 
-/** How far ahead (s) a swipe is tried on a copy of the rules before it is made (real hits). */
-const SWIPE_LOOK = 0.8;
+/**
+ * Play a move forward on a copy of the state: lane changes towards `goal` one per LANE_WAIT, `first` (a swipe) now, then
+ * nothing more, for `seconds`. What it came to: hits taken, a wipeout, bikes lost (at a fork or squeezed off), the number.
+ */
+export function rollout(s: SimState, t: Tuning, goal: number, first: Intent | null, seconds: number): { hits: number; hitTimes: number[]; crashed: boolean; lost: number; score: number } {
+  const copy = structuredClone(s);
+  let hits = 0;
+  const hitTimes: number[] = [];
+  let lost = 0;
+  let crashed = false;
+  let wait = 0;
+  for (let i = 0; i < seconds / STEP; i++) {
+    const intents: Intent[] = i === 0 && first ? [first] : [];
+    wait -= STEP;
+    if (wait <= 0 && copy.lead !== goal && copy.alive) {
+      intents.push({ type: 'lane', dir: goal > copy.lead ? 1 : -1 });
+      wait = LANE_WAIT;
+    }
+    for (const e of step(copy, intents, t)) {
+      if (e.type === 'hit') {
+        hits++;
+        hitTimes.push(i * STEP);
+      } else if (e.type === 'crash') crashed = true;
+      else if (e.type === 'forcedOff') lost++;
+    }
+    if (!copy.alive) {
+      crashed = true;
+      break;
+    }
+  }
+  return { hits, hitTimes, crashed, lost, score: copy.alive ? copy.score : 1 };
+}
+
 
 /**
  * How many hits the bikes would take in the next `seconds` if these intents were given now and nothing after, played on

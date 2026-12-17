@@ -2,10 +2,10 @@
 // schedule, and the bot itself played headless through the rules' own step, as in the game. When a change to the rules
 // breaks the bot, these say so (the bot is meant to be easy to bring up to date: docs/DEVELOPING.md, *The cruise bot*).
 import { describe, expect, it } from 'vitest';
-import { bandFor, CRUISE_CYCLE, CruiseBot, shortNumber, CruiseSchedule, forkSplits, inBand, jumpAll, jumpOne, miss, parseCruise, reachable } from '../src/cruise';
+import { bandFor, CRUISE_CYCLE, CruiseBot, hitsAhead, shortNumber, CruiseSchedule, forkSplits, inBand, jumpAll, jumpOne, miss, parseCruise, reachable } from '../src/cruise';
 import { DEFAULT_SET, mixTuning } from '../src/obstacleMix';
 import { factorise, MAX_SCORE } from '../src/sim/primes';
-import { createState, step, STEP, targetSpeed } from '../src/sim/sim';
+import { createState, step, STEP, targetSpeed, type SimState } from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
 
 /** The game's rules as main.ts sets them (the Spread mix, hyperspace with arches at its own speed), nothing harming the bikes. */
@@ -35,12 +35,10 @@ describe('cruise: the address', () => {
 });
 
 describe('cruise: the cycle (nightf.actor/cruise)', () => {
-  it('goes from the bottom to 260 m/s and round again', () => {
+  it('climbs to 260 m/s, comes back down to 30, and round again', () => {
     const p = parseCruise('cycle')!;
     expect(p).toEqual(CRUISE_CYCLE);
-    expect(p.loop).toBe(true);
-    expect(p.speeds[p.speeds.length - 1]).toBe(260);
-    expect([...p.speeds].sort((a, b) => a - b)).toEqual(p.speeds);
+    expect(p).toEqual({ speeds: [260, 30], hold: 20, loop: true });
   });
 
   it('never goes to the ceiling, which plays the ending', () => {
@@ -119,6 +117,46 @@ describe('cruise: the line on screen', () => {
     expect(shortNumber(999_999)).toBe('999999');
     expect(shortNumber(4_590_990_195_425_281)).toBe('4.6×10¹⁵');
     expect(shortNumber(9_960_000)).toBe('1.0×10⁷');
+  });
+});
+
+describe('cruise: the line on screen (Ed: "CRUISING AT [number] & [HOLDING / ACCELERATING TO / DECELERATING TO [target number]]")', () => {
+  it('says the number ridden and the number it is heading for', () => {
+    const bot = new CruiseBot(parseCruise('60')!, game);
+    const n60 = bandFor(60, game).n;
+    const at = (score: number, speed: number) => ({ ...createState(1, { ...game, startScore: score }), speed }) as SimState;
+    expect(bot.screenLine(at(2, 28.4))).toBe(`cruising at 2 & accelerating to ${n60}`);
+    expect(bot.screenLine(at(n60, 60.2))).toBe(`cruising at ${n60} & holding`);
+    expect(bot.screenLine(at(1_000_000, 104))).toBe(`cruising at 1.0×10⁶ & decelerating to ${n60}`);
+  });
+});
+
+describe('cruise: real hits (Ed, 2026-12-17: "Real hits all the way")', () => {
+  it('dodges, breaks walls and swipes with care: hit far less than once a ride through its rows', () => {
+    // Played on the game's rules with real hits: the obstacles it meets in 3 minutes are dozens of rows; it is hit a few
+    // times a minute at most (the level bots on these rules: 1 to 5), and it climbs off the bottom.
+    const t = { ...game, noHits: false };
+    let hits = 0;
+    let top = 0;
+    for (const seed of [1, 2, 3]) {
+      const bot = new CruiseBot(parseCruise('100')!, t);
+      const s = createState(seed, t);
+      for (let i = 0; i < 180 / STEP; i++) {
+        for (const e of step(s, bot.step(s, t), t)) if (e.type === 'hit') hits++;
+        top = Math.max(top, targetSpeed(s.score, t));
+      }
+    }
+    expect(hits / 9).toBeLessThan(3.5);
+    expect(top).toBeGreaterThan(50);
+  });
+
+  it('tries each swipe on a copy of the rules first, leaving the state as it was', () => {
+    const t = { ...game, noHits: false };
+    const s = createState(4, t);
+    for (let i = 0; i < 600; i++) step(s, [], t);
+    const before = JSON.stringify(s);
+    hitsAhead(s, t, [{ type: 'shift', delta: 1, side: 0 }], 1);
+    expect(JSON.stringify(s)).toBe(before);
   });
 });
 
