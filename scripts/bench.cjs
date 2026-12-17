@@ -38,9 +38,9 @@
  *   --real-budgets    let the game's own work budgets (a rider's body sculpted 2 ms at a time, the frame's build budget, the
  *                     bikes built ahead) read the real clock, as they do in play; without it the harness's still clock makes
  *                     every budget endless and that work lands in one frame (perf.ts budgetNow). Frames then vary run to run
- *   --cruise 150      the cruise bot (?cruise=150: src/cruise.ts) rides at that speed: it plays ahead, undrawn, until it
+ *   --cruise 1e9      the cruise bot (?cruise=1e9: src/cruise.ts) rides at that number (and its speed): it plays ahead, undrawn, until it
  *                     holds it, then holds it through the measured frames (nothing harms the bikes). A schedule too
- *                     (40,100,150@60), --cruise-loop to go round it. The usual score=30 is left out (the bot plays up
+ *                     (40,1e6,max@60; max one below the ceiling), --cruise-loop to go round it. The usual score=30 is left out (the bot plays up
  *                     from 2). The report's `cruise` lists the bot's line every 10 s of frames: speed wanted, ridden, number
  *   --bot             a simple rider: a swipe up every 1.5 s and a lane change now and then (its own dice), so the
  *                     number climbs and new obstacles, walls and bikes keep arriving
@@ -610,7 +610,8 @@ async function main() {
   // A --query that gives its own skip= or score= replaces the usual 800 m or 30 (the first value of a parameter wins).
   const skip = /(^|&)skip=/.test(o.query) ? '' : '&skip=800';
   const score = /(^|&)score=/.test(o.query) || o.cruise ? '' : '&score=30';
-  const cruise = o.cruise ? `&cruise=${o.cruise}${o.cruiseLoop ? '&cruiseLoop' : ''}` : '';
+  // (with nothing to hit the bikes, so the speed is held for the measuring: &autopilot)
+  const cruise = o.cruise ? `&cruise=${o.cruise}${o.cruiseLoop ? '&cruiseLoop' : ''}&autopilot` : '';
   const q = `seed=3${score}${skip}${o.auto ? '' : '&quality=3'}${o.hitches ? '&perf' : ''}${cruise}${o.query ? `&${o.query}` : ''}`;
   await page.goto(`http://127.0.0.1:${port}/index.html?${q}`);
   // The loading screen waits a frame before the game starts, and the harness holds frames until stepped.

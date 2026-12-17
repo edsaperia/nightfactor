@@ -217,9 +217,10 @@ src/ending.ts  The ending (Ed, 2026-12-08): its clock (the world's fade, the vor
 src/main.ts    Wires it together.
 src/obstacleMix.ts  The obstacle mix and the road's width as options (Ed, questions 573 and 574): the named sets (Spread, Classic; a table), the tuning they set, a − or + press, the "copy options" text and reading it back. Pure; tested in test/obstacleMix.test.ts.
 cruise/index.html  nightf.actor/cruise: sends you on to /?cruise=cycle (the cruise bot's cycle, drawn; DEVELOPING, *The cycle*).
-src/cruise.ts  The cruise bot (?cruise; Ed, question 692): the number and band for a speed (from the rules' targetSpeed), the
+src/cruise.ts  The cruise bot (?cruise; Ed, questions 692 and 694): targets as numbers (max one below the ceiling), the band of numbers riding within 1 m/s of one (from the rules' targetSpeed), the
                schedule, and the bot, which plays up and down to the band and holds it through the game's inputs (swipes, ramps,
-               forks); its status line. Pure (no drawing), tested in test/cruise.test.ts; main.ts feeds its intents to the rules.
+               forks), with real hits choosing each move by playing it forward on copies of the state (rollout); its status line. Pure (no drawing), tested in test/cruise.test.ts; main.ts feeds its intents to the rules.
+src/urlParams.ts  The game's address switches read with names in any case (question 694): get and has, values as given. Pure, tested in test/urlParams.test.ts.
 src/tunePanel.ts   The options panel over play: each option with − and +, the named sets, "copy options" (`?tune`, O, the pause screen's options link).
 src/glTiming.ts  With ?perf&gltime: the time a frame spends inside WebGL calls, by call, for the hitch lines (tested).
 src/titleExit.ts The title card's grow as it fades at Play, set by the page each frame so the browser draws nothing again (tested).
