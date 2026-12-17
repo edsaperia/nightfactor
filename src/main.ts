@@ -50,6 +50,7 @@ import { aheadCountsText } from './audio/ahead';
 import { TextureCache } from './render/textureCache';
 import { catalogueStats } from './render/obstacleCatalogue';
 import { perf, perfData, perfFrameEnd, perfFrameStart, perfLast, perfLinks, perfSetUp, perfUsePrograms, perfSlow, perfStart, setPerf } from './perf';
+import { CRUISE_AHEAD_CAP, CruiseBot, parseCruise } from './cruise';
 import { CLASSIC, DEFAULT_SET, debugLine as mixLine, mixTuning, parseOptions, type MixOptions } from './obstacleMix';
 import { TunePanel } from './tunePanel';
 import { attachPuzzleSliders } from './puzzleSliders';
@@ -522,7 +523,13 @@ if (lightsPanel) tuning.noHits = true;
 if (params.get('crystals') === '0') look.crystals = false;
 // ?autopilot: nothing harms the bikes, every obstacle smashed (tuning.noHits), for looking at the trees without steering.
 if (params.has('autopilot')) tuning.noHits = params.get('autopilot') !== '0';
-if (tuning.noHits) recorder.spoil('autopilot');
+// ?cruise=100 (m/s): the cruise bot plays the run to the number that rides at that speed and holds it (src/cruise.ts; Ed,
+// 2026-12-17, question 692); ?cruise=40,100,150@60 holds each 60 s, then the last; &cruiseLoop goes round again. Nothing
+// harms the bikes (as ?autopilot); [ and ] change the speed by 10 m/s in play (with Shift, by 1), as does the debug panel.
+const cruisePlan = replay ? null : parseCruise(params.get('cruise'), params.has('cruiseLoop') && params.get('cruiseLoop') !== '0');
+const cruise = cruisePlan ? new CruiseBot(cruisePlan, tuning) : null;
+if (cruise) tuning.noHits = true;
+if (tuning.noHits) recorder.spoil(cruise ? 'cruise' : 'autopilot');
 // ?hyperlead=0 (or any strength) sets look.hyperLead, the lead-in to and out of hyperspace on the horizon.
 if (params.has('hyperlead')) look.hyperLead = Number(params.get('hyperlead')) || 0;
 // ?critline=0 draws hyperspace's critical line as the thin silvery line of before (look.critLine; 1 the pixel trace).
@@ -659,6 +666,13 @@ function setUpSplitFork(s: SimState, up: boolean): void {
   s.ramps = s.ramps.filter((r) => r.d > d + 200);
   s.nextRowD = Math.max(s.nextRowD, d + 205);
 }
+// ?cruise: the bot plays ahead, not drawn, until it holds its first speed (at most cruiseAheadCap of riding), so a perf run
+// starts at that speed; the same inputs a player would give, just faster than real time. &cruiseAhead=0 watches the climb.
+if (cruise && params.get('cruiseAhead') !== '0') {
+  const t0 = state.time;
+  while (state.time - t0 < CRUISE_AHEAD_CAP && !(state.alive && cruise.near(state, tuning))) step(state, cruise.step(state, tuning), tuning);
+  console.log(`cruise: played ${(state.time - t0).toFixed(0)} s ahead: ${cruise.status(state, tuning)}`);
+}
 // Unlit materials' switches that change nothing drawn are evened out before anything is drawn (src/render/programShare.ts).
 installProgramShare();
 const view = new View(canvas, tuning, state);
@@ -694,7 +708,7 @@ perfSetUp({
   scene: view.sceneForChecks,
   quality: () => look.quality,
   qualityReport: () => view.qualityReport(),
-  where: () => `${Math.floor(state.dist)} m on ${state.score}${state.alive ? '' : ' (wipeout)'}`,
+  where: () => `${Math.floor(state.dist)} m on ${state.score}${state.alive ? '' : ' (wipeout)'}${cruise ? ` · ${cruise.status(state, tuning)}` : ''}`,
   // The pause screen's debug text: where, what was around, and a replay code for the spot.
   near: () => whereText(),
   build: BUILD,
@@ -1240,6 +1254,8 @@ function frame(now: number): void {
       intents = [{ type: 'shift', delta: 1, side: 0 }];
     }
     if (replaying) input.drain();
+    // The cruise bot plays through the same inputs as the keys (alongside them: a key still steers).
+    if (cruise && !replaying && mode === 'play' && !ending.running && !paused) intents = [...intents, ...cruise.step(state, tuning)];
     const tuned = replaying?.takeTune();
     if (tuned) {
       recorder.tune((mixNow = tuned));
@@ -1724,7 +1740,7 @@ function debugLinesNow(camera: ReturnType<typeof view.cameraReport> | undefined,
       ...changedSettings('tuning', defaults.tuning, tuning, MIX_KEYS),
       ...(replayFlags.rules !== RULES ? [`replay ${olderRulesText(replayFlags.rules)}`] : []),
     ],
-    replay: replayCode(), near, replayCheck, load: loadLines(), mix: mixLine(mixNow),
+    replay: replayCode(), near, replayCheck, load: loadLines(), mix: mixLine(mixNow), cruise: cruise?.status(state, tuning),
   }).concat(endedText(crashes)).join('\n');
 }
 
@@ -1772,6 +1788,8 @@ crashes = startCrashLog(
 
 // Handy in the browser console, and for automated checks.
 (window as unknown as Record<string, unknown>).battlebike = {
+  /** the cruise bot (?cruise), for the scripts: its target, band and status */
+  cruise,
   /** the graffiti atlas as sprayed in the live palette (a PNG data URL; `shift` recolours every piece), graffiti.ts */
   graffiti: (shift = 0) => graffitiPreview(shift),
   /** sound on or off, as the pause screen's Sound switch does (the corner ♫ button is gone), for automated checks */
@@ -2296,6 +2314,18 @@ async function openPanel(): Promise<void> {
   panelOpen = true;
   const { default: GUI } = await import('lil-gui');
   const gui = new GUI({ title: 'Battlebike' });
+  if (cruise) {
+    // The cruise bot's speed (?cruise): moving it sets a speed held for ever, the schedule set aside.
+    const c = gui.addFolder('Cruise');
+    const knob = { speed: cruise.target };
+    c.add(knob, 'speed', 28, 270, 1).name('cruise speed (m/s)').onFinishChange((v: number) => cruise.setTarget(v));
+    window.setInterval(() => {
+      if (knob.speed !== cruise.target) {
+        knob.speed = cruise.target;
+        c.controllersRecursive().forEach((k) => k.updateDisplay());
+      }
+    }, 500);
+  }
   const rules = gui.addFolder('Rules');
   rules.add(tuning, 'laneCount', 1, 12, 1).name('laneCount (restart)');
   rules.add(tuning, 'startScore', 2, 500, 1).name('startScore (restart)');
@@ -2586,4 +2616,11 @@ window.setInterval(() => {
 window.addEventListener('keydown', (e) => {
   if ((e.key === 'o' || e.key === 'O') && !e.metaKey && !e.ctrlKey && !e.altKey) tunePanel.toggle();
 });
+// ?cruise: [ and ] take the cruise bot's speed down and up 10 m/s, { and } (with Shift) 1 m/s.
+if (cruise) {
+  window.addEventListener('keydown', (e) => {
+    const d = ({ '[': -10, ']': 10, '{': -1, '}': 1 } as Record<string, number>)[e.key];
+    if (d && !e.metaKey && !e.ctrlKey && !e.altKey) cruise.setTarget(Math.max(28, Math.min(270, cruise.target + d)));
+  });
+}
 document.querySelector<HTMLButtonElement>('#paused .tune')?.addEventListener('click', () => tunePanel.toggle(true));

@@ -19,7 +19,10 @@ const out = arg('out', `perf-reports/${new Date().toISOString().slice(0, 10)}-${
 const channel = arg('channel', undefined); // e.g. 'chrome' or 'msedge' with --browser chromium
 const headless = process.argv.includes('--headless'); // only for testing the script: a headless browser may not use the graphics card
 const types = { firefox, chromium, webkit };
-const url = base + (base.includes('?') ? '&' : '?') + 'perf&autopilot';
+// --cruise 150 (or a schedule, 40,100,150@60; --cruise-loop to go round it): the cruise bot rides the run at that speed
+// (?cruise: src/cruise.ts) instead of the autopilot at whatever number, so the report is at a speed chosen.
+const cruise = arg('cruise', undefined);
+const url = base + (base.includes('?') ? '&' : '?') + (cruise ? `perf&cruise=${cruise}${process.argv.includes('--cruise-loop') ? '&cruiseLoop' : ''}` : 'perf&autopilot');
 
 async function visit(context, ride) {
   const page = await context.newPage();
@@ -44,23 +47,28 @@ async function visit(context, ride) {
   });
   if (!ride) return { playAt, info, errors };
   await page.click('#play');
-  const frames = await page.evaluate(
+  const rode = await page.evaluate(
     (ms) =>
       new Promise((done) => {
         const ts = [];
+        const cruise = [];
         const start = performance.now();
         const step = (t) => {
           ts.push(t);
+          // (the cruise bot's line every 15 s: the speed wanted and ridden, the number)
+          const g = window.battlebike;
+          if (g?.cruise && t - start >= cruise.length * 15000) cruise.push(`${((t - start) / 1000).toFixed(0)} s: ${g.cruise.status(g.state)}`);
           if (t - start < ms) requestAnimationFrame(step);
-          else done(ts);
+          else done({ ts, cruise });
         };
         requestAnimationFrame(step);
       }),
     seconds * 1000,
   );
+  const { ts: frames, cruise: cruiseLines } = rode;
   const report = await page.evaluate(() => window.battlebike?.perf?.data?.().report ?? '(no perf report)');
   const linkedInPlay = await page.evaluate(() => (window.battlebike?.perf?.links?.() ?? []).filter((l) => l.play).length);
-  return { playAt, info, errors, frames, report, linkedInPlay };
+  return { playAt, info, errors, frames, report, linkedInPlay, cruiseLines };
 }
 
 function windows(ts) {
@@ -105,7 +113,7 @@ function windows(ts) {
   const lines = [
     `# Night Factor performance report: ${browserName} ${version}`,
     '',
-    `Made by \`scripts/outside-perf.cjs\` on ${new Date().toISOString()}, ${url}, ${seconds} s ridden on autopilot (nothing harms the bikes).`,
+    `Made by \`scripts/outside-perf.cjs\` on ${new Date().toISOString()}, ${url}, ${seconds} s ridden ${cruise ? `by the cruise bot at ${cruise} m/s` : 'on autopilot'} (nothing harms the bikes).`,
     '',
     '## The machine',
     `- OS: ${os.type()} ${os.release()} (${os.arch()}); CPU: ${os.cpus()[0]?.model ?? '?'} (${first.info.cores} threads); memory ${(os.totalmem() / 2 ** 30).toFixed(0)} GB`,
@@ -129,6 +137,7 @@ function windows(ts) {
     '| --- | --- | --- | --- | --- | --- | --- |',
     ...windows(first.frames),
     '',
+    ...(cruise ? ['', '## The cruise bot, every 15 s', '```', ...first.cruiseLines, '```', ''] : []),
     `Shader programs made during play: ${first.linkedInPlay} (should be 0).`,
     `Page errors: ${[...first.errors, ...again.errors].join('; ') || 'none'}.`,
     '',
