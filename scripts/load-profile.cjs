@@ -4,7 +4,7 @@
  * screen hands over, then the profile's breakdown printed (src/loadProfile.ts; `battlebike.load`).
  *
  *   node scripts/load-profile.cjs [--dist dist] [--size phone|desktop|WxH[@scale]] [--query a=b] [--runs 1] [--angle default|swiftshader|gl|vulkan]
- *        [--takes SECONDS] [--fake-parallel] [--skip-draws] [--press SECONDS] [--ride-frames N] [--gaps]
+ *        [--takes SECONDS] [--fake-parallel] [--skip-draws] [--press SECONDS] [--ride-frames N] [--gaps] [--browser chromium|firefox] [--headed]
  *
  * --ride-frames N records the first N animation-frame gaps and shader links after the title closes.
  * Then waits for the title warm (the rest of the warm-up, behind the title card) and prints the load's line with it.
@@ -19,7 +19,7 @@
  * shape of the load (which phase, which programs) is what to read, not the seconds.
  */
 'use strict';
-const { chromium } = require('playwright');
+const { chromium, firefox } = require('playwright');
 const path = require('path');
 const { serve, sizeOf } = require('./bench.cjs');
 
@@ -41,6 +41,8 @@ function args() {
     else if (k === '--ride-frames') o.rideFrames = Number(v());
     else if (k === '--gaps') o.gaps = true;
     else if (k === '--sync') o.sync = true;
+    else if (k === '--browser') o.browser = v();
+    else if (k === '--headed') o.headed = true;
     else throw new Error(`unknown option ${k}`);
   }
   if (o.rideFrames !== undefined && (!Number.isSafeInteger(o.rideFrames) || o.rideFrames < 1 || o.press === undefined))
@@ -55,7 +57,9 @@ function args() {
   const flags = o.angle === 'default' ? ['--enable-unsafe-swiftshader'] : ['--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', `--use-angle=${o.angle}`];
   if (o.angle === 'swiftshader') flags.push('--use-gl=angle');
   for (let run = 0; run < o.runs; run++) {
-    const browser = await chromium.launch({ args: flags });
+    // (--browser firefox: Playwright's Firefox, `npx playwright install firefox` once; no ANGLE flags, its own WebGL. On
+    // Linux headless Firefox finds no GL: `xvfb-run -a node scripts/load-profile.cjs --browser firefox --headed`, llvmpipe)
+    const browser = o.browser === 'firefox' ? await firefox.launch({ headless: !o.headed, firefoxUserPrefs: { 'webgl.force-enabled': true } }) : await chromium.launch({ args: flags });
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale, isMobile: name === 'phone', hasTouch: name === 'phone' });
     const errors = [];
     if (o.skipDraws) {

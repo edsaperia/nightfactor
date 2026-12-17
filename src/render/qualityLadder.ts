@@ -208,6 +208,8 @@ export class QualityLadder {
   private climbed = false;
   /** the level now was reached by stepping down (another step down waits `downHoldMs`: question 687) */
   private steppedDown = false;
+  /** forced (battlebike.setLevel): held there, nothing judged, until `release` or another `force` */
+  forced = false;
 
   /**
    * `pastFails`: each level's failed climbs on earlier visits to this device (qualityMemory.ts, question 682): its first
@@ -242,7 +244,7 @@ export class QualityLadder {
    */
   sample(now: number, ms: number): Change | null {
     const t = this.t;
-    if (now < this.settleUntil) return null;
+    if (this.forced || now < this.settleUntil) return null;
     this.block.push(ms);
     this.recent.push(ms);
     this.recentMs += ms;
@@ -295,13 +297,33 @@ export class QualityLadder {
   }
 
   /**
-   * Go to `to` now, whatever the frames say (battlebike.setLevel, for measuring a change's own cost: DEVELOPING.md). Logged
-   * as a change like any other, then judged from there as ever. Null if already there.
+   * Go to `to` now, whatever the frames say (battlebike.setLevel, for measuring a change's own cost: DEVELOPING.md), and
+   * stay there: logged as a change like any other, then nothing judged (no step up or down, nothing held to remember)
+   * until `release` or another `force`. Before 2026-12-17 the ladder judged on at once, and a forced step up came back
+   * down about 2 s later, "too slow after stepping up" (the laptop's REPORT 11). Null if already there (still held).
    */
   force(now: number, to: number, why = 'forced'): Change | null {
     const level = Math.max(0, Math.min(this.levels.length - 1, Math.round(to)));
+    this.forced = true;
     if (level === this.level) return null;
-    return this.change(now, level, why, []);
+    const c = this.change(now, level, why, []);
+    // (not a climb or a step down of the ladder's own: released, the level is judged afresh)
+    this.climbed = false;
+    this.steppedDown = false;
+    return c;
+  }
+
+  /** The ladder judges again, from the level it is at, its frames counted afresh after `settleMs` (battlebike.setLevel(null)). */
+  release(now: number): void {
+    if (!this.forced) return;
+    this.forced = false;
+    this.block = [];
+    this.missed = [];
+    this.recent = [];
+    this.recentMs = 0;
+    this.here = 0;
+    this.trialUntil = -Infinity;
+    this.settleUntil = now + this.t.settleMs;
   }
 
   private down(now: number, why: string, frames: readonly number[]): Change | null {
