@@ -7,7 +7,7 @@ import type { FightEvent } from './render/duels';
 import { gpuMemoryText } from './render/gpuMemory';
 import { FOOT_CYCLE } from './render/motion';
 import { GameAudio, measureMusic, mechSize, POLE_SOUND_CHOICES, renderEffect } from './audio/audio';
-import { prepareSfxTakes, preparedTakes } from './audio/sfx';
+import { prepareSfxTakes, preparedTakes, takeWay, type TakeWay } from './audio/sfx';
 import { defaultMusicSettings, parseMusicSettings, STAR_LEADS, type StarLeadSound } from './audio/tempo';
 import { Hud } from './hud';
 import { attachKeyboard, attachSwipe, IntentQueue, swipeAngles } from './input/input';
@@ -94,6 +94,25 @@ const newSeed = () => Math.floor(Math.random() * 100000);
 declare const __QUERY__: string;
 // (names in any case: ?cruiseloop is ?cruiseLoop; question 694, src/urlParams.ts)
 const params = switches(typeof __QUERY__ === 'string' ? __QUERY__ : location.search);
+// The effects' takes (smashes, walls, footfalls, fights, pole crashes) are rendered into buffers, so a smash in play plays
+// one node rather than building about 150 (src/audio/sfx.ts; Ed, 2026-12-07). Behind the loading screen, from the start of
+// the load, alongside the rest of it, and waited for in its 'sound' phase (Ed, 2026-12-17, after question 693: "it is
+// better to have loading during the loading screen, where players expect to wait, than as stutters during play"). In a
+// handful of batches, or in Firefox all at once (question 697, the laptop's REPORT 13: 87 renders in a chain, each
+// needing the main thread twice, took 20 s in Firefox behind the shader links' waits). ?soundchain: the way before, one
+// take at a time, 30 ms apart, from the end of the first frame; ?soundway=batches|parallel|chain picks a way (from the
+// start of the load; chain still from the first frame). Until a take is ready a smash is built live.
+const soundWay: TakeWay = params.has('soundchain') ? 'chain' : ((['batches', 'parallel', 'chain'] as const).find((w) => w === params.get('soundway')) ?? 'auto');
+const soundChain = soundWay === 'chain';
+let soundsStarted: Promise<void> | null = null;
+function startSounds(): Promise<void> {
+  if (!soundsStarted) {
+    begin('sounds');
+    soundsStarted = prepareSfxTakes(soundWay).then(() => end('sounds'));
+  }
+  return soundsStarted;
+}
+if (loadingShowing() && !soundChain) void startSounds();
 /** The starting number as the build has it (2): a fresh run after the ending starts there, whatever the address set. */
 const firstStart = tuning.startScore;
 // The settings as the build has them, before the address changes any: the pause screen lists what differs.
@@ -733,19 +752,6 @@ perfSetUp({
 const audio = new GameAudio();
 // Each mech footfall in its walking gait (Ed, 2026-12-13; render/obstacles.ts `Footfall`): its sound, as big as the mech, as near as the foot.
 view.onFootfall = (f) => audio.footfall(mechSize(f.obstacle), f.distance);
-// The smash and wall sounds are rendered into buffers, so a smash in play plays one node rather than building about
-// 150 (src/audio/sfx.ts; Ed, 2026-12-07). Behind the loading screen again, from its first frame on, alongside the rest
-// of the load, and waited for before it hands over (Ed, 2026-12-17, after question 693: "it is better to have loading
-// during the loading screen, where players expect to wait, than as stutters during play"; from 2026-12-09 they were
-// rendered behind the title card, which the ruling treats as nearly play). Until a take is ready a smash is built live.
-let soundsStarted: Promise<void> | null = null;
-function startSounds(): Promise<void> {
-  if (!soundsStarted) {
-    begin('sounds');
-    soundsStarted = prepareSfxTakes().then(() => end('sounds'));
-  }
-  return soundsStarted;
-}
 // The soundtrack (Ed, 2026-12-06): the tempo follows the speed, and above the number 100 the Liquid drum &
 // bass gear takes over at the same tempo (Ed: "include the liquid gear"). ?music=synth keeps to the
 // synthwave alone; ?music=fixed is the old soundtrack (the synthwave at a fixed 108 beats a minute);
@@ -1444,7 +1450,7 @@ function frame(now: number): void {
     // (src/render/view.ts, warmUp). Ready once the fonts are in too (or have taken too long).
     firstFrame = true;
     end('first frame');
-    // (the sound effects' takes from here, alongside: waited for in the 'sound' phase)
+    // (with ?soundchain the sound effects' takes from here, alongside: waited for in the 'sound' phase)
     if (loadingShowing()) void startSounds();
     // Spread over frames behind the loading screen; all at once without one (the bench, the frame scripts).
     const how = warmUpMode(params);
@@ -1514,9 +1520,9 @@ const WARM_DRAW_PATIENCE_MS = 45000;
 const SOUNDS_PATIENCE_MS = 15000;
 /**
  * The sound engine made behind the loading screen, on a context the browser leaves suspended (GameAudio.prepare), so
- * the first tap, usually Play, only resumes it; and the effects' takes, rendered since the first frame, waited for
- * (Ed, 2026-12-17, after question 693; the laptop's REPORT 9: the engine built in Play's gesture made its first frame
- * 175 to 275 ms). ?nosoundload builds it in the first gesture as before.
+ * the first tap, usually Play, only resumes it; and the effects' takes, rendered since the start of the load (with
+ * ?soundchain the first frame), waited for (Ed, 2026-12-17, after question 693; the laptop's REPORT 9: the engine built
+ * in Play's gesture made its first frame 175 to 275 ms). ?nosoundload builds it in the first gesture as before.
  */
 async function loadSound(): Promise<void> {
   if (params.has('nosoundload')) return;
@@ -1942,9 +1948,13 @@ crashes = startCrashLog(
   get caches() {
     return cachesNow();
   },
-  /** how many sound takes are rendered so far (they start once the loading screen has gone) */
+  /** how many sound takes are rendered so far (behind the loading screen, from the start of the load) */
   get sfxTakes() {
     return preparedTakes();
+  },
+  /** how they were rendered: batches, parallel (Firefox), or chain (?soundchain) (src/audio/sfx.ts, prepareSfxTakes) */
+  get sfxWay() {
+    return takeWay();
   },
   /** shader programs compiled a few at a time behind the loading screen (src/render/compileQueue.ts) */
   /** what the dial's drawing has cost: redraws, their time, the glows made ahead (src/dial.ts, dialStats) */
