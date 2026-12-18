@@ -394,8 +394,9 @@
         --lift: 0.75em;
         position: absolute; left: 50%; top: calc(-1 * var(--lift)); width: 3.6em; aspect-ratio: 1; transform: translateX(-50%);
         border-radius: 50%;
-        /* More saturated (Ed, 2026-12-07). */
+        /* More saturated (Ed, 2026-12-07), and again by a filter (Ed, 2026-12-18, on the slider page). */
         background: linear-gradient(180deg, #fff35a 0%, #ff7a1a 38%, #ff2fb8 68%, #9a2cff 100%);
+        filter: saturate(1.9);
         --bars: linear-gradient(180deg,
           #000 0 calc(var(--lift) + 1.16em),
           transparent calc(var(--lift) + 1.16em) calc(var(--lift) + 1.24em),
@@ -409,8 +410,14 @@
           transparent calc(var(--lift) + 2.58em));
         -webkit-mask-image: var(--bars); mask-image: var(--bars);
       }
+      /* ナイトファクター: Zen Dots has no kana, so a Japanese gothic draws it; named here (each has a real bold:
+         Hiragino Sans on Apple, Yu Gothic or Meiryo on Windows, Noto Sans CJK JP on Android and Linux) so the
+         weight finds one rather than the monospace fallback's. Thicker (Ed, 2026-12-18); faux bold allowed only
+         where none of them is installed (the body has font-synthesis: none). */
       #title .kana {
         position: relative; margin: 0 0 14px; font-size: clamp(10px, 3vw, 14px); letter-spacing: 0.9em; text-indent: 0.9em;
+        font-family: 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic', YuGothic, Meiryo, 'Noto Sans JP', 'Noto Sans CJK JP', sans-serif;
+        font-weight: 800; font-synthesis: weight;
         color: #05ffa1; text-shadow: 0 0 8px rgba(5, 255, 161, 0.7); animation: none; z-index: 1;
       }
       #title h1, #paused .logo h1 {
@@ -422,7 +429,7 @@
         background: linear-gradient(180deg, #ffffff 0%, #9ff3ff 26%, #01cdfe 48%, #2b1055 50%, #ff71ce 54%, #ffb3e6 78%, #fffb96 100%);
         -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
         -webkit-text-stroke: 1px rgba(255, 255, 255, 0.55);
-        filter: saturate(1.6) drop-shadow(3px 3px 0 #a23cff) drop-shadow(0 0 16px rgba(255, 60, 200, 0.85));
+        filter: saturate(3) drop-shadow(3px 3px 0 #a23cff) drop-shadow(0 0 16px rgba(255, 60, 200, 0.85));
       }
       #title h1 span, #paused .logo h1 span { display: block; }
       /* "Riemann's Revenge": a bundled brush script (Mr Dafoe, src/render/titleFont.ts) in a pale
@@ -433,6 +440,7 @@
         font-family: 'Mr Dafoe', 'Brush Script MT', 'Segoe Script', cursive;
         font-size: clamp(34px, min(11vw, 11.5vh), 66px); line-height: 1.15; letter-spacing: 0.01em; white-space: nowrap;
         color: #ffd2ef; transform: rotate(-5deg);
+        filter: saturate(1.05);
         --ink: #1d0838;
         text-shadow:
           0.035em 0 0 var(--ink), -0.035em 0 0 var(--ink), 0 0.035em 0 var(--ink), 0 -0.035em 0 var(--ink),
@@ -894,7 +902,7 @@
       <p id="notice" role="status"></p>
       <div id="title">
         <div class="card">
-          <p class="kana">ナイトファクター</p>
+          <p class="kana" lang="ja">ナイトファクター</p>
           <div class="mark"><div class="sun"></div><h1><span>Night</span><span>Factor</span></h1></div>
           <h2>Riemann&rsquo;s Revenge</h2>
           <div class="rule"></div>
