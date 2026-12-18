@@ -200,6 +200,79 @@ describe('where the browser does not compile in parallel', () => {
     expect(Math.max(...waits.slice(-3))).toBeLessThan(waits[0] / 2);
   });
 
+  /**
+   * A model of Firefox's load without parallel compile (the laptop's REPORT 11, issue #494): the graphics side links each
+   * program in turn, in the order handed over; an ask waits until that one is linked; the page comes back every 20 ms.
+   * 125 programs of 20 to 100 ms, four of 1 to 2 s and one of 4 s, all asked for at once as the warm-up does.
+   */
+  async function modelLoad(pace: 'full' | 'learnt' | 'now', max = 8) {
+    let clock = 0;
+    let lastDone = 0;
+    let work = 0;
+    let blocked = 0;
+    const doneAt = new Map<object, number>();
+    const gl = {
+      getExtension: () => null,
+      compileShader: () => {},
+      attachShader: () => {},
+      linkProgram: (p: { ms: number }) => {
+        lastDone = Math.max(clock, lastDone) + p.ms;
+        doneAt.set(p, lastDone);
+        work += p.ms;
+      },
+      getProgramParameter: (p: object) => {
+        const t = Math.max(clock, doneAt.get(p)!) + 1;
+        blocked += t - clock;
+        clock = t;
+        return true;
+      },
+    };
+    const timers: (() => void)[] = [];
+    const q = throttleCompiles(gl as never, max, (fn) => void timers.push(fn), 2, true, () => clock, pace);
+    let seed = 7;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const ms = Array.from({ length: 125 }, () => 20 + 80 * rnd());
+    for (const i of [5, 30, 60, 90]) ms[i] = 1000 + 1000 * rnd();
+    ms[45] = 4000;
+    for (const m of ms) gl.linkProgram({ ms: m } as never);
+    let done = false;
+    void q.settled().then(() => (done = true));
+    for (let k = 0; k < 100000 && !done && timers.length; k++) {
+      clock += 20;
+      timers.shift()!();
+      await Promise.resolve();
+    }
+    expect(done).toBe(true);
+    return { total: clock, work, blocked };
+  }
+
+  it('with serial, one slow link does not leave the graphics side idle while the asks wait for a guess (REPORT 11)', async () => {
+    const full = await modelLoad('full');
+    const learnt = await modelLoad('learnt');
+    const now = await modelLoad('now');
+    // `full` takes about as long as the linking itself; `learnt` (#527) left it idle for seconds after each slow one
+    expect(full.total).toBeLessThan(full.work * 1.1);
+    expect(learnt.total).toBeGreaterThan(learnt.work * 1.4);
+    // and the page waits less than when each go was asked straight after its link (before #527)
+    expect(now.total).toBeLessThan(now.work * 1.2);
+    expect(full.blocked).toBeLessThan(now.blocked * 0.8);
+  });
+
+  it('with serial and pace now, each go is asked straight after its link; serialMax sets how many are out', () => {
+    const gl = fakeGL(false);
+    const timers: (() => void)[] = [];
+    const q = throttleCompiles(gl as never, 8, (fn) => void timers.push(fn), 2, true, () => 0, 'now');
+    for (const id of 'abc') make(gl, id);
+    expect(gl.calls.filter((c) => c.startsWith('link') || c.startsWith('ask'))).toEqual(['link a', 'ask a', 'link b', 'ask b']);
+    timers.shift()!();
+    expect(gl.calls.filter((c) => c.startsWith('link') || c.startsWith('ask')).slice(4)).toEqual(['link c', 'ask c']);
+    expect(q.pace).toBe('now');
+    const one = throttleCompiles(fakeGL(false) as never, 8, () => undefined, 2, true, () => 0, 'full', 1);
+    expect(one.max).toBe(1);
+    // (where the browser compiles in parallel serialMax changes nothing)
+    expect(throttleCompiles(fakeGL(true) as never, 8, () => undefined, 2, false, () => 0, 'full', 1).max).toBe(8);
+  });
+
   it('settled also comes when the last ones waiting are let through early and used, or at stop', async () => {
     const gl = fakeGL(false);
     const q = throttleCompiles(gl as never, 8, () => undefined, 1, true);

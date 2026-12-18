@@ -4,7 +4,12 @@
  * round the ticks), under the bench's deterministic harness (a fixed 60 Hz clock, so the dial's own
  * animation, timed by performance.now, steps with it).
  *
- *   node scripts/dial-change-frames.cjs [--dist DIR] [--out DIR] [--only name,name] [--size desktop|phone|landscape|both|all]
+ *   node scripts/dial-change-frames.cjs [--dist DIR] [--out DIR] [--only name,name] [--size desktop|phone|landscape|both|all] [--query a=b] [--canvas]
+ *
+ * Scenes: updown, carry, lap2, long, palette (a palette change at rest, then a change in it), hyper (hyperspace).
+ * To compare two builds (the dial must look the same: src/dialGlow.ts), shoot both into two folders and
+ * `node scripts/pixdiff.cjs` each pair (with --canvas: the dial's own canvas over a plain dark ground, at its own pixels,
+ * so the city behind, which can differ from run to run, does not count); `--query dialshadow` on a build draws the dial's glow as before 2026-12-17.
  *
  * Each scene presses keys at the 0.5 s limit (every 30 frames) and saves every frame of a window as a
  * crop round the dial, then a strip of them (<out>/<size>-<scene>-strip.png, if ImageMagick is there),
@@ -33,6 +38,10 @@ const SCENES = [
   { name: 'lap2', query: 'score=118&palette=ink', keys: { 90: 'ArrowUp' }, from: 89, to: 112, every: 1, cols: 8 },
   // A long number running out of the ring, 15 digits to 16 (the slide) and back.
   { name: 'long', query: 'score=999999999999999&palette=ink', keys: { 90: 'ArrowUp', 120: 'ArrowDown' }, from: 88, to: 140, every: 2, cols: 3, noSkip: true },
+  // A palette change at rest (ink to jade, then halfway back) and a change in the new colours (the glows retinted).
+  { name: 'palette', query: 'score=29&palette=ink', acts: { 90: ['ink', 'jade', 1], 100: ['jade', 'ink', 0.5] }, keys: { 110: 'ArrowUp' }, from: 88, to: 124, every: 2, cols: 6 },
+  // In hyperspace: the liquid crystals, the glow faded out under them, and a change.
+  { name: 'hyper', query: 'score=30&palette=ink&hyperspace=near', keys: { 330: 'ArrowUp' }, from: 300, to: 352, every: 4, cols: 7, noSkip: true },
 ];
 
 function args() {
@@ -45,6 +54,8 @@ function args() {
     else if (k === '--out') o.out = v();
     else if (k === '--only') o.only = v().split(',');
     else if (k === '--size') o.size = v();
+    else if (k === '--query') o.query = v();
+    else if (k === '--canvas') o.canvas = true;
     else throw new Error(`unknown option ${k}`);
   }
   return o;
@@ -68,7 +79,7 @@ async function main() {
       const page = await context.newPage();
       page.on('pageerror', (e) => console.error(`${scene.name}: ${e}`));
       await page.addInitScript(harness);
-      const q = `${scene.noSkip ? 'seed=3&quality=3&' : 'seed=3&skip=800&quality=3&'}${scene.query}`;
+      const q = `${scene.noSkip ? 'seed=3&quality=3&' : 'seed=3&skip=800&quality=3&'}${scene.query}${o.query ? `&${o.query}` : ''}`;
       await page.goto(`http://127.0.0.1:${port}/index.html?${q}`);
       for (let i = 0; ; i++) {
         if (i > 300) throw new Error('the game did not start');
@@ -99,6 +110,8 @@ async function main() {
           s.nextRampD = Math.max(s.nextRampD, s.dist + 600);
           window.__bench.step(1);
         });
+        const act = scene.acts && scene.acts[f];
+        if (act) await page.evaluate((a) => window.battlebike.palette.forceBlend(a[0], a[1], a[2]), act);
         const key = scene.keys[f];
         if (key) await page.keyboard.press(key);
         if (f < scene.from || (f - scene.from) % scene.every) continue;
@@ -112,7 +125,21 @@ async function main() {
         const x = Math.max(0, Math.floor(box.x - 8));
         const y = Math.max(0, Math.floor(box.y - 8));
         const clip = { x, y, width: Math.min(size.width - x, Math.ceil(box.w + 16)), height: Math.min(size.height - y, Math.ceil(box.h + 16)), scale: size.scale };
-        const png = await client.send('Page.captureScreenshot', { format: 'png', clip });
+        const png = o.canvas
+          ? {
+              data: await page.evaluate(() => {
+                const d = document.querySelector('#dial canvas');
+                const c = document.createElement('canvas');
+                c.width = d.width;
+                c.height = d.height;
+                const g = c.getContext('2d');
+                g.fillStyle = '#120e16';
+                g.fillRect(0, 0, c.width, c.height);
+                g.drawImage(d, 0, 0);
+                return c.toDataURL('image/png').split(',')[1];
+              }),
+            }
+          : await client.send('Page.captureScreenshot', { format: 'png', clip });
         const file = path.join(o.out, `${sizeName}-${scene.name}-f${String(f).padStart(3, '0')}.png`);
         fs.writeFileSync(file, Buffer.from(png.data, 'base64'));
         files.push(file);

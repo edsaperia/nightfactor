@@ -16,7 +16,7 @@ import { cityLook } from './render/city';
 import { SMEAR } from './render/lightSmear';
 import { STARS } from './render/hyperspace';
 import { ARCHCHEV } from './render/rowLanes';
-import { RECRYSTAL } from './dial';
+import { RECRYSTAL, dialBench, dialStats } from './dial';
 import { graffitiPreview } from './render/graffiti';
 import { farMist } from './render/bend';
 import { drift, forceBlend, paletteBlend, quietly, setPalette } from './render/colors';
@@ -44,13 +44,14 @@ import { BUILD, buildDefaults, changedSettings, debugLines, MIX_KEYS, replayBloc
 import { deviceNow, appleWebKit, musicDrawnAhead } from './deviceInfo';
 import { installProgramShare } from './render/programShare';
 import { throttleCompiles } from './render/compileQueue';
-import { begin, curveLine, doing, end, fullText, loadDone, loadReport, scriptStarted, setCurve, setWarmMode, summaryLine, titleWarmBegin, titleWarmDone, watchCompiles, type LoadReport } from './loadProfile';
+import { begin, curveLine, doing, end, fullText, loadDone, loadReport, scriptStarted, setCurve, setSerialNote, setWarmMode, summaryLine, titleWarmBegin, titleWarmDone, watchCompiles, type LoadReport } from './loadProfile';
 import { endedText, startCrashLog, type Ended } from './crashLog';
 import { aheadCountsText } from './audio/ahead';
 import { TextureCache } from './render/textureCache';
 import { catalogueStats } from './render/obstacleCatalogue';
 import { perf, perfData, perfFrameEnd, perfFrameStart, perfLast, perfLinks, perfSetUp, perfUsePrograms, perfSlow, perfStart, setPerf } from './perf';
-import { CRUISE_AHEAD_CAP, CruiseBot, parseCruise } from './cruise';
+import { CRUISE_AHEAD_CAP, CRUISE_MAX, CruiseBot, parseCruise } from './cruise';
+import { switches, type Switches } from './urlParams';
 import { CLASSIC, DEFAULT_SET, debugLine as mixLine, mixTuning, parseOptions, type MixOptions } from './obstacleMix';
 import { TunePanel } from './tunePanel';
 import { attachPuzzleSliders } from './puzzleSliders';
@@ -91,7 +92,8 @@ const newSeed = () => Math.floor(Math.random() * 100000);
 // (a build may carry an address of its own, used instead of the page's: the crystal trees' trial, published as one file in a
 // viewer whose own address carries a query of its own, which the game must not read as its switches)
 declare const __QUERY__: string;
-const params = new URLSearchParams(typeof __QUERY__ === 'string' ? __QUERY__ : location.search);
+// (names in any case: ?cruiseloop is ?cruiseLoop; question 694, src/urlParams.ts)
+const params = switches(typeof __QUERY__ === 'string' ? __QUERY__ : location.search);
 /** The starting number as the build has it (2): a fresh run after the ending starts there, whatever the address set. */
 const firstStart = tuning.startScore;
 // The settings as the build has them, before the address changes any: the pause screen lists what differs.
@@ -523,12 +525,13 @@ if (lightsPanel) tuning.noHits = true;
 if (params.get('crystals') === '0') look.crystals = false;
 // ?autopilot: nothing harms the bikes, every obstacle smashed (tuning.noHits), for looking at the trees without steering.
 if (params.has('autopilot')) tuning.noHits = params.get('autopilot') !== '0';
-// ?cruise=100 (m/s): the cruise bot plays the run to the number that rides at that speed and holds it (src/cruise.ts; Ed,
-// 2026-12-17, question 692); ?cruise=40,100,150@60 holds each 60 s, then the last; &cruiseLoop goes round again. Nothing
-// harms the bikes (as ?autopilot); [ and ] change the speed by 10 m/s in play (with Shift, by 1), as does the debug panel.
+// ?cruise=1000000: the cruise bot plays the run to that number and holds it (src/cruise.ts; Ed, 2026-12-17, question 692;
+// numbers, not speeds: question 694); ?cruise=40,1e6,max@60 holds each 60 s, then the last (max: one below the ceiling);
+// &cruiseLoop goes round again. Real hits
+// (Ed, 2026-12-17: the bot dodges, breaks walls, and loses bikes when it is hit); &autopilot as well for nothing to hit it.
+// [ and ] divide and multiply the number by 10 in play ({ and } by 2), as does the debug panel's slider.
 const cruisePlan = replay ? null : parseCruise(params.get('cruise'), params.has('cruiseLoop') && params.get('cruiseLoop') !== '0');
 const cruise = cruisePlan ? new CruiseBot(cruisePlan, tuning) : null;
-if (cruise) tuning.noHits = true;
 if (tuning.noHits) recorder.spoil(cruise ? 'cruise' : 'autopilot');
 // ?hyperlead=0 (or any strength) sets look.hyperLead, the lead-in to and out of hyperspace on the horizon.
 if (params.has('hyperlead')) look.hyperLead = Number(params.get('hyperlead')) || 0;
@@ -684,12 +687,17 @@ if (lightsPanel) void openLightsPanel();
 // sets how many, 0 none held back). In front of the load profile's own watch, so that times what really happens.
 // Where the browser cannot compile aside (Firefox), behind the loading screen the same holding back, each handful
 // waited for in turn, so the page never stands still for the whole ten seconds of it. Not on iPhones, iPads and Safari,
-// which are left as they were (untried there, and short of memory).
+// which are left as they were (untried there, and short of memory). There ?serialpace=full|learnt|now chooses when each
+// is asked whether its link is done, and ?serialpeak=N how many are out at once (compileQueue.ts, SerialPace).
+const serialPace = params.get('serialpace');
 const compileQueue = throttleCompiles(
   view.renderer.getContext(), params.has('compilebatch') ? Number(params.get('compilebatch')) || 0 : undefined, undefined, undefined,
-  loadingShowing() && !appleWebKit(navigator.userAgent, navigator.maxTouchPoints) && !params.has('noserial'),
+  loadingShowing() && !appleWebKit(navigator.userAgent, navigator.maxTouchPoints) && !params.has('noserial'), undefined,
+  serialPace === 'learnt' || serialPace === 'now' ? serialPace : 'full',
+  params.has('serialpeak') ? Math.max(1, Number(params.get('serialpeak')) || 1) : undefined,
 );
 view.compilesSettled = () => compileQueue.settled();
+setSerialNote(() => `${compileQueue.pace}, peak ${compileQueue.peak} of ${compileQueue.max}`);
 watchCompiles(view.renderer.getContext(), () => {
   const names = new Map<WebGLProgram, string>();
   for (const p of (view.renderer.info.programs ?? []) as unknown as { program: WebGLProgram; name: string; type: string }[]) names.set(p.program, `${p.type}${p.name ? ` ${p.name}` : ''}`);
@@ -796,6 +804,8 @@ hud.beat = audio;
 for (const type of ['pointerup', 'touchend', 'click', 'keydown'] as const) {
   window.addEventListener(type, () => audio.unlock(), { passive: true, capture: true });
 }
+// (a mouse press already counts in Chrome and Firefox: the context's resume asked then, a click's length sooner)
+window.addEventListener('pointerdown', (e) => audio.wake(e.pointerType), { passive: true, capture: true });
 
 const input = new IntentQueue();
 attachKeyboard(input);
@@ -1661,7 +1671,7 @@ const lastLoad = ((): { at: number; line: string } | null => {
  * loads and plays there, and without it every first sight of a thing compiled its shader in play). Elsewhere
  * 'full'. `?nowarm` turns it off, `?nodraw` keeps only the compiling, and `?warm` asks for all of it anywhere.
  */
-function warmUpMode(p: URLSearchParams): 'off' | 'compile' | 'full' {
+function warmUpMode(p: Switches): 'off' | 'compile' | 'full' {
   if (p.has('nowarm')) return 'off';
   if (p.has('nodraw')) return 'compile';
   if (p.has('warm')) return 'full';
@@ -1937,8 +1947,14 @@ crashes = startCrashLog(
     return preparedTakes();
   },
   /** shader programs compiled a few at a time behind the loading screen (src/render/compileQueue.ts) */
+  /** what the dial's drawing has cost: redraws, their time, the glows made ahead (src/dial.ts, dialStats) */
+  get dial() {
+    return { ...dialStats };
+  },
+  /** the dial's drawing timed, old (shadowBlur) against new (the glows made ahead): `await battlebike.dialBench()` (src/dial.ts) */
+  dialBench,
   get compileQueue() {
-    return { on: compileQueue.on, parallel: compileQueue.parallel, waiting: compileQueue.waiting, inFlight: compileQueue.inFlight, peak: compileQueue.peak, early: compileQueue.early };
+    return { on: compileQueue.on, parallel: compileQueue.parallel, pace: compileQueue.pace, max: compileQueue.max, waiting: compileQueue.waiting, inFlight: compileQueue.inFlight, peak: compileQueue.peak, early: compileQueue.early };
   },
   /** the load profile (src/loadProfile.ts): the report, and its text */
   get load() {
@@ -1989,9 +2005,10 @@ crashes = startCrashLog(
   perf: { set: setPerf, data: perfData, last: perfLast, links: perfLinks },
   /**
    * Force the quality ladder to level n (0 the cheapest; `battlebike.perf.data().report` lists them) now, with the hitch
-   * log on, to see what a change of level costs and in which frame (DEVELOPING.md; the laptop's REPORT 8).
+   * log on, to see what a change of level costs and in which frame (DEVELOPING.md; the laptop's REPORT 8). It stays
+   * there, the ladder judging nothing, until the next setLevel; setLevel(null) lets the ladder judge again.
    */
-  setLevel(n: number): string {
+  setLevel(n: number | null): string {
     setPerf(true);
     return view.forceLevel(n);
   },
@@ -2361,13 +2378,14 @@ async function openPanel(): Promise<void> {
   const { default: GUI } = await import('lil-gui');
   const gui = new GUI({ title: 'Battlebike' });
   if (cruise) {
-    // The cruise bot's speed (?cruise): moving it sets a speed held for ever, the schedule set aside.
+    // The cruise bot's number (?cruise), as a power of ten: moving it sets a number held for ever, the schedule set aside.
     const c = gui.addFolder('Cruise');
-    const knob = { speed: cruise.target };
-    c.add(knob, 'speed', 28, 270, 1).name('cruise speed (m/s)').onFinishChange((v: number) => cruise.setTarget(v));
+    const exp = () => Math.round(Math.log10(cruise.target) * 100) / 100;
+    const knob = { power: exp() };
+    c.add(knob, 'power', 0.3, Math.log10(CRUISE_MAX), 0.01).name('cruise number (10^x)').onFinishChange((v: number) => cruise.setTarget(Math.round(10 ** v)));
     window.setInterval(() => {
-      if (knob.speed !== cruise.target) {
-        knob.speed = cruise.target;
+      if (knob.power !== exp()) {
+        knob.power = exp();
         c.controllersRecursive().forEach((k) => k.updateDisplay());
       }
     }, 500);
@@ -2683,11 +2701,11 @@ if (cruise && (cruiseCycle ? params.get('cruiseShow') !== '0' : params.has('crui
     }
   }, 250);
 }
-// ?cruise: [ and ] take the cruise bot's speed down and up 10 m/s, { and } (with Shift) 1 m/s.
+// ?cruise: [ and ] divide and multiply the cruise bot's number by 10, { and } (with Shift) by 2.
 if (cruise) {
   window.addEventListener('keydown', (e) => {
-    const d = ({ '[': -10, ']': 10, '{': -1, '}': 1 } as Record<string, number>)[e.key];
-    if (d && !e.metaKey && !e.ctrlKey && !e.altKey) cruise.setTarget(Math.max(28, Math.min(270, cruise.target + d)));
+    const f = ({ '[': 0.1, ']': 10, '{': 0.5, '}': 2 } as Record<string, number>)[e.key];
+    if (f && !e.metaKey && !e.ctrlKey && !e.altKey) cruise.setTarget(Math.max(2, Math.min(CRUISE_MAX, Math.round(cruise.target * f))));
   });
 }
 document.querySelector<HTMLButtonElement>('#paused .tune')?.addEventListener('click', () => tunePanel.toggle(true));

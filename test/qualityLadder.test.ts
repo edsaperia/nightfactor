@@ -307,7 +307,26 @@ describe('a level forced (battlebike.setLevel, for measuring a change\'s own cos
     expect(l.force(2000, 1)).toBeNull();
     expect(l.force(3000, 99)?.to).toBe(LADDER.length - 1);
     expect(l.force(4000, -5)?.to).toBe(0);
-    // judged from there as ever: the frames just after are left out (the settle)
+    // held there: nothing judged, however slow
     expect(l.sample(4500, 100)).toBeNull();
+    expect(l.forced).toBe(true);
+  });
+
+  it('holds a forced step up until released (REPORT 11: it came back down 2 s later, "too slow after stepping up")', () => {
+    const l = new QualityLadder(LADDER, 3);
+    l.force(0, 6);
+    // a minute of frames far too slow, and of smooth ones: no step either way, and nothing held to remember
+    expect(run(l, 0, 60, 50).changes).toEqual([]);
+    expect(run(l, 60000, 60, 10).changes).toEqual([]);
+    expect([l.level, l.heldNow]).toEqual([6, false]);
+    // forced again elsewhere: still held
+    l.force(120000, 2);
+    expect(run(l, 120000, 30, 50).changes).toEqual([]);
+    // released: judged afresh from there, after the settle (and a step down is not counted a failed climb)
+    l.release(150000);
+    expect(l.forced).toBe(false);
+    const down = run(l, 150000, 30, 50).changes;
+    expect(down[0]).toMatchObject({ from: 2, to: 1 });
+    expect(down[0].failedClimb).toBeUndefined();
   });
 });

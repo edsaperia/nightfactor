@@ -261,6 +261,40 @@ export class GameAudio {
 
   /** the effects, made by `prepare`, played from once the context runs */
   private sfxReady: Sfx | null = null;
+  private sfxArmed = false;
+
+  /** The effects played from now if the context runs, else from when it starts to. */
+  private armSfx(): void {
+    const ctx = this.ctx;
+    if (!ctx || this.sfx) return;
+    if (ctx.state === 'running') {
+      this.sfx = this.sfxReady;
+      return;
+    }
+    if (this.sfxArmed) return;
+    this.sfxArmed = true;
+    const go = () => {
+      if (ctx.state !== 'running' || this.ctx !== ctx) return;
+      ctx.removeEventListener('statechange', go);
+      this.sfx ??= this.sfxReady;
+    };
+    ctx.addEventListener('statechange', go);
+  }
+
+  /**
+   * A mouse button pressed (pointerdown): the context's resume asked now rather than at the button's release, where the
+   * browser allows it (Chrome and Firefox count a mouse press as a gesture), since Chrome takes a while to start its
+   * output again. Only a mouse: on iPhones and iPads a touch starts sound only at its end (`unlock`, which also plays
+   * the sample of silence they need, so that is left to it).
+   */
+  wake(pointerType: string): void {
+    if (pointerType !== 'mouse' || !this.ctx || this.paused || this.ctx.state === 'running') return;
+    try {
+      void this.ctx.resume().catch(() => {});
+    } catch {
+      /* not allowed yet: unlock asks again */
+    }
+  }
 
   /**
    * Call from a finished tap, a click or a key press: browsers only start
@@ -288,8 +322,9 @@ export class GameAudio {
           src.start();
         }
       }
-      // (the effects from the first gesture on: before it, the clock stood still)
-      this.sfx ??= this.sfxReady;
+      // (the effects once the clock runs: Chrome takes 0.2 to 1.7 s after the gesture to start its output again (the laptop's
+      // REPORT 11), and effects started meanwhile, on a clock standing still, would all go off at once when it does)
+      this.armSfx();
     } catch {
       /* sound refused: the game plays on in silence */
     }

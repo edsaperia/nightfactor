@@ -31,8 +31,17 @@ function downShare(forkD: number, D: number, drops: Drops | undefined, jag: numb
 }
 
 function elevation(road: readonly RoadSegment[], D: number, aux: readonly AuxRoad[], drops: Drops | undefined, jag: number | ((forkD: number) => number)): number {
-  const fork = aux.find((a) => a.kind === 'split' && a.d === road[0].d);
-  let level = fork ? fork.fromLevel : road[0].level;
+  // (a plain loop, not `find` with a closure: this runs many times a frame, and the closures were a sixth of the bytes
+  // allocated in play: issue #494, REPORT 10)
+  const d0 = road[0].d;
+  let level = road[0].level;
+  for (let i = 0; i < aux.length; i++) {
+    const a = aux[i];
+    if (a.kind === 'split' && a.d === d0) {
+      level = a.fromLevel;
+      break;
+    }
+  }
   let e = level * LEVEL_HEIGHT;
   for (const seg of road) {
     const step = seg.level - level;
