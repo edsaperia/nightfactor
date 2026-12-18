@@ -59,11 +59,16 @@ export function shareObject(o: THREE.Object3D): void {
   const mesh = o as THREE.Mesh;
   const sprite = (o as THREE.Sprite).isSprite === true;
   if (!mesh.isMesh && !sprite) return;
-  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  for (const m of mats) if (m) shareMaterial(m);
+  // (no array made for a single material: this runs for every object every draw, and the arrays were a tenth of the bytes
+  // allocated in play: issue #494, REPORT 10)
+  const mats = mesh.material as THREE.Material | THREE.Material[] | undefined;
+  if (Array.isArray(mats)) {
+    for (const m of mats) if (m) shareMaterial(m);
+  } else if (mats) shareMaterial(mats);
   const g = mesh.geometry;
   if (sprite || !g || done.has(g)) return;
-  if (!g.attributes.normal && g.attributes.position && mats.every((m) => m && unlit(m) && !(m as THREE.MeshBasicMaterial).envMap)) {
+  const plain = (m: THREE.Material | undefined) => !!m && unlit(m) && !(m as THREE.MeshBasicMaterial).envMap;
+  if (!g.attributes.normal && g.attributes.position && (Array.isArray(mats) ? mats.every(plain) : plain(mats))) {
     done.add(g);
     g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3), 3));
   }
