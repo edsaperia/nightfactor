@@ -165,11 +165,15 @@ src/audio/     Sound, driven by the same events.
                  wired to the game (Ed, 2026-12-07)
   trance.ts      the starfield trance (Ed, 2026-12-15): a written arrangement, its three hooks and twelve classical pieces (2026-12-16), the progression, the sections; played
                  in place of hyperspace's music past the starfield when MusicSettings.starTrance is on (the player only so far)
+  melodyGen.ts   the melody lab's generator (Ed, 2026-12-18): a short rhythm and shape said over each chord of the trance with a
+                 twist the fourth time; re-rolls of each half, close variations, the grid's nudge, codes (pure, no audio)
   starLead.ts    the starfield lead (Ed, 2026-12-12): a gated hard trance lead over hyperspace's music past
                  tuning.starfieldAt, its riser and landing, its melody (our own), its three takes (bright, harsh, raw)
   houseBeat.ts   house beats to try under the starfield (the reprise lab only): a small kit and Ed's pattern with variations
   (src/player.ts, player.html: the music player, one number slider driving the game's music from the city to the starfield, the
                  trance and its hooks and sections; npm run build:playerlab for one file)
+  (src/melodyLab.ts, melody.html: the melody lab, rolling short leads for the trance and playing them over its loop: keep,
+  breed, nudge; Ed, 2026-12-18)
   (src/fightLab.ts, fights.html: the fight sounds lab, each weapon near, mid and far, as before and made heavier, over the music)
   (src/lossLab.ts, losses.html: the loss lab, three takes each of the sounds of bikes lost at a split and at a fork, over the music)
   (src/repriseLab.ts, reprise.html: the city reprise lab, the city's hook then the starfield lead reprising it, its colour,

@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Melody lab</title>
+<meta name="claude:search" content="Night Factor's melody lab: roll short lead melodies for the starfield trance, hear each over the beat, keep the rhythm or the notes and re-roll the other, breed close variations from one you half like, nudge single notes on a grid, and keep favourites as codes.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600;800&family=Red+Hat+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE a workbench for finding one tune, for one listener with a phone in hand
+   IDEA the tune as a picture you can read at a glance: roll, listen, keep or breed
+   COLOUR night navy, violet for the tune playing, amber for the one you are trying
+   TYPE Red Hat Display 800 + Red Hat Text
+   LAYOUT the tune and its dice, the grid to nudge, six close variations, the kept list */
+:root{color-scheme:dark;--bg:#0b1020;--panel:#121a33;--edge:#24305a;--ink:#e8ecf8;--dim:#9aa6c8;--city:#f2b13c;--hyper:#4fe0d0;--star:#b28cff;--line:#1c2648}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(16px,3vw,32px);padding-left:max(4vw,16px);padding-right:max(4vw,16px);max-width:980px;margin:0 auto}
+h1{font:800 clamp(30px,4.4vw,46px)/1.05 "Red Hat Display",sans-serif;letter-spacing:-.02em;margin:0}
+h1 small{display:block;font:500 15px/1.4 "Red Hat Text",sans-serif;letter-spacing:0;color:var(--dim);margin-top:6px}
+h2{font:600 19px "Red Hat Display",sans-serif;margin:0 0 6px}
+p{color:var(--dim);font-size:15px;margin:0 0 10px}
+button{font:500 15px "Red Hat Text",sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--edge);border-radius:8px;min-height:44px;padding:0 14px;cursor:pointer}
+button:hover{border-color:var(--hyper)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--hyper);outline-offset:2px}
+button[aria-pressed=true]{background:var(--star);color:#140a26;border-color:var(--star)}
+button.go{background:var(--city);border-color:var(--city);color:#1a1000;font-weight:600}
+button.go[aria-pressed=true]{background:var(--panel);color:var(--ink);border-color:var(--edge)}
+button.main{background:var(--star);border-color:var(--star);color:#140a26;font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.card{margin-top:16px;border:1px solid var(--edge);border-radius:14px;background:var(--panel);padding:16px}
+.card.now{border-color:#4b3a78}
+.roll{display:block;width:100%;height:84px;background:var(--bg);border:1px solid var(--line);border-radius:8px}
+.roll.small{height:52px}
+.roll rect.n{fill:var(--star)}
+.roll.try rect.n{fill:var(--city)}
+.roll line{stroke:var(--line);stroke-width:1;vector-effect:non-scaling-stroke}
+.roll line.chord{stroke:var(--edge)}
+.chords{display:grid;grid-template-columns:repeat(4,1fr);color:var(--dim);font-size:13px;margin-top:2px}
+.what{font:600 16px "Red Hat Display",sans-serif;margin:8px 0 0}
+.what.try{color:var(--city)}
+label.set{display:flex;align-items:center;gap:10px;color:var(--dim);font-size:15px;flex:1 1 240px}
+input[type=range]{flex:1;height:40px;accent-color:var(--star)}
+.seg{display:flex;gap:0}
+.seg button{border-radius:0;margin-left:-1px}
+.seg button:first-child{border-radius:8px 0 0 8px;margin-left:0}
+.seg button:last-child{border-radius:0 8px 8px 0}
+.gridwrap{overflow-x:auto;margin-top:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.grid{display:grid;grid-template-columns:34px repeat(var(--cols),minmax(18px,1fr));min-width:calc(34px + var(--cols)*18px)}
+.grid .lab{font-size:11px;color:var(--dim);display:flex;align-items:center;justify-content:center;border-bottom:1px solid var(--line);height:24px}
+.grid .lab.tone{color:var(--ink)}
+.grid button{min-height:0;height:24px;padding:0;border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);border-radius:0;background:transparent}
+.grid button.beat{border-left:1px solid var(--edge)}
+.grid button.tone{background:#10172e}
+.grid button.on{background:var(--star)}
+.grid button.tail{background:#5d4a94}
+.vars{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin-top:10px}
+.var{border:1px solid var(--edge);border-radius:10px;padding:10px;background:var(--bg)}
+.var[aria-current=true]{border-color:var(--city)}
+.var .row{margin-top:8px}
+.kept{display:grid;gap:10px;margin-top:10px}
+.kept .var code{font:12px ui-monospace,monospace;color:var(--dim);overflow-wrap:anywhere;display:block;margin-top:6px}
+input[type=text]{font:14px ui-monospace,monospace;color:var(--ink);background:var(--bg);border:1px solid var(--edge);border-radius:8px;min-height:44px;padding:0 12px;flex:1 1 220px}
+#note{min-height:1.5em;color:var(--hyper);font-size:14px;margin:8px 0 0}
+</style>
+</head>
+<body>
+<div class="band">
+  <h1>Melody lab<small>Roll a short lead for the starfield, hear it over the trance, and keep rolling until one sticks.</small></h1>
+  <section class="card now" aria-label="The melody">
+    <div class="row" style="margin-top:0">
+      <button id="start" class="go" aria-pressed="false">Play</button>
+      <div class="seg" role="group" aria-label="What plays under it"><button data-back="1" aria-pressed="true">Full beat</button><button data-back="2" aria-pressed="false">Pads only</button></div>
+    </div>
+    <p class="what" id="what">Your melody</p>
+    <svg class="roll" id="roll" viewBox="0 0 128 20" preserveAspectRatio="none" role="img" aria-label="The melody over its eight bars"></svg>
+    <div class="chords"><span>A minor</span><span>F</span><span>D minor</span><span>E minor</span></div>
+    <div class="row">
+      <button id="new" class="main">Roll a new one</button>
+      <button id="notes">New notes, same rhythm</button>
+      <button id="rhythm">New rhythm, same notes</button>
+      <button id="ending">New ending</button>
+      <button id="undo" disabled>Undo</button>
+      <button id="keep">Keep ★</button>
+    </div>
+    <div class="row">
+      <label class="set">Notes: fewer <input id="density" type="range" min="0" max="1" step="0.05" value="0.35" aria-label="How many notes a new roll has"> more</label>
+      <div class="seg" role="group" aria-label="The idea's length"><button data-bars="0" aria-pressed="true">Either</button><button data-bars="1" aria-pressed="false">1 bar</button><button data-bars="2" aria-pressed="false">2 bars</button></div>
+    </div>
+    <p id="note" role="status"></p>
+  </section>
+
+  <section class="card" aria-label="More like this">
+    <h2>More like this</h2>
+    <p>Six close variations of your melody, each a note or a beat away. Tap one to hear it; take it if it is better, and six more are bred from it.</p>
+    <div class="vars" id="vars"></div>
+    <div class="row"><button id="more">Six different ones</button><button id="mine" disabled>Back to mine</button></div>
+  </section>
+
+  <section class="card" aria-label="Nudge a note">
+    <h2>Nudge a note</h2>
+    <p>The idea itself, as it sits over A minor; the other chords follow it. Tap a square to put the note at that moment there; tap a note to take it away.</p>
+    <div class="gridwrap"><div class="grid" id="grid"></div></div>
+  </section>
+
+  <section class="card" aria-label="Kept">
+    <h2>Kept</h2>
+    <p id="keptNone">Nothing kept yet. Keep ★ saves the melody here, on this device, with a code you can send me.</p>
+    <div class="kept" id="kept"></div>
+    <div class="row"><input id="code" type="text" placeholder="Paste a code (nf1.…)" aria-label="A melody's code"><button id="load">Load it</button></div>
+  </section>
+  <p style="margin-top:14px">When one sticks, keep it and send me its code: it goes into the starfield as written.</p>
+</div>
+<script type="module" src="/src/melodyLab.ts"></script>
+</body>
+</html>

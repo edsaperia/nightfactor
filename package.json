@@ -14,6 +14,7 @@
     "build:losslab": "vite build --mode losslab",
     "build:fightlab": "vite build --mode fightlab",
     "build:playerlab": "vite build --mode playerlab",
+    "build:melodylab": "vite build --mode melodylab",
     "preview": "vite preview --host",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",

@@ -216,6 +216,17 @@ It shows the number in words, where you are, the speed and the tempo playing. *G
 
 `npm run build:playerlab` makes it one self-contained file (`dist-playerlab/player.html`). `musicLab.render` takes `tranceFrom` (`Music.tranceFrom`) to start the trance at a section, for clips.
 
+### The melody lab (`/melody.html`)
+
+Ed, 2026-12-18, of the written hooks and the classical pieces: "No good I'm afraid. Maybe this isn't a good approach. Any suggestions? We need a great, simple lead melody. Maybe you can make a generator for them that I can keep re-rolling until I can pick a good one?" The lab rolls short leads (`src/audio/melodyGen.ts`) and plays each straight away over the trance's own loop, with his lead sound:
+- **Roll a new one**, with a slider for how many notes and a choice of a one-bar or two-bar idea;
+- **New notes, same rhythm**, **New rhythm, same notes**, **New ending**: re-roll one half and keep the other; **Undo** goes back;
+- **More like this**: six close variations, each a note or a beat away; hear one, take it, and six more are bred from it;
+- **Nudge a note**: a grid of the idea over A minor; tap a square to put that moment's note there, tap a note to take it away;
+- **Keep ★**: saved on the device (browser storage) with a short code (`nf1.…`) to send back; a pasted code loads.
+
+*Full beat* holds the trance in its main part and *Pads only* in its breakdown (`Music.tranceHold`); the tune plays in the hook's place (`Music.tranceCustom`). `npm run build:melodylab` makes it one self-contained file (`dist-melodylab/melody.html`). `musicLab.render` takes `melody` (a code) and `tranceHold`, for clips.
+
 ### The fight sounds lab (`/fights.html`)
 
 Ed, 2026-12-14, question 644: "Fights need to be much more pronounced; ... heavier impact, deeper and more intense sound". The lab plays each weapon's exchange (tank shells, each shell sound alone, a laser duel, a rocket salvo, a bolt burst and one three times longer, blows and a block), near (30 m), mid (110 m) or far (250 m), in each style (`FIGHT_STYLES`: *As before (#447)*, *Heavy*, *Heaviest*, *Very big*, and *Weapons of war*, the game's since 2026-12-15, question 660) and at half, as made or one and a half strength (`?fights=` in the game), over the city's music or none, which dips under a big near hit as in the game (with *Weapons of war*, the whole world drops and dulls, and a very near blast rings). A pick is one line: `FIGHT_STYLE`. `npm run build:fightlab` makes it one self-contained file (`dist-fightlab/fights.html`).

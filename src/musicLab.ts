@@ -5,6 +5,7 @@
  *
  * `window.musicLab.render(...)` renders a clip offline, for the evidence script (scripts/music-clips.cjs).
  */
+import { decodeMelody, toHook } from './audio/melodyGen';
 import '@fontsource/zen-dots/400.css';
 import { HYPER_STYLE_NOTES } from './audio/hyper';
 import { masterLimiter } from './audio/masterLimiter';
@@ -590,6 +591,9 @@ export interface RenderOptions {
    */
   /** the starfield trance from this section (Music.tranceFrom) */
   tranceFrom?: number;
+  /** a melody lab tune by its code, in the trance's hook's place (Music.tranceCustom), and the section it is held in (Music.tranceHold) */
+  melody?: string;
+  tranceHold?: number;
   sfx?: { at: number; call: string; args?: unknown[]; level?: number }[];
   /**
    * The city reprise lab's pairs: the run's melody from `seed` (the same city hook every clip), the synthwave's song past
@@ -646,6 +650,9 @@ export async function render(o: RenderOptions): Promise<{ rate: number; left: Fl
   }
   if (o.skipIntro) m.skipIntro();
   if (o.tranceFrom) m.tranceFrom = o.tranceFrom;
+  const tune = o.melody ? decodeMelody(o.melody) : null;
+  if (tune) m.tranceCustom = toHook(tune);
+  if (o.tranceHold !== undefined) m.tranceHold = o.tranceHold;
   const lead = m.settings.starLead;
   const take = lead === 'off' ? null : STAR_TAKES[lead];
   const before = take ? { ...take } : null;

@@ -17,7 +17,7 @@
 import { DnbGear } from './dnb';
 import { HyperGear } from './hyper';
 import { STAR_TAKES, StarLead, starPlace, type StarTake } from './starLead';
-import { TranceGear, tranceSectionStart, tranceTuneBars, type TranceSectionKind } from './trance';
+import { TranceGear, tranceSectionStart, tranceTuneBars, type TranceHook, type TranceSectionKind } from './trance';
 import { MusicAhead } from './ahead';
 import { Lookahead } from './scheduler';
 import { A, Am, B, type Chord, hz, type Section, SCALE } from './harmony';
@@ -196,6 +196,10 @@ export class Music {
   private trance!: TranceGear;
   /** the section the trance starts from when the starfield begins (0 the drop; the player and the renders may start later) */
   tranceFrom = 0;
+  /** the melody lab's tune, played in the hook's place while set (src/audio/melodyGen.ts toHook) */
+  tranceCustom: TranceHook | null = null;
+  /** the melody lab's loop: the trance held in this section (TRANCE_SECTIONS), round and round, while set */
+  tranceHold: number | null = null;
   /** the starfield trance's section in the last bar laid (the player shows it) */
   tranceSection: TranceSectionKind | null = null;
   /** the starfield lead's generated melody's seed: one tune a run (the lead lab rolls a new one) */
@@ -826,7 +830,13 @@ export class Music {
       this.starfieldBar(plan, hp, this.hyperBar, st);
       // (past the starfield with the trance on: its bar in place of hyperspace's own; MusicSettings.starTrance)
       if (st.starTrance > 0 && this.starPhase === 'on') {
-        this.tranceSection = this.trance.bar(plan, this.tranceBar++, st.starTrance - 1, st.starLead, st.pieceSlow);
+        if (this.tranceHold !== null) {
+          // (held in one section: back to its top when it runs out)
+          const len = this.tranceCustom ? 16 : tranceTuneBars(st.starTrance - 1, st.pieceSlow);
+          const from = tranceSectionStart(this.tranceHold, len);
+          if (this.tranceBar < from || this.tranceBar >= tranceSectionStart(this.tranceHold + 1, len)) this.tranceBar = from;
+        }
+        this.tranceSection = this.trance.bar(plan, this.tranceBar++, st.starTrance - 1, st.starLead, st.pieceSlow, this.tranceCustom);
         this.hyperBar++;
       } else this.hyper.bar(plan, this.hyperBar++, st.hyperStyle, st.hyperMode);
     } else this.starPhase = 'off';
@@ -912,7 +922,7 @@ export class Music {
 
   /** The player's jump: the trance from section `index` (TRANCE_SECTIONS) on, from the next bar laid. */
   tranceJump(index: number): void {
-    this.tranceBar = tranceSectionStart(index, tranceTuneBars(this.settings.starTrance - 1, this.settings.pieceSlow));
+    this.tranceBar = tranceSectionStart(index, this.tranceCustom ? 16 : tranceTuneBars(this.settings.starTrance - 1, this.settings.pieceSlow));
   }
 
   /** Go into hyperspace or come out (heard from the next bar; a change already under way finishes first). */

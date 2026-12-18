@@ -21,6 +21,7 @@ try {
 // `vite build --mode leadlab` makes the starfield lead lab (lead.html) as one file in dist-leadlab/, the same 20 lines built in.
 // `vite build --mode repriselab` makes the city reprise lab (reprise.html) as one file in dist-repriselab/, the same 20 lines built in.
 // `vite build --mode playerlab` makes the music player (player.html) as one file in dist-playerlab/.
+// `vite build --mode melodylab` makes the melody lab (melody.html) as one file in dist-melodylab/.
 // `vite build --mode fightlab` makes the fight sounds lab (fights.html) as one file in dist-fightlab/.
 // `vite build --mode losslab` makes the loss lab (losses.html: the sounds of bikes lost at a split or a fork) as one file in dist-losslab/.
 export default defineConfig(({ mode }) => ({
@@ -31,12 +32,12 @@ export default defineConfig(({ mode }) => ({
   // page for Ed, e.g. NF_QUERY='lights&harness' npx vite build --mode single (the tuning page for seeing the obstacles).
   // @ts-ignore: no Node types in this project
   define: { __BUILD__: JSON.stringify(build), ...(process.env.NF_QUERY ? { __QUERY__: JSON.stringify(process.env.NF_QUERY) } : {}) },
-  plugins: mode === 'single' || mode === 'lab' || mode === 'whisperlab' || mode === 'leadlab' || mode === 'repriselab' || mode === 'losslab' || mode === 'fightlab' || mode === 'playerlab' ? [viteSingleFile()] : [],
+  plugins: mode === 'single' || mode === 'lab' || mode === 'whisperlab' || mode === 'leadlab' || mode === 'repriselab' || mode === 'losslab' || mode === 'fightlab' || mode === 'playerlab' || mode === 'melodylab' ? [viteSingleFile()] : [],
   build: {
-    outDir: mode === 'single' ? 'dist-single' : mode === 'lab' ? 'dist-lab' : mode === 'whisperlab' ? 'dist-whisperlab' : mode === 'leadlab' ? 'dist-leadlab' : mode === 'repriselab' ? 'dist-repriselab' : mode === 'losslab' ? 'dist-losslab' : mode === 'fightlab' ? 'dist-fightlab' : mode === 'playerlab' ? 'dist-playerlab' : 'dist',
+    outDir: mode === 'single' ? 'dist-single' : mode === 'lab' ? 'dist-lab' : mode === 'whisperlab' ? 'dist-whisperlab' : mode === 'leadlab' ? 'dist-leadlab' : mode === 'repriselab' ? 'dist-repriselab' : mode === 'losslab' ? 'dist-losslab' : mode === 'fightlab' ? 'dist-fightlab' : mode === 'playerlab' ? 'dist-playerlab' : mode === 'melodylab' ? 'dist-melodylab' : 'dist',
     chunkSizeWarningLimit: 1500,
     // The single-file build is just the game; the site also gets the garage and the workshop (workshop/index.html, served at
     // /workshop: Ed, 2026-12-11, question 602).
-    rollupOptions: mode === 'single' ? {} : mode === 'lab' ? { input: 'music.html' } : mode === 'whisperlab' ? { input: 'whisper.html' } : mode === 'leadlab' ? { input: 'lead.html' } : mode === 'repriselab' ? { input: 'reprise.html' } : mode === 'losslab' ? { input: 'losses.html' } : mode === 'fightlab' ? { input: 'fights.html' } : mode === 'playerlab' ? { input: 'player.html' } : { input: ['index.html', 'garage.html', 'rhythm.html', 'crystals.html', 'whisper.html', 'lead.html', 'reprise.html', 'losses.html', 'fights.html', 'player.html', 'workshop/index.html'] },
+    rollupOptions: mode === 'single' ? {} : mode === 'lab' ? { input: 'music.html' } : mode === 'whisperlab' ? { input: 'whisper.html' } : mode === 'leadlab' ? { input: 'lead.html' } : mode === 'repriselab' ? { input: 'reprise.html' } : mode === 'losslab' ? { input: 'losses.html' } : mode === 'fightlab' ? { input: 'fights.html' } : mode === 'playerlab' ? { input: 'player.html' } : mode === 'melodylab' ? { input: 'melody.html' } : { input: ['index.html', 'garage.html', 'rhythm.html', 'crystals.html', 'whisper.html', 'lead.html', 'reprise.html', 'losses.html', 'fights.html', 'player.html', 'melody.html', 'workshop/index.html'] },
   },
 }));

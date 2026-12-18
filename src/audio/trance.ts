@@ -512,9 +512,10 @@ export class TranceGear {
    * Bar `i` of the trance (0 the drop where the starfield begins). `hook` which candidate (TRANCE_HOOKS); `sound` the
    * lead's take. Returns the section it played, for the player.
    */
-  bar(p: BarPlan, i: number, hook: number, sound: StarLeadSound, slow = PIECE_SLOW_DEFAULT): TranceSectionKind {
+  bar(p: BarPlan, i: number, hook: number, sound: StarLeadSound, slow = PIECE_SLOW_DEFAULT, custom: TranceHook | null = null): TranceSectionKind {
     // (past the hooks, the pieces: TRANCE_HOOKS.length on, each with its theme's length and a chord each half bar)
-    const piece = tranceTunePiece(hook, slow);
+    // (`custom`, the melody lab's tune, in the hook's place: its notes as they are in every section, each struck once)
+    const piece = custom ? null : tranceTunePiece(hook, slow);
     const len = piece ? piece.bars : 16;
     const { index, bar } = tranceSection(i, len);
     const kind = TRANCE_SECTIONS[index].kind;
@@ -526,7 +527,7 @@ export class TranceGear {
     const m = this.k.mix();
     const full = kind === 'drop' || kind === 'main' || kind === 'drop2' || kind === 'peak';
     const t0 = p.beats[0];
-    const h = TRANCE_HOOKS[Math.max(0, Math.min(TRANCE_HOOKS.length - 1, hook))];
+    const h = custom ?? TRANCE_HOOKS[Math.max(0, Math.min(TRANCE_HOOKS.length - 1, hook))];
 
     // the pump: the bed ducks on every kick (none in a breakdown)
     const kicks = full || (kind === 'build' && bar < 7);
@@ -564,6 +565,11 @@ export class TranceGear {
         this.lead.play(p, notes, sound, 1, 1);
         if (kind === 'peak') this.lead.play(p, notes.map(([s, l, n, how]) => [s, l, n - 12, how]), sound, 1, 0.45);
       }
+    } else if (custom) {
+      const notes = hookNotes(h, i, false).map(([s, l, n]) => [s, l, n, true] as [number, number, number, boolean]);
+      if (kind === 'breakdown') this.lead.play(p, notes, sound, 0.7, 0.6);
+      else if (kind === 'build') this.lead.play(p, notes, sound, 0.2 + 0.8 * ((bar + 1) / 8), 0.35 + 0.55 * (bar / 8));
+      else this.lead.play(p, notes, sound, 1, 1);
     } else if (kind === 'breakdown') this.lead.play(p, hookNotes(h, i, true), sound, 0.35 + 0.65 * (bar / 16), 0.35 + 0.2 * (bar / 16));
     else if (kind === 'build') this.lead.play(p, hookNotes(h, i, false), sound, 0.2 + 0.8 * ((bar + 1) / 8), 0.35 + 0.55 * (bar / 8));
     else {
