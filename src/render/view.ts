@@ -2555,12 +2555,17 @@ export class View {
    * Force the quality ladder to level `n` (0 the cheapest) now, as if it had stepped there: logged, applied, and the
    * frame after it timed into the change's log and, with the hitch log on, noted (battlebike.setLevel; DEVELOPING.md). For
    * measuring what a change of level costs (the laptop's REPORT 8: a 1008 ms frame 1.3 s after a step down). The ladder
-   * judges on from there as ever (look.autoQuality off pins it).
+   * holds it there, judging nothing, until the next forceLevel; `null` lets it judge again from where it is.
    */
-  forceLevel(n: number): string {
+  forceLevel(n: number | null): string {
+    if (n === null) {
+      this.ladder.release(performance.now());
+      perfNote('quality ladder released');
+      return `released at ${this.ladder.level}: ${describeLevel(this.ladder.levels[this.ladder.level])}`;
+    }
     const change = this.ladder.force(performance.now(), n);
     const level = this.ladder.levels[this.ladder.level];
-    if (!change) return `already at ${this.ladder.level}: ${describeLevel(level)}`;
+    if (!change) return `already at ${this.ladder.level}: ${describeLevel(level)} (held)`;
     perfNote(`quality forced to ${describeLevel(level)} (from ${describeLevel(this.ladder.levels[change.from])})`);
     this.applyLevel(level);
     this.timeNextFrame = true;
@@ -2652,7 +2657,7 @@ export class View {
     const name = (i: number) => (i >= 0 ? describeLevel(l.levels[i]) : 'none yet');
     const t = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
     const lines = [
-      `quality ladder: ${l.levels.map(describeLevel).join(' < ')}; now ${name(l.level)}${look.autoQuality ? '' : ' (pinned)'}; highest held ${name(l.highestHeld)}${l.level < l.levels.length - 1 && l.retryTime(l.level + 1) > performance.now() ? `; next level up backed off for ${t(l.retryTime(l.level + 1) - performance.now())}` : ''}`,
+      `quality ladder: ${l.levels.map(describeLevel).join(' < ')}; now ${name(l.level)}${look.autoQuality ? '' : ' (pinned)'}${l.forced ? ' (forced: battlebike.setLevel(null) frees it)' : ''}; highest held ${name(l.highestHeld)}${l.level < l.levels.length - 1 && l.retryTime(l.level + 1) > performance.now() ? `; next level up backed off for ${t(l.retryTime(l.level + 1) - performance.now())}` : ''}`,
     ];
     if (l.log.length) lines.push('quality changes:');
     for (const c of l.log) {

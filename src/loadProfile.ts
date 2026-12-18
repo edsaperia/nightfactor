@@ -53,6 +53,8 @@ export interface LoadReport {
   slowest: ProgramTime[];
   /** whether the browser compiles shaders in parallel (KHR_parallel_shader_compile) */
   parallel: boolean;
+  /** without parallel compile, how the compile queue paced its asks and how many it let out at once ("full, peak 8") */
+  serial?: string;
   /** counts noted along the way (the warm-up draw's copies: `draws`) */
   counts?: Record<string, number>;
   /** the graphics chip and the warm-up mode, for reading the numbers */
@@ -117,7 +119,7 @@ export function summaryLine(r: LoadReport): string {
   const d = durations(r.phases, r.total);
   const slow = r.slowest[0] ? `, slowest ${r.slowest[0].name} ${s1(r.slowest[0].ms)} s` : '';
   const inLoad = d.draw !== undefined ? r.counts?.draws : undefined;
-  const programs = [...warmParts(d, inLoad), `${r.programs} programs, ${s1(r.compileMs)} s waiting on them${slow}`, r.parallel ? 'parallel' : 'not parallel'].join(', ');
+  const programs = [...warmParts(d, inLoad), `${r.programs} programs, ${s1(r.compileMs)} s waiting on them${slow}`, r.parallel ? 'parallel' : `not parallel${r.serial ? ` (${r.serial})` : ''}`].join(', ');
   // (the programs go with the warm-up's shaders, or with the first frame where the warm-up waits for the title card)
   const on = d.shaders !== undefined ? 'shaders' : 'first frame';
   const path = CRITICAL.filter((n) => d[n] !== undefined).map((n) => `${n} ${s1(d[n])}${n === on ? ` (${programs})` : ''}`);
@@ -342,6 +344,12 @@ export function count(name: string, n: number): void {
   counts[name] = n;
 }
 
+let serialNote: (() => string) | undefined;
+/** How the compile queue paces itself without parallel compile, read when the report is made. */
+export function setSerialNote(note: () => string): void {
+  serialNote = note;
+}
+
 /** The warm-up mode, for reading the numbers. */
 export function setWarmMode(mode: string): void {
   warmMode = mode;
@@ -361,6 +369,7 @@ export function loadReport(): LoadReport {
     compileMs: times.reduce((n, x) => n + x.ms, 0),
     slowest: times.slice(0, 5),
     parallel,
+    serial: parallel ? undefined : serialNote?.(),
     counts: { ...counts },
     gpu: (() => {
       try {

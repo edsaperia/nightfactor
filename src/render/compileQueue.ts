@@ -26,8 +26,13 @@
  * time, in order), so the asking rarely waits; `lag` is learnt from the asks that did wait. Until 2026-12-17 each go's
  * programs were asked straight after their link, and the page waited for each there and then: in Firefox 162 on Intel
  * UHD, 67 such waits, 13.2 s of a 14.4 s stage (the laptop's REPORT 10, issue #494; Firefox links in its parent process
- * there, and asks wait for it). Now the page is free while they link, for the rest of the load. `settled` says when
- * none is left waiting or unasked, for what must not be drawn until then. The compiling takes as long.
+ * there, and asks wait for it). Then the page was free while they linked, but the load in Firefox nearly doubled (28 to
+ * 54-62 s, the laptop's REPORT 11): one slow link (1.5 to 4.3 s) taught a `lag` of up to 1.5 s, which shrank by only 15%
+ * an ask, and while all `max` sat out waiting for their guess to come due the graphics side, long done with them, had
+ * nothing to link (modelled in test/compileQueue.test.ts: 17 s of linking took 27 s). So now (`full`, SerialPace) `lag`
+ * is capped at 250 ms, and when all `max` are out and more wait, the oldest is asked anyway once it has been out as long
+ * as all `max` should take. `?serialpace=learnt|now` and `?serialpeak=N` bring back the others, to time them. `settled`
+ * says when none is left waiting or unasked, for what must not be drawn until then.
  *
  * Only until `stop` (the end of the load's warm-up): in play nothing is held back.
  *
@@ -49,6 +54,9 @@ export interface CompileQueue {
   readonly on: boolean;
   /** whether the browser compiles in parallel (KHR_parallel_shader_compile) */
   readonly parallel: boolean;
+  /** without it, when each is asked (SerialPace) and the most out at once */
+  readonly pace: SerialPace;
+  readonly max: number;
   /** Resolves once nothing waits its turn (at once if nothing does). */
   settled(): Promise<void>;
   /** programs waiting for their turn, and programs let through and not yet finished */
@@ -69,6 +77,17 @@ export const COMPILE_BATCH = 8;
 export const COMPILE_PER_TICK = 2;
 /** With `serial`: the first guess at a program's link (ms), the bounds on what is learnt, and an ask's own round trip (ms). */
 export const SERIAL_LAG = { startMs: 60, minMs: 2, maxMs: 1500, askMs: 3 };
+/**
+ * With `serial`, when each program let through is asked its link status:
+ * - `full` (the default): the oldest is asked once it is due (`lag`, learnt as in `learnt` but capped at `fullMaxMs`), or
+ *   at once when `max` are out and more wait their turn, so the graphics side always has the next ones to link and never
+ *   runs dry while the page waits for a guess to come due;
+ * - `learnt` (2026-12-17, #527, `?serialpace=learnt`): only once due, `lag` up to 1.5 s;
+ * - `now` (before #527, `?serialpace=now`): each go's programs straight after their link, so the page waits for them there.
+ */
+export type SerialPace = 'full' | 'learnt' | 'now';
+/** with `full`: the most `lag` may grow to (ms) */
+export const FULL_MAX_LAG_MS = 250;
 
 const COMPLETION_STATUS_KHR = 0x91b1;
 const LINK_STATUS = 0x8b82;
@@ -99,10 +118,13 @@ export function throttleCompiles(
   perTick = COMPILE_PER_TICK,
   serial = false,
   now: () => number = () => performance.now(),
+  pace: SerialPace = 'full',
+  serialMax?: number,
 ): CompileQueue {
   const g = gl as unknown as Record<string, (...a: unknown[]) => unknown>;
   const orig = <T extends (...a: never[]) => unknown>(name: string): T => (g[name] as (...a: unknown[]) => unknown).bind(gl) as unknown as T;
   const parallel = !!gl.getExtension('KHR_parallel_shader_compile');
+  if (!parallel && serialMax !== undefined) max = serialMax;
   // (a go every 4 ms where the work is done aside; where each go is waited for, a frame's length between them)
   const timer = timerOrNone ?? ((fn: () => void) => void setTimeout(fn, parallel ? 4 : 16));
   let on = (parallel || serial) && max > 0;
@@ -152,19 +174,24 @@ export function throttleCompiles(
    * With `serial`: ask those that should have finished by now, oldest first. An ask that waits says the link took longer
    * than guessed (`lag` grows towards it); one that does not, that it may be shorter (`lag` shrinks a little).
    */
+  const maxLag = pace === 'full' ? FULL_MAX_LAG_MS : SERIAL_LAG.maxMs;
   const askDue = () => {
     while (unasked.length) {
       const u = unasked[0];
       const from = Math.max(u.at, doneAt);
       const t0 = now();
-      if (t0 - from < lag) break;
+      // (`full`, when all `max` are out and more wait: also once it has been out as long as all `max` should take, timed
+      // from its own hand-over, so a slow one does not hold back asking those linked behind it, long done, while the
+      // graphics side runs dry)
+      const starved = pace === 'full' && unasked.length >= max && queue.length > 0 && t0 - u.at >= max * lag;
+      if (pace !== 'now' && !starved && t0 - from < lag) break;
       unasked.shift();
       getProgramParameter(u.program, LINK_STATUS);
       const t1 = now();
       flying.delete(u.program);
       // (a round trip of a few ms is the asking itself, not the link)
       const waited = t1 - t0 > SERIAL_LAG.askMs;
-      if (waited) lag = Math.min(SERIAL_LAG.maxMs, 0.6 * lag + 0.4 * (t1 - from));
+      if (waited) lag = Math.min(maxLag, 0.6 * lag + 0.4 * (t1 - from));
       else lag = Math.max(SERIAL_LAG.minMs, lag * 0.85);
       // (finished when it answered, if it waited; if not, by when it was expected: the next is timed from there)
       doneAt = waited ? t1 : Math.min(t0, from + lag);
@@ -184,12 +211,14 @@ export function throttleCompiles(
     if (parallel) for (const p of [...flying]) if (getProgramParameter(p, COMPLETION_STATUS_KHR)) flying.delete(p);
     let n = 0;
     // (where there is no asking whether one has finished, `flying` is those let through and not yet asked: askDue)
-    while (queue.length && flying.size < max && spent < perTick) {
+    while (queue.length && (flying.size < max || pace === 'now') && spent < perTick) {
       release(queue[0], false);
       spent++;
       n++;
     }
     if (n) gl.flush?.();
+    // (`now`: those just let through waited for there and then, as before #527)
+    if (!parallel && pace === 'now') askDue();
     settle();
     tick();
   };
@@ -285,6 +314,8 @@ export function throttleCompiles(
       return on;
     },
     parallel,
+    pace,
+    max,
     settled() {
       return queue.length || unasked.length ? new Promise<void>((resolve) => waiters.push(resolve)) : Promise.resolve();
     },

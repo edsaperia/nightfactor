@@ -24,8 +24,8 @@
  *   --final           full-size pictures (phone and landscape at scale 2)
  *   --query "a=b&c"   extra address switches (e.g. wall=near5, palette=jade, sky=storm, quality=2)
  *   --seed N, --palette NAME, --quality N, --score N   shortcuts for the same switches
- *   --cruise 150      the cruise bot (?cruise=150: src/cruise.ts) plays the run to that speed and holds it; a schedule
- *                     40,100,150@60 too, --cruise-loop to go round it. The scene's own score is dropped (the bot plays
+ *   --cruise 1e9      the cruise bot (?cruise=1e9: src/cruise.ts) plays the run to that number and holds it; a schedule
+ *                     40,1e6,max@60 too (max: one below the ceiling), --cruise-loop to go round it. The scene's own score is dropped (the bot plays
  *                     up from 2) unless --score is given; the bot plays ahead, undrawn, until it holds the first speed
  *                     (--query cruiseAhead=0 to watch the climb). Each shot's line carries the bot's status.
  *   --card NAME       tutorial: play the tutorial (a pupil steering with the arrow intents) until this card is up

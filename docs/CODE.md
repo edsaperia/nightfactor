@@ -59,7 +59,8 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   numberPlace.ts where an obstacle's floating number sits and how big (over its own real drawn top, `drawnTop`, tall machines' too), shared with clearance.ts
   programShare.ts  fewer shader programs, nothing drawn differently: white maps, zero normals, one pass, one bloom blur (tested)
   compileQueue.ts  behind the loading screen, shader programs let into the graphics process a few at a time, and where there is
-                 no parallel compile (Firefox) each asked about only once it should have finished; whether three.js checks
+                 no parallel compile (Firefox) each asked about once it should have finished, or sooner when all eight are
+                 out and more wait (`SerialPace`: ?serialpace, ?serialpeak); whether three.js checks
                  each program at its first use (`shaderChecksWanted`: ?perf, ?shadercheck, development) (tested)
   bloomFold.ts   the bloom's blend over the frame done where the frame is read (lens or output pass): one full-screen pass fewer (tested)
   uploadOnce.ts  the CPU cost of a draw: big shared uniform tables uploaded once per program per render, hidden things skipping the matrix walk (tested)
@@ -219,9 +220,10 @@ src/ending.ts  The ending (Ed, 2026-12-08): its clock (the world's fade, the vor
 src/main.ts    Wires it together.
 src/obstacleMix.ts  The obstacle mix and the road's width as options (Ed, questions 573 and 574): the named sets (Spread, Classic; a table), the tuning they set, a − or + press, the "copy options" text and reading it back. Pure; tested in test/obstacleMix.test.ts.
 cruise/index.html  nightf.actor/cruise: sends you on to /?cruise=cycle (the cruise bot's cycle, drawn; DEVELOPING, *The cycle*).
-src/cruise.ts  The cruise bot (?cruise; Ed, question 692): the number and band for a speed (from the rules' targetSpeed), the
+src/cruise.ts  The cruise bot (?cruise; Ed, questions 692 and 694): targets as numbers (max one below the ceiling), the band of numbers riding within 1 m/s of one (from the rules' targetSpeed), the
                schedule, and the bot, which plays up and down to the band and holds it through the game's inputs (swipes, ramps,
-               forks); its status line. Pure (no drawing), tested in test/cruise.test.ts; main.ts feeds its intents to the rules.
+               forks), with real hits choosing each move by playing it forward on copies of the state (rollout); its status line. Pure (no drawing), tested in test/cruise.test.ts; main.ts feeds its intents to the rules.
+src/urlParams.ts  The game's address switches read with names in any case (question 694): get and has, values as given. Pure, tested in test/urlParams.test.ts.
 src/tunePanel.ts   The options panel over play: each option with − and +, the named sets, "copy options" (`?tune`, O, the pause screen's options link).
 src/glTiming.ts  With ?perf&gltime: the time a frame spends inside WebGL calls, by call, for the hitch lines (tested).
 src/titleExit.ts The title card's grow as it fades at Play, set by the page each frame so the browser draws nothing again (tested).
