@@ -7,7 +7,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { clearSfxTakes, FIGHT_SHOCK_MAX, FIGHT_STYLE, FIGHT_STYLES, fightDuck, fightLag, fightShock, FORK_TAKE, FORK_TAKES, SPLIT_TAKE, SPLIT_TAKES, FIGHT_HEAVY, FIGHT_SIZES, FIGHT_TAKES, FIGHT_VOICES, type FightSound, FOOTFALL_SIZES, FOOTFALL_TAKES, FOOTFALL_VOICES, footSizeIndex, POLE_CRASHES, POLE_PITCH, POLE_TAKES, prepareSfxTakes, preparedTakes, Sfx, SMASH_SIZES, SMASH_TAKES, WALL_PARTS, smashSizeIndex, MARKET_TAKES } from '../src/audio/sfx';
+import { clearSfxTakes, FIGHT_SHOCK_MAX, FIGHT_STYLE, FIGHT_STYLES, fightDuck, fightLag, fightShock, FORK_TAKE, FORK_TAKES, SPLIT_TAKE, SPLIT_TAKES, FIGHT_HEAVY, FIGHT_SIZES, FIGHT_TAKES, FIGHT_VOICES, type FightSound, FOOTFALL_SIZES, FOOTFALL_TAKES, FOOTFALL_VOICES, footSizeIndex, POLE_CRASHES, POLE_PITCH, POLE_TAKES, prepareSfxTakes, preparedTakes, Sfx, geckoAudio, takeBatches, takeKeys, takesOf, BATCH_CHANNELS, SMASH_SIZES, SMASH_TAKES, WALL_PARTS, smashSizeIndex, MARKET_TAKES } from '../src/audio/sfx';
 import { Bursts, SPARE_BURSTS, SPARE_RINGS } from '../src/render/bursts';
 import { sizeForLevel, type Market } from '../src/sim/sim';
 import { fightDistance, fightSize, lostAtFork, marketLevel, MARKET_AIR, mechSize } from '../src/audio/audio';
@@ -40,8 +40,10 @@ class Node {
   stop(): void {}
 }
 class FakeBuffer {
-  constructor(readonly length: number) {}
+  constructor(readonly length: number, readonly numberOfChannels = 1) {}
   getChannelData(): Float32Array { return new Float32Array(this.length); }
+  copyFromChannel(): void {}
+  copyToChannel(): void {}
 }
 class FakeContext {
   sampleRate = 8000;
@@ -57,14 +59,16 @@ class FakeContext {
   createStereoPanner(): Node { return this.node(); }
   createDelay(): Node { return this.node(); }
   createConvolver(): Node { return this.node(); }
-  createBuffer(_c: number, length: number): FakeBuffer { return new FakeBuffer(length); }
+  createChannelMerger(): Node { return this.node(); }
+  createChannelSplitter(): Node { return this.node(); }
+  createBuffer(c: number, length: number): FakeBuffer { return new FakeBuffer(length, c); }
 }
 class FakeOffline extends FakeContext {
-  constructor(_c: number, readonly length: number, rate: number) {
+  constructor(readonly channels: number, readonly length: number, rate: number) {
     super();
     this.sampleRate = rate;
   }
-  startRendering(): Promise<FakeBuffer> { return Promise.resolve(new FakeBuffer(this.length)); }
+  startRendering(): Promise<FakeBuffer> { return Promise.resolve(new FakeBuffer(this.length, this.channels)); }
 }
 
 const g = globalThis as Record<string, unknown>;
@@ -101,7 +105,7 @@ describe('the smash sound', () => {
 
   it('is one node per smash, and per wall, once the takes are rendered', async () => {
     const { ctx, sfx } = make();
-    await prepareSfxTakes(0);
+    await prepareSfxTakes();
     // (and a market's stalls going over, and its air: question 597)
     expect(preparedTakes()).toBe(SMASH_SIZES * SMASH_TAKES + WALL_PARTS + POLE_CRASHES.length * POLE_TAKES + MARKET_TAKES + 1 + FOOTFALL_SIZES.length * FOOTFALL_TAKES + FIGHT_HEAVY.length * FIGHT_SIZES.length * FIGHT_TAKES);
     for (const level of [2, 3, 7, 13, 37, 41, 9973]) {
@@ -118,7 +122,7 @@ describe('the smash sound', () => {
 
   it('renders its takes with dice of its own, before any tap (Math.random is not moved on, no live context needed)', async () => {
     const spy = vi.spyOn(Math, 'random');
-    await prepareSfxTakes(0);
+    await prepareSfxTakes();
     expect(spy).not.toHaveBeenCalled();
   });
 
@@ -130,7 +134,7 @@ describe('the smash sound', () => {
         lengths.push(length / rate);
       }
     };
-    await prepareSfxTakes(0);
+    await prepareSfxTakes();
     // The longest smash (size 2.64): its boom ends by 0.84 s, its last clatter by 0.71 s.
     expect(Math.min(...lengths)).toBeGreaterThanOrEqual(1);
   });
@@ -146,7 +150,7 @@ describe('the pole crash (Ed, 2026-12-09: explosive glass, then the power going 
 
   it('is one node for a lost bike and a wipeout, two for a rider of a pack (softer), once the takes are rendered', async () => {
     const { ctx, sfx } = make();
-    await prepareSfxTakes(0);
+    await prepareSfxTakes();
     for (const [crash, nodes] of [['bike', 1], ['wipeout', 1], ['pack', 2]] as const) {
       const before = ctx.nodes;
       sfx.poleCrash(crash);
@@ -156,7 +160,7 @@ describe('the pole crash (Ed, 2026-12-09: explosive glass, then the power going 
 
   it('is never the same twice running (Ed, 2026-12-09: "so it\'s not identical every time"): another take, another pitch', async () => {
     const { ctx, sfx } = make();
-    await prepareSfxTakes(0);
+    await prepareSfxTakes();
     const played: { buffer: unknown; rate: number }[] = [];
     const make1 = ctx.createBufferSource.bind(ctx);
     ctx.createBufferSource = () => {
@@ -198,6 +202,14 @@ describe('the pole crash (Ed, 2026-12-09: explosive glass, then the power going 
   });
 
   it('renders its takes in stereo, the wipeout longest', async () => {
+    await prepareSfxTakes();
+    const stereo = POLE_CRASHES.flatMap((c) => takesOf(`pole:${c}`));
+    expect(stereo).toHaveLength(POLE_CRASHES.length * POLE_TAKES);
+    for (const b of stereo) expect(b.numberOfChannels).toBe(2);
+    expect(Math.max(...takesOf('pole:wipeout').map((b) => b.length / 48000))).toBeGreaterThanOrEqual(1.8);
+  });
+
+  it('renders its takes in stereo the way before too (?soundchain), each on a context of its own', async () => {
     const made: { channels: number; seconds: number }[] = [];
     g.OfflineAudioContext = class extends FakeOffline {
       constructor(c: number, length: number, rate: number) {
@@ -205,7 +217,7 @@ describe('the pole crash (Ed, 2026-12-09: explosive glass, then the power going 
         made.push({ channels: c, seconds: length / rate });
       }
     };
-    await prepareSfxTakes(0);
+    await prepareSfxTakes('chain', 0);
     const stereo = made.filter((m) => m.channels === 2);
     expect(stereo).toHaveLength(POLE_CRASHES.length * POLE_TAKES);
     expect(Math.max(...stereo.map((m) => m.seconds))).toBeGreaterThanOrEqual(1.8);
@@ -245,7 +257,7 @@ describe('the smash flashes and rings', () => {
 
 describe('a market\'s sound (Ed, 2026-12-10, question 597: "appropriate sound")', () => {
   it('a stall going over is one node once its takes are ready, and is not the smash', async () => {
-    await prepareSfxTakes(0);
+    await prepareSfxTakes();
     const { ctx, sfx } = make();
     const before = ctx.nodes;
     sfx.marketSmash();
@@ -257,7 +269,7 @@ describe('a market\'s sound (Ed, 2026-12-10, question 597: "appropriate sound")'
     const base = ctx.nodes;
     sfx.marketAir(0.4);
     expect(ctx.nodes - base).toBe(0);
-    await prepareSfxTakes(0);
+    await prepareSfxTakes();
     sfx.marketAir(0);
     expect(ctx.nodes - base).toBe(0);
     sfx.marketAir(0.4);
@@ -292,7 +304,7 @@ describe('the mechs\' footfall (Ed, 2026-12-13: "A stomp sound, like metal crush
     sfx.footfall(1, 30);
     expect(ctx.nodes - before).toBeGreaterThan(100);
     ctx.currentTime = 10;
-    await prepareSfxTakes(0);
+    await prepareSfxTakes();
     before = ctx.nodes;
     sfx.footfall(1, 30);
     expect(ctx.nodes - before).toBeLessThanOrEqual(5);
@@ -307,7 +319,7 @@ describe('the mechs\' footfall (Ed, 2026-12-13: "A stomp sound, like metal crush
 
   it('plays at most FOOTFALL_VOICES at once, a quieter one dropped for a louder', async () => {
     const { ctx, sfx } = make();
-    await prepareSfxTakes(0);
+    await prepareSfxTakes();
     const count = () => {
       const before = ctx.nodes;
       return () => ctx.nodes - before;
@@ -343,7 +355,7 @@ describe('the fights\' sounds (Ed, 2026-12-13, the crossfire: "This will all nee
 
   it('every step of a fight is a few nodes once the takes are rendered: the heavy ones a take, the light ones synthesised small', async () => {
     const { ctx, sfx } = make();
-    await prepareSfxTakes(0);
+    await prepareSfxTakes();
     for (const kind of ALL) {
       ctx.currentTime += 10;
       const before = ctx.nodes;
@@ -355,7 +367,7 @@ describe('the fights\' sounds (Ed, 2026-12-13, the crossfire: "This will all nee
 
   it('plays at most FIGHT_VOICES at once, so a busy fight does not pile up', async () => {
     const { ctx, sfx } = make();
-    await prepareSfxTakes(0);
+    await prepareSfxTakes();
     let played = 0;
     for (let i = 0; i < 30; i++) {
       const before = ctx.nodes;
@@ -455,7 +467,7 @@ describe('the fights made heavier (Ed, 2026-12-14, question 644: "much more pron
       const most = style >= 3 && (kind === 'shellHit' || kind === 'rocketHit') ? 140 : style === 4 && kind === 'shell' ? 140 : style === 4 ? 100 : 80;
       expect(ctx.nodes - before, `${kind} style ${style}`).toBeLessThan(most);
     }
-    await prepareSfxTakes(0);
+    await prepareSfxTakes();
     ctx.currentTime += 10;
     const before = ctx.nodes;
     sfx.fight('shell', 0.8, 30, 'tank');
@@ -496,7 +508,7 @@ describe('weapons of war (Ed, 2026-12-15, question 660: "I want to hear cannons 
 
   it('plays the laser and the blow from takes too (richer than live), five nodes each', async () => {
     const { ctx, sfx } = make();
-    await prepareSfxTakes(0);
+    await prepareSfxTakes();
     // (the shared street echo is built at the first fight sound, once)
     sfx.fight('shell', 0.5, 30, 'mech');
     for (const kind of ['laser', 'blow', 'shell', 'rocketHit'] as const) {
@@ -504,6 +516,78 @@ describe('weapons of war (Ed, 2026-12-15, question 660: "I want to hear cannons 
       const before = ctx.nodes;
       sfx.fight(kind, 0.5, 30, 'mech');
       expect(ctx.nodes - before, kind).toBeLessThanOrEqual(5);
+    }
+  });
+});
+
+describe('the takes rendered in batches (question 697, REPORT 13)', () => {
+  it('are a handful of renders, not one a take', async () => {
+    let contexts = 0;
+    g.OfflineAudioContext = class extends FakeOffline {
+      constructor(c: number, length: number, rate: number) {
+        super(c, length, rate);
+        contexts++;
+        expect(c).toBeLessThanOrEqual(BATCH_CHANNELS);
+      }
+    };
+    await prepareSfxTakes();
+    expect(preparedTakes()).toBeGreaterThan(80);
+    expect(contexts).toBeLessThanOrEqual(10);
+  });
+
+  it('are rendered a context a take, at once, in Firefox only (its oscillator tables are shared on a context)', () => {
+    expect(geckoAudio('Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:162.0) Gecko/20100101 Firefox/162.0')).toBe(true);
+    expect(geckoAudio('Mozilla/5.0 (Android 14; Mobile; rv:162.0) Gecko/162.0 Firefox/162.0')).toBe(true);
+    expect(geckoAudio('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36')).toBe(false);
+    expect(geckoAudio('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1')).toBe(false);
+    expect(geckoAudio('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/133.0 Mobile/15E148 Safari/605.1.15')).toBe(false);
+  });
+
+  it('fall back to a take at a time where a browser refuses a batch, so every take is still rendered', async () => {
+    await prepareSfxTakes('chain', 0);
+    const all = preparedTakes();
+    clearSfxTakes();
+    // (a context of more than two channels refused when made, or its render refused)
+    for (const refuse of ['make', 'render']) {
+      clearSfxTakes();
+      g.OfflineAudioContext = class extends FakeOffline {
+        constructor(c: number, length: number, rate: number) {
+          if (c > 2 && refuse === 'make') throw new Error('too many channels');
+          super(c, length, rate);
+        }
+        override startRendering(): Promise<FakeBuffer> {
+          return this.channels > 2 ? Promise.reject(new Error('refused')) : super.startRendering();
+        }
+      };
+      await prepareSfxTakes('batches');
+      expect(preparedTakes()).toBe(all);
+    }
+  });
+
+  it('give every take its own channels, each job once', () => {
+    const jobs = [0.5, 1, 1.2, 8, 3, 3.1, 1.1, 2].flatMap((seconds, i) => Array.from({ length: 9 }, () => ({ seconds, channels: i % 3 ? 1 : 2 })));
+    const batches = takeBatches(jobs);
+    const seen = batches.flat().map((e) => e.job).sort((a, b) => a - b);
+    expect(seen).toEqual(jobs.map((_, i) => i));
+    for (const b of batches) {
+      let next = 0;
+      for (const { job, channel } of b) {
+        expect(channel).toBe(next);
+        next += jobs[job].channels;
+      }
+      expect(next).toBeLessThanOrEqual(BATCH_CHANNELS);
+      const lengths = b.map((e) => jobs[e.job].seconds);
+      expect(Math.max(...lengths) / Math.min(...lengths)).toBeLessThanOrEqual(1.6);
+    }
+  });
+
+  it('come out as the same takes, in the same order and lengths, as the chain, either way', async () => {
+    await prepareSfxTakes('chain', 0);
+    const chain = takeKeys().map((k) => takesOf(k).map((b) => [b.length, b.numberOfChannels]));
+    for (const way of ['batches', 'parallel'] as const) {
+      clearSfxTakes();
+      await prepareSfxTakes(way);
+      expect(takeKeys().map((k) => takesOf(k).map((b) => [b.length, b.numberOfChannels]))).toEqual(chain);
     }
   });
 });

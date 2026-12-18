@@ -1,6 +1,6 @@
 /**
  * Sound effects, synthesised on the spot, except the smash and the smash wall coming down, which are
- * synthesised once, ahead of time, into buffers (`prepareSfxTakes`, once the loading screen has handed over) and then
+ * synthesised once, ahead of time, into buffers (`prepareSfxTakes`, behind the loading screen) and then
  * played back.
  *
  * Why (Ed, 2026-12-07, question 479: a friend's iPhone froze before every smash): a smash's sound was
@@ -197,17 +197,13 @@ export function clearSfxTakes(): void {
   preparing = null;
 }
 
-/**
- * Render the smash and wall sounds into buffers, one at a time, each on its own OfflineAudioContext, with
- * a pause between them so no frame carries more than one take's building. Safe to call more than once.
- * @param pause the wait between takes (ms)
- */
-export function prepareSfxTakes(pause = 30): Promise<void> {
-  if (preparing) return preparing;
-  const Offline = (globalThis as { OfflineAudioContext?: typeof OfflineAudioContext }).OfflineAudioContext;
-  if (!Offline) return Promise.resolve();
-  const jobs: { key: string; seconds: number; play: (s: Sfx) => void; channels?: number }[] = [];
-  // Every size once before any second take, so all of them are covered soonest.
+/** One take to render ahead: its key, its length (s), what it plays, and its channels (2 for the pole crashes). */
+type TakeJob = { key: string; seconds: number; play: (s: Sfx) => void; channels?: number };
+
+/** Every take rendered ahead, in the order their dice are drawn (each job's seed is its place here) and kept. */
+function takeJobs(): TakeJob[] {
+  const jobs: TakeJob[] = [];
+  // Every size once before any second take (so in the chain, ?soundchain, all of them were covered soonest).
   for (let i = 0; i < SMASH_SIZES; i++) {
     const size = 0.6 + 0.17 * i;
     jobs.push({ key: `smash:${i}`, seconds: 1 + 0.2 * size, play: (s) => s.smashNow(size) });
@@ -233,33 +229,320 @@ export function prepareSfxTakes(pause = 30): Promise<void> {
   for (let take = 0; take < POLE_TAKES; take++) {
     for (const crash of POLE_CRASHES) jobs.push({ key: `pole:${crash}`, seconds: POLE_CRASH_SECONDS[crash], play: (s) => s.poleCrashNow(crash), channels: 2 });
   }
-  const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-  const run = async (): Promise<void> => {
-    let noise: AudioBuffer | undefined;
-    let seed = 1;
-    for (const job of jobs) {
-      try {
-        const off = new Offline(job.channels ?? 1, Math.ceil(TAKE_RATE * job.seconds), TAKE_RATE);
-        const s = new Sfx(off, off.destination, noise, dice(seed++ * 7919));
-        noise ??= s.noiseBuffer;
-        // Unity gain here: a take is played through the live Sfx's own output, which has the 0.7.
-        s.out.gain.value = 1;
-        job.play(s);
-        const buffer = await off.startRendering();
-        const list = takes.get(job.key) ?? [];
-        list.push(buffer);
-        takes.set(job.key, list);
-      } catch {
-        // Rendering refused: that sound stays synthesised on the spot.
-      }
-      await wait(pause);
+  return jobs;
+}
+
+/** A take's dice: the job's place in takeJobs, as the chain always drew them. */
+const takeDice = (index: number) => dice((index + 1) * 7919);
+
+/**
+ * The takes rendered in batches (the laptop's REPORT 13, issue #494; question 697): at most this many channels in one
+ * OfflineAudioContext, each take on channels of its own (the Web Audio floor for an OfflineAudioContext's channels and
+ * a ChannelMergerNode's inputs is 32).
+ */
+export const BATCH_CHANNELS = 32;
+/** a batch's takes are of like length: a take more than this many times the batch's shortest starts another */
+const BATCH_STRETCH = 1.6;
+/** at most this many batches rendering at once (each holds its whole render beside the takes cut from it) */
+export const BATCH_RENDERS = 2;
+/** the graph building handed back to the page after this long (ms), so no frame carries much more of it */
+const BUILD_SLICE_MS = 8;
+
+/**
+ * Which jobs go in which batch: shortest first, a batch closed at BATCH_CHANNELS channels or at a take more than
+ * BATCH_STRETCH times its shortest (so a batch's longest take sets its length without much silence rendered after the
+ * others; the market's 8 s air goes alone). Each batch lists its jobs and the channel each starts on.
+ */
+export function takeBatches(jobs: readonly { seconds: number; channels?: number }[]): { job: number; channel: number }[][] {
+  const order = jobs.map((_, i) => i).sort((a, b) => jobs[a].seconds - jobs[b].seconds || a - b);
+  const batches: { job: number; channel: number }[][] = [];
+  let batch: { job: number; channel: number }[] = [];
+  let used = 0;
+  let shortest = 0;
+  for (const i of order) {
+    const ch = jobs[i].channels ?? 1;
+    if (batch.length && (used + ch > BATCH_CHANNELS || jobs[i].seconds > shortest * BATCH_STRETCH)) {
+      batches.push(batch);
+      batch = [];
+      used = 0;
     }
+    if (!batch.length) shortest = jobs[i].seconds;
+    batch.push({ job: i, channel: used });
+    used += ch;
+  }
+  if (batch.length) batches.push(batch);
+  return batches;
+}
+
+/**
+ * How the takes are rendered (prepareSfxTakes):
+ * - `batches`: a handful of OfflineAudioContexts, a channel (two for a pole crash) for each take (renderBatches);
+ * - `parallel`: an OfflineAudioContext for each take as before, but up to PARALLEL_RENDERS rendering at once, not one at a
+ *   time: what Firefox gets (renderParallel says why);
+ * - `chain`: the way before (`?soundchain`), one take at a time, each on its own context, a pause between.
+ * `auto` is `parallel` in Firefox and `batches` elsewhere.
+ */
+export type TakeWay = 'auto' | 'batches' | 'parallel' | 'chain';
+
+/** Firefox's engine (Gecko), by its user agent: "Gecko/2010..." (Chrome and Safari say "like Gecko") */
+export function geckoAudio(userAgent: string): boolean {
+  return /\bGecko\/\d/.test(userAgent) && !/like Gecko/.test(userAgent);
+}
+
+/**
+ * Render the effects' takes into buffers. Safe to call more than once.
+ *
+ * Before (`chain`, `?soundchain`) the 87 takes were rendered one at a time, each on its own OfflineAudioContext, 30 ms
+ * apart: every take needed the main thread twice (its render's promise, then the pause), so a main thread held for
+ * seconds by the shader links held the whole chain (the laptop's REPORT 13, issue #494: 20 s in Firefox and 12 s in
+ * Chrome during the load, against 5.5 and 4.5 s alone; question 697). Now a handful of renders in batches, or in Firefox
+ * every take's render at once; either way the graphs are built in slices of about BUILD_SLICE_MS, handing back to the page
+ * between, and a stalled main thread costs a hop or two, not 174. The samples are the same as the chain's
+ * (scripts/sound-batches.cjs compares them).
+ * @param pause the chain's wait between takes (ms)
+ */
+export function prepareSfxTakes(way: TakeWay = 'auto', pause = 30): Promise<void> {
+  if (preparing) return preparing;
+  const Offline = (globalThis as { OfflineAudioContext?: typeof OfflineAudioContext }).OfflineAudioContext;
+  if (!Offline) return Promise.resolve();
+  const jobs = takeJobs();
+  if (way === 'auto') way = typeof navigator !== 'undefined' && geckoAudio(navigator.userAgent ?? '') ? 'parallel' : 'batches';
+  lastWay = way;
+  const run = async (): Promise<void> => {
+    const rendered = way === 'chain' ? await renderChain(Offline, jobs, pause) : way === 'parallel' ? await renderParallel(Offline, jobs) : await renderBatches(Offline, jobs);
+    rendered.forEach((buffer, i) => {
+      if (!buffer) return;
+      const list = takes.get(jobs[i].key) ?? [];
+      list.push(buffer);
+      takes.set(jobs[i].key, list);
+    });
     for (const crash of POLE_CRASHES) levelTakes(takes.get(`pole:${crash}`));
     FOOTFALL_SIZES.forEach((_, i) => levelTakes(takes.get(`foot:${i}`)));
     for (const kind of FIGHT_HEAVY) FIGHT_SIZES.forEach((_, i) => levelTakes(takes.get(`fight:${kind}:${i}`)));
   };
   preparing = run();
   return preparing;
+}
+
+/** the way the takes were last rendered (for the debug report and the sound comparison) */
+let lastWay: TakeWay | '' = '';
+export function takeWay(): TakeWay | '' {
+  return lastWay;
+}
+
+/** in Firefox, at most this many takes' OfflineAudioContexts rendering at once (each has a thread of its own there) */
+export const PARALLEL_RENDERS = 8;
+
+/**
+ * Each take on an OfflineAudioContext of its own, as in the chain, but up to PARALLEL_RENDERS rendering at once and no
+ * pause: a stalled main thread holds one round of renders, not every take. For Firefox: there a take's samples depend on
+ * the other takes on its context (batched, up to 28 dB under a laser's peak apart from the chain's; Chrome's batches match:
+ * scripts/sound-batches.cjs). Only takes with triangle oscillators changed a smash sharing its context, which fits
+ * Gecko's band-limited tables, one per oscillator shape per context, rebuilt when a lower note is asked of them.
+ */
+async function renderParallel(Offline: typeof OfflineAudioContext, jobs: TakeJob[]): Promise<(AudioBuffer | null)[]> {
+  const out: (AudioBuffer | null)[] = jobs.map(() => null);
+  const going = new Set<Promise<void>>();
+  let slice = now();
+  let noise: AudioBuffer | undefined;
+  for (let i = 0; i < jobs.length; i++) {
+    if (going.size >= PARALLEL_RENDERS) await Promise.race(going);
+    if (now() - slice > BUILD_SLICE_MS) {
+      await yieldNow();
+      slice = now();
+    }
+    const job = jobs[i];
+    try {
+      const off = new Offline(job.channels ?? 1, Math.ceil(TAKE_RATE * job.seconds), TAKE_RATE);
+      const s = takeSfx(off, off.destination, noise, i);
+      noise ??= s.noiseBuffer;
+      job.play(s);
+      const p: Promise<void> = off.startRendering().then(
+        (buffer) => {
+          out[i] = buffer;
+        },
+        () => {
+          // Rendering refused: that sound stays synthesised on the spot.
+        },
+      ).finally(() => going.delete(p));
+      going.add(p);
+    } catch {
+      // as above
+    }
+  }
+  await Promise.all(going);
+  return out;
+}
+
+const now = () => (globalThis.performance ? performance.now() : Date.now());
+const yieldNow = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+/** an Sfx for a take: unity gain (a take is played through the live Sfx's own output, which has the 0.7) */
+function takeSfx(ctx: BaseAudioContext, into: AudioNode, noise: AudioBuffer | undefined, index: number): Sfx {
+  const s = new Sfx(ctx, into, noise, takeDice(index));
+  s.out.gain.value = 1;
+  return s;
+}
+
+/** The way before (`?soundchain`): each take on its own OfflineAudioContext, one at a time, `pause` ms between. */
+async function renderChain(Offline: typeof OfflineAudioContext, jobs: TakeJob[], pause: number): Promise<(AudioBuffer | null)[]> {
+  const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  const out: (AudioBuffer | null)[] = jobs.map(() => null);
+  let noise: AudioBuffer | undefined;
+  for (let i = 0; i < jobs.length; i++) {
+    const job = jobs[i];
+    try {
+      const off = new Offline(job.channels ?? 1, Math.ceil(TAKE_RATE * job.seconds), TAKE_RATE);
+      const s = takeSfx(off, off.destination, noise, i);
+      noise ??= s.noiseBuffer;
+      job.play(s);
+      out[i] = await off.startRendering();
+    } catch {
+      // Rendering refused: that sound stays synthesised on the spot.
+    }
+    await wait(pause);
+  }
+  return out;
+}
+
+/** The takes in batches (prepareSfxTakes); a batch the browser refuses is rendered take by take instead. */
+async function renderBatches(Offline: typeof OfflineAudioContext, jobs: TakeJob[]): Promise<(AudioBuffer | null)[]> {
+  const out: (AudioBuffer | null)[] = jobs.map(() => null);
+  const batches = takeBatches(jobs);
+  const where = new Map<number, number>();
+  batches.forEach((b, n) => b.forEach(({ job }) => where.set(job, n)));
+  const frames = (i: number) => Math.ceil(TAKE_RATE * jobs[i].seconds);
+  type Batch = { off: OfflineAudioContext; merger: ChannelMergerNode; left: number } | null;
+  const made: Batch[] = batches.map(() => null);
+  const failed: number[] = [];
+  let slice = now();
+  let noise: AudioBuffer | undefined;
+  // (at most BATCH_RENDERS at once, each batch's context let go once it is cut up, so no more than that many whole
+  // batches are held beside the takes: all six at once put about 40 MB more on the heap's peak in the load)
+  const queued: number[] = [];
+  let scratch: Float32Array<ArrayBuffer> | null = null;
+  let rendering = 0;
+  let allQueued: () => void = () => {};
+  const allDone = new Promise<void>((resolve) => (allQueued = resolve));
+  let toRender = batches.length;
+  const settle = () => {
+    rendering--;
+    if (--toRender === 0) allQueued();
+    pump();
+  };
+  const pump = (): void => {
+    while (rendering < BATCH_RENDERS && queued.length) {
+      const n = queued.shift()!;
+      const b = made[n]!;
+      made[n] = null;
+      rendering++;
+      b.off.startRendering().then(
+        (all) => {
+          try {
+            // (through one scratch array, not getChannelData: Chrome counts a buffer's samples on the JavaScript heap
+            // once a script has asked for its channel data, so the takes would count twice what the chain's do)
+            const longest = Math.max(...batches[n].map(({ job }) => frames(job)));
+            if (!scratch || scratch.length < longest) scratch = new Float32Array(longest);
+            for (const { job, channel } of batches[n]) {
+              const ch = jobs[job].channels ?? 1;
+              const len = frames(job);
+              const take = b.off.createBuffer(ch, len, TAKE_RATE);
+              const part = scratch.subarray(0, len);
+              for (let c = 0; c < ch; c++) {
+                if (take.copyToChannel && all.copyFromChannel) {
+                  all.copyFromChannel(part, channel + c);
+                  take.copyToChannel(part, c);
+                } else take.getChannelData(c).set(all.getChannelData(channel + c).subarray(0, len));
+              }
+              out[job] = take;
+            }
+          } catch {
+            failed.push(n);
+          }
+          settle();
+        },
+        () => {
+          failed.push(n);
+          settle();
+        },
+      );
+    }
+  };
+  // (built in the jobs' own order, so the first take makes the noise from its own dice, as in the chain)
+  for (let i = 0; i < jobs.length; i++) {
+    if (now() - slice > BUILD_SLICE_MS) {
+      await yieldNow();
+      slice = now();
+    }
+    const n = where.get(i)!;
+    if (failed.includes(n)) continue;
+    try {
+      let b = made[n];
+      if (!b) {
+        const batch = batches[n];
+        const channels = batch.reduce((c, { job }) => c + (jobs[job].channels ?? 1), 0);
+        const length = Math.max(...batch.map(({ job }) => frames(job)));
+        const off = new Offline(channels, length, TAKE_RATE);
+        const merger = off.createChannelMerger(channels);
+        merger.connect(off.destination);
+        b = made[n] = { off, merger, left: batch.length };
+      }
+      const job = jobs[i];
+      const ch = job.channels ?? 1;
+      const channel = batches[n].find((e) => e.job === i)!.channel;
+      // (the take's own destination, as its own context's would be: `ch` channels, mixed as speakers)
+      const tap = b.off.createGain();
+      tap.channelCount = ch;
+      tap.channelCountMode = 'explicit';
+      tap.channelInterpretation = 'speakers';
+      if (ch === 1) tap.connect(b.merger, 0, channel);
+      else {
+        const split = b.off.createChannelSplitter(ch);
+        tap.connect(split);
+        for (let c = 0; c < ch; c++) split.connect(b.merger, c, channel + c);
+      }
+      const s = takeSfx(b.off, tap, noise, i);
+      noise ??= s.noiseBuffer;
+      job.play(s);
+      if (--b.left === 0) {
+        queued.push(n);
+        pump();
+      }
+    } catch {
+      if (!failed.includes(n)) {
+        failed.push(n);
+        made[n] = null;
+        if (--toRender === 0) allQueued();
+      }
+    }
+  }
+  if (toRender > 0) await allDone;
+  // A batch refused (an older browser's limit on channels, say): its takes one at a time, as before.
+  for (const n of failed) {
+    for (const { job } of batches[n]) {
+      if (out[job]) continue;
+      try {
+        const off = new Offline(jobs[job].channels ?? 1, frames(job), TAKE_RATE);
+        const s = takeSfx(off, off.destination, noise, job);
+        noise ??= s.noiseBuffer;
+        jobs[job].play(s);
+        out[job] = await off.startRendering();
+      } catch {
+        // Rendering refused: that sound stays synthesised on the spot.
+      }
+    }
+  }
+  return out;
+}
+
+/** The rendered takes of `key` (for the sound comparison, scripts/sound-batches.cjs). */
+export function takesOf(key: string): readonly AudioBuffer[] {
+  return takes.get(key) ?? [];
+}
+
+/** Every key rendered ahead, each once, in the order they are rendered (for the sound comparison). */
+export function takeKeys(): string[] {
+  return [...new Set(takeJobs().map((j) => j.key))];
 }
 
 /**

@@ -182,7 +182,8 @@ src/audio/     Sound, driven by the same events.
                  the whisper, Copy settings to paste back; on the site at /lead.html, and one file by npm run build:leadlab)
   masterLimiter.ts  the limiter before the speakers (audio.ts), on its own so the music lab can mix the whisper as in play
   harmony.ts     the key, chords and scale both gears share
-  sfx.ts         smashes, hits, score blips, thunder (the smash and wall sounds rendered into buffers ahead of time)
+  sfx.ts         smashes, hits, score blips, thunder (the smash and wall sounds rendered into buffers ahead of time, in a
+                 few batched renders, or in Firefox a context a take, eight at once: `prepareSfxTakes`; `?soundchain` the old chain)
   poleSounds.ts  riding into a pole in hyperspace (Ed, 2026-12-09): explosive glass, then the synthwave chord losing
                  power (`playPoleCrash`), each hit a different variant (`randomVariant`), rendered ahead of time by sfx.ts
                  (four takes each, levelled, played at a random pitch); and the takes Ed chose it from, for the debug panel
@@ -271,6 +272,7 @@ scripts/       outside-perf.cjs, a performance report from someone else's comput
                graffiti-atlas.cjs, the graffiti atlas as sprayed in a palette's inks (graffiti.ts);
                machine-frames.cjs, the big machines in play (each tier, and the formation riding past a three-lane titan);
                solid-frames.cjs, the machines closed at ride height, a titan arch ridden through, the colossi and the huge band's mix at 10^4, 10^6 and 10^9;
+               sound-batches.cjs, the effects' takes rendered the old way and the new and compared sample by sample (question 697);
                music-clips.cjs, the music's clips rendered offline as MP3 and measured; level-bots.cjs (levelBots.ts), difficulty measured with seeded bots
                (a beginner, a prime-seeker and a power-of-two jumper; `node scripts/level-bots.cjs 12 1,2,3,4,5,6,7,8 rows` the mixed smash rows before and after, `variety` the extra big obstacles below 340);
                mixed-row-frames.cjs, a mixed smash row ahead and a pack of 3s breaking it in the lanes of 2s, desktop and phone;
