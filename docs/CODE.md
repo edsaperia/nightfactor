@@ -20,6 +20,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   viewParts.ts   the View's timings and distances, a drawn bike's slot and riders (Slot, Rider), a rider's next pose, the sharpen shader
   look.ts        `look`: the drawing's settings, set by URL switches and the debug panel, read across src/render
   bikeBuild.ts   a prime's bike in an era (bikeForPrime, at once or in steps) and its recolouring: the game, the pause scene, the garage pages
+  viewWarmUp.ts  the View's shader warm-up: compiling every program ahead, drawing each pipeline once, the memory report
   warmKeys.ts    the shader warm-up's keys: which shader and graphics state a draw needs (pipelineKey), the bikes it warms with
   director.ts    the camera director: moods that follow the situation, fork pull-back, crane-up,
                  punch-in, the wipeout shot, the hand-held feel

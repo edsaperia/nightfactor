@@ -4,7 +4,6 @@
  */
 import { FrameJudge } from './qualityHold';
 import { watchGpuMemory, type GpuMemory } from './gpuMemory';
-import { shareReport } from './geometryShare';
 import { GameBodies, type BodyCandidate } from './gameBodies';
 import { setModelLane } from './obstacleKit';
 import * as THREE from 'three';
@@ -14,7 +13,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { CA_GLSL, FlarePass, makeLensPass, lensSwitches } from './lens';
+import { CA_GLSL, FlarePass, makeLensPass } from './lens';
 import { APPROACH_TIME } from '../approach';
 import { headingFor, inHyperspace, OBSTACLE_SCALE, roadView, speedFeel, STEP, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState } from '../sim/sim';
 import { Wrecks } from './wrecks';
@@ -22,12 +21,10 @@ import type { Tuning } from '../sim/tuning';
 import { ribbonLaneScale } from './ribbonWidth';
 import { factorise, MAX_SCORE } from '../sim/primes';
 import { guardedEnvironment, noteGraphics } from './graphicsHealth';
-import { bikeDetail, generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike } from './bike';
+import { bikeDetail, makeBikeEnvironment, setBikeEnvironment, type Bike } from './bike';
 import { Bursts } from './bursts';
 import { BIG, WEAPONS, type DuelSound, type FightEvent } from './duels';
-import { hugeColours } from './hugeColours';
-import { PALETTES } from './palettes';
-import { aside, quietly, currentPalette, baseColorOf, live, liveColorVersion, livePrime, primeColor, primeTier } from './colors';
+import { aside, quietly, currentPalette, baseColorOf, live, liveColorVersion, livePrime, primeColor } from './colors';
 import { HAZARD, obstacleDebris, Obstacles, type BurnCut, type Footfall } from './obstacles';
 import { columnShift } from './coneColumns';
 import { Roadside } from './roadside';
@@ -84,53 +81,52 @@ import { forgetFailedClimbs, qualityKey, readFailedClimbs, readRemembered, remem
 import { chooseStart, GpuTimer, medianMs, START_BUDGET, startTestWanted, type Timed } from './startProbe';
 import { otherBranchOf } from './otherBranch';
 import { TextureCache } from './textureCache';
-import { shareBloomBlurs, shareUnder } from './programShare';
+import { shareBloomBlurs } from './programShare';
 import { foldBloomBlend, frameGlsl } from './bloomFold';
-import { begin as loadBegin, count as loadCount, doing as loadDoing, end as loadEnd } from '../loadProfile';
 import { look } from './look';
 import { SHARPEN_GLSL, rendererName, wander, ROAD_AIM, DIVE_LOOK, ARRIVE_FROM, RIDE_HALF_W, RIDE_HALF_L, ARRIVE_TIME, LEAVE_TIME, DEPART_GONE, CAMERA_MARGIN, CAMERA_FIT_MARGIN, CAMERA_FIT_WIDE, CAMERA_SWAY_TIME, CAMERA_SWAY_FULL, CAMERA_ROLL, CAMERA_TURN, CAMERA_TURN_PAN, CAMERA_TURN_PAN_TALL, CAMERA_FOLLOW_RATE, STAGGER_JITTER, PEEL_PLAN, TIGHTEN_ON, TIGHTEN_OFF, TIGHTEN_PULL, SEP_EASE, OWN_LEAN_EASE, RIDER_ROLL_CAP, TIGHTEN_HOLD, SHOVE_TIGHT, PEEL_ARC, SWEEP_GAP, CRANE_FOCUS, DOF_MAX, FOOT_JOLT_REACH, FIGHT_JOLT, FIGHT_JOLT_REACH, FOOT_DUST, LAMP_EASE, CA, SIGHT_AHEAD, SIGHT_NEAR, LOSS, LOSS_TINTS, STAGGER_CARRY, MORPH_TIME, STREAM_TIME, TILT_EASE, PREBUILD_MOST, AHEAD_MOST, POOL_EACH, POOL_KEYS, ERA_RIPPLE, WRECKAGE, jumpReview, TRICK_PIVOT, JUMP_TICK, LEAP_FROM, UNSEEN_MAX, LEAP_HEIGHT, LEAP_WHEELIE, APPROACH_ACCEL, RIDE_UP_SHOWN, WHEELIE_RISE, WHEELIE_PIVOT, SIDE_RANGE, SIDE_HEIGHT, SIDE_LOOK_Y, SIDE_FOV, SIDE_KERB, type Slot, type Rider, REST, LAGGED, LOOSE_OFF, UNROLLED, FLOCK_LOOSE, FLOCK_TRAITS, FLOCK_LONG, SPARK, nextPose, FIGURE_LEAN, MARKET_DEBRIS, MARKET_BULB, BURN_SPARK, WHITE_HOT, BURN_DRIP, LANE_SHIFT_RATE, SPLIT_ROUND_MOST, stripField, AHEAD_SLICE, REHEARSAL_WIDTH, START_TEST, WHITE_LIGHT, nearStrip } from './viewParts';
-import { WARM_SEEN, WARM_REFLECTED, WARM_HURRY_MS, WARM_DRAW_BATCH, AHEAD_DRAW_BATCH, pipelineKey, WARM_BIKES } from './warmKeys';
 import { bikeKey, bikeForPrime, bikeForPrimeSteps, recolourBike } from './bikeBuild';
+import * as warm from './viewWarmUp';
 
 export class View {
   readonly renderer: THREE.WebGLRenderer;
   /** the graphics memory held, estimated (src/render/gpuMemory.ts; the crash report) */
   readonly gpuMemory: GpuMemory;
-  private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(65, 1, 0.1, 900);
-  private composer: EffectComposer;
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(65, 1, 0.1, 900);
+  composer: EffectComposer;
   /** the bloom's blend over the frame is done by the pass that reads the frame (bloomFold.ts) */
   private bloomFolded = false;
   private bloom: UnrealBloomPass;
-  private lens: ShaderPass;
+  lens: ShaderPass;
   /** tone mapping and encoding for the screen: only while the lens is off (the lens does it itself) */
-  private output = new OutputPass();
+  output = new OutputPass();
   private flare = new FlarePass();
   /** the distance in focus (metres), eased; and the near-miss focus pull under way */
   private focus = 8;
   private pull: { id: number; t: number; depth: number } | null = null;
-  private mirrorCam = new THREE.PerspectiveCamera();
-  private mirrorTarget = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
+  mirrorCam = new THREE.PerspectiveCamera();
+  mirrorTarget = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
   /** the reflection's buffer is let go below quality 2, where nothing draws into it (renderMirror) */
   private mirrorFreed = false;
   private time = 0;
   /** camera drift after a wipeout */
   private swing = 0;
-  private glowTex = makeGlowTexture();
-  private world!: World;
-  private obstacles: Obstacles;
+  glowTex = makeGlowTexture();
+  world!: World;
+  obstacles: Obstacles;
   /** mechs beside the road, scenery (roadside.ts) */
   private roadside: Roadside;
-  private ramps: Ramps;
-  private walls: Walls;
-  private runups: RunUps;
+  ramps: Ramps;
+  walls: Walls;
+  runups: RunUps;
   /** in hyperspace, the ring rows that stand for jump ramps (rings.ts) */
   private rings: RingRows;
   /** a shape row's lanes marked on the ribbon (the puzzle field) */
   private rowLanes = new RowLanes();
-  private bursts: Bursts;
+  bursts: Bursts;
   /** spare bike models, by prime */
-  private bikePool = new Map<string, Bike[]>();
+  bikePool = new Map<string, Bike[]>();
   /** bikes built ahead (prebuildEra) not yet ridden: no rider body goes onto them in the pool (gameBodies) */
   private readonly builtAhead = new WeakSet<Bike>();
   /**
@@ -165,7 +161,7 @@ export class View {
   private packDepth = 0;
   /** how far the biggest machine in the formation is past a titan's size, eased (the camera backs off for it) */
   private camSize = 0;
-  private slots: Slot[] = [];
+  slots: Slot[] = [];
   /** the light smear behind your riders of light as they cross lanes in hyperspace (lightSmear.ts) */
   readonly smear = new LightSmear();
   private smearRiders: { bike: Bike; color: THREE.Color }[] = [];
@@ -947,9 +943,9 @@ export class View {
     return this.warmState === 'going';
   }
 
-  private warmState: 'idle' | 'going' | 'done' = 'idle';
+  warmState: 'idle' | 'going' | 'done' = 'idle';
   /** the warm-up's remaining work should be done as fast as it can be (View.hurryWarmUp) */
-  private warmHurry = false;
+  warmHurry = false;
 
   /**
    * Finish the warm-up as fast as it can be: up to 200 ms of drawing a frame instead of 12 (the player has pressed Play
@@ -963,250 +959,15 @@ export class View {
   compilesSettled: () => Promise<void> = () => Promise.resolve();
 
   /** a full-screen pass's shape (position and uv), for compiling a pass's material aside */
-  private quadShape: THREE.BufferGeometry | null = null;
+  quadShape: THREE.BufferGeometry | null = null;
 
-  /** Full-screen passes' materials compiled aside, for the buffer bound now (a pass is drawn as a scene of its own, unlit). */
-  private compileQuads(materials: THREE.Material[]): Promise<unknown> {
-    if (!this.quadShape) {
-      this.quadShape = new THREE.BufferGeometry();
-      this.quadShape.setAttribute('position', new THREE.Float32BufferAttribute([-1, 3, 0, -1, -1, 0, 3, -1, 0], 3));
-      this.quadShape.setAttribute('uv', new THREE.Float32BufferAttribute([0, 2, 0, 0, 2, 0], 2));
-    }
-    return Promise.all(materials.map((m) => this.renderer.compileAsync(new THREE.Mesh(this.quadShape!, m), this.camera)));
-  }
+  compileQuads(materials: THREE.Material[]): Promise<unknown> { return warm.compileQuads(this, materials); }
 
-  /**
-   * The scene's own programs compiled aside, for the buffer bound now. A shape's attributes are part of which shader it
-   * needs. Anything in the scene still waiting for its shape, or holding a placeholder without normals, would be compiled
-   * for that placeholder: a program nothing ever draws with (its real shape has normals), while its material on the
-   * stand-in gets the one that is drawn. So for the compile such a mesh borrows the stand-in's shape, and has its own
-   * back straight after (three.js picks the programs as compileAsync is called; only the linking is waited for).
-   */
-  private compileScene(stub: THREE.BufferGeometry): Promise<unknown> {
-    const borrowed: [THREE.Mesh, THREE.BufferGeometry][] = [];
-    this.scene.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh || !mesh.geometry || mesh === (this.runups as unknown as { mesh?: THREE.Mesh }).mesh) return;
-      if (mesh.geometry.getAttribute('position') && mesh.geometry.getAttribute('normal')) return;
-      const lit = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).some((m) => m && !(m as THREE.MeshBasicMaterial).isMeshBasicMaterial && !(m as THREE.ShaderMaterial).isShaderMaterial);
-      if (!lit && mesh.geometry.getAttribute('position')) return;
-      borrowed.push([mesh, mesh.geometry]);
-      mesh.geometry = stub;
-    });
-    const done = this.renderer.compileAsync(this.scene, this.camera);
-    for (const [mesh, shape] of borrowed) mesh.geometry = shape;
-    return done;
-  }
+  compileScene(stub: THREE.BufferGeometry): Promise<unknown> { return warm.compileScene(this, stub); }
 
-  /**
-   * Before the first frame is drawn, behind the loading screen: the programs it will draw with, compiled aside (Ed,
-   * 2026-12-16, question 683: "Fix first-visit jerks"). Drawn straight away, each program was compiled and linked as
-   * it was first drawn with, the graphics process held for each one: with a cold shader cache the loading screen's
-   * curve stalled seven to nine times for over 100 ms, 0.5 s at worst (the laptop's REPORT 6, issue #494). Compiled
-   * aside they are worked on off the graphics process's own thread, a few at a time (compileQueue.ts), and the first
-   * frame is drawn once they are in. Call after one render with nothing drawn (holdPicture), so the scene is as the
-   * first frame will find it. The scene's programs and the passes' (the bloom, the flare, the lens or the output);
-   * what it cannot reach (the shadows' depth programs) is compiled at the first draw as before.
-   */
-  compileAhead(): Promise<void> {
-    loadDoing('compile ahead');
-    const stub = new THREE.BufferGeometry();
-    stub.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
-    stub.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
-    stub.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1], 2));
-    stub.setAttribute('color', new THREE.Float32BufferAttribute([1, 1, 1, 1, 1, 1, 1, 1, 1], 3));
-    shareUnder(this.scene);
-    const was = this.renderer.getRenderTarget();
-    this.renderer.setRenderTarget(this.mirrorTarget);
-    // (every material a pass holds, one level down: the bloom's blurs are in a list)
-    // (the last pass is drawn to the screen, tone-mapped: another program than into a buffer. Not the output pass: it
-    // sets its own switches at its first draw, so compiled now it would be a program nothing draws with.)
-    lensSwitches(this.lens, this.renderer);
-    const enabled = this.composer.passes.filter((x) => x.enabled);
-    const last = enabled[enabled.length - 1];
-    const inner = new Set<THREE.Material>();
-    const outer = new Set<THREE.Material>();
-    let found = inner;
-    const take = (v: unknown) => {
-      if (v && (v as THREE.Material).isMaterial) found.add(v as THREE.Material);
-    };
-    for (const pass of enabled) {
-      if (pass === this.output) continue;
-      found = pass === last ? outer : inner;
-      for (const v of Object.values(pass as unknown as Record<string, unknown>)) {
-        take(v);
-        if (Array.isArray(v)) v.forEach(take);
-        else if (v && typeof v === 'object' && (v as { material?: unknown }).material) take((v as { material?: unknown }).material);
-      }
-    }
-    const done = aside(() => {
-      const buffered = [this.compileScene(stub), this.compileQuads([...inner])];
-      this.renderer.setRenderTarget(null);
-      return Promise.all([...buffered, this.compileQuads([...outer])]);
-    });
-    this.renderer.setRenderTarget(was);
-    return done
-      .then(() => this.compilesSettled())
-      .then(
-        () => undefined,
-        () => undefined,
-      );
-  }
+  compileAhead(): Promise<void> { return warm.compileAhead(this); }
 
-  /**
-   * `gate`: the draw waits for it (the title card: the loading screen gone, so its smooth frames are not held up).
-   * `budgetMs`: behind the title card, each frame's draw stops once it has taken this long (at least one copy a
-   * frame), so the city behind the card keeps moving; 0, a batch of WARM_DRAW_BATCH a frame (behind the loading screen).
-   * `compiled` (if given) is told once the shaders are compiled, before the draw.
-   */
-  warmUp(spread: boolean, draw = true, opts: { gate?: Promise<unknown>; budgetMs?: number; compiled?: () => void } = {}): Promise<void> {
-    this.warmState = spread ? 'going' : 'done';
-    this.warmHurry = false;
-    let stage!: THREE.Group;
-    let stub!: THREE.BufferGeometry;
-    const steps: (() => void)[] = [
-      () => {
-        stage = new THREE.Group();
-        stub = new THREE.BufferGeometry();
-        stub.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
-        stub.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
-        stub.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1], 2));
-        stub.setAttribute('color', new THREE.Float32BufferAttribute([1, 1, 1, 1, 1, 1, 1, 1, 1], 3));
-        stage.add(
-          ...this.obstacles.warmUpSamples(stub),
-          ...this.walls.warmUpSamples(stub),
-          ...this.ramps.warmUpSamples(stub, this.glowTex),
-          // The run-ups' strip has positions alone (a geometry without normals is another shader).
-          this.runups.warmUpSample(new THREE.BufferGeometry().setAttribute('position', stub.getAttribute('position'))),
-          ...this.bursts.warmUpSamples(stub),
-          ...this.world.warmUpSamples(),
-          // A bike's trail: from the title card the first is made as play begins, and was compiled then.
-          new Trail(0xffffff).mesh,
-        );
-        // Anything in the scene still waiting for its shape (a broken deck is built when one is planned):
-        // its material on the stand-in, as a shape's attributes are part of which shader it needs.
-        this.scene.traverse((o) => {
-          const mesh = o as THREE.Mesh;
-          if (mesh.isMesh && !mesh.geometry.getAttribute('position')) stage.add(new THREE.Mesh(stub, mesh.material));
-        });
-      },
-      // Bikes come in many kinds (helmets, face gear, frames), each kind its own set of shaders. Each with a
-      // blank jacket: a jacket of a number would go in the jackets' cache, which play would then find.
-      ...WARM_BIKES.map(([prime, era, head]) => () => {
-        const base = livePrime(prime).baseColor;
-        const bike = generateBike(prime, { tier: primeTier(prime), era, headSeed: head, neonColor: base.getHex(), paint: base.getHex() });
-        bike.setJacket(' ', base);
-        stage.add(bike.group);
-      }),
-      // Every palette's colours for huge primes, worked out now rather than the first time the drift reaches it.
-      ...PALETTES.map((p) => () => void hugeColours(p)),
-    ];
-    // Compiled into a render target, as the scene and its reflection are drawn, so the shaders are the very
-    // ones play uses; aside too, should compiling make anything with an id of its own.
-    const compile = (): Promise<unknown> => {
-      // (the switches that change nothing drawn evened out first, so what is compiled is what is drawn: programShare.ts)
-      shareUnder(stage);
-      shareUnder(this.scene);
-      const was = this.renderer.getRenderTarget();
-      this.renderer.setRenderTarget(this.mirrorTarget);
-      loadDoing('warm-up textures');
-      for (const texture of this.world.warmUpTextures()) this.renderer.initTexture(texture);
-      loadDoing('warm-up compile');
-      // A shape's attributes are part of which shader it needs. Anything in the scene still waiting for its shape, or
-      // holding a placeholder without normals, would be compiled for that placeholder: a program nothing ever draws
-      // with (its real shape has normals), while its material on the stand-in above gets the one that is drawn. So
-      // for the compile such a mesh borrows the stand-in's shape, and has its own back straight after (three.js picks
-      // the programs as compileAsync is called; only the linking is waited for).
-      const done = aside(() => Promise.all([
-        this.renderer.compileAsync(stage, this.camera, this.scene),
-        this.compileScene(stub),
-      ]));
-      // The last pass to the screen is the lens at quality 2 and over and the plain output below it (updateQuality);
-      // whichever is not in use now was compiled in play, the first time the quality ladder crossed 2. Each is drawn
-      // once here, into a scrap of a target, so both programs exist before play.
-      // Spread behind the loading screen, each is compiled aside first and drawn only once everything asked for is in:
-      // drawn at once it waited behind every program just asked for, and held the graphics process the whole time, the
-      // loading screen's curve with it (1.1 s on Intel UHD with a cold shader cache: the laptop's REPORT 6, issue #494).
-      const scrap = new THREE.WebGLRenderTarget(4, 4);
-      const drawPasses = () => {
-        loadDoing('spare passes drawn');
-        const before = this.renderer.getRenderTarget();
-        for (const pass of [this.lens, this.output]) {
-          const toScreen = pass.renderToScreen;
-          pass.renderToScreen = false;
-          pass.render(this.renderer, scrap, this.composer.readBuffer, 0, false);
-          pass.renderToScreen = toScreen;
-        }
-        scrap.dispose();
-        this.renderer.setRenderTarget(before);
-      };
-      if (!spread) {
-        drawPasses();
-        this.renderer.setRenderTarget(was);
-        return done;
-      }
-      // (not the output pass: it sets its own switches at its first draw, so compiled now it would be another program)
-      lensSwitches(this.lens, this.renderer);
-      this.renderer.setRenderTarget(scrap);
-      const passes = aside(() => this.compileQuads([this.lens.material]));
-      this.renderer.setRenderTarget(was);
-      return Promise.all([done, passes]).then(() => this.compilesSettled()).then(drawPasses, drawPasses);
-    };
-    if (!spread) {
-      for (const step of steps) aside(step);
-      void compile();
-      opts.compiled?.();
-      if (draw) this.drawOnce(stage, false);
-      return Promise.resolve();
-    }
-    // Yield between CPU batches so the loader can paint. A busy GPU can hold animation frames
-    // for seconds, but building the next bike needs no completed draw. The GPU batches below
-    // still wait for frames to bound the number of new pipelines per frame on mobile.
-    // (each part timed for the load profile, src/loadProfile.ts)
-    loadBegin('samples');
-    loadDoing('warm-up samples');
-    const finished = new Promise<void>((resolve) => {
-      const run = () => {
-        const t0 = performance.now();
-        while (steps.length && performance.now() - t0 < 12) aside(steps.shift()!);
-        if (steps.length) setTimeout(run, 0);
-        else {
-          loadEnd('samples');
-          loadBegin('compile');
-          const compiled = () => {
-            loadEnd('compile');
-            opts.compiled?.();
-          };
-          compile().then(
-            () => {
-              compiled();
-              // Once compiled, the draw (the next frame, so the curve keeps drawing), once the gate opens.
-              if (!draw) resolve();
-              else {
-                const done = () => {
-                  loadEnd('draw');
-                  resolve();
-                };
-                const go = () => {
-                  loadBegin('draw');
-                  requestAnimationFrame(() => void this.drawOnce(stage, true, opts.budgetMs ?? 0).then(done, done));
-                };
-                (opts.gate ?? Promise.resolve()).then(go, go);
-              }
-            },
-            () => {
-              compiled();
-              resolve();
-            },
-          );
-        }
-      };
-      setTimeout(run, 0);
-    });
-    return finished.then(() => {
-      this.warmState = 'done';
-    });
-  }
+  warmUp(spread: boolean, draw = true, opts: { gate?: Promise<unknown>; budgetMs?: number; compiled?: () => void } = {}): Promise<void> { return warm.warmUp(this, spread, draw, opts); }
 
   /**
    * Draw everything once, offscreen and tiny, into buffers made like the scene's and the reflection's, and
@@ -1217,172 +978,13 @@ export class View {
    * materials, nothing new uploaded but what play would upload anyway), all made aside and thrown away.
    */
   /** pipelines already drawn once before the first frame (drawAhead): the warm-up's own draw leaves them out */
-  private drawnAhead = new Set<string>();
+  drawnAhead = new Set<string>();
 
-  /**
-   * Before the first frame, after compileAhead: one copy of each distinct pipeline the scene shows now is drawn
-   * offscreen, two a frame (Ed, 2026-12-16, question 685; the laptop's REPORT 7 in issue #494: with its programs
-   * compiled aside the first frame still held the curve 278 ms on a cold Intel UHD). A program's first draw is not
-   * free even when it is linked: the driver finishes it for the shape and the buffer it is drawn with, and its
-   * textures are uploaded. Drawn in one frame, all of that was one stretch; a couple a frame, each stretch is short and
-   * the loading screen's curve is shown between them. The warm-up's own draw (drawOnce) then leaves these out.
-   */
-  drawAhead(): Promise<void> {
-    loadDoing('draw ahead');
-    return this.drawOnce(null, true);
-  }
+  drawAhead(): Promise<void> { return warm.drawAhead(this); }
 
-  private drawOnce(stage: THREE.Group | null, spread: boolean, budgetMs = 0): Promise<void> {
-    // (no stage: before the first frame, only what the scene shows now, a couple a frame: drawAhead)
-    const ahead = stage === null;
-    const copies: THREE.Object3D[] = [];
-    // One copy for each distinct pipeline: the same materials on a shape with the same attributes, drawn the same
-    // way, make the same shader and the same graphics state, so a thousand lamp posts need drawing once, not a
-    // thousand times (Ed's laptop's 30 s load, 2026-12-09: every mesh was drawn, 8 a frame, 20 s here).
-    const seen = new Set<string>();
-    const programOf = (m: THREE.Material): string | undefined => {
-      const p = (this.renderer.properties.get(m) as { currentProgram?: { cacheKey?: string; id?: number } }).currentProgram;
-      return p ? `p${p.id}` : undefined;
-    };
-    aside(() => {
-      const add = (o: THREE.Object3D) => {
-        const r = o as THREE.Mesh;
-        if (!(r.isMesh || (o as THREE.Sprite).isSprite || (o as THREE.Points).isPoints || (o as THREE.Line).isLine)) return;
-        const key = pipelineKey(o, programOf);
-        if (seen.has(key) || this.drawnAhead.has(key)) return;
-        seen.add(key);
-        if (ahead) this.drawnAhead.add(key);
-        let c: THREE.Object3D;
-        try {
-          c = o.clone(false);
-        } catch {
-          return; // something that cannot be copied this way: it is compiled, only not drawn ahead
-        }
-        c.visible = true;
-        c.frustumCulled = false;
-        // Seen by the warm-up's cameras alone (so a draw is of its copies, not the whole scene again), each copy by the
-        // ones that see the original: the camera's layer, and the reflection's where the reflection shows it.
-        c.layers.mask = (1 << WARM_SEEN) | (o.layers.test(this.mirrorCam.layers) ? 1 << WARM_REFLECTED : 0);
-        copies.push(c);
-      };
-      if (ahead) this.scene.traverseVisible(add);
-      else this.scene.traverse(add);
-      stage?.traverse(add);
-    });
-    loadCount(ahead ? 'ahead' : 'draws', copies.length);
-    const scene = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(16, 16) });
-    const mirror = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType });
-    // A layer mask filters draws, but Three still walks and updates the whole city twice per batch
-    // (often just one copy). Give the samples their own small scene with the same fog and light types
-    // so they exercise the same programs without touching the live lights.
-    const samples = aside(() => {
-      const world = new THREE.Scene();
-      world.fog = this.scene.fog;
-      world.environment = this.scene.environment;
-      this.scene.traverseVisible((o) => {
-        if (!(o as THREE.Light).isLight) return;
-        const light = o.clone(false);
-        light.layers.mask = (1 << WARM_SEEN) | (1 << WARM_REFLECTED);
-        world.add(light);
-      });
-      return world;
-    });
-    const drawBatch = (batch: THREE.Object3D[]) => {
-      const t0 = perfStart();
-      aside(() => {
-        samples.add(...batch);
-        const was = this.renderer.getRenderTarget();
-        const autoClear = this.renderer.autoClear;
-        const cameraMask = this.camera.layers.mask;
-        const mirrorMask = this.mirrorCam.layers.mask;
-        try {
-          this.camera.layers.set(WARM_SEEN);
-          this.mirrorCam.layers.set(WARM_REFLECTED);
-          this.renderer.setRenderTarget(scene);
-          this.renderer.render(samples, this.camera);
-          this.renderer.setRenderTarget(mirror);
-          this.renderer.render(samples, this.mirrorCam);
-        } finally {
-          samples.remove(...batch);
-          this.camera.layers.mask = cameraMask;
-          this.mirrorCam.layers.mask = mirrorMask;
-          this.renderer.setRenderTarget(was);
-          this.renderer.autoClear = autoClear;
-        }
-      });
-      perfEnd(t0, 'warm-up draw');
-    };
-    const finish = () => {
-      aside(() => {
-        scene.dispose();
-        mirror.dispose();
-        if (!stage) return;
-        // The samples' own shapes (a stand-in, the thrown-away bikes) are let go again on the graphics card;
-        // their materials are kept, so their shaders stay compiled.
-        const inScene = new Set<THREE.BufferGeometry>();
-        this.scene.traverse((o) => { const g = (o as THREE.Mesh).geometry; if (g) inScene.add(g); });
-        stage.traverse((o) => { const g = (o as THREE.Mesh).geometry; if (g && !inScene.has(g)) g.dispose(); });
-        // The output pass, as the last pass to the screen (under the loading screen, or overdrawn by the next frame).
-        const toScreen = this.output.renderToScreen;
-        this.output.renderToScreen = true;
-        this.output.render(this.renderer, null as unknown as THREE.WebGLRenderTarget, this.composer.readBuffer, 0, false);
-        this.output.renderToScreen = toScreen;
-      });
-    };
-    if (!spread) {
-      drawBatch(copies);
-      finish();
-      return Promise.resolve();
-    }
-    // Behind the loading screen, a few copies a frame (Ed's iPhone, 2026-12-07: the live game crashed
-    // after loading once the warm-up drew everything in one frame, every graphics pipeline made at once;
-    // spread out, no frame makes more than a handful).
-    // Behind the title card, by time instead: copies until the frame's budget is spent (at least one), so the city
-    // behind it keeps moving; much more a frame once the player has pressed Play (hurryWarmUp), though still in frames,
-    // so the button's pulse shows.
-    return new Promise((resolve) => {
-      const run = () => {
-        const budget = this.warmHurry ? WARM_HURRY_MS : budgetMs;
-        if (ahead) drawBatch(copies.splice(0, AHEAD_DRAW_BATCH));
-        else if (budget <= 0) drawBatch(copies.splice(0, WARM_DRAW_BATCH));
-        else {
-          const t0 = performance.now();
-          do drawBatch(copies.splice(0, 1));
-          while (copies.length && performance.now() - t0 < budget);
-        }
-        if (copies.length) requestAnimationFrame(run);
-        else {
-          finish();
-          resolve();
-        }
-      };
-      requestAnimationFrame(run);
-    });
-  }
+  drawOnce(stage: THREE.Group | null, spread: boolean, budgetMs = 0): Promise<void> { return warm.drawOnce(this, stage, spread, budgetMs); }
 
-  /**
-   * What the crash report's breadcrumb carries about memory beyond the renderer's counts: your riders, the bikes
-   * kept for the next (yours and the enemy riders'), the obstacle visuals kept, and the vertex and index data of
-   * every shape the scene holds, MB (what the graphics card holds for it, give or take; Safari tells no heap).
-   */
-  memoryReport(): string {
-    let pooled = 0;
-    for (const l of this.bikePool.values()) pooled += l.length;
-    let riders = 0;
-    for (const s of this.slots) riders += s.pack.length;
-    const seen = new Set<THREE.BufferGeometry>();
-    let bytes = 0;
-    this.scene.traverse((o) => {
-      const g = (o as THREE.Mesh).geometry;
-      if (!g || seen.has(g)) return;
-      seen.add(g);
-      for (const a of Object.values(g.attributes)) bytes += (a as THREE.BufferAttribute).array?.byteLength ?? 0;
-      if (g.index) bytes += g.index.array.byteLength;
-    });
-    const sp = this.obstacles.spares;
-    const sh = shareReport();
-    return `riders ${riders}, bikes pooled ${pooled}, enemy bikes pooled ${sp.bikes}, obstacle visuals pooled ${sp.visuals}, scene shapes ${seen.size} (${(bytes / 1048576).toFixed(0)} MB), bike shapes shared ${sh.live} (${sh.mb.toFixed(0)} MB, ${sh.saved} copies saved)`;
-  }
+  memoryReport(): string { return warm.memoryReport(this); }
 
   /** The scene, for automated checks and the perf overlay (which says what a newly compiled shader is for). */
   get sceneForChecks(): THREE.Scene {
