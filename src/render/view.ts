@@ -23,14 +23,14 @@ import { guardedEnvironment, noteGraphics } from './graphicsHealth';
 import { bikeDetail, makeBikeEnvironment, setBikeEnvironment, type Bike } from './bike';
 import { Bursts } from './bursts';
 import { BIG, WEAPONS, type DuelSound, type FightEvent } from './duels';
-import { quietly, currentPalette, baseColorOf, live, liveColorVersion, livePrime, primeColor } from './colors';
+import { quietly, currentPalette, live, liveColorVersion, livePrime, primeColor } from './colors';
 import { HAZARD, obstacleDebris, Obstacles, type BurnCut, type Footfall } from './obstacles';
 import { columnShift } from './coneColumns';
 import { Roadside } from './roadside';
 import { tallSpans, type TallSpan } from './clearance';
 import { rampColor, Ramps, RAMP_HEIGHT, RAMP_LENGTH, RAMP_WIDTH } from './ramps';
 import { roadFloor, type Floor } from './sparkFloor';
-import { carryOldMachine, chooseTrick, isLoneJump, JUMP, jumpArc, landingBounce, packJump, packJumpDone, trickFrame, trickPivot } from './jumpMotion';
+import { chooseTrick, isLoneJump, JUMP, jumpArc, landingBounce, trickFrame, trickPivot } from './jumpMotion';
 import { Walls } from './walls';
 import { RunUps } from './runup';
 import { ARCH_POLY_SECONDS, ringScale, RingRows, rowMid, sidesOf } from './rings';
@@ -40,7 +40,6 @@ import { bend, BEND_START, installBend, keepUntwisted, nearFade, setOnRoad, sink
 import { fitJoins } from './curveAway';
 import { followRoll, Hyperspace, starStage } from './hyperspace';
 import { groveX } from './groveX';
-import { birthLane } from './birthLane';
 import { Grove, groveDim } from './grove';
 import { SURFACES } from './surfaces';
 import { Trail } from './trail';
@@ -61,17 +60,15 @@ import { PathTrail, type TrailPoint } from './convoy';
 import { MAX_TIMES, TIMES_HEIGHT, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
 import { CameraDirector, cinematic } from './director';
 import { BURN_FROM, burnsThrough } from './burnHoles';
-import { packColumns, packPlace, rigBack, SIZE_CAMERA_BACK, SIZE_CAMERA_FROM, SIZE_CAMERA_UP } from './reach';
+import { rigBack, SIZE_CAMERA_BACK, SIZE_CAMERA_FROM, SIZE_CAMERA_UP } from './reach';
 import { sightFloor, SIGHT_TARGET_UP } from './sightLine';
 import { CALM, calmBody, calmLoose, calmStep, clearDanger, sweepLimits } from './calmLane';
 import { laneNext, onLine } from './laneHop';
 import { LightSmear } from './lightSmear';
-import { laneDanger, PEEL, peelBias, peelCap, peelEagerness, peelGap, planPeel } from './peel';
-import { LaneBody, LEAN_CAP, MASS, MASS_LANE, RiderBody, type Sweep, sweepStep } from './laneMass';
-import { keepApart, keepApartFrom, LOOSE, looseOffset, looseWander } from './packLoose';
-import { unroll } from './unroll';
-import { FlockDrop, flockCap, flockFree, rippleDelay, flockLength, flockLong, flockLoose, flockTraits, FLOCK, packRoom, softRoom } from './flock';
-import { riderLean, riderSwingLanes, type RiderTraits, riderTraits, spreadPacks, varietyAmount, varietyReflex } from './riderVariety';
+import { laneDanger, PEEL, peelCap } from './peel';
+import { LaneBody, LEAN_CAP, MASS, MASS_LANE, type Sweep, sweepStep } from './laneMass';
+import { FlockDrop, flockCap, flockLength, flockLong, flockTraits, FLOCK } from './flock';
+import { riderLean, riderSwingLanes, type RiderTraits, riderTraits, varietyAmount } from './riderVariety';
 import { budgetNow, perf, perfNote, perfSlow, perfStart } from '../perf';
 import { shaderChecksWanted } from './compileQueue';
 import { describeLevel, LADDER_TIMING, ladderFor, QualityLadder, startLevel, type Level } from './qualityLadder';
@@ -82,12 +79,13 @@ import { TextureCache } from './textureCache';
 import { shareBloomBlurs } from './programShare';
 import { foldBloomBlend, frameGlsl } from './bloomFold';
 import { look } from './look';
-import { SHARPEN_GLSL, rendererName, wander, ROAD_AIM, DIVE_LOOK, ARRIVE_FROM, RIDE_HALF_W, RIDE_HALF_L, ARRIVE_TIME, LEAVE_TIME, DEPART_GONE, CAMERA_MARGIN, CAMERA_FIT_MARGIN, CAMERA_FIT_WIDE, CAMERA_SWAY_TIME, CAMERA_SWAY_FULL, CAMERA_ROLL, CAMERA_TURN, CAMERA_TURN_PAN, CAMERA_TURN_PAN_TALL, CAMERA_FOLLOW_RATE, STAGGER_JITTER, PEEL_PLAN, TIGHTEN_ON, TIGHTEN_OFF, TIGHTEN_PULL, SEP_EASE, OWN_LEAN_EASE, RIDER_ROLL_CAP, TIGHTEN_HOLD, SHOVE_TIGHT, PEEL_ARC, SWEEP_GAP, CRANE_FOCUS, DOF_MAX, FOOT_JOLT_REACH, FIGHT_JOLT, FIGHT_JOLT_REACH, FOOT_DUST, LAMP_EASE, CA, SIGHT_AHEAD, LOSS, LOSS_TINTS, STAGGER_CARRY, MORPH_TIME, WRECKAGE, jumpReview, TRICK_PIVOT, JUMP_TICK, LEAP_FROM, UNSEEN_MAX, LEAP_HEIGHT, LEAP_WHEELIE, APPROACH_ACCEL, RIDE_UP_SHOWN, WHEELIE_RISE, WHEELIE_PIVOT, SIDE_RANGE, SIDE_HEIGHT, SIDE_LOOK_Y, SIDE_FOV, SIDE_KERB, type Slot, type Rider, REST, LAGGED, LOOSE_OFF, UNROLLED, FLOCK_LOOSE, FLOCK_TRAITS, FLOCK_LONG, SPARK, nextPose, MARKET_DEBRIS, MARKET_BULB, BURN_SPARK, WHITE_HOT, BURN_DRIP, LANE_SHIFT_RATE, SPLIT_ROUND_MOST, stripField, REHEARSAL_WIDTH, WHITE_LIGHT, nearStrip } from './viewParts';
+import { SHARPEN_GLSL, rendererName, wander, ROAD_AIM, DIVE_LOOK, ARRIVE_FROM, RIDE_HALF_W, RIDE_HALF_L, ARRIVE_TIME, LEAVE_TIME, DEPART_GONE, CAMERA_MARGIN, CAMERA_FIT_MARGIN, CAMERA_FIT_WIDE, CAMERA_SWAY_TIME, CAMERA_SWAY_FULL, CAMERA_ROLL, CAMERA_TURN, CAMERA_TURN_PAN, CAMERA_TURN_PAN_TALL, CAMERA_FOLLOW_RATE, TIGHTEN_ON, TIGHTEN_OFF, SHOVE_TIGHT, PEEL_ARC, SWEEP_GAP, CRANE_FOCUS, DOF_MAX, FOOT_JOLT_REACH, FIGHT_JOLT, FIGHT_JOLT_REACH, FOOT_DUST, LAMP_EASE, CA, SIGHT_AHEAD, LOSS, LOSS_TINTS, WRECKAGE, jumpReview, TRICK_PIVOT, JUMP_TICK, LEAP_FROM, UNSEEN_MAX, LEAP_HEIGHT, LEAP_WHEELIE, APPROACH_ACCEL, RIDE_UP_SHOWN, WHEELIE_RISE, WHEELIE_PIVOT, SIDE_RANGE, SIDE_HEIGHT, SIDE_LOOK_Y, SIDE_FOV, SIDE_KERB, type Slot, type Rider, FLOCK_TRAITS, FLOCK_LONG, SPARK, MARKET_DEBRIS, MARKET_BULB, BURN_SPARK, WHITE_HOT, BURN_DRIP, LANE_SHIFT_RATE, SPLIT_ROUND_MOST, stripField, REHEARSAL_WIDTH, WHITE_LIGHT, nearStrip } from './viewParts';
 import { bikeKey, recolourBike } from './bikeBuild';
 import * as warm from './viewWarmUp';
 import * as quality from './viewQuality';
 import * as reports from './viewReports';
 import * as bikes from './viewBikes';
+import * as pack from './viewPack';
 
 export class View {
   readonly renderer: THREE.WebGLRenderer;
@@ -110,7 +108,7 @@ export class View {
   mirrorTarget = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
   /** the reflection's buffer is let go below quality 2, where nothing draws into it (renderMirror) */
   private mirrorFreed = false;
-  private time = 0;
+  time = 0;
   /** camera drift after a wipeout */
   private swing = 0;
   glowTex = makeGlowTexture();
@@ -157,7 +155,7 @@ export class View {
   private bodyProbe = new THREE.Vector3();
   primeOfBike = new WeakMap<Bike, number>();
   /** primes that took a hit since the formation was last matched up */
-  private hitPrimes = new Set<number>();
+  hitPrimes = new Set<number>();
   /** how far back the longest pack reaches, eased (the camera gives it room) */
   packDepth = 0;
   /** how far the biggest machine in the formation is past a titan's size, eased (the camera backs off for it) */
@@ -371,18 +369,18 @@ export class View {
   }
   spareRoots: { root: THREE.Group; label: THREE.Sprite; under: THREE.Mesh }[] = [];
   spareTrails: Trail[] = [];
-  private formationKey = '';
+  formationKey = '';
   /** bikes that have left the formation and are dropping back out of sight */
-  private leavers: { slot: Slot; t: number }[] = [];
+  leavers: { slot: Slot; t: number }[] = [];
   /** primes whose bikes were destroyed since the formation was last matched up */
-  private lostPrimes = new Set<number>();
+  lostPrimes = new Set<number>();
   /**
    * Bikes left on the other side of a fork's divide (Ed, 2026-12-08, question 523: "they should drive off, not crash"),
    * by prime, with the branch not taken: when their lane goes, they ride on up that branch, out of sight with it.
    */
-  private forkLost = new Map<number, AuxRoad>();
-  private departing: { slot: Slot; d: number; v: number; branch: AuxRoad; cut?: number; motes?: number }[] = [];
-  private wrecks = new Wrecks();
+  forkLost = new Map<number, AuxRoad>();
+  departing: { slot: Slot; d: number; v: number; branch: AuxRoad; cut?: number; motes?: number }[] = [];
+  wrecks = new Wrecks();
   private sideRoads: readonly AuxRoad[] = [];
   /** the state being drawn this frame, for where its obstacles stand (placeObstacle) */
   private branchState: Pick<SimState, 'offRoad' | 'fork'> = { offRoad: [], fork: null };
@@ -392,7 +390,7 @@ export class View {
   /** how far the camera has risen over a pole's skirt (hyperspace), eased */
   camSkirt = 0;
   /** the drawn surface the sparks and debris land on (sparkFloor.ts), relative to the bikes */
-  private floor: Floor = (_x, d) => this.lift(d);
+  floor: Floor = (_x, d) => this.lift(d);
   /** how steeply the road is climbing under the bikes (rise over run) */
   private slope = 0;
   /** the slope the camera follows: eased through a fall off a broken deck, otherwise the slope itself */
@@ -451,7 +449,7 @@ export class View {
   private equationShiftRoom = 0;
   private equationPull = 0;
   /** scratch for the convoy's look-ups */
-  private trailPoint: TrailPoint = { x: 0, yaw: 0, roll: 0 };
+  trailPoint: TrailPoint = { x: 0, yaw: 0, roll: 0 };
   /** the sky light and ground bounce, in the palette's colours */
   private hemi = new THREE.HemisphereLight(0x5a58b8, 0x1a0e18, 1.5);
   /** the live colours the bikes were last painted in (see liveColorVersion) */
@@ -478,13 +476,13 @@ export class View {
   private fovKick = 0;
   private crashTime = -1;
   /** a new 2 has ridden in after a wipeout: its slot, when made, leaps over the wreck */
-  private leapPending = false;
+  leapPending = false;
   /**
    * No bikes on the road (the title card, until Play or Tutorial; Ed, 2026-12-08): the formation is drawn as
    * empty. Drawing only; the rules' bikes ride on. Set it false and the first bike leaps in, as after a wipeout.
    */
   bikesHidden = false;
-  private wasHidden = false;
+  wasHidden = false;
   /**
    * The ending (src/ending.ts): a veil in the void's own colour over the whole scene (drawn last, writing no depth),
    * as opaque as the ending's fade, with the vortex drawn over it; so the ribbon, poles, rings and riders fade out
@@ -504,7 +502,7 @@ export class View {
     }),
   );
   /** the first bike's leap onto the road as play begins: when it lands (sparks, a jolt, onEntry('land')) */
-  private entryLeap = false;
+  entryLeap = false;
   /** the first bike leaps onto the road as play begins ('off') and lands ('land'), for the sound */
   onEntry: ((phase: 'off' | 'land') => void) | null = null;
   /** the lead bike's dip as it lands a jump (metres, negative), which the camera follows a little */
@@ -542,38 +540,38 @@ export class View {
   /** the formation is between lanes */
   private changing = false;
   /** the sweep (src/render/laneMass.ts): the line the bikes chase in a lane change, in lanes, and its speed */
-  private sweep: Sweep = { x: 0, v: 0 };
+  sweep: Sweep = { x: 0, v: 0 };
   private sweepLane = 0;
   private sweepGap = 0;
   /** calm lane changes (src/render/calmLane.ts): how calm the formation's move is now (0..1), and scratch */
   calm = 0;
-  private sweepLim = { v: 0, accel: 0, brake: 0, gap: 0 };
+  sweepLim = { v: 0, accel: 0, brake: 0, gap: 0 };
   private sweepQuick = { v: 0, accel: 0, brake: 0, gap: SWEEP_GAP };
-  private calmB = { pull: 1, stretch: 1, overshoot: 1, flick: 1, leanOmega: MASS.lean.omega, leanZeta: MASS.lean.zeta };
+  calmB = { pull: 1, stretch: 1, overshoot: 1, flick: 1, leanOmega: MASS.lean.omega, leanZeta: MASS.lean.zeta };
   /** scratch for the organic peel's plan, reused every lane change */
   /** scratch for a pack's drawn places, and those of its riders still in it (loose packs, src/render/packLoose.ts) */
-  private packX = new Float64Array(64);
-  private packZ = new Float64Array(64);
+  packX = new Float64Array(64);
+  packZ = new Float64Array(64);
   /** scratch: each pack rider's place behind its front, metres (the ripple) */
-  private packPlaceZ = new Float64Array(64);
-  private liveX = new Float64Array(64);
-  private liveZ = new Float64Array(64);
-  private liveSX = new Float64Array(64);
+  packPlaceZ = new Float64Array(64);
+  liveX = new Float64Array(64);
+  liveZ = new Float64Array(64);
+  liveSX = new Float64Array(64);
   /** how far behind the front a rider may be drawn by the flock's fall back, metres (the camera's distance, less a margin) */
-  private flockBack = 20;
-  private liveSZ = new Float64Array(64);
-  private peelPlan = { riders: [] as Rider[], x: new Float64Array(64), z: new Float64Array(64), id: new Float64Array(64), start: new Float64Array(64), lane: new Float64Array(64), at: new Float64Array(64) };
+  flockBack = 20;
+  liveSZ = new Float64Array(64);
+  peelPlan = { riders: [] as Rider[], x: new Float64Array(64), z: new Float64Array(64), id: new Float64Array(64), start: new Float64Array(64), lane: new Float64Array(64), at: new Float64Array(64) };
   /** scratch for one rider's traits (src/render/riderVariety.ts) */
-  private traits: RiderTraits = { swing: 1, omega: 1, lean: 1, drop: 1 };
+  traits: RiderTraits = { swing: 1, omega: 1, lean: 1, drop: 1 };
   /** seconds left of a forced shove (the road narrowing), during which the peel stays tight */
-  private shoved = 0;
+  shoved = 0;
   private lean = 0;
   /** the puzzle field's circles' blue (puzzleColours.ts), for the bikes' flash through a filled one */
   private readonly puzzleBlue = new THREE.Color(PUZZLE_BLUE);
   /** the clock the bikes wander to; runs at `look.driftSpeed` */
   private driftTime = 0;
   /** the camera's sideways position, and the middle of the road it eases towards */
-  private camX = 0;
+  camX = 0;
   private camRoad = 0;
   /** the middle of the formation, eased, that the camera follows by `cinematic.follow` */
   private camFollow = 0;
@@ -1036,7 +1034,7 @@ export class View {
    * The colour of the beams between your bikes and the glow under them: the prime's own,
    * or the palette's accent if it has one (as much of it as the blend has).
    */
-  private beamColor(target: THREE.Color, prime: THREE.Color): THREE.Color {
+  beamColor(target: THREE.Color, prime: THREE.Color): THREE.Color {
     const w = live.accentWeight;
     if (w >= 1) return target.copy(live.accent.color);
     if (w <= 0) return target.copy(prime);
@@ -1551,7 +1549,7 @@ export class View {
    * the first distance back, in steps of 4 m up to UNSEEN_MAX, where the bike's place on the road is outside
    * the camera's view (as last placed).
    */
-  private unseenFrom(slot: Slot, x: number, from: number): number {
+  unseenFrom(slot: Slot, x: number, from: number): number {
     const parent = slot.root.parent ?? this.scene;
     parent.updateMatrixWorld();
     this.camera.updateMatrixWorld();
@@ -1687,7 +1685,7 @@ export class View {
   }
 
   /** Turn every bike in a lane into sliding wrecks. */
-  private wipeOutSlot(slot: Slot, state: SimState, side: number): void {
+  wipeOutSlot(slot: Slot, state: SimState, side: number): void {
     slot.pack.forEach((r, k) => {
       if (r.leave >= 0) this.retire(r);
       else this.wreckRider(slot, r, state, slot.pack.length > 1 ? (k % 2 ? 1 : -1) : side);
@@ -1757,7 +1755,7 @@ export class View {
   }
 
   /** Whether any rider but `me` is trailing the pipe, or about to (only one at a time: Ed, 2026-12-09). */
-  private pipeInUse(me: unknown): boolean {
+  pipeInUse(me: unknown): boolean {
     for (const slot of this.slots) for (const r of slot.pack) if (r !== me && (r.want.pipe > 0 || r.pose.pipe > 0.05)) return true;
     return false;
   }
@@ -1779,9 +1777,9 @@ export class View {
 
   // --- Formation --------------------------------------------------------------
 
-  private takeRoot() { return bikes.takeRoot(this); }
+  takeRoot() { return bikes.takeRoot(this); }
 
-  private releaseSlot(slot: Slot): void { return bikes.releaseSlot(this, slot); }
+  releaseSlot(slot: Slot): void { return bikes.releaseSlot(this, slot); }
 
   getBike(prime: number, head: 'random' | 'defer', era: Era = this.era): Bike { return bikes.getBike(this, prime, head, era); }
 
@@ -1795,7 +1793,7 @@ export class View {
 
   makeRider(slot: { root: THREE.Group }, prime: number, k: number, n: number, pop: number): Rider { return bikes.makeRider(this, slot, prime, k, n, pop); }
 
-  private setPack(slot: Slot, prime: number, n: number, hit: boolean, state: SimState): void { return bikes.setPack(this, slot, prime, n, hit, state); }
+  setPack(slot: Slot, prime: number, n: number, hit: boolean, state: SimState): void { return bikes.setPack(this, slot, prime, n, hit, state); }
 
   private followEra(state: SimState, dt: number): void { return bikes.followEra(this, state, dt); }
 
@@ -1805,622 +1803,25 @@ export class View {
 
   changeEra(slot: Slot, r: Rider): void { return bikes.changeEra(this, slot, r); }
 
-  /**
-   * Match the drawn bikes to the state's prime factors, lane by lane:
-   * - a lane that stays occupied changes its bike on the spot;
-   * - a lane that becomes occupied gets a bike riding up from behind;
-   * - a lane that empties has its bike drop back;
-   * - a destroyed bike wipes out.
-   */
-  private syncFormation(state: SimState, leadX: number): boolean {
-    // On the title card no bikes are drawn; when they come back, the first leaps in (below).
-    if (this.wasHidden && !this.bikesHidden) {
-      this.leapPending = true;
-      this.entryLeap = true;
-      this.onEntry?.('off');
-    }
-    this.wasHidden = this.bikesHidden;
-    if (this.bikesHidden) {
-      const had = this.slots.length > 0;
-      for (const slot of this.slots) this.releaseSlot(slot);
-      this.slots = [];
-      this.formationKey = 'hidden';
-      return had;
-    }
-    const key = state.factors.map((f) => `${f.p}^${f.e}${f.jumpedFrom ? `j${f.jumpedFrom}` : ''}`).join('.') + (state.facing > 0 ? '>' : '<');
-    /** the machine a bike rides: a jumped bike keeps the one it had before the jump */
-    const machine = (f: { p: number; jumpedFrom?: number }) => f.jumpedFrom ?? f.p;
-    if (key === this.formationKey) return false;
-    this.formationKey = key;
-    // Bikes caught part way through a lane change slide on from where they are drawn (their `settle`,
-    // below, takes in how far they trailed), so nobody trails the formation any more.
-    for (const slot of this.slots) {
-      slot.lag = 0;
-      for (const r of slot.pack) this.stopTrailing(r);
-    }
+  private syncFormation(state: SimState, leadX: number): boolean { return pack.syncFormation(this, state, leadX); }
 
-    const targets = state.factors.map((_, i) => this.laneToX(leadX + state.facing * i));
-    const next: (Slot | undefined)[] = state.factors.map(() => undefined);
-    const free = new Set(this.slots);
-    const fresh = this.slots.length === 0 && this.leavers.length === 0;
+  stopTrailing(r: Rider): void { return pack.stopTrailing(this, r); }
 
-    // First, bikes that are still in the formation keep their models (they may slide to a new lane).
-    state.factors.forEach((f, i) => {
-      let kept = [...free].find((sl) => sl.prime === machine(f));
-      if (kept) free.delete(kept);
-      else {
-        // Was it just dropping back? Then it comes forward again.
-        const returning = this.leavers.findIndex((l) => l.slot.prime === machine(f));
-        if (returning >= 0) {
-          kept = this.leavers[returning].slot;
-          kept.pop = 1 - this.leavers[returning].t;
-          kept.x = targets[i];
-          kept.drift = 0;
-          this.leavers.splice(returning, 1);
-        }
-      }
-      if (!kept) return;
-      // (Its wander is added back on top of the settle, so take it out here or the bike would jump.)
-      kept.settle = kept.x - kept.drift - targets[i];
-      this.setPack(kept, machine(f), f.e, this.hitPrimes.has(f.p), state);
-      kept.number = f.p;
-      kept.jumped = f.jumpedFrom !== undefined;
-      next[i] = kept;
-    });
+  private staggerStart(dir: number): void { return pack.staggerStart(this, dir); }
 
-    state.factors.forEach((f, i) => {
-      if (next[i]) return;
-      const color = livePrime(machine(f)).color;
-      // Is there already a bike in this lane? Then it changes into the new one where it is.
-      const here = [...free].find(
-        (sl) => !this.lostPrimes.has(sl.number) && Math.abs(sl.x - targets[i]) < this.lane * 0.5,
-      );
-      let slot: Slot;
-      if (here) {
-        free.delete(here);
-        slot = here;
-        this.setPack(slot, machine(f), f.e, false, state);
-        slot.color = color;
-        slot.settle = slot.x - slot.drift - targets[i];
-        this.bursts.spawn(targets[i], 0.9, 0, color, 3.2, 0.26, { follow: true });
-      } else {
-        // An empty lane: a new bike rides up into it (the first bikes of a run are simply there).
-        const parts = this.takeRoot();
-        const pack = Array.from({ length: f.e }, (_, k) => this.makeRider(parts, machine(f), k, f.e, 1));
-        slot = {
-          prime: machine(f), number: f.p, jumped: false, shown: f.p, jumpT: -1, air: 0, power: f.e, bike: pack[0].bike, pack, color, settle: 0, pop: fresh ? 1 : 0, x: targets[i],
-          phase: Math.random() * 100, drift: 0, calm: 0, lag: 0, lean: 0, ...parts,
-        };
-        // (on the road, never past its edge: where the rules push the formation in as it is born, it starts where they
-        // put it and the formation's ease across is taken up by its settle; birthLane.ts)
-        slot.x = this.laneToX(birthLane(leadX + state.facing * i, state.roadLeft, state.roadRight));
-        slot.settle = slot.x - targets[i];
-      }
-      this.beamColor((slot.under.material as THREE.MeshBasicMaterial).color, color).multiplyScalar(0.4);
-      slot.number = f.p;
-      slot.jumped = f.jumpedFrom !== undefined;
-      if (this.leapPending && i === 0) {
-        // The new 2 after a wipeout: it starts behind the wreck, in its line, and leaps over it.
-        this.leapPending = false;
-        const wreck = this.wrecks.nearest(state.dist);
-        slot.pop = 1;
-        slot.leapT = 0;
-        slot.leapX = wreck ? wreck.x : targets[i];
-        // It takes off out of sight (Ed, 2026-12-08): never closer than its usual start, and further back until
-        // the camera cannot see the take-off, so it comes into the picture already in the air.
-        slot.leapFrom = this.unseenFrom(slot, slot.leapX, Math.max(LEAP_FROM, (wreck ? state.dist - wreck.d : 0) + LEAP_FROM));
-      }
-      next[i] = slot;
-    });
+  organicStart(dir: number): void { return pack.organicStart(this, dir); }
 
-    // Whatever is left has no lane any more.
-    let n = 0;
-    for (const gone of free) {
-      const branch = this.forkLost.get(gone.number);
-      // (a figure of light comes apart as it is cut away: LOSS; Ed, 2026-12-14)
-      if (branch && state.alive) this.departing.push({ slot: gone, d: state.dist, v: state.speed, branch, ...(LOSS.on > 0 && this.era === 'figure' ? { cut: 0, motes: 0 } : {}) });
-      else if (this.lostPrimes.has(gone.number) || !state.alive) this.wipeOutSlot(gone, state, n++ % 2 ? -1 : 1);
-      else this.leavers.push({ slot: gone, t: 0 });
-    }
-    this.lostPrimes.clear();
-    this.forkLost.clear();
-    this.hitPrimes.clear();
-    this.slots = next as Slot[];
-    return true;
-  }
+  peelLoose(): number { return pack.peelLoose(this); }
 
-  private stopTrailing(r: Rider): void {
-    r.lag = 0;
-    r.lagSpeed = 0;
-    r.hold = 0;
-  }
+  private slotId(slot: Slot): number { return pack.slotId(this, slot); }
 
-  /**
-   * The formation has just set off for another lane, heading `dir`: decide when each bike and rider
-   * follows. The bike nearest the side it is heading for goes first, the far one last; within a pack,
-   * the rider on that side first. Each bike adds `PEEL.step` (a pack's riders `PEEL.rider` of that),
-   * until a wide formation is squeezed into `look.staggerSpread`.
-   */
-  private staggerStart(dir: number): void {
-    if (look.peel > 0) {
-      this.organicStart(dir);
-      return;
-    }
-    const bikes = [...this.slots].sort((a, b) => dir * (b.x - a.x));
-    const turns: { r: Rider; turn: number }[] = [];
-    bikes.forEach((slot, rank) => {
-      const riders = slot.pack.filter((r) => r.leave < 0).sort((a, b) => dir * (b.ox - a.ox) || a.oz - b.oz);
-      riders.forEach((r, k) => turns.push({ r, turn: rank + k * PEEL.rider }));
-    });
-    const last = turns.reduce((m, x) => Math.max(m, x.turn), 0);
-    const gap = peelGap(last, look.staggerSpread, PEEL.step);
-    for (const { r, turn } of turns) r.hold = turn * gap + (gap > 0 ? Math.random() * STAGGER_JITTER : 0);
-  }
+  private riderSweep(r: Rider, lead: number, leadLane: number, shift: number, vary: number, dt: number, glide: number, firm: number, swingCalm: number): number { return pack.riderSweep(this, r, lead, leadLane, shift, vary, dt, glide, firm, swingCalm); }
 
-  /** The organic peel's plan (src/render/peel.ts, `planPeel`): each rider's wait from its place, reflexes and the rider ahead. */
-  private organicStart(dir: number): void {
-    const p = this.peelPlan;
-    let n = 0;
-    let lane = 0;
-    for (const slot of this.slots) {
-      for (const r of slot.pack) {
-        if (r.leave >= 0) continue;
-        if (n >= p.x.length) {
-          const grow = (a: Float64Array) => { const b = new Float64Array(a.length * 2); b.set(a); return b; };
-          p.x = grow(p.x); p.z = grow(p.z); p.id = grow(p.id); p.start = grow(p.start); p.lane = grow(p.lane); p.at = grow(p.at);
-        }
-        p.riders[n] = r;
-        p.x[n] = slot.x + r.ox;
-        p.z[n] = r.oz;
-        p.id[n] = r.head;
-        p.lane[n] = lane;
-        n++;
-      }
-      lane++;
-    }
-    // Clearly individual riders (question 534): longer reflexes, and a pack's riders a bike's gap apart,
-    // shrunk back near anything about to be judged.
-    let tight = 0;
-    for (const slot of this.slots) tight = Math.max(tight, slot.tight ?? 0);
-    const vary = varietyAmount(look.riderVariety, this.shoved > 0 ? 1 : tight);
-    const o = PEEL_PLAN;
-    // The flock: a longer wave through the formation (src/render/flock.ts).
-    const flock = Math.min(1, Math.max(0, look.flock));
-    o.spreadMax = look.peelSpreadMax + Math.max(0, FLOCK.spread - look.peelSpreadMax) * flock;
-    o.reflex = varietyReflex(look.peelReflex, vary);
-    o.follow = look.peelFollow;
-    spreadPacks(p.x, p.z, p.lane, n, dir, this.lane, vary, p.at);
-    planPeel(p.at, p.z, p.id, n, dir, o, p.start);
-    // (The ripple: a rider further back sets off that much later again, in seconds: src/render/flock.ts `RIPPLE`.)
-    for (let i = 0; i < n; i++) p.riders[i].hold = p.start[i] + rippleDelay(p.z[i], look.ripple * (1 - tight));
-    p.riders.length = 0;
-  }
+  private trail(r: Rider, moved: number, togo: number, dt: number, tight: number, rest = 0, chase = moved): void { return pack.trail(this, r, moved, togo, dt, tight, rest, chase); }
 
-  /** How far a rider may trail the rules' line across, lanes: the peel's own, more with the flock (src/render/flock.ts). */
-  private peelLoose(): number {
-    const flock = Math.min(1, Math.max(0, look.flock));
-    return PEEL.loose + Math.max(0, FLOCK.trail - PEEL.loose) * flock;
-  }
+  putJacket(slot: Slot, r: Rider, shown: number): void { return pack.putJacket(this, slot, r, shown); }
 
-  /** A bike's identity for its own lean and drop back: its front rider's (0 for an empty pack). */
-  private slotId(slot: Slot): number {
-    for (const r of slot.pack) if (r.leave < 0) return r.head;
-    return 0;
-  }
-
-  /**
-   * One rider's own sweep (clearly individual riders, src/render/riderVariety.ts; question 534): the line it
-   * chases, stepped as the formation's sweep is (same limits, glide and brake) but with its own swing size and
-   * timing at `vary` (0..1), and waiting while the rider waits its turn. Started from the formation's sweep. Returns how far it is from the rules' line, metres.
-   */
-  private riderSweep(r: Rider, lead: number, leadLane: number, shift: number, vary: number, dt: number, glide: number, firm: number, swingCalm: number): number {
-    const lw = this.lane;
-    let s = r.sweep;
-    if (!s) s = r.sweep = { x: this.sweep.x, v: this.sweep.v, past: this.sweep.past };
-    else {
-      if (shift !== 0) {
-        s.x += shift;
-        if (s.past !== undefined) s.past += shift;
-      }
-      const tr = riderTraits(r.head, vary, this.traits);
-      const lim = this.sweepLim;
-      const swing = riderSwingLanes(look.laneSwing, tr.swing, lw, MASS.swing.line, swingCalm, tr.omega);
-      // While the rider still waits its turn its sweep waits too (held within its gap of the line), so the
-      // swing comes at the rider's own time: a late rider swings as far as an early one, just later.
-      if (r.hold <= 0) sweepStep(s, lead, lim.v, lim.accel, lim.brake, dt, glide, firm, swing, MASS.swing.omega * tr.omega);
-      const off = s.x - leadLane;
-      if (Math.abs(off) > lim.gap) s.x = leadLane + Math.sign(off) * lim.gap;
-    }
-    return look.laneSweep * (s.x - leadLane) * lw;
-  }
-
-  /**
-   * One rider's share of a lane change: it waits out its hold where it is, then pulls after the
-   * formation's line on a critically damped spring, so it eases away rather than jumping off, and
-   * eases into the lane after the line has stopped. Near danger (`tight`, 0..1) its wait runs out
-   * sooner and it is drawn in close to the line.
-   * @param moved how far the formation moved across this frame (metres)
-   * @param togo how far the formation still has to go (metres)
-   * @param rest where the sweep is, from the line (metres): the rider chases that, not the line itself
-   * @param chase how far the sweep moved across this frame (metres)
-   */
-  private trail(r: Rider, moved: number, togo: number, dt: number, tight: number, rest = 0, chase = moved): void {
-    if (dt <= 0) return;
-    // Once the line has arrived the bikes still set off in their turns: the last of a big formation
-    // waits longer than the line takes to cross.
-    if (togo <= 0 && r.hold <= 0 && rest === 0) {
-      if (Math.abs(r.lag) < 0.002 && Math.abs(r.lagSpeed) < 0.05) {
-        this.stopTrailing(r);
-        return;
-      }
-    }
-    // Small steps, so the stiff spring stays steady however long the frame.
-    const n = Math.max(1, Math.ceil(dt / 0.004));
-    const h = dt / n;
-    const step = moved / n;
-    // Near danger the sweep is held to the tightened cap too, and the rider matches the line's own speed.
-    // (A calm lane change lets a rider trail further, pull more softly and wait out its turn for longer.)
-    const loose = calmLoose(this.calm, this.peelLoose());
-    const cap = peelCap(this.lane, loose, PEEL.tight, tight, look.peelTighten);
-    const k = Math.min(1, Math.max(0, tight * look.peelTighten));
-    // The organic peel: each rider runs a little wide or tight while the line moves, and pulls its own way.
-    const organic = look.peel > 0;
-    if (organic) {
-      const lw = this.lane;
-      const moving = (chase / dt) * this.t.laneChangeTime / lw;
-      rest -= Math.sign(chase) * peelBias(r.head, look.peelLines, moving) * lw;
-    }
-    rest = Math.max(-cap, Math.min(cap, rest)) * (1 - k);
-    const formation = ((chase + (moved - chase) * k) / dt) * STAGGER_CARRY;
-    const pull = Math.max(1, look.staggerEase * this.calmB.pull * (organic ? peelEagerness(r.head, look.peelEager) : 1));
-    const drain = (1 + TIGHTEN_HOLD * tight) / this.calmB.stretch;
-    // In a calm change a rider still waiting its turn when the line has run its full trail ahead sets
-    // off now, rather than being dragged along and stopping again once the line stops.
-    // (The flock: so does any rider, so nobody is dragged across rigidly at the end of its trail.)
-    if (r.hold > 0 && (this.calm > 0 || look.flock > 0) && Math.abs(r.lag) >= 0.9 * cap) r.hold = 0;
-    for (let i = 0; i < n; i++) {
-      if (r.hold > 0) {
-        r.hold -= h * drain;
-        r.lagSpeed = 0;
-      } else {
-        r.lagSpeed += (-pull * pull * (r.lag - rest) - 2 * pull * (r.lagSpeed - formation)) * h;
-      }
-      r.lag += r.lagSpeed * h - step;
-    }
-    // With the sweep on, its extra trail is drawn in quickly near danger, even when the press that
-    // turned the bike towards it came late: what is seen as a hit or smash is judged stays the rules'.
-    const quick = k * look.laneSweep;
-    if (quick > 0) {
-      const was = r.lag;
-      r.lag = rest + (r.lag - rest) * Math.exp(-dt * TIGHTEN_PULL * quick);
-      r.lagSpeed += (r.lag - was) / dt;
-    }
-    // Never more than a lane behind; near danger, drawn in to the tightened cap over a few frames.
-    const hard = loose * this.lane;
-    let held = THREE.MathUtils.clamp(r.lag, -hard, hard);
-    if (Math.abs(held) > cap) held = Math.sign(held) * (cap + (Math.abs(held) - cap) * Math.exp(-dt * TIGHTEN_PULL));
-    if (held !== r.lag) {
-      r.lagSpeed += (held - r.lag) / dt;
-      r.lag = held;
-    }
-  }
-
-  /**
-   * Put `shown` on a rider's jacket, if it is not there already. A jumped bike's number is plain like any other (Ed,
-   * 2026-12-07: its ring in the ramp's colour taken out); `jacket` still reads "6*" for it, for the debug text.
-   */
-  putJacket(slot: Slot, r: Rider, shown: number): void {
-    const jacket = `${shown}${slot.jumped && shown === slot.number ? '*' : ''}`;
-    if (r.jacket === jacket) return;
-    r.jacket = jacket;
-    r.bike.setJacket(String(shown), baseColorOf(slot.color));
-  }
-
-  /**
-   * Move the bikes of one lane's pack to their places, turn their wheels and lay their trails.
-   * @returns how far back the pack reaches, in metres
-   */
-  private ridePack(slot: Slot, speed: number, dt: number, dist: number, rootBack: number, streak: number, alive: boolean): number {
-    const n = slot.pack.reduce((c, r) => c + (r.leave < 0 ? 1 : 0), 0);
-    let k = 0;
-    let depth = 0;
-    // how far the pack's riders are drawn either side of the slot (for the camera's fit on the wider ribbon)
-    let reachL = 0;
-    let reachR = 0;
-    const rippling = (slot.packT ?? -1) >= 0;
-    const air = this.t.rampAirTime;
-    let packBack = 0;
-    // Riders whose turn to change era has come (restyle): before anything is placed, so the new machine is placed this frame.
-    for (const r of slot.pack) {
-      if (r.eraWait === undefined) continue;
-      r.eraWait -= dt;
-      if (r.eraWait <= 0) this.changeEra(slot, r);
-    }
-    for (let i = slot.pack.length - 1; i >= 0; i--) {
-      const r = slot.pack[i];
-      if (r.leave < 0) continue;
-      r.leave += dt / LEAVE_TIME;
-      if (r.leave >= 1) {
-        slot.pack.splice(i, 1);
-        this.retire(r);
-      }
-    }
-    // Where each rider is drawn, before the convoy and its own lane-change move: its place (loose, below), how far
-    // it has still to ride up or has dropped back, and its jockeying. Worked out for the whole pack first, so
-    // loose packs can be kept apart (src/render/packLoose.ts).
-    const loosen = look.packLoose;
-    // The flock (src/render/flock.ts): much looser, each rider within its lane's room, and its own fall back.
-    const flock = Math.min(1, Math.max(0, look.flock));
-    const lv = flock > 0 ? flockLoose(flock, FLOCK_LOOSE) : LOOSE;
-    const room = packRoom(this.lane, slot.bike.spec.scale, look.drift * 0.5 * this.lane);
-    const m = slot.pack.length;
-    if (this.packX.length < m) {
-      this.packX = new Float64Array(m * 2);
-      this.packZ = new Float64Array(m * 2);
-      this.packPlaceZ = new Float64Array(m * 2);
-      this.liveX = new Float64Array(m * 2);
-      this.liveZ = new Float64Array(m * 2);
-    }
-    let live = 0;
-    // (The flock's fall back is towards the back of the pack: none falls more than `FLOCK.past` behind its tail.)
-    // (On the wider ribbon the pack spreads across with the lane, and the small primes ride three abreast: reach.ts.)
-    const wide = this.lane / this.t.laneWidth;
-    const cols = packColumns(slot.number, slot.bike.spec.scale, wide);
-    const tail = n > 0 ? packPlace(n - 1, n, slot.bike.spec.scale, wide, cols).z : 0;
-    for (let i = 0; i < m; i++) {
-      const r = slot.pack[i];
-      let back = 0;
-      let placeZ = 0;
-      let rank = 0;
-      this.packPlaceZ[i] = 0;
-      if (r.leave < 0) {
-        // Close up or spread out as the pack changes size.
-        rank = k;
-        const at = packPlace(k++, n, r.bike.spec.scale, wide, cols);
-        placeZ = at.z;
-        this.packPlaceZ[i] = at.z;
-        // Loose packs (Ed, 2026-12-08: "Columns of riders line up too neatly"): each rider a little off its place, its own way.
-        const off = loosen > 0 ? looseOffset(r.head, at.x, r.bike.spec.scale, loosen, LOOSE_OFF, lv) : null;
-        const ax = at.x + (off ? off.x * wide : 0);
-        const az = at.z + (off ? off.z : 0);
-        const ease = Math.min(1, dt * 12);
-        r.ox += (ax - r.ox) * ease;
-        r.oz += (az - r.oz) * ease;
-        r.pop = Math.min(1, r.pop + dt / ARRIVE_TIME);
-        back = (1 - r.pop) * (1 - r.pop) * ARRIVE_FROM;
-        depth = Math.max(depth, az);
-      } else back = r.leave * r.leave * ARRIVE_FROM;
-      // In a pack nobody holds a perfect line: each rider drifts about its place, jockeying a little.
-      const loose = n > 1 || r.leave >= 0 ? 1 : 0;
-      const t = this.time;
-      let z = r.oz + back + loose * (0.3 * Math.sin(r.phase * 13) + 0.32 * Math.sin(t * 0.6 + r.phase * 2.1) + 0.14 * Math.sin(t * 1.7 + r.phase * 0.6));
-      let x = r.ox + loose * (0.05 * Math.sin(r.phase * 7) + 0.07 * Math.sin(t * 0.9 + r.phase) + 0.04 * Math.sin(t * 2.3 + r.phase * 1.7));
-      if (loosen > 0 && loose > 0) {
-        // ...and a slow wander of its own on top, so the loose shape breathes.
-        const w = looseWander(r.head, r.bike.spec.scale, t, loosen, LOOSE_OFF, lv);
-        x += w.x * wide;
-        z += w.z;
-      }
-      if (flock > 0) {
-        if (n > 1) x += (softRoom(x, room) - x) * flock;
-        if (r.leave < 0 && r.flock) {
-          // (Further at the back of a long pack, but never nearer the camera than `FLOCK.long.camera`: it never chases the tail.)
-          const kl = flockLength(rank, n);
-          const fl = flockLong(kl, FLOCK_LONG);
-          const room = Math.min(Math.max(fl.past, tail - placeZ + fl.past), Math.max(FLOCK.tight, flockFree(kl, this.flockBack) - placeZ));
-          z += softRoom(r.flock.drawn(fl.max), room);
-        }
-      }
-      this.packX[i] = x;
-      this.packZ[i] = z;
-      if (r.leave < 0) {
-        // (With the flock, where it is across in its own lane change too: two a lane apart in mid-move can pass.)
-        this.liveX[live] = x + (flock > 0 ? r.lag - slot.lag : 0);
-        this.liveZ[live] = z;
-        live++;
-      }
-    }
-    // Loose, but never on top of one another nor exactly abreast (the riders still in the pack; one dropping back is left be).
-    if (loosen > 0 && live > 1 && flock > 0) {
-      // The flock: kept apart from where they were last frame, so riders drift past one another without a jump.
-      if (this.liveSX.length < live) {
-        this.liveSX = new Float64Array(live * 2);
-        this.liveSZ = new Float64Array(live * 2);
-      }
-      for (let i = 0, j = 0; i < m; i++) {
-        const r = slot.pack[i];
-        if (r.leave >= 0) continue;
-        this.liveSX[j] = r.sepX ?? 0;
-        this.liveSZ[j++] = r.sepZ ?? 0;
-      }
-      keepApartFrom(this.liveX, this.liveZ, this.liveSX, this.liveSZ, live, slot.bike.spec.scale, Math.exp(-dt * SEP_EASE), lv);
-      for (let i = 0, j = 0; i < m; i++) {
-        const r = slot.pack[i];
-        if (r.leave >= 0) continue;
-        const x = this.liveX[j] - (r.lag - slot.lag);
-        this.packX[i] += (softRoom(x, room) - this.packX[i]) * flock + (x - this.packX[i]) * (1 - flock);
-        // (Never nearer the camera than `FLOCK.long.camera`, even when kept apart, but for the back of a long pack:
-        // `flockFree`.)
-        const zz = this.liveZ[j];
-        const free = flockFree(flockLength(j, live), this.flockBack);
-        this.packZ[i] = zz > 0 && free < Infinity ? softRoom(zz, free) : zz;
-        r.sepX = this.liveSX[j];
-        r.sepZ = this.liveSZ[j++];
-      }
-    } else if (loosen > 0 && live > 1) {
-      keepApart(this.liveX, this.liveZ, live, slot.bike.spec.scale, lv);
-      for (let i = 0, j = 0; i < m; i++) if (slot.pack[i].leave < 0) this.packZ[i] = this.liveZ[j++];
-    }
-    // The back rider of the pack: the one riding furthest back (the only one who may trail the pipe).
-    let backI = -1;
-    for (let i = 0; i < m; i++) if (slot.pack[i].leave < 0 && (backI < 0 || this.packZ[i] > this.packZ[backI])) backI = i;
-    for (let i = 0; i < m; i++) {
-      const r = slot.pack[i];
-      const loose = n > 1 || r.leave >= 0 ? 1 : 0;
-      const t = this.time;
-      // In a lane change each rider of a pack sets off in their own turn, a little apart from the pack's middle.
-      const apart = r.leave < 0 ? r.lag - slot.lag : 0;
-      const z = this.packZ[i];
-      // The convoy: where the front was, across the road, turned and leaning, when it stood where this rider is now.
-      let convoyX = 0;
-      let yaw = 0;
-      let roll = 0;
-      // (The ripple: each rider a little later again for its place behind the front, in seconds, so the wave from
-      // front to back is as clear at 240 m/s as at 30: src/render/flock.ts `RIPPLE`.)
-      const ripple = r.leave < 0 ? rippleDelay(this.packPlaceZ[i], look.ripple) * speed : 0;
-      if (slot.convoy && slot.trail && slot.trail.at(dist - z - ripple, this.trailPoint)) {
-        convoyX = this.trailPoint.x - slot.x;
-        yaw = this.trailPoint.yaw;
-        roll = this.trailPoint.roll - (slot.rollNow ?? 0);
-      }
-      const x = this.packX[i] + apart + convoyX;
-      // Over a jump ramp in a pack, each rider takes it as it reaches it: up the face, its own flight and
-      // landing, the same arc through space as the front's, so the pack ripples over (src/render/jumpMotion.ts).
-      let hopY = 0;
-      let hopPitch = 0;
-      let hopSquash = 1;
-      if (rippling) {
-        const was = r.hop?.phase;
-        const hop = (r.hop = packJump(slot.packT!, rootBack + z, speed, air, look.jumpHeight, RAMP_HEIGHT, RAMP_LENGTH, r.hop));
-        hopY = hop.y;
-        hopPitch = hop.pitch;
-        hopSquash = hop.squash;
-        packBack = Math.max(packBack, rootBack + z);
-        // Each rider's own touchdown throws its own sparks (the front's come with the rules' landing).
-        if (hop.phase === 'land' && was === 'air' && rootBack + z > 0.5 && alive) {
-          this.bursts.debris(slot.x + x, 0.1, dist - (rootBack + z), SPARK, Math.round(6 + 8 * Math.max(0, look.jumpHeight)), speed * 0.4, 0.05);
-        }
-        // The jacket number ticks up part way through its own flight.
-        this.putJacket(slot, r, hop.t >= JUMP_TICK * air ? slot.number : slot.shown);
-      } else if (r.hop) r.hop = undefined;
-      // Over the poles' skirts each rider rides its own swell, where it is in the pack, across its whole footprint: the
-      // root rides the front's, and a rider beside it or far behind it (the flock falls back many metres) met a
-      // different swell and sank into it (Ed, 2026-12-09: "Light riders go into the ribbon (probably pole skirts again)").
-      const sc = r.bike.spec.scale;
-      r.rideY = this.hyperspace.rideFoot(slot.x + x, -(rootBack + z), speed, RIDE_HALF_W * sc, RIDE_HALF_L * sc) - (slot.ride ?? 0);
-      r.airY = hopY + r.rideY;
-      // The lane's lean rolls its root about the lane's own line; a rider out to the side of it (a loose pack, a rider
-      // still lagging across in its own turn, a few metres out) would ride up and down with that roll like a seesaw,
-      // sinking into the road and bobbing (Ed, 2026-12-09: "Bikers now appear to be sinking into the floor when changing
-      // lanes"; "the bikes look like they bob up and down as if on the surface of water"). So each rider is placed in
-      // the rolled root where it stands on the road (`unroll`), and leans about its own wheels.
-      unroll(x, r.airY, slot.rollNow ?? 0, UNROLLED);
-      r.bike.group.position.set(UNROLLED.x, UNROLLED.y, z);
-      if (r.leave < 0) {
-        // (as wide as it looks from the camera: a rider dropped back towards it stands further out on screen)
-        const camD = Math.max(2, this.camera.position.z);
-        const near = camD / Math.max(camD * 0.4, camD - (rootBack + z));
-        const wx = this.camX + (slot.root.position.x + x - this.camX) * near - slot.root.position.x;
-        reachL = Math.min(reachL, wx);
-        reachR = Math.max(reachR, wx);
-      }
-      r.bike.group.rotation.x = hopPitch;
-      r.bike.group.rotation.y = yaw;
-      // ...and leans into their own move on top of the pack's lean.
-      const ownLean = n > 1 && dt > 0 ? THREE.MathUtils.clamp(-((apart - r.apart) / dt) * 0.022, -0.3, 0.3) : 0;
-      r.apart = apart;
-      r.lean += (ownLean - r.lean) * Math.min(1, dt * OWN_LEAN_EASE);
-      // (The whole of a rider's roll, its lane's and its own, never past the lean cap and a little: Ed, 2026-12-09.)
-      const ownRoll = (loose * 0.05 * Math.sin(t * 1.3 + r.phase * 3.1) + r.lean + roll) * this.leanScale;
-      const laneRoll = slot.rollNow ?? 0;
-      r.bike.group.rotation.z = THREE.MathUtils.clamp(laneRoll + ownRoll, -RIDER_ROLL_CAP, RIDER_ROLL_CAP) - laneRoll;
-      // The rider's body follows the bike's roll a beat late, shoulders then head (src/render/laneMass.ts).
-      // (A barrel roll's own turn is left out: the body rides round with the bike, and only the lean lags.)
-      if (r.leave < 0) (r.sway ??= new RiderBody()).step(dt, slot.root.rotation.z - (slot.trickNow?.roll ?? 0) + r.bike.group.rotation.z, alive ? look.riderLag : 0);
-      // Changing machine on the spot: the old one shrinks away as the new one swells, with a little bounce.
-      let grow = 1;
-      if (r.old) {
-        r.morph += dt / (r.morphTime ?? MORPH_TIME);
-        const m = Math.max(0, Math.min(1, r.morph));
-        // The old machine flies apart, part by part, as the new one's parts fly in and lock together
-        // (or, going into hyperspace, streams away tail first as the figure of light gathers).
-        // It flies apart where the rider is, in the air too: over a ramp it rides the rider's own hop (carryOldMachine).
-        carryOldMachine(r.old.group, r.bike.group, r.old.spec.scale, hopSquash);
-        // (the machine may have been swapped since the stream began, for one that cannot stream: it flies apart instead)
-        if (r.stream && r.old.streamAway) r.old.streamAway(1 - m);
-        else r.old.setAssembly(Math.max(0, 1 - m / 0.6));
-        r.bike.setAssembly(Math.min(1, m / 0.92));
-        grow = r.stream ? 1 : 1 + Math.sin(m * Math.PI) * 0.06;
-        if (m >= 1) {
-          r.bike.setAssembly(1);
-          this.putBike(r.old);
-          r.old = null;
-          r.stream = false;
-          r.morphTime = MORPH_TIME;
-        }
-      }
-      r.bike.setTilt?.(this.tilt);
-      r.bike.setGlitter?.(this.glitter);
-      r.bike.tick?.(dt);
-      r.bike.group.scale.setScalar(r.bike.spec.scale * grow);
-      r.bike.group.scale.y *= hopSquash;
-      // The rider shifts about, easing from one way of sitting to the next.
-      r.shiftIn -= dt;
-      if (r.want.pipe > 0 && i !== backI) {
-        // No longer at the back (the pack re-formed): put the pipe away.
-        r.want = { ...r.want, pipe: 0 };
-      }
-      if (r.shiftIn <= 0) {
-        const next = nextPose(i === backI && !this.pipeInUse(r));
-        r.want = next.pose;
-        r.shiftIn = next.hold;
-      }
-      const ease = Math.min(1, dt * 3.5);
-      for (const key of Object.keys(REST) as (keyof typeof REST)[]) r.pose[key]! += (r.want[key]! - r.pose[key]!) * ease;
-      // A trick's pose (superman, no-hander, heel clicker): the body follows the trick a beat late with the
-      // rider lag on, never so late that it is not back on the bike, wheels down, for the landing.
-      const tk = slot.trickNow;
-      const follow = look.riderLag > 0 ? Math.min(1, dt * 25) : 1;
-      const onGround = slot.jumpT < 0;
-      r.fly = onGround ? 0 : (r.fly ?? 0) + ((tk?.fly ?? 0) - (r.fly ?? 0)) * follow;
-      r.hands = onGround ? 0 : (r.hands ?? 0) + ((tk?.hands ?? 0) - (r.hands ?? 0)) * follow;
-      r.heels = onGround ? 0 : (r.heels ?? 0) + ((tk?.heels ?? 0) - (r.heels ?? 0)) * follow;
-      const tricking = r.fly > 1e-4 || r.hands > 1e-4 || r.heels > 1e-4;
-      if (tricking || (r.leave < 0 && r.sway && (r.sway.torso !== 0 || r.sway.head !== 0))) {
-        // (sway and tilt roll the other way to the bike's roll: the rider is built side on, then turned)
-        Object.assign(LAGGED, r.pose);
-        if (r.leave < 0 && r.sway) {
-          LAGGED.sway -= r.sway.torso;
-          LAGGED.tilt -= r.sway.head;
-        }
-        LAGGED.fly = r.fly;
-        LAGGED.hands = r.hands;
-        LAGGED.heels = r.heels;
-        // Hands off the bars: no fist in the air and no pipe on the road at the same time.
-        if (r.hands > 0 || r.fly > 0) LAGGED.fist *= 1 - Math.max(r.hands, r.fly);
-        if (r.hands > 0 || r.fly > 0) LAGGED.pipe *= 1 - Math.max(r.hands, r.fly);
-        r.bike.setPose(LAGGED);
-      } else r.bike.setPose(r.pose);
-      // The pipe throws sparks only where it is on the road: not with the bike in the air (a jump, the drop off a
-      // broken deck, a pack's ripple over a ramp) nor over an open drawbridge's channel, where there is no road.
-      const tipX = slot.x + x + r.bike.pipeTip.x;
-      const tipD = dist - (rootBack + z + r.bike.pipeTip.z);
-      const flying = slot.jumpT >= 0 || (slot.leapT ?? -1) >= 0 || (slot.above ?? 0) > 0.05 || hopY > 0.05;
-      if (r.pose.pipe > 0.9 && alive && !flying && Number.isFinite(this.floor(tipX, tipD))) {
-        this.bursts.debris(tipX, 0.06, tipD, SPARK, 2 + Math.floor(Math.random() * 3), speed * 0.35, 0.05);
-        if (Math.random() < 0.5) this.bursts.spawn(tipX, 0.1, tipD, SPARK, 1.3, 0.14);
-      }
-      for (let w = 0; w < 2; w++) r.bike.wheels[w].rotation.z -= (speed * dt) / r.bike.wheelRadii[w];
-      const tail = r.bike.tailLight;
-      r.trail.mesh.visible = alive;
-      r.trail.update(dist, slot.x + x, tail.y + (slot.air ?? 0) + (r.airY ?? hopY), tail.z + 0.05 + rootBack + z, r.bike.tailWidth * 1.15, streak);
-    }
-    // The pack's jump is over once its last rider has landed and settled: every jacket shows the new number.
-    if (rippling && slot.packT! >= packJumpDone(packBack, speed, air)) {
-      slot.packT = -1;
-      slot.shown = slot.number;
-      for (const r of slot.pack) {
-        r.hop = undefined;
-        r.airY = r.rideY ?? 0;
-        r.bike.group.position.y = r.airY;
-        r.bike.group.rotation.x = 0;
-        this.putJacket(slot, r, slot.number);
-      }
-    }
-    slot.reachL = reachL;
-    slot.reachR = reachR;
-    return depth;
-  }
+  private ridePack(slot: Slot, speed: number, dt: number, dist: number, rootBack: number, streak: number, alive: boolean): number { return pack.ridePack(this, slot, speed, dt, dist, rootBack, streak, alive); }
 
   /**
    * The headlights (headlights.ts): the front bike of each lane, where it is drawn this frame, so the
