@@ -240,6 +240,8 @@ Ed's iPhone (2026-12-19, question 701: Safari 27, iOS 18, 402x714 at dpr 3) step
 
 `npm run mem` (after a build) loads the game as a phone in Chromium and fails if graphics memory, the heap, 2D canvases, shader programs or WebGL contexts at load pass their budgets (`scripts/mem-check.cjs`). A figure within 15% of its budget is printed as `NEAR` (not a failure), so creep is seen before it breaks the budget.
 
+`node scripts/pause-mem.cjs` (after a build) pauses and resumes 12 times as a phone and fails if the pause screen's own context keeps more textures after each pause (issue #538, finding 1: three's `EffectComposer.dispose` does not dispose the passes added to it, so every pause left the bloom's 11 half-float targets behind, about 15 MB at phone size; measured on 2026-12-19, 24, 35, 46 … 79 textures over six pauses before, a flat 13 after). `PauseScene.dropComposer` disposes each pass first.
+
 ### Shader programs: compiled for the wrong shape, and compiled in play (December 2026)
 
 Ed, 2026-12-14, question 640, of the count flagged by the memory check (120 to 122 of 140 starting in hyperspace and at the city's top end): "Yes, look now".
