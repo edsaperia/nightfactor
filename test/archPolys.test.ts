@@ -1,7 +1,7 @@
 /** The count-in of polygons before an arch (Ed, 2026-12-13; src/render/rings.ts archPolySides; look only, ?polys=1). */
 import { describe, expect, it } from 'vitest';
 import { ARCH_POLY_SECONDS, archPolySides } from '../src/render/rings';
-import { look } from '../src/render/view';
+import { look } from '../src/render/look';
 import { tuning } from '../src/sim/tuning';
 
 describe('the polygons before an arch', () => {

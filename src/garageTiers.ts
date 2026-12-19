@@ -10,7 +10,7 @@
  */
 import * as THREE from 'three';
 import { generateBike, type Bike } from './render/bike';
-import { bikeForPrime } from './render/view';
+import { bikeForPrime } from './render/bikeBuild';
 import { eraForTier, LADDER } from './render/bikeLadder';
 import { livePrime, primeTier } from './render/colors';
 import { nextPrime, prevPrime } from './sim/primes';
