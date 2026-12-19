@@ -791,7 +791,7 @@ export class PauseScene {
 
   /** Resuming, at once: the picture's buffers go (the riders stay built for the next pause). */
   close(): void {
-    this.dropComposer();
+    this.parkComposer();
     this.blurA?.dispose();
     this.blurB?.dispose();
     this.blurA = this.blurB = null;
@@ -822,18 +822,15 @@ export class PauseScene {
   }
 
   /**
-   * The composer and its passes go. three's `EffectComposer.dispose` frees only its own two targets and copy pass, not
-   * the passes added to it, so the bloom's 11 half-float targets and its materials were left on the card at every pause
-   * (about 15 MB at phone size; issue #538, finding 1). Each pass is disposed here first. (Their shader programs stay
-   * linked: `keepPrograms`.)
+   * Resuming: the composer and its passes are kept, their buffers freed. Every one of its render targets (its own two,
+   * the bloom's 11 half-float ones) is resized to 1x1, which three answers by disposing it; each is made again at its
+   * full size only when the next pause draws (`ensureComposer` sizes them back first). Kept rather than built anew at
+   * each pause: a new bloom and composite meant new materials, and every program the pause renderer links is kept for
+   * good (`keepPrograms`), so each pause left 8 more programs (#558, after #549). Built anew and not disposed, before
+   * #549, each pause left the bloom's targets on the card (about 15 MB at phone size; issue #538, finding 1).
    */
-  private dropComposer(): void {
-    if (!this.composer) return;
-    for (const pass of this.composer.passes) pass.dispose();
-    this.composer.dispose();
-    this.composer = null;
-    this.bloom = null;
-    this.composite = null;
+  private parkComposer(): void {
+    this.composer?.setSize(1, 1);
   }
 
   private ensureComposer(renderer: THREE.WebGLRenderer): void {
