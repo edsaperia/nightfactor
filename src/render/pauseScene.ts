@@ -37,8 +37,8 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { bikeEnvironment, type Bike } from './bike';
 import { wallNow } from '../wallClock';
 import { guardedEnvironment } from './graphicsHealth';
-import { aside, live, quietly } from './colors';
-import { bikeForPrime, recolourBike } from './bikeBuild';
+import { aside, asideInSteps, live, quietly } from './colors';
+import { bikeForPrimeSteps, recolourBike } from './bikeBuild';
 import { eraOf, type Era } from './bikeLadder';
 import { poseFormation, type PosedRider } from './posePlan';
 import { frameFormation } from './poseFrame';
@@ -120,6 +120,8 @@ interface Entry {
   /** how many ride in its formation (a small formation is seen bigger: its riders are sculpted finer) */
   count: number;
   bike: Bike | null;
+  /** its bike being built, a part a step (bike.ts buildBikeSteps), until `bike` is set, and the steps' own quiet numbers */
+  making: { steps: Generator<void, Bike>; aside: <T>(make: () => T) => T } | null;
   job: Generator<boolean | void, DetailStats> | null;
   /** the next step is a long one (building the bike, or a merge): only with time to spare */
   heavy: boolean;
@@ -411,11 +413,21 @@ export class PauseScene {
   private step(e: Entry): number {
     const t0 = wallNow();
     const p0 = perfStart();
+    const building = !e.bike;
     aside(() => {
       if (e.heavy) this.heavySteps++;
       e.heavy = false;
       if (!e.bike) {
-        e.bike = bikeForPrime(e.prime, e.era);
+        // The bike a part at a time (about 44 steps, the longest a few ms), not whole in one step: built whole it was
+        // one long step of play, at most every half second where the page is never idle (Safari: no idle callback),
+        // 32 ms a bike on Ed's iPhone (question 701, run 4: "bike built 32 ms, pause rider bike 32 ms").
+        // (each step aside, as the whole bike was, but on one quiet sequence: colors.ts asideInSteps)
+        const making = (e.making ??= { steps: bikeForPrimeSteps(e.prime, e.era), aside: asideInSteps() });
+        const r = making.aside(() => making.steps.next());
+        if (r.done) {
+          e.bike = r.value;
+          e.making = null;
+        }
       } else if (!e.job && !e.stats) {
         // A head for each rider, in full close-up detail (every part in its own colours, the face gear).
         e.bike.setHead(e.seed, true);
@@ -433,8 +445,8 @@ export class PauseScene {
       }
     });
     const ms = wallNow() - t0;
-    perfEnd(p0, e.steps === 0 ? 'pause rider bike' : 'pause rider detail');
-    if (e.steps === 0) this.bikeMs.set(e.key, ms);
+    perfEnd(p0, building ? 'pause rider bike' : 'pause rider detail');
+    if (building) this.bikeMs.set(e.key, (this.bikeMs.get(e.key) ?? 0) + ms);
     e.ms += ms;
     e.steps++;
     if (e.stats && !this.buildLog.some((l) => l.key === e.key)) {
@@ -456,7 +468,7 @@ export class PauseScene {
   private entry(w: Want): Entry {
     let e = this.cache.get(w.key);
     if (!e) {
-      e = { ...w, bike: null, job: null, heavy: true, stats: null, ms: 0, steps: 0, used: 0, adopted: false };
+      e = { ...w, bike: null, making: null, job: null, heavy: false, stats: null, ms: 0, steps: 0, used: 0, adopted: false };
       this.cache.set(w.key, e);
     }
     e.used = performance.now();

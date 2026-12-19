@@ -988,7 +988,7 @@ Who builds in steps:
 - **the bikes built ahead** for the next number and the coming era (`View.prebuildEra`): 3 ms of the build a frame, begun in the frame it is chosen. If the formation needs that very bike before it is done, the rest of it is built then, not a second bike beside it.
 - **an enemy rider's bike** (`Obstacles.stepRiderBike`): 3 ms a frame from the frame the rider joins the road, far off, where it shows only its number until the bike is ready. In the rehearsal behind the loading screen, at once.
 
-Still whole: a bike the formation needs at a change of number with none ready, and the pause screen's riders' bikes (in idle time).
+Still whole: a bike the formation needs at a change of number with none ready. The pause screen's riders' bikes were whole too, in idle time or, where the page is never idle (Safari has no idle callback), in a frame at most every half second: 32 ms a bike on Ed's iPhone (question 701, run 4). Since then they are built in steps as well (`PauseScene.step`), each step aside as the whole bike was, on one quiet sequence between them (`asideInSteps` in `src/render/colors.ts`, `test/asideInSteps.test.ts`), so the bike and its ids are those of the whole build: the pause screen at steps 30 and 90 byte-identical to main's. On the bench (`--size phone --bot --hitches --real-budgets --frames 600`, SwiftShader, one run each) the pause riders' worst frame went from 15 to 9 ms (80 and 82 frames, 336 and 326 ms in all).
 
 | the bench's rider, 2 minutes, seed 11, `--real-budgets` | `main` | this |
 | --- | --- | --- |
