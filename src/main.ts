@@ -1827,7 +1827,8 @@ function cachesNow(): string {
 // hidden or closed, and a session that ended otherwise (iOS killing the page for memory) shown in the debug text.
 let crashes: Ended[] = [];
 crashes = startCrashLog(
-  () => !paused && mode !== 'title',
+  // (paused too: a phone killed after many pauses must leave a breadcrumb from them; issue #538, finding 2)
+  () => mode !== 'title',
   () => {
     const info = view.renderer.info;
     const heap = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory;
@@ -1842,7 +1843,8 @@ crashes = startCrashLog(
       geometries: info.memory.geometries,
       textures: info.memory.textures,
       programs: info.programs?.length ?? 0,
-      gpu: gpuMemoryText(view.gpuMemory),
+      // (and the pause screen's own context, which the game's does not count)
+      gpu: gpuMemoryText(view.gpuMemory) + (pauseScene?.gpuMemory ? `; pause screen ${gpuMemoryText(pauseScene.gpuMemory)}` : ''),
       caches: cachesNow(),
       audio: held === null ? undefined : `bars held ${held}, ${aheadCountsText()}`,
     };
