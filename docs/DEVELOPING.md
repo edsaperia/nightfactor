@@ -632,6 +632,16 @@ npx vitest related src/render/peel.ts --run              # the test files that i
 npx vitest                                               # watch mode: reruns the tests a saved file affects
 ```
 
+## The replay guard
+
+`test/replayGuard.test.ts` (Ed, question 703, 2026-12-19), in `npm test`: 24 seeded random runs of 2,400 steps each, played through a model of `src/main.ts`'s game loop (the title card and Play, the tutorial and its hand-over, the tutorial quit or started again from the pause screen, the options changed, starts from `?score=` up to the ceiling and the ending), paused at random; every code the pause screen would offer is decoded and played back as `?replay=` plays it (the catch-up to a few seconds before the pause, then the frame loop's `take()`, with `replaylead` from 0 to the whole run), and must arrive at exactly the state it came from, every field, and give the same code again. Now and then the replay itself is carried on and paused again. About 2 s.
+
+**The model is a copy.** `Game` and `arrive` in the test do what main.ts does (beginRun, handOver, leaveTitle, tutorialAgain, the frame loop's step, the replay's arrival); a change to how main.ts records or plays back a run changes them too.
+
+**Open findings** (`OPEN_FINDINGS`): `play-0`, a pause on the very step Play was pressed (or the code offered where a handed-over run's replay arrives, where play now begins: #551) replays without `startPlay`, so `nextRowD`, `nextForkD` and `nextRampD` differ while the state check (which does not cover them) says it matched; and `leftovers`, main.ts's hand-over keeps fields the tutorial set in hyperspace (`snake`, `plantings`), which a replay draws afresh (only after a tutorial ridden from a `?score=` past ten billion). Each has a test of its own marked `it.fails`, and the random runs leave out the pauses that fall under it. When a fix lands its test goes red ("expected to fail"): take it out of the set, and from then on both its own test and the random runs hold it. #538 findings 3, 5 and 13 were held this way until #551 fixed them; their tests now hold them.
+
+**Deep runs:** `npm run replay:deep -- --runs 2000` (`scripts/replay-deep.cjs`) plays many more from a random first case, over every core (1,200 runs of 3,600 steps, about 6,500 codes, in 41 s on 4 cores). A failure names its case, seed and code; `REPLAY_GUARD_SEED=<case> REPLAY_GUARD_RUNS=1 npx vitest run test/replayGuard.test.ts --reporter=verbose` repeats it (`REPLAY_GUARD_STEPS` sets the length).
+
 ## Screenshots
 
 The frame scripts in `scripts/` write their pictures into local folders (`frames/<topic>/`, or a `<topic>-out/` folder). `frames/` is git-ignored: screenshots never go on `main`. To show them in a PR:
