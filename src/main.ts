@@ -1535,7 +1535,7 @@ function frame(now: number): void {
       // (then the pause screen's own warm-up, with its own patience: Ed, question 663, the loading may be longer)
       // (behind the loading screen only where no title card follows; with one, behind the title card: finishLoad)
       // (behind the loading screen, not the title card: Ed, 2026-12-15, question 677, "In the loading screen")
-      .then(() => (pauseWarmWanted ? warmPause() : undefined))
+      .then(() => (pauseWarmWanted ? warmPause() : how === 'compile' && !params.has('plainpause') ? warmPauseMain() : undefined))
       // (then the first seconds of the ride, rehearsed: Ed, question 663)
       .then(() => (rehearsalWanted() ? rehearseStart() : undefined))
       // (then, on a first visit to this device, the level to start on, from a few frames timed: Ed, question 682)
@@ -1659,6 +1659,18 @@ async function warmPause(): Promise<void> {
     console.warn('The pause screen could not be warmed up:', err);
   }
   end('pause screen');
+}
+/**
+ * Where the pause screen's whole warm-up is not run (only compiling: iPhones, iPads and Safari), its three programs on the
+ * game's renderer made behind the loading screen, so the first pause links none (Ed's iPhone, question 701; PauseScene.warmMain).
+ */
+function warmPauseMain(): void {
+  try {
+    pauseScene ??= makePauseScene();
+    pauseScene.warmMain(view.renderer);
+  } catch (err) {
+    console.warn('The pause screen could not be warmed up:', err);
+  }
 }
 /** The load's report once the loading screen has handed over (src/loadProfile.ts), and this browser's last one before. */
 let loadFinished: LoadReport | null = null;

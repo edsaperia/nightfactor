@@ -37,8 +37,8 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { bikeEnvironment, type Bike } from './bike';
 import { wallNow } from '../wallClock';
 import { guardedEnvironment } from './graphicsHealth';
-import { aside, live, quietly } from './colors';
-import { bikeForPrime, recolourBike } from './bikeBuild';
+import { aside, asideInSteps, live, quietly } from './colors';
+import { bikeForPrimeSteps, recolourBike } from './bikeBuild';
 import { eraOf, type Era } from './bikeLadder';
 import { poseFormation, type PosedRider } from './posePlan';
 import { frameFormation } from './poseFrame';
@@ -120,6 +120,8 @@ interface Entry {
   /** how many ride in its formation (a small formation is seen bigger: its riders are sculpted finer) */
   count: number;
   bike: Bike | null;
+  /** its bike being built, a part a step (bike.ts buildBikeSteps), until `bike` is set, and the steps' own quiet numbers */
+  making: { steps: Generator<void, Bike>; aside: <T>(make: () => T) => T } | null;
   job: Generator<boolean | void, DetailStats> | null;
   /** the next step is a long one (building the bike, or a merge): only with time to spare */
   heavy: boolean;
@@ -411,11 +413,21 @@ export class PauseScene {
   private step(e: Entry): number {
     const t0 = wallNow();
     const p0 = perfStart();
+    const building = !e.bike;
     aside(() => {
       if (e.heavy) this.heavySteps++;
       e.heavy = false;
       if (!e.bike) {
-        e.bike = bikeForPrime(e.prime, e.era);
+        // The bike a part at a time (about 44 steps, the longest a few ms), not whole in one step: built whole it was
+        // one long step of play, at most every half second where the page is never idle (Safari: no idle callback),
+        // 32 ms a bike on Ed's iPhone (question 701, run 4: "bike built 32 ms, pause rider bike 32 ms").
+        // (each step aside, as the whole bike was, but on one quiet sequence: colors.ts asideInSteps)
+        const making = (e.making ??= { steps: bikeForPrimeSteps(e.prime, e.era), aside: asideInSteps() });
+        const r = making.aside(() => making.steps.next());
+        if (r.done) {
+          e.bike = r.value;
+          e.making = null;
+        }
       } else if (!e.job && !e.stats) {
         // A head for each rider, in full close-up detail (every part in its own colours, the face gear).
         e.bike.setHead(e.seed, true);
@@ -433,8 +445,8 @@ export class PauseScene {
       }
     });
     const ms = wallNow() - t0;
-    perfEnd(p0, e.steps === 0 ? 'pause rider bike' : 'pause rider detail');
-    if (e.steps === 0) this.bikeMs.set(e.key, ms);
+    perfEnd(p0, building ? 'pause rider bike' : 'pause rider detail');
+    if (building) this.bikeMs.set(e.key, (this.bikeMs.get(e.key) ?? 0) + ms);
     e.ms += ms;
     e.steps++;
     if (e.stats && !this.buildLog.some((l) => l.key === e.key)) {
@@ -456,7 +468,7 @@ export class PauseScene {
   private entry(w: Want): Entry {
     let e = this.cache.get(w.key);
     if (!e) {
-      e = { ...w, bike: null, job: null, heavy: true, stats: null, ms: 0, steps: 0, used: 0, adopted: false };
+      e = { ...w, bike: null, making: null, job: null, heavy: false, stats: null, ms: 0, steps: 0, used: 0, adopted: false };
       this.cache.set(w.key, e);
     }
     e.used = performance.now();
@@ -715,6 +727,52 @@ export class PauseScene {
       }
     });
   }
+
+  /**
+   * The pause screen's programs on the game's own renderer, and only those, drawn once behind the loading screen where
+   * the whole pause warm-up (`warm`) is not run: iPhones, iPads and Safari (Ed's iPhone, question 701: the first pause
+   * linked three programs, 71 to 291 ms; "no shaders compiled in play"). The blur into a buffer and the shown frame
+   * into a buffer (the reflections' read, `readCity`), each drawn once, so a driver that finishes a shader at its first
+   * draw (Metal) has done so; the shown frame's program for the screen compiled (its first draw stays the pause's). With
+   * copies of the two materials, made aside and kept (never disposed, so three.js keeps their programs, which the pause's
+   * own quads, made as before at the first pause, then share): a seeded run draws exactly what it did. Nothing of the
+   * riders: their renderer is made at the first pause, as before.
+   */
+  warmMain(renderer: THREE.WebGLRenderer): void {
+    aside(() => {
+      const quad = (shader: typeof BLUR | typeof SHOW) => {
+        const scene = new THREE.Scene();
+        const mat = new THREE.ShaderMaterial({ ...shader, uniforms: THREE.UniformsUtils.clone(shader.uniforms), depthTest: false, depthWrite: false });
+        scene.add(new THREE.Mesh(this.warmPlane ??= new THREE.PlaneGeometry(2, 2), mat));
+        return { scene, uniforms: mat.uniforms };
+      };
+      const blur = quad(BLUR);
+      const show = quad(SHOW);
+      const a = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false });
+      const b = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false });
+      const before = renderer.getRenderTarget();
+      try {
+        blur.uniforms.tSrc.value = b.texture;
+        renderer.setRenderTarget(a);
+        renderer.render(blur.scene, this.quadCam);
+        show.uniforms.tSrc.value = a.texture;
+        renderer.setRenderTarget(b);
+        renderer.render(show.scene, this.quadCam);
+        // To the screen it is compiled, not drawn: drawn there during the load, the game's canvas stayed black once
+        // the scene harness drew every frame (not understood; the frames are byte-identical to main's without it).
+        renderer.setRenderTarget(null);
+        renderer.compile(show.scene, this.quadCam);
+      } finally {
+        renderer.setRenderTarget(before);
+        blur.uniforms.tSrc.value = null;
+        show.uniforms.tSrc.value = null;
+        a.dispose();
+        b.dispose();
+      }
+    });
+  }
+  /** the stand-in shape of warmMain's quads (kept with them) */
+  private warmPlane: THREE.PlaneGeometry | null = null;
 
   /** The blurred frame on the game's canvas (again after a resize, which clears it). */
   private showBackground(): void {
