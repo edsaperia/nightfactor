@@ -118,6 +118,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?noenv` | the bikes without their reflections only (`bikeDetail.reflections`) | `main.ts` | here |
 | `?notex` | the bikes without their surface texture only (`bikeDetail.texture`) | `main.ts` | here |
 | `?nohl` | no headlights in any shader | `render/headlights.ts` | [PERFORMANCE](PERFORMANCE.md) |
+| `?lightskip=0` | every lit pixel works out every point light, as before question 701 (the default skips a light where it has come to nothing: the same picture) | `render/lightSkip.ts` | [PERFORMANCE](PERFORMANCE.md#point-lights-skipped-where-they-cannot-reach-question-701) |
 | `?peel=0` | the lane peel off | `main.ts` | [below](#useful-addresses) |
 | `?calm=0` | calm lane changes off | `main.ts` | [below](#useful-addresses) |
 | `?leanmodel=0` | the lane-change lean as before 2026-12-08 | `main.ts` | [below](#useful-addresses) |
