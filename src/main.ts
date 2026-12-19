@@ -6,8 +6,8 @@ import { beatElapsed } from './render/qualityHold';
 import type { FightEvent } from './render/duels';
 import { gpuMemoryText } from './render/gpuMemory';
 import { FOOT_CYCLE } from './render/motion';
-import { GameAudio, measureMusic, mechSize, renderEffect } from './audio/audio';
-import { prepareSfxTakes, preparedTakes, takeWay, type TakeWay } from './audio/sfx';
+import { GameAudio, mechSize } from './audio/audio';
+import { prepareSfxTakes, type TakeWay } from './audio/sfx';
 import { defaultMusicSettings, parseMusicSettings, STAR_LEADS, type StarLeadSound } from './audio/tempo';
 import { Hud } from './hud';
 import { attachKeyboard, attachSwipe, IntentQueue, swipeAngles } from './input/input';
@@ -16,9 +16,7 @@ import { cityLook } from './render/city';
 import { SMEAR } from './render/lightSmear';
 import { STARS } from './render/hyperspace';
 import { ARCHCHEV } from './render/rowLanes';
-import { RECRYSTAL, dialBench, dialStats } from './dial';
-import { graffitiPreview } from './render/graffiti';
-import { farMist } from './render/bend';
+import { RECRYSTAL } from './dial';
 import { drift, forceBlend, paletteBlend, quietly, setPalette } from './render/colors';
 import { PaletteChooser, paletteById } from './render/palettes';
 import { View } from './render/view';
@@ -30,7 +28,7 @@ import { joinDebug, JOIN_KINDS, type JoinKind } from './render/curveAway';
 import { SKIES } from './render/skyLook';
 import { cinematic, smashWeight } from './render/director';
 import { BURN_FROM, burnsThrough } from './render/burnHoles';
-import { headlightLook, withoutHeadlights } from './render/headlights';
+import { withoutHeadlights } from './render/headlights';
 import { belowHyperspace, createState, forceCrossing, handOverOf, handOverState, MIXED_ROW_PRIMES, mixedRowPrimes, placeFootMech, placeGiant, placeMechArch, placeConeColumn, placeMarket0, placeMixedRow, placeRamp, placeStaged, placeTraffic, placeWall, targetSpeed, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { prevPrime, primeAbove, primeIndex } from './sim/primes';
@@ -46,12 +44,12 @@ import { BUILD, buildDefaults, changedSettings, debugLines, MIX_KEYS, replayBloc
 import { deviceNow, appleWebKit, musicDrawnAhead } from './deviceInfo';
 import { installProgramShare } from './render/programShare';
 import { throttleCompiles } from './render/compileQueue';
-import { begin, count, curveLine, doing, end, fullText, loadDone, loadReport, scriptStarted, setCurve, setSerialNote, setWarmMode, summaryLine, titleWarmBegin, titleWarmDone, watchCompiles, type LoadReport } from './loadProfile';
+import { begin, count, doing, end, fullText, loadDone, loadReport, scriptStarted, setCurve, setSerialNote, setWarmMode, summaryLine, titleWarmBegin, titleWarmDone, watchCompiles, type LoadReport } from './loadProfile';
 import { endedText, startCrashLog, type Ended } from './crashLog';
 import { aheadCountsText } from './audio/ahead';
 import { TextureCache } from './render/textureCache';
 import { catalogueStats } from './render/obstacleCatalogue';
-import { perfData, perfFrameEnd, perfFrameStart, perfLast, perfLinks, perfSetUp, perfUsePrograms, perfSlow, perfStart, setPerf } from './perf';
+import { perfFrameEnd, perfFrameStart, perfLinks, perfSetUp, perfUsePrograms, perfSlow, perfStart } from './perf';
 import { CRUISE_AHEAD_CAP, CRUISE_MAX, CruiseBot, parseCruise } from './cruise';
 import { switches, type Switches } from './urlParams';
 import { CLASSIC, DEFAULT_SET, debugLine as mixLine, mixTuning, parseOptions, type MixOptions } from './obstacleMix';
@@ -59,6 +57,7 @@ import { TunePanel } from './tunePanel';
 import { attachPuzzleSliders } from './puzzleSliders';
 import { archesOn, decodeReplay, encodeReplay, olderRules, olderRulesText, Recorder, replayFlags, Replayer, RULES, startPlay, stateCheck, type Replay } from './replay';
 import { openGrovePanel, openLightsPanel, openPanel } from './debugPanels';
+import { battlebikeApi } from './debugApi';
 
 // The load profile (src/loadProfile.ts): the page until now, then each phase of the load.
 scriptStarted();
@@ -1912,188 +1911,7 @@ crashes = startCrashLog(
 );
 
 // Handy in the browser console, and for automated checks.
-(window as unknown as Record<string, unknown>).battlebike = {
-  /** the cruise bot (?cruise), for the scripts: its target, band and status */
-  cruise,
-  /** the graffiti atlas as sprayed in the live palette (a PNG data URL; `shift` recolours every piece), graffiti.ts */
-  graffiti: (shift = 0) => graffitiPreview(shift),
-  /** sound on or off, as the pause screen's Sound switch does (the corner ♫ button is gone), for automated checks */
-  toggleSound: () => hud.toggleSound(),
-  get state() {
-    return state;
-  },
-  /** the last 40 steps of the fights between machines (render/duels.ts FightEvent), as their sounds were played */
-  get fights() {
-    return fightLog;
-  },
-  /** where each of your bikes is drawn across the road, and its lane's centre (metres) */
-  get bikes() {
-    return view.drawnBikes(state);
-  },
-  /** what stood on the road ahead last frame drawn without its number (for checks; Ed, 2026-12-14) */
-  get unnumbered() {
-    return view.unnumbered();
-  },
-  /** the streetlights as drawn last frame: each lamp's item, how far along the road it stands and its two posts across it (for checks) */
-  get lamps() {
-    return view.lampReport();
-  },
-  /** the camera as drawn last frame, and what the camera director is doing */
-  get camera() {
-    return view.cameraReport(state);
-  },
-  /** the ending (src/ending.ts): seconds since it began (-1 when none), and how far into the void the bikes are */
-  get ending() {
-    return { t: ending.t, void: view.hyperspace.here, proved: state.proved, mode };
-  },
-  /**
-   * the voice over the PROVED curve: the cue (seconds since the hand-over: when it spoke, was heard to its end, and the
-   * hold let go, and why), what the sound can do, the line's length; `url(u)` points it at another file (for checks)
-   */
-  endingVoice: {
-    get status() {
-      const v = audio.endingVoiceForChecks;
-      return { t: voiceCue.t, spokeAt: voiceCue.spokeAt, heardAt: voiceCue.heardAt, releasedAt: voiceCue.releasedAt, why: voiceCue.why, readiness: audio.endingVoiceReadiness, duration: v?.duration ?? null };
-    },
-    url: (u: string) => {
-      const v = audio.endingVoiceForChecks;
-      if (v) v.url = u;
-    },
-    /** the voice's output level now (RMS), for checks */
-    rms: () => audio.endingVoiceForChecks?.rms() ?? 0,
-  },
-  /** pause and resume, for automated checks */
-  pause: () => pause(),
-  /** move the tutorial's card on (1) or back (-1), as a swipe on it or a tap on > or < does, for automated checks */
-  nav: (dir: 1 | -1) => hud.onCardNav?.(dir),
-  /** whether the game is paused */
-  get paused() {
-    return paused;
-  },
-  /** step the rules `n` times without drawing (`each` runs before every step), for frame scripts to fast-forward */
-  advance: (n: number, each?: (s: SimState) => void) => {
-    for (let i = 0; i < n; i++) {
-      each?.(state);
-      step(state, [], tuning);
-    }
-  },
-  /** the High Score's dot grid and flames (src/scoreDots.ts), for the frame scripts */
-  get scoreDots() {
-    return hud.dotsInfo();
-  },
-  /** the pause screen, for automated checks */
-  get pauseScene() {
-    return pauseScene;
-  },
-  /** what the first visit's start test did: the levels timed (ms), the level chosen, how long it took (null: it did not run) */
-  get startTest() {
-    return view.startTest;
-  },
-  /** what the rehearsal of the first seconds behind the loading screen did (null: it did not run) */
-  get rehearsal() {
-    return rehearsal;
-  },
-  /** what the pause screen's warm-up behind the loading screen did (null: it did not run) */
-  get pauseWarm() {
-    return pauseWarm;
-  },
-  /** the obstacle catalogue's models: cached, their MB, built so far, and built again after being let go */
-  get catalogue() {
-    return catalogueStats();
-  },
-  /** the nearest riders' sculpted bodies in play, for the checks (src/render/gameBodies.ts) */
-  get gameBodies() {
-    return view.gameBodies.stats;
-  },
-  /** the renderer, for the checks (its counts: programs, triangles and draw calls in a frame) */
-  get renderer() {
-    return view.renderer;
-  },
-  resume: () => resume(),
-  /** the replay code of the run so far (src/replay.ts), and the address that replays it */
-  get replay() {
-    const r = replayCode();
-    return r.code ? `${location.origin}${location.pathname}?replay=${r.code.replace(/ /g, '-')}` : (r as { off: string }).off;
-  },
-  /** the number caches and obstacle models kept, with their memory */
-  get caches() {
-    return cachesNow();
-  },
-  /** how many sound takes are rendered so far (behind the loading screen, from the start of the load) */
-  get sfxTakes() {
-    return preparedTakes();
-  },
-  /** how they were rendered: batches, parallel (Firefox), or chain (?soundchain) (src/audio/sfx.ts, prepareSfxTakes) */
-  get sfxWay() {
-    return takeWay();
-  },
-  /** shader programs compiled a few at a time behind the loading screen (src/render/compileQueue.ts) */
-  /** what the dial's drawing has cost: redraws, their time, the glows made ahead (src/dial.ts, dialStats) */
-  get dial() {
-    return { ...dialStats };
-  },
-  /** the dial's drawing timed, old (shadowBlur) against new (the glows made ahead): `await battlebike.dialBench()` (src/dial.ts) */
-  dialBench,
-  get compileQueue() {
-    return { on: compileQueue.on, parallel: compileQueue.parallel, pace: compileQueue.pace, max: compileQueue.max, waiting: compileQueue.waiting, inFlight: compileQueue.inFlight, peak: compileQueue.peak, early: compileQueue.early };
-  },
-  /** the load profile (src/loadProfile.ts): the report, and its text */
-  get load() {
-    const r = loadFinished ?? loadReport();
-    return { report: r, text: fullText(r), done: !!loadFinished, warmed: !!loadFinished && (!warmLater || titleWarmed), line: summaryLine(r), curve: r.curve ? curveLine(r.curve) : 'curve: no numbers yet (the load is not done, or there is no loading screen)' };
-  },
-  /** the past sessions that ended unexpectedly (src/crashLog.ts) */
-  get crashes() {
-    return crashes;
-  },
-  /** the pause screen's debug text */
-  get where() {
-    return whereText();
-  },
-  /** the tutorial's stage, or null when it is not running */
-  get tutorial() {
-    return tutorial?.stage ?? null;
-  },
-  cinematic,
-  /** the renderer, for automated checks that measure the scenery */
-  view,
-  tuning,
-  look,
-  cityLook,
-  /** the headlights' beam: shape and strength (render/headlights.ts) */
-  headlightLook,
-  /** where roadside things come out of the mist, metres from the camera: x wholly out, y gone (render/bend.ts) */
-  farMist: farMist.value,
-  input,
-  measureMusic,
-  renderEffect,
-  /** the soundtrack's tempo, gear and main-thread cost since the last call */
-  musicStatus: () => audio.musicStatus(),
-  /** the whisper: its state, and for checks `hurry()` (the next line now) and `jumpTo(i)` */
-  whisper: {
-    status: () => audio.whisperStatus(),
-    hurry: () => audio.whisperForChecks?.hurry(),
-    jumpTo: (i: number) => audio.whisperForChecks?.jumpTo(i),
-    /** for checks: the gap range, seconds (the earliest a line may come after the last, and the latest) */
-    gaps: (min: number, max: number) => {
-      const w = audio.whisperForChecks;
-      if (w) Object.assign(w, { gapMin: min, gapMax: max });
-    },
-  },
-  /** the palette drift: `forceBlend('ink', 'jade', 0.5)` holds a blend, `forceBlend(null)` lets it run */
-  palette: { drift, forceBlend, restart: () => restart() },
-  /** the performance overlay: on/off, and its hitch log and report */
-  perf: { set: setPerf, data: perfData, last: perfLast, links: perfLinks },
-  /**
-   * Force the quality ladder to level n (0 the cheapest; `battlebike.perf.data().report` lists them) now, with the hitch
-   * log on, to see what a change of level costs and in which frame (DEVELOPING.md; the laptop's REPORT 8). It stays
-   * there, the ladder judging nothing, until the next setLevel; setLevel(null) lets the ladder judge again.
-   */
-  setLevel(n: number | null): string {
-    setPerf(true);
-    return view.forceLevel(n);
-  },
-};
+(window as unknown as Record<string, unknown>).battlebike = battlebikeApi(mainContext());
 
 /**
  * ?levelcycle=10 (with ?perf): in play, every 10 s (5 to 120) the next quality level, from the top down and round again,
@@ -2265,21 +2083,35 @@ if (cruise) {
 document.querySelector<HTMLButtonElement>('#paused .tune')?.addEventListener('click', () => tunePanel.toggle(true));
 
 /**
- * What the panels (src/debugPanels.ts) read and set of the running game: main.ts's own values, read live (a run
+ * What the panels (src/debugPanels.ts) and window.battlebike (src/debugApi.ts) read and set of the running game: main.ts's own values, read live (a run
  * started again replaces `state`, `recorder` and others), and its `let`s set back through it.
  */
 function mainContext() {
   return {
+    get crashes() { return crashes; },
+    set crashes(x: typeof crashes) { crashes = x; },
     get freeze() { return freeze; },
     set freeze(x: typeof freeze) { freeze = x; },
+    get loadFinished() { return loadFinished; },
+    set loadFinished(x: typeof loadFinished) { loadFinished = x; },
     get mixNow() { return mixNow; },
     set mixNow(x: typeof mixNow) { mixNow = x; },
+    get mode() { return mode; },
+    set mode(x: typeof mode) { mode = x; },
     get palettePinned() { return palettePinned; },
     set palettePinned(x: typeof palettePinned) { palettePinned = x; },
     get panelOpen() { return panelOpen; },
     set panelOpen(x: typeof panelOpen) { panelOpen = x; },
+    get pauseScene() { return pauseScene; },
+    set pauseScene(x: typeof pauseScene) { pauseScene = x; },
+    get pauseWarm() { return pauseWarm; },
+    set pauseWarm(x: typeof pauseWarm) { pauseWarm = x; },
+    get paused() { return paused; },
+    set paused(x: typeof paused) { paused = x; },
     get recorder() { return recorder; },
     set recorder(x: typeof recorder) { recorder = x; },
+    get rehearsal() { return rehearsal; },
+    set rehearsal(x: typeof rehearsal) { rehearsal = x; },
     get replaying() { return replaying; },
     set replaying(x: typeof replaying) { replaying = x; },
     get showcaseAt() { return showcaseAt; },
@@ -2288,13 +2120,29 @@ function mainContext() {
     set slowMo(x: typeof slowMo) { slowMo = x; },
     get state() { return state; },
     set state(x: typeof state) { state = x; },
+    get titleWarmed() { return titleWarmed; },
+    set titleWarmed(x: typeof titleWarmed) { titleWarmed = x; },
+    get tutorial() { return tutorial; },
+    set tutorial(x: typeof tutorial) { tutorial = x; },
+    get warmLater() { return warmLater; },
+    set warmLater(x: typeof warmLater) { warmLater = x; },
     get audio() { return audio; },
     get beginRun() { return beginRun; },
+    get cachesNow() { return cachesNow; },
+    get compileQueue() { return compileQueue; },
     get cruise() { return cruise; },
+    get ending() { return ending; },
+    get fightLog() { return fightLog; },
     get hud() { return hud; },
+    get input() { return input; },
     get params() { return params; },
+    get pause() { return pause; },
+    get replayCode() { return replayCode; },
     get restart() { return restart; },
+    get resume() { return resume; },
     get view() { return view; },
+    get voiceCue() { return voiceCue; },
+    get whereText() { return whereText; },
   };
 }
 export type MainContext = ReturnType<typeof mainContext>;
