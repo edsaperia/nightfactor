@@ -271,7 +271,26 @@ async function main() {
   await page.addInitScript(counters);
   const t0 = Date.now();
   await page.goto(`http://127.0.0.1:${server.address().port}/index.html?${o.query}`);
-  await page.waitForFunction(() => window.battlebike && window.battlebike.state && !(window.nfLoad && window.nfLoad.showing()), null, { timeout: 180000 });
+  // (what the page is doing while it loads, every 15 s, so a load that never ends says where it stopped)
+  const consoleLines = [];
+  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') consoleLines.push(`${m.type()}: ${m.text()}`.slice(0, 300)); });
+  for (let waited = 0; ; waited += 15) {
+    const where = await page.evaluate(() => ({
+      started: !!(window.battlebike && window.battlebike.state),
+      loading: !!(window.nfLoad && window.nfLoad.showing()),
+      loader: (document.querySelector('#loader')?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200),
+      gl: !!document.createElement('canvas').getContext('webgl2'),
+    })).catch((e) => ({ error: String(e) }));
+    if (where.started && !where.loading) break;
+    if (waited >= 300) {
+      console.log(`the game did not load in ${waited} s: ${JSON.stringify(where)}`);
+      console.log(`page errors: ${problems.slice(0, 5).join(' | ') || 'none'}`);
+      console.log(`console:\n${consoleLines.slice(-20).join('\n') || 'nothing'}`);
+      throw new Error('the game did not load');
+    }
+    if (waited && waited % 15 === 0) console.log(`loading, ${waited} s: ${JSON.stringify(where)}${problems.length ? ` errors: ${problems.length}` : ''}`);
+    await page.waitForTimeout(15000);
+  }
   // A key press unlocks the sound (as a player's first tap does); then the rider takes over.
   await page.keyboard.press('Shift');
   await page.evaluate(installRider);
