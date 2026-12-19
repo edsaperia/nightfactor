@@ -11,7 +11,10 @@ import { ribbonLaneScale } from '../src/render/ribbonWidth';
 import { THIN_IN, THIN_OUT, voidAt } from '../src/render/hyperspace';
 import { createState, step, type Intent } from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
-import src from '../src/render/view.ts?raw';
+import viewSrc from '../src/render/view.ts?raw';
+
+/** the View's source: view.ts and the modules its methods live in (src/render/view*.ts), whose `v` is the View */
+const src = Object.values(import.meta.glob<string>('../src/render/view*.ts', { query: '?raw', import: 'default', eager: true })).join('\n');
 
 describe('the wider ribbon: drawn lane width', () => {
   it('is the city width in the city and with the knob off, the knob in the void', () => {
@@ -42,10 +45,10 @@ describe('the wider ribbon: drawn lane width', () => {
   it('is the one width the drawing converts lanes to metres with (view.ts)', () => {
     // Only the things built once at the start (sized for the city's lane), and comparisons of the drawn width with the
     // city's (how far it has widened), read the tuning's width directly.
-    const direct = src.split('\n').filter((l: string) => l.includes('this.t.laneWidth'));
-    for (const l of direct) expect(l).toMatch(/setModelLane|new (Ramps|Walls|RunUps|RingRows|BrokenDecks)|this\.lane = this\.t\.laneWidth|this\.lane \/ this\.t\.laneWidth/);
-    expect(src).toMatch(/private laneToX = \(lane: number\): number => \(lane - this\.roadCentre \+ this\.laneShift\) \* this\.lane;/);
-    expect(src).toMatch(/this\.rings\.laneWidth = this\.lane;/);
+    const direct = src.split('\n').filter((l: string) => /\b(this|v)\.t\.laneWidth/.test(l));
+    for (const l of direct) expect(l).toMatch(/setModelLane|new (Ramps|Walls|RunUps|RingRows|BrokenDecks)|this\.lane = this\.t\.laneWidth|(this|v)\.lane \/ (this|v)\.t\.laneWidth/);
+    expect(viewSrc).toMatch(/laneToX = \(lane: number\): number => \(lane - this\.roadCentre \+ this\.laneShift\) \* this\.lane;/);
+    expect(viewSrc).toMatch(/this\.rings\.laneWidth = this\.lane;/);
   });
 });
 

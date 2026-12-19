@@ -77,16 +77,18 @@ import { riderLean, riderSwingLanes, type RiderTraits, riderTraits, spreadPacks,
 import { budgetNow, perf, perfEnd, perfNote, perfSlow, perfStart } from '../perf';
 import { shaderChecksWanted } from './compileQueue';
 import { describeLevel, LADDER_TIMING, ladderFor, QualityLadder, startLevel, type Level } from './qualityLadder';
-import { forgetFailedClimbs, qualityKey, readFailedClimbs, readRemembered, remember, rememberedStart, rememberFailedClimb } from './qualityMemory';
-import { chooseStart, GpuTimer, medianMs, START_BUDGET, startTestWanted, type Timed } from './startProbe';
+import { qualityKey, readFailedClimbs, readRemembered, rememberedStart } from './qualityMemory';
+import { type Timed } from './startProbe';
 import { otherBranchOf } from './otherBranch';
 import { TextureCache } from './textureCache';
 import { shareBloomBlurs } from './programShare';
 import { foldBloomBlend, frameGlsl } from './bloomFold';
 import { look } from './look';
-import { SHARPEN_GLSL, rendererName, wander, ROAD_AIM, DIVE_LOOK, ARRIVE_FROM, RIDE_HALF_W, RIDE_HALF_L, ARRIVE_TIME, LEAVE_TIME, DEPART_GONE, CAMERA_MARGIN, CAMERA_FIT_MARGIN, CAMERA_FIT_WIDE, CAMERA_SWAY_TIME, CAMERA_SWAY_FULL, CAMERA_ROLL, CAMERA_TURN, CAMERA_TURN_PAN, CAMERA_TURN_PAN_TALL, CAMERA_FOLLOW_RATE, STAGGER_JITTER, PEEL_PLAN, TIGHTEN_ON, TIGHTEN_OFF, TIGHTEN_PULL, SEP_EASE, OWN_LEAN_EASE, RIDER_ROLL_CAP, TIGHTEN_HOLD, SHOVE_TIGHT, PEEL_ARC, SWEEP_GAP, CRANE_FOCUS, DOF_MAX, FOOT_JOLT_REACH, FIGHT_JOLT, FIGHT_JOLT_REACH, FOOT_DUST, LAMP_EASE, CA, SIGHT_AHEAD, SIGHT_NEAR, LOSS, LOSS_TINTS, STAGGER_CARRY, MORPH_TIME, STREAM_TIME, TILT_EASE, PREBUILD_MOST, AHEAD_MOST, POOL_EACH, POOL_KEYS, ERA_RIPPLE, WRECKAGE, jumpReview, TRICK_PIVOT, JUMP_TICK, LEAP_FROM, UNSEEN_MAX, LEAP_HEIGHT, LEAP_WHEELIE, APPROACH_ACCEL, RIDE_UP_SHOWN, WHEELIE_RISE, WHEELIE_PIVOT, SIDE_RANGE, SIDE_HEIGHT, SIDE_LOOK_Y, SIDE_FOV, SIDE_KERB, type Slot, type Rider, REST, LAGGED, LOOSE_OFF, UNROLLED, FLOCK_LOOSE, FLOCK_TRAITS, FLOCK_LONG, SPARK, nextPose, FIGURE_LEAN, MARKET_DEBRIS, MARKET_BULB, BURN_SPARK, WHITE_HOT, BURN_DRIP, LANE_SHIFT_RATE, SPLIT_ROUND_MOST, stripField, AHEAD_SLICE, REHEARSAL_WIDTH, START_TEST, WHITE_LIGHT, nearStrip } from './viewParts';
+import { SHARPEN_GLSL, rendererName, wander, ROAD_AIM, DIVE_LOOK, ARRIVE_FROM, RIDE_HALF_W, RIDE_HALF_L, ARRIVE_TIME, LEAVE_TIME, DEPART_GONE, CAMERA_MARGIN, CAMERA_FIT_MARGIN, CAMERA_FIT_WIDE, CAMERA_SWAY_TIME, CAMERA_SWAY_FULL, CAMERA_ROLL, CAMERA_TURN, CAMERA_TURN_PAN, CAMERA_TURN_PAN_TALL, CAMERA_FOLLOW_RATE, STAGGER_JITTER, PEEL_PLAN, TIGHTEN_ON, TIGHTEN_OFF, TIGHTEN_PULL, SEP_EASE, OWN_LEAN_EASE, RIDER_ROLL_CAP, TIGHTEN_HOLD, SHOVE_TIGHT, PEEL_ARC, SWEEP_GAP, CRANE_FOCUS, DOF_MAX, FOOT_JOLT_REACH, FIGHT_JOLT, FIGHT_JOLT_REACH, FOOT_DUST, LAMP_EASE, CA, SIGHT_AHEAD, LOSS, LOSS_TINTS, STAGGER_CARRY, MORPH_TIME, STREAM_TIME, TILT_EASE, PREBUILD_MOST, AHEAD_MOST, POOL_EACH, POOL_KEYS, ERA_RIPPLE, WRECKAGE, jumpReview, TRICK_PIVOT, JUMP_TICK, LEAP_FROM, UNSEEN_MAX, LEAP_HEIGHT, LEAP_WHEELIE, APPROACH_ACCEL, RIDE_UP_SHOWN, WHEELIE_RISE, WHEELIE_PIVOT, SIDE_RANGE, SIDE_HEIGHT, SIDE_LOOK_Y, SIDE_FOV, SIDE_KERB, type Slot, type Rider, REST, LAGGED, LOOSE_OFF, UNROLLED, FLOCK_LOOSE, FLOCK_TRAITS, FLOCK_LONG, SPARK, nextPose, FIGURE_LEAN, MARKET_DEBRIS, MARKET_BULB, BURN_SPARK, WHITE_HOT, BURN_DRIP, LANE_SHIFT_RATE, SPLIT_ROUND_MOST, stripField, AHEAD_SLICE, REHEARSAL_WIDTH, WHITE_LIGHT, nearStrip } from './viewParts';
 import { bikeKey, bikeForPrime, bikeForPrimeSteps, recolourBike } from './bikeBuild';
 import * as warm from './viewWarmUp';
+import * as quality from './viewQuality';
+import * as reports from './viewReports';
 
 export class View {
   readonly renderer: THREE.WebGLRenderer;
@@ -158,7 +160,7 @@ export class View {
   /** primes that took a hit since the formation was last matched up */
   private hitPrimes = new Set<number>();
   /** how far back the longest pack reaches, eased (the camera gives it room) */
-  private packDepth = 0;
+  packDepth = 0;
   /** how far the biggest machine in the formation is past a titan's size, eased (the camera backs off for it) */
   private camSize = 0;
   slots: Slot[] = [];
@@ -182,8 +184,8 @@ export class View {
   private readonly maskClear = new THREE.Color();
   private hopNext: number | null = null;
   private caScore = -1;
-  private caBox = new THREE.Box3();
-  private caCorner = new THREE.Vector3();
+  caBox = new THREE.Box3();
+  caCorner = new THREE.Vector3();
 
   /**
    * Your riders reforming in hyperspace (Ed, 2026-12-12): when the number changes (a swipe, a jump or arch, a hit) while
@@ -387,9 +389,9 @@ export class View {
   private branchState: Pick<SimState, 'offRoad' | 'fork'> = { offRoad: [], fork: null };
   /** how high above the ground the bikes are, and the road's height elsewhere relative to that */
   private elevation = 0;
-  private lift: (d: number) => number = () => 0;
+  lift: (d: number) => number = () => 0;
   /** how far the camera has risen over a pole's skirt (hyperspace), eased */
-  private camSkirt = 0;
+  camSkirt = 0;
   /** the drawn surface the sparks and debris land on (sparkFloor.ts), relative to the bikes */
   private floor: Floor = (_x, d) => this.lift(d);
   /** how steeply the road is climbing under the bikes (rise over run) */
@@ -399,7 +401,7 @@ export class View {
   /** broken decks: which roads coming down a level end in one, the ones in play, and their drawing */
   private dropPlanner = new DropPlanner();
   private riverPlanner = new RiverPlanner();
-  private crossings: readonly Crossing[] = NO_CROSSINGS;
+  crossings: readonly Crossing[] = NO_CROSSINGS;
   /** the critical strip, drawn (hyperspace.ts) */
   readonly hyperspace = new Hyperspace();
   private voidMarked = 0;
@@ -520,9 +522,9 @@ export class View {
   /** from a wipeout until the new 2 has landed: the base rig's swing holds, and the side shot plays */
   private wipeShot = false;
   /** metres the sight-line floor lifts the camera, eased (sightFloorLift) */
-  private sightLift = 0;
+  sightLift = 0;
   /** each model's true top over its group's origin, a share of its nominal height (measured once from its vertices) */
-  private readonly modelTop = new WeakMap<Bike, number>();
+  readonly modelTop = new WeakMap<Bike, number>();
   /** seconds since the new 2 landed (the base rig's swing easing back), or -1; and the swing it eases from */
   private swingBackT = -1;
   private swingFrom = 0;
@@ -545,7 +547,7 @@ export class View {
   private sweepLane = 0;
   private sweepGap = 0;
   /** calm lane changes (src/render/calmLane.ts): how calm the formation's move is now (0..1), and scratch */
-  private calm = 0;
+  calm = 0;
   private sweepLim = { v: 0, accel: 0, brake: 0, gap: 0 };
   private sweepQuick = { v: 0, accel: 0, brake: 0, gap: SWEEP_GAP };
   private calmB = { pull: 1, stretch: 1, overshoot: 1, flick: 1, leanOmega: MASS.lean.omega, leanZeta: MASS.lean.zeta };
@@ -578,7 +580,7 @@ export class View {
   private camFollow = 0;
   /** the formation's sideways speed, smoothed twice (m/s), and the camera's eased turn (metres at the look point) */
   /** how far the camera has backed off to keep a wide formation in frame (wider lanes), metres */
-  private camFit = 0;
+  camFit = 0;
   private camSwayA = 0;
   private camSwayB = 0;
   private camTurn = 0;
@@ -591,20 +593,20 @@ export class View {
   private perfRivers = 0;
   /** the stretches of road where something tall stands, reused each frame (clearance.ts) */
   private tallBuf: TallSpan[] = [];
-  private lastFrameAt = 0;
+  lastFrameAt = 0;
   /** which frames the ladder judges: the hold lets go if it never ends, and a long gap is left out only after a pause (qualityHold.ts) */
-  private frameJudge = new FrameJudge();
+  frameJudge = new FrameJudge();
   /** Something stopped the game (a pause, a hidden tab, lost graphics): the next long gap says nothing of the device. */
   markFrameGap(): void {
     this.frameJudge.markGap();
   }
   /** the graphics quality, stepping down and back up (src/render/qualityLadder.ts) */
-  private ladder!: QualityLadder;
+  ladder!: QualityLadder;
   /** where the level this device holds is remembered (qualityMemory.ts), and the level last written there */
-  private qualityKey = '';
-  private rememberedLevel = -1;
+  qualityKey = '';
+  rememberedLevel = -1;
   /** frames are judged for the ladder from this time on (ms; main sets it once loading and the warm-up are over) */
-  private judgeFrom = Infinity;
+  judgeFrom = Infinity;
   /** set by main each frame: slow motion or a hit-stop, whose frames say nothing about the device */
   /** a hit-stop or slow motion: the ladder holds off judging (main.ts); the warm-up holds it too, on its own (qualityHold.ts) */
   qualityHold = false;
@@ -615,7 +617,7 @@ export class View {
    */
   drawFrames = true;
   /** a change was made last frame: time the next one, as the cost of the change */
-  private timeNextFrame = false;
+  timeNextFrame = false;
 
   constructor(canvas: HTMLCanvasElement, private t: Tuning, state: SimState) {
     // The number caches (holograms, labels, jackets) never free what this scene still holds (src/render/textureCache.ts).
@@ -1136,10 +1138,7 @@ export class View {
     this.renderer.setRenderTarget(null);
   }
 
-  /** Judge frames for the quality ladder from `at` (ms) on: main calls it once loading and the warm-up are over. */
-  startJudging(at: number): void {
-    this.judgeFrom = at;
-  }
+  startJudging(at: number): void { return quality.startJudging(this, at); }
 
   /**
    * The quality ladder (src/render/qualityLadder.ts): down a level when the device cannot keep up, back up
@@ -1156,35 +1155,7 @@ export class View {
    */
   frameStamp: number | null = null;
 
-  private adaptQuality(): void {
-    const now = this.frameStamp ?? performance.now();
-    this.frameStamp = null;
-    const gap = this.lastFrameAt ? now - this.lastFrameAt : 0;
-    this.lastFrameAt = now;
-    // (a long gap only after a pause, a hidden tab or lost graphics is left out, and counts as LONG_COUNTS: qualityHold.ts)
-    const real = this.frameJudge.judged(gap);
-    if (real === null) return;
-    if (this.timeNextFrame) {
-      this.timeNextFrame = false;
-      this.ladder.noteNextFrame(gap);
-      if (gap > 50) perfNote(`after the quality change: a ${gap.toFixed(0)} ms frame`);
-    }
-    if (!look.autoQuality || now < this.judgeFrom || this.frameJudge.holding(this.qualityHold, this.warming, now)) return;
-    const change = this.ladder.sample(now, real);
-    // (a level held is remembered for the next visit on this device: qualityMemory.ts)
-    if (this.ladder.heldNow && this.rememberedLevel !== this.ladder.level) {
-      this.rememberedLevel = this.ladder.level;
-      remember(this.qualityKey, this.ladder.levels[this.ladder.level]);
-      forgetFailedClimbs(this.qualityKey, this.ladder.levels[this.ladder.level]);
-    }
-    if (!change) return;
-    // (a failed climb, remembered for this device's later visits: question 682)
-    if (change.failedClimb) rememberFailedClimb(this.qualityKey, this.ladder.levels[change.from]);
-    const level = this.ladder.levels[change.to];
-    perfNote(`quality ${change.to > change.from ? 'up' : 'down'} to ${describeLevel(level)} (${change.why}: mean ${change.meanMs.toFixed(1)} ms, p95 ${change.p95Ms.toFixed(1)} ms)`);
-    this.applyLevel(level);
-    this.timeNextFrame = true;
-  }
+  private adaptQuality(): void { return quality.adaptQuality(this); }
 
   /**
    * Force the quality ladder to level `n` (0 the cheapest) now, as if it had stepped there: logged, applied, and the
@@ -1207,106 +1178,25 @@ export class View {
     return `${change.from} -> ${change.to}: ${describeLevel(level)}`;
   }
 
-  /** Draw at `level` from the next frame on. */
-  private applyLevel(level: Level): void {
-    look.quality = level.quality;
-    const lite = !!level.liteBloom;
-    if (level.ratio !== this.renderer.getPixelRatio() || lite !== look.bloomLite) {
-      look.bloomLite = lite;
-      this.renderer.setPixelRatio(level.ratio);
-      this.resize();
-    }
-  }
+  applyLevel(level: Level): void { return quality.applyLevel(this, level); }
 
   /** a coarse pointer (a phone or tablet) */
-  private touch = false;
+  touch = false;
   /** the start level came from this device's memory: no start test (question 682) */
-  private startRemembered = false;
+  startRemembered = false;
   /** what the start test did (null: it did not run), for the checks and the perf report */
   startTest: { timed: Timed[]; chosen: number; from: number; ms: number; gpu: boolean } | null = null;
 
-  /**
-   * The first visit's start level, from a quick test behind the loading screen (Ed, 2026-12-16, question 682: "Quick test
-   * at load"; startProbe.ts). Only when nothing is remembered for this device and the ladder is on: a few frames of
-   * `state` are drawn at the top level and at 1x, the last few of each timed on the graphics card (timer queries) or, where
-   * there are none, as whole frames; the ladder then starts at the highest level whose estimated cost fits the budget.
-   */
-  async testStart(state: SimState): Promise<void> {
-    if (!look.autoQuality || this.startRemembered || look.renderScale > 0 || this.startTest) return;
-    const levels = this.ladder.levels;
-    const top = levels.length - 1;
-    const oneX = levels.findIndex((l) => l.ratio === 1);
-    const probe = oneX >= 0 && oneX < top ? [top, oneX] : [top];
-    const gl = this.renderer.getContext() as WebGL2RenderingContext;
-    const timer = new GpuTimer(gl);
-    // (a phone with no timer on its graphics card, so Safari: whole frames, its JavaScript and a stall in them, chose 1x or
-    // lower; it starts where phones always did, at 1.5x with everything, and the ladder judges play: question 686)
-    if (!startTestWanted(this.touch, timer.available)) return;
-    const from = this.ladder.level;
-    const t0 = performance.now();
-    const timed: Timed[] = [];
-    const onEntry = this.onEntry;
-    this.onEntry = null;
-    const px = new Uint8Array(4);
-    try {
-      for (const i of probe) {
-        this.applyLevel(levels[i]);
-        const wall: number[] = [];
-        for (let k = 0; k < START_TEST.settle + START_TEST.timed; k++) {
-          const timedFrame = k >= START_TEST.settle;
-          const a = performance.now();
-          // (quietly: nothing it makes draws on the run's random numbers, as the rehearsal)
-          const draw = () => quietly(() => this.render(state, 1, 0));
-          if (timedFrame && timer.available) timer.time(draw);
-          else draw();
-          if (timedFrame && !timer.available) {
-            // (no timer: the whole frame, waited for)
-            gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-            wall.push(performance.now() - a);
-          }
-          // (a frame of the loading screen after each: its curve keeps moving, question 681)
-          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-        }
-        const gpu = timer.available ? await timer.results() : null;
-        const ms = gpu ?? wall;
-        if (ms.length) timed.push({ level: i, ms: medianMs(ms) });
-      }
-    } catch (err) {
-      console.warn('The start test failed:', err);
-    } finally {
-      this.onEntry = onEntry;
-    }
-    const gpu = timer.available && timed.length === probe.length;
-    const chosen = chooseStart(levels, timed, window.innerWidth, window.innerHeight, gpu ? START_BUDGET.gpuMs : START_BUDGET.frameMs);
-    // (never above where this device would start: a phone starts at most at 1.5x, as before the test; question 686)
-    const to = Math.min(chosen ?? from, from);
-    this.ladder.level = to;
-    this.applyLevel(levels[to]);
-    this.startTest = { timed, chosen: to, from, ms: performance.now() - t0, gpu };
-    perfNote(`start test: ${timed.map((t) => `${describeLevel(levels[t.level])} ${t.ms.toFixed(1)} ms`).join(', ')} (${gpu ? 'GPU' : 'whole frames'}): start at ${describeLevel(levels[to])}`);
-  }
+  testStart(state: SimState): Promise<void> { return quality.testStart(this, state); }
 
-  /** The ladder for the perf report: its levels, where it is, the best it has held, and the last changes. */
-  qualityReport(): string[] {
-    const l = this.ladder;
-    const name = (i: number) => (i >= 0 ? describeLevel(l.levels[i]) : 'none yet');
-    const t = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
-    const lines = [
-      `quality ladder: ${l.levels.map(describeLevel).join(' < ')}; now ${name(l.level)}${look.autoQuality ? '' : ' (pinned)'}${l.forced ? ' (forced: battlebike.setLevel(null) frees it)' : ''}; highest held ${name(l.highestHeld)}${l.level < l.levels.length - 1 && l.retryTime(l.level + 1) > performance.now() ? `; next level up backed off for ${t(l.retryTime(l.level + 1) - performance.now())}` : ''}`,
-    ];
-    if (l.log.length) lines.push('quality changes:');
-    for (const c of l.log) {
-      lines.push(`  ${t(c.at)} ${c.to > c.from ? 'up' : 'down'} ${name(c.from)} -> ${name(c.to)}: ${c.why} (mean ${c.meanMs.toFixed(1)} ms, p95 ${c.p95Ms.toFixed(1)} ms; next frame ${c.nextMs < 0 ? '?' : `${c.nextMs.toFixed(0)} ms`})`);
-    }
-    return lines;
-  }
+  qualityReport(): string[] { return quality.qualityReport(this); }
 
   /**
    * Metres a lane is drawn this frame: the tuning's lane width, widened in hyperspace (ribbonWidth.ts, look.ribbonWidth),
    * eased with how far into the void the camera is. Every lanes-to-metres conversion in the drawing goes through it.
    */
   private lane = 0;
-  private laneToX = (lane: number): number => (lane - this.roadCentre + this.laneShift) * this.lane;
+  laneToX = (lane: number): number => (lane - this.roadCentre + this.laneShift) * this.lane;
   /** the state being drawn this frame's obstacles, for exitRowAt */
   private rowsNow: readonly Obstacle[] = [];
   /** Where the city's first row after a strip's end at `to` stands (the exit row, where the strip's lane dots stop), or null while none is placed. */
@@ -3008,185 +2898,17 @@ export class View {
     return this.world ? this.world.lampReport() : [];
   }
 
-  drawnBikes(state: SimState): { prime: number; x: number; laneX: number; lineX: number; lag: number; mass: number; tight: number; drift: number; settle: number; lean: number; yaw: number; drop: number; calm: number; riders: number[]; heights: number[]; backs: number[]; falls: number[]; leans: number[]; olds: number[]; packT: number; jumpT: number }[] {
-    return this.slots.map((slot, i) => ({
-      prime: slot.prime,
-      x: slot.x,
-      laneX: this.laneToX(state.leadX + state.facing * i),
-      // where the formation's line puts this bike this frame, before its own wander and late start
-      lineX: slot.x - slot.drift - slot.lag - slot.settle - (slot.mass ?? 0),
-      // how far its riders, on average, trail that line in a lane change (metres), its overshoot (metres), and its own wander
-      lag: slot.lag,
-      mass: slot.mass ?? 0,
-      tight: slot.tight ?? 0,
-      drift: slot.drift,
-      settle: slot.settle,
-      // its lean (radians, as rotation.z) and its nose's turn (as rotation.y), and how calm the formation's move is
-      lean: slot.lean,
-      yaw: slot.yaw ?? 0,
-      drop: slot.drop ?? 0,
-      calm: this.calm,
-      // each rider of its pack, across the road (lean and roll left out)
-      riders: slot.pack.filter((r) => r.leave < 0).map((r) => slot.x + r.bike.group.position.x),
-      // each rider's height above the road and distance behind the front (metres), for the jump checks
-      heights: slot.pack.filter((r) => r.leave < 0).map((r) => slot.root.position.y + r.bike.group.position.y),
-      backs: slot.pack.filter((r) => r.leave < 0).map((r) => slot.root.position.z + r.bike.group.position.z),
-      // each rider's flock fall back, metres behind its place (src/render/flock.ts), before the pack's caps
-      falls: slot.pack.filter((r) => r.leave < 0).map((r) => r.flock?.drawn(FLOCK.long.max) ?? 0),
-      // each rider's roll as drawn (its lane's and its own), radians as rotation.z: for the ripple's checks
-      leans: slot.pack.filter((r) => r.leave < 0).map((r) => slot.root.rotation.z + r.bike.group.rotation.z),
-      olds: slot.pack.filter((r) => r.leave < 0).map((r) => (r.old ? slot.root.position.y + r.old.group.position.y : -1)),
-      packT: slot.packT ?? -1,
-      jumpT: slot.jumpT,
-    }));
-  }
+  drawnBikes(state: SimState): { prime: number; x: number; laneX: number; lineX: number; lag: number; mass: number; tight: number; drift: number; settle: number; lean: number; yaw: number; drop: number; calm: number; riders: number[]; heights: number[]; backs: number[]; falls: number[]; leans: number[]; olds: number[]; packT: number; jumpT: number }[] { return reports.drawnBikes(this, state); }
 
-  /**
-   * The camera as drawn last frame, what the camera director is doing, and where the road's two
-   * edges land on screen 30 m ahead and 150 m ahead (about where obstacles become readable), in
-   * screen units: -1..1 across and up is in frame. For the debug console and automated checks.
-   */
-  cameraReport(state: SimState): {
-    position: number[]; fov: number; roll: number; aspect: number;
-    moods: Record<string, number>; holding: boolean; moves: Record<string, number>; offsets: Record<string, number>;
-    road: { ahead: number; left: number[]; right: number[]; inFrame: boolean }[];
-  } {
-    const cam = this.camera;
-    cam.updateMatrixWorld();
-    const road = [30, 150].map((ahead) => {
-      const edge = (lane: number) => {
-        const p = new THREE.Vector3(this.laneToX(lane), this.lift(state.dist + ahead), -ahead).applyMatrix4(cam.matrixWorldInverse);
-        // The distant road is curved in the vertex shaders: do the same here.
-        const depth = Math.max(0, -p.z - BEND_START);
-        p.x += bend.value.x * depth * depth;
-        p.y += bend.value.y * depth * depth;
-        p.applyMatrix4(cam.projectionMatrix);
-        return [Number(p.x.toFixed(3)), Number(p.y.toFixed(3))];
-      };
-      const left = edge(state.roadLeft - 0.5);
-      const right = edge(state.roadRight + 0.5);
-      const inFrame = [left, right].every(([x, y]) => Math.abs(x) <= 1 && Math.abs(y) <= 1);
-      return { ahead, left, right, inFrame };
-    });
-    return {
-      position: cam.position.toArray(),
-      fov: cam.fov,
-      roll: cam.rotation.z,
-      aspect: cam.aspect,
-      moods: { ...this.director.moodWeights },
-      holding: this.director.holding,
-      moves: this.director.moves,
-      offsets: { ...this.director.out },
-      road,
-    };
-  }
+  cameraReport(state: SimState): ReturnType<typeof reports.cameraReport> { return reports.cameraReport(this, state); }
 
-  /**
-   * The sight line over the riders (Ed, 2026-12-15: "On wide screens the camera can get very low in some situations, to
-   * the extent that your formation blocks the road ahead"): how much of the road ahead in the formation's lanes, SIGHT_AHEAD
-   * metres on, the riders hide on the screen (each rider's box projected; the road's points bent as the vertex shaders
-   * bend them), with the camera's height over the road under it and how far it looks down. For checks
-   * (scripts/sight-sweep.cjs); `jump` and `drawbridge` say when Ed allows it (question 654).
-   */
-  sightReport(state: SimState, ahead: readonly number[] = SIGHT_AHEAD): {
-    cover: number; settledCover: number; lift: number; lanesBlocked: number; laneCover: number[]; camHeight: number; lookDown: number; riders: number;
-    jump: boolean; drawbridge: boolean; hyper: number; fork: boolean; packDepth: number; skirt: number; fit: number;
-    moods: Record<string, number>; offsets: Record<string, number>; tallest: number; nearest: number;
-    boxes: number[][]; points: number[][];
-  } {
-    const cam = this.camera;
-    cam.updateMatrixWorld();
-    const boxes: number[][] = [];
-    /** the settled riders' boxes alone (sightFloorLift's riders: no machine change, none leaving or right at the camera) */
-    const still: number[][] = [];
-    const box = this.caBox;
-    const c = this.caCorner;
-    let tallest = 0;
-    let nearest = Infinity;
-    for (const slot of this.slots) {
-      for (const r of slot.pack) {
-        const g = r.bike.group;
-        if (!g.visible || !slot.root.visible) continue;
-        // (its parts too: in frames stepped undrawn their matrices are a frame or more old)
-        g.updateWorldMatrix(true, true);
-        // (exact, from its vertices: a leaning bike's box from its parts' boxes stands much taller than the bike)
-        box.setFromObject(g, true);
-        if (box.isEmpty()) continue;
-        tallest = Math.max(tallest, box.max.y - box.min.y);
-        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, z = Infinity;
-        for (let j = 0; j < 8; j++) {
-          c.set(j & 1 ? box.max.x : box.min.x, j & 2 ? box.max.y : box.min.y, j & 4 ? box.max.z : box.min.z).applyMatrix4(cam.matrixWorldInverse);
-          z = Math.min(z, -c.z);
-          c.applyMatrix4(cam.projectionMatrix);
-          x0 = Math.min(x0, c.x); x1 = Math.max(x1, c.x); y0 = Math.min(y0, c.y); y1 = Math.max(y1, c.y);
-        }
-        nearest = Math.min(nearest, z);
-        if (z > 0.1) boxes.push([x0, y0, x1, y1]);
-        if (z > 0.1 && this.settled(slot, r, cam.position.z)) still.push([x0, y0, x1, y1]);
-      }
-    }
-    const lanes = state.factors.map((_, i) => state.lead + state.facing * i);
-    const points: number[][] = [];
-    let stillHidden = 0;
-    const laneCover = lanes.map((lane) => {
-      let hidden = 0;
-      for (const a of ahead) {
-        const p = new THREE.Vector3(this.laneToX(lane), this.lift(state.dist + a) + 0.5, -a).applyMatrix4(cam.matrixWorldInverse);
-        const depth = Math.max(0, -p.z - BEND_START);
-        p.x += bend.value.x * depth * depth;
-        p.y += bend.value.y * depth * depth;
-        p.applyMatrix4(cam.projectionMatrix);
-        const inside = ([x0, y0, x1, y1]: number[]) => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1;
-        const hid = boxes.some(inside);
-        if (still.some(inside)) stillHidden++;
-        if (hid) hidden++;
-        points.push([p.x, p.y, hid ? 1 : 0]);
-      }
-      return hidden / ahead.length;
-    });
-    const cover = laneCover.length ? laneCover.reduce((t, v) => t + v, 0) / laneCover.length : 0;
-    const fwd = cam.getWorldDirection(c);
-    const lookDown = THREE.MathUtils.radToDeg(Math.asin(Math.max(-1, Math.min(1, -fwd.y))));
-    const under = this.lift(state.dist - cam.position.z);
-    const ex = this.sightExempt(state);
-    return {
-      cover, settledCover: lanes.length ? stillHidden / (lanes.length * ahead.length) : 0, lift: this.sightLift, lanesBlocked: laneCover.filter((v) => v >= 0.99).length, laneCover, camHeight: cam.position.y - under, lookDown,
-      riders: boxes.length,
-      jump: ex.jump,
-      drawbridge: ex.drawbridge,
-      hyper: this.hyperspace.here, fork: !!state.fork, packDepth: this.packDepth, skirt: this.camSkirt, fit: this.camFit,
-      moods: { ...this.director.moodWeights }, offsets: { y: this.director.out.y, z: this.director.out.z, aimY: this.director.out.aimY, fov: this.director.out.fov },
-      tallest, nearest, boxes, points,
-    };
-  }
+  sightReport(state: SimState, ahead: readonly number[] = SIGHT_AHEAD): ReturnType<typeof reports.sightReport> { return reports.sightReport(this, state, ahead); }
 
-  /** Whether Ed lets the riders hide the road now (question 654): a jump (airborne, leaping, a ramp in the formation's lanes within 1.2 s of riding) or a drawbridge. */
-  private sightExempt(state: SimState): { jump: boolean; drawbridge: boolean } {
-    const lanes = state.factors.map((_, i) => state.lead + state.facing * i);
-    const jump = state.leap > 0 || state.factors.some((f) => ((f as { air?: number }).air ?? 0) > 0)
-      || state.ramps.some((r) => r.d > state.dist - 30 && r.d < state.dist + state.speed * 1.2 && lanes.some((l) => Math.abs(l - r.lane) < 0.6));
-    return { jump, drawbridge: this.crossings.length > 0 && !!drawbridgeAt(state.dist, this.crossings, 160) };
-  }
+  sightExempt(state: SimState): { jump: boolean; drawbridge: boolean } { return reports.sightExempt(this, state); }
 
-  /** A rider whose machine is not changing, not leaving the formation, and at least SIGHT_NEAR metres ahead of the camera. */
-  private settled(slot: Slot, r: Rider, camZ: number): boolean {
-    return slot.root.visible && r.leave < 0 && !r.old && camZ - (slot.root.position.z + r.bike.group.position.z) >= SIGHT_NEAR;
-  }
+  settled(slot: Slot, r: Rider, camZ: number): boolean { return reports.settled(this, slot, r, camZ); }
 
-  /** A rider's top, world height: its model's true top (measured once, from its vertices) over where it rides. */
-  private riderTop(slot: Slot, r: Rider): number {
-    const bike = r.bike;
-    let share = this.modelTop.get(bike);
-    if (share === undefined) {
-      const g = bike.group;
-      g.updateWorldMatrix(true, true);
-      this.caBox.setFromObject(g, true);
-      const base = this.caCorner.setFromMatrixPosition(g.matrixWorld).y;
-      share = this.caBox.isEmpty() || !(bike.height > 0) ? 1 : Math.max(1, (this.caBox.max.y - base) / bike.height);
-      this.modelTop.set(bike, share);
-    }
-    return slot.root.position.y + bike.group.position.y + bike.height * share;
-  }
+  private riderTop(slot: Slot, r: Rider): number { return reports.riderTop(this, slot, r); }
 
   /**
    * The sight-line floor (cinematic.sightFloor; Ed, 2026-12-15, questions 654 and 656): how far to lift the camera so the
