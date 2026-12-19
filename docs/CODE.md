@@ -190,6 +190,11 @@ src/audio/     Sound, driven by the same events.
                  fit and place to choose, lab only; npm run build:repriselab for one file)
   (src/leadLab.ts, lead.html: the starfield lead lab, every number of the lead on a slider over the hyperspace music and
                  the whisper, Copy settings to paste back; on the site at /lead.html, and one file by npm run build:leadlab)
+  endingRiser.ts the ending's riser (a rising chord over swelling noise), made and set by GameAudio.setEnding and the sound lab
+  loudness.ts    loudness as broadcasters measure it (BS.1770 / EBU R128: K-weighting, momentary, short-term, gated
+                 integrated) and the limiter's gain reduction; pure, for the sound lab
+  (src/soundLab.ts, sounds.html: the sound lab, every sound and state of the music rendered through the game's chain,
+                 measured and played, and the sound review's proposals before and after; scripts/sound-review.cjs prints it)
   masterLimiter.ts  the limiter before the speakers (audio.ts), on its own so the music lab can mix the whisper as in play
   harmony.ts     the key, chords and scale both gears share
   sfx.ts         smashes, hits, score blips, thunder (the smash and wall sounds rendered into buffers ahead of time, in a
