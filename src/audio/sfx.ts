@@ -608,6 +608,12 @@ function levelTakes(list: AudioBuffer[] | undefined): void {
   });
 }
 
+/**
+ * How far each smash's take is pitched at random, cents either way (the sound lab's proposal E, 2026-12-19: two takes a
+ * size played in turn come round as ABAB; the poles have 200, the footfalls 80). 0, the game as Ed chose it, until he picks.
+ */
+export const SFX_VARIATION = { smashCents: 0 };
+
 /** the lane change's throttle blip and the blocked steer's touch of brake: how long (s) and how loud, against the full speed-up and speed-down sounds (Ed, 2026-12-09) */
 export const LANE_SOUND_LENGTH = 0.13;
 export const LANE_SOUND_LEVEL = 0.3;
@@ -711,11 +717,19 @@ export class Sfx {
     src.stop(t + length + 0.02);
   }
 
-  /** A burst of noise that starts a little later (for the tail of a crash). */
+  /**
+   * Sounds that start a little later (for the tail of a crash), laid now on the audio clock `delay` s on. (Until
+   * 2026-12-19 a setTimeout, which a busy frame or a hidden tab pushed late, and which offline, in a take or a lab, put
+   * the tail on top of the crash.)
+   */
   private later(delay: number, fn: () => void): void {
-    const ctx = this.ctx;
-    if (delay <= 0 || !('setTimeout' in globalThis) || ctx instanceof OfflineAudioContext) fn();
-    else setTimeout(fn, delay * 1000);
+    const was = this.lag;
+    this.lag = was + Math.max(0, delay);
+    try {
+      fn();
+    } finally {
+      this.lag = was;
+    }
   }
 
   /** Bits of metal ringing as they land: a few short, high, resonant pings. */
@@ -870,7 +884,7 @@ export class Sfx {
    * glass going everywhere, and a boom underneath. Bigger things are lower and longer.
    */
   smash(size: number): void {
-    if (this.playTake(`smash:${smashSizeIndex(size)}`)) return;
+    if (this.playTake(`smash:${smashSizeIndex(size)}`, (this.rand() * 2 - 1) * SFX_VARIATION.smashCents)) return;
     perfNote('smash sound synthesised (takes not ready)');
     this.smashNow(size);
   }
