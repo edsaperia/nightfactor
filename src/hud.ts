@@ -10,6 +10,7 @@ import { ScoreDots } from './scoreDots';
 import { QED } from './ending';
 import type { CardView } from './tutorial';
 import { burnsThrough } from './render/burnHoles';
+import { switches } from './urlParams';
 
 /** The pause screen's tutorial button asks first from this score up (Ed, 2026-12-09): below it there is little to lose. */
 export const TUTORIAL_CONFIRM_FROM = 12;
@@ -37,7 +38,7 @@ export interface BeatSource {
 }
 
 /** ?peakfx=on forces the flames on, off keeps them off; log records the beat against the flames' level (window.nightfactorPeakFx). */
-const peakFxParam = new URLSearchParams(window.location.search).get('peakfx');
+const peakFxParam = switches(window.location.search).get('peakfx');
 
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;

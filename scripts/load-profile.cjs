@@ -13,7 +13,10 @@
  * in the first 3 s after Play, with the game's hitch lines when the address has ?perf: the title card and Play's first
  * frames as the laptop's REPORT 9 measured them (issue #494).
  * `--sync` times every WebGL call that waits for the graphics side's answer (link and compile status, logs, uniform and
- * attribute queries, getError, readPixels...) up to the hand-over: how many, the time in all, the longest, by call.
+ * attribute queries, getError, readPixels...) up to the hand-over: how many, the time in all, the longest, by call; then
+ * those over 5 ms by the load phase they fell in, and the longest first asks about a program after its link (how long
+ * after, in which phase, what asked). Firefox links in its graphics process in order, so a first ask waits for every
+ * link handed over before it: where the waits fall says where the linking is.
  *
  * SwiftShader here: its shader compiles and draws are a software renderer's, not a laptop's graphics chip's, so the
  * shape of the load (which phase, which programs) is what to read, not the seconds.
@@ -73,7 +76,17 @@ function args() {
     page.on('pageerror', (e) => errors.push(String(e)));
     // --sync: the WebGL calls that wait for an answer, timed (on the prototypes, so three.js's calls and ours alike)
     if (o.sync) await page.addInitScript(() => {
-      const w = (window.__sync = { by: {}, stop: false });
+      const w = (window.__sync = { by: {}, stop: false, long: [], slow: [] });
+      // (each program's link handed to the graphics side, and whether it has been asked about since: the longest first
+      // asks listed with how long after its link they came and what asked)
+      const linkedAt = new Map();
+      for (const P of [WebGLRenderingContext.prototype, WebGL2RenderingContext.prototype]) {
+        const link = P.linkProgram;
+        P.linkProgram = function (p) {
+          if (!w.stop) linkedAt.set(p, performance.now());
+          return link.call(this, p);
+        };
+      }
       const names = ['getProgramParameter', 'getShaderParameter', 'getProgramInfoLog', 'getShaderInfoLog', 'getUniformLocation', 'getAttribLocation', 'getActiveUniform', 'getActiveAttrib', 'getError', 'getParameter', 'readPixels', 'getUniformBlockIndex', 'getSyncParameter', 'clientWaitSync', 'getQueryParameter'];
       for (const P of [WebGLRenderingContext.prototype, WebGL2RenderingContext.prototype]) {
         for (const n of names) {
@@ -89,7 +102,15 @@ function args() {
             e.n++;
             e.ms += ms;
             e.max = Math.max(e.max, ms);
-            if (ms > 5) e.over5++;
+            if (ms > 5) {
+              e.over5++;
+              w.long.push([t0, ms]);
+            }
+            const at = typeof WebGLProgram !== 'undefined' && a[0] instanceof WebGLProgram ? linkedAt.get(a[0]) : undefined;
+            if (at !== undefined) {
+              linkedAt.delete(a[0]);
+              if (ms > 50) w.slow.push({ t0, ms, k, after: t0 - at, stack: (new Error().stack || '').split('\n').slice(1, 7).map((l) => l.replace(/@.*\//, '@').replace(/\?[^:]*/, '')).join(' < ') });
+            }
             return r;
           };
         }
@@ -123,14 +144,42 @@ function args() {
     const where = await page.evaluate(() => window.battlebike.where.split('\n').filter((l) => l.startsWith('load ') || l.startsWith('last load')).join('\n'));
     console.log(`debug text: ${where}`);
     if (o.sync) {
-      const by = await page.evaluate(() => {
+      const { by, phases, slow } = await page.evaluate(() => {
         window.__sync.stop = true;
-        return window.__sync.by;
+        // (each wait over 5 ms set in the innermost load phase it fell in: the latest begun of those not yet ended)
+        const marks = performance.getEntriesByType('mark').filter((m) => / (start|end)$/.test(m.name));
+        const spans = [];
+        for (const m of marks) {
+          const name = m.name.replace(/^nf /, '').replace(/ (start|end)$/, '');
+          if (m.name.endsWith(' start')) spans.push({ name, a: m.startTime, b: Infinity });
+          else for (const s of spans) if (s.name === name && s.b === Infinity) s.b = m.startTime;
+        }
+        const phases = {};
+        for (const [t, ms] of window.__sync.long) {
+          let best = null;
+          for (const s of spans) if (s.a <= t && t < s.b && !['fonts', 'sounds'].includes(s.name) && (!best || s.a >= best.a)) best = s;
+          const k = best ? best.name : 'before the phases';
+          const e = (phases[k] ??= { n: 0, ms: 0, max: 0 });
+          e.n++;
+          e.ms += ms;
+          e.max = Math.max(e.max, ms);
+        }
+        const phaseAt = (t) => {
+          let best = null;
+          for (const s of spans) if (s.a <= t && t < s.b && !['fonts', 'sounds'].includes(s.name) && (!best || s.a >= best.a)) best = s;
+          return best ? best.name : '-';
+        };
+        const slow = window.__sync.slow.sort((a, b) => b.ms - a.ms).slice(0, 15).map((x) => ({ ...x, phase: phaseAt(x.t0) }));
+        return { by: window.__sync.by, phases, slow };
       });
       const rows = Object.entries(by).sort((a, b) => b[1].ms - a[1].ms);
       const total = rows.reduce((t, [, e]) => t + e.ms, 0);
       console.log(`WebGL calls that wait, up to the hand-over: ${(total / 1000).toFixed(2)} s in all`);
       for (const [k, e] of rows) console.log(`  ${k}: ${e.n} calls, ${Math.round(e.ms)} ms, longest ${Math.round(e.max)} ms, ${e.over5} over 5 ms`);
+      console.log('  those over 5 ms, by the load phase they fell in:');
+      for (const [k, e] of Object.entries(phases).sort((a, b) => b[1].ms - a[1].ms)) console.log(`    ${k}: ${e.n}, ${Math.round(e.ms)} ms, longest ${Math.round(e.max)} ms`);
+      console.log('  the longest first asks about a program after its link (ms waited, ms after the link, phase, what asked):');
+      for (const x of slow) console.log(`    ${Math.round(x.ms)} ms, ${Math.round(x.after)} ms after, at ${(x.t0 / 1000).toFixed(1)} s in ${x.phase}, ${x.k}: ${x.stack}`);
     }
     console.log(`--- run ${run + 1} (${((Date.now() - t0) / 1000).toFixed(1)} s on the wall clock)\n${text}`);
     if (o.press !== undefined) {

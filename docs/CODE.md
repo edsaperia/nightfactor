@@ -182,6 +182,9 @@ src/audio/     Sound, driven by the same events.
                  (from Witch, question 532)
   watchdog.ts    once a second: resumes a suspended context, rebuilds music silent while it should be heard or with
                  anything not a number in it, and the sound effects likewise (from Witch, question 532)
+  noteSweeper.ts the live music's finished notes disconnected: a stand-in for its context that watches what each node
+                 connects to and, 2 s after a note's sources end, lets its chain go; buses and anything still fed are
+                 kept; the whole graph let go when the watchdog rebuilds the music (issue #538, findings 4 and 11)
   dnb.ts         the drum & bass gear: liquid, neurofunk, jump-up and breakbeat, in the soundtrack's key and chords
   hyper.ts       hyperspace's music, four directions to choose from (autonomic, atmospheric, dub techno, drumless), a
                  layer over the gears with a two-bar way in and out at the same tempo; in the music lab only, not yet
@@ -287,7 +290,7 @@ src/crystals/, crystals.html  The crystal trees' test page (/crystals.html): Rid
                per-tree knob), Copy settings. Not used by the game.
 src/rhythm/, rhythm.html  The rhythm test page (see [Hyperspace as a rhythm game: the test page](HYPERSPACE.md#hyperspace-as-a-rhythm-game-the-test-page)): chart.ts its rules (pure,
                tested in test/rhythm.test.ts), scene.ts its picture, main.ts the clock, input, HUD and knobs. Not used by the game.
-scripts/       outside-perf.cjs, a performance report from someone else's computer and browser on the live game, written to perf-reports/ (docs/OUTSIDE-REPORTS.md); scene.cjs, the fast scene harness (jump to a scene, step it on a fixed clock undrawn, draw and shoot only the frames wanted: docs/DEVELOPING.md); picture-check.cjs, fixed scenes compared with reference pictures on frames-store; speed-check.cjs, the draw cost of a busy city and a busy hyperspace against speed-baseline.json; bench.cjs, the performance benchmark; gl-calls.cjs, what each drawn frame sends the graphics card (draws, program switches, uniform kilobytes by name); gl-sync.cjs, on a real clock, every WebGL call a frame makes that hands data back or can make the CPU wait for the GPU, counted, timed and traced; soak.cjs, an hour's automated ride charted, for leaks and decay; hyper-mem.cjs (charts: hyper-mem-plot.cjs), memory over a real-time ride with sound on, Web Audio and WebGL bytes included; load-profile.cjs, a load timed phase by phase on the real clock (with `--press S --gaps` the title card's and Play's first frames over 50 ms; `--sync` the WebGL calls that wait, up to the hand-over); shader-audit.cjs, every shader program's weight, users and what the picture loses without it; pause-mem.cjs, pause and resume twelve times as a phone, failing if the pause screen keeps more textures after each (docs/PERFORMANCE.md); replay-mem.cjs, a player's run replayed drawn from start to end with the graphics memory and the caches logged; replay-hitches.cjs, a replay code played on the bench's harness with every slow frame listed and what happened in it; sight-check.cjs (`npm run sight`), the sight line over your riders: the bot at 1920x1080, failing if settled riders hide the road 60-150 m ahead for a quarter of a second, outside jumps and drawbridges; sight-sweep.cjs, the same over many seeds and sizes, every flagged frame to JSON; seam-sweep.cjs, the places where pieces of the road meet ridden with the canvas read every few steps, thin black seams across the road flagged; camera-jumps.cjs, a replay code played on the bench's harness with the camera and the road on the screen logged every frame and the frames where they jumped listed; variety-frames.cjs, the obstacle catalogue in play (turned cars, two-lane pieces, a mixed wall); pixdiff.cjs, which compares two frames pixel by pixel; lamp-probe.cjs, every lamp post read as a scene is ridden, listing any that moves while in view; og-image.cjs, the social preview (public/og.jpg: the title card over the city, 1200x630); public/overlap.html, a page that spends a set time of JavaScript and of GPU a frame and nothing else, to tell whether the browser lets the two overlap;
+scripts/       outside-perf.cjs, a performance report from someone else's computer and browser on the live game, written to perf-reports/ (docs/OUTSIDE-REPORTS.md); scene.cjs, the fast scene harness (jump to a scene, step it on a fixed clock undrawn, draw and shoot only the frames wanted: docs/DEVELOPING.md); picture-check.cjs, fixed scenes compared with reference pictures on frames-store; speed-check.cjs, the draw cost of a busy city and a busy hyperspace against speed-baseline.json; bench.cjs, the performance benchmark; gl-calls.cjs, what each drawn frame sends the graphics card (draws, program switches, uniform kilobytes by name); gl-sync.cjs, on a real clock, every WebGL call a frame makes that hands data back or can make the CPU wait for the GPU, counted, timed and traced; soak.cjs, an hour's automated ride charted, for leaks and decay; soak-guard.cjs (`npm run soak-guard`, the `soak` job of the checks), minutes of play paused again and again with the sound on, failing if anything in either WebGL context, Web Audio or the heap keeps growing (docs/PERFORMANCE.md); replay-deep.cjs (`npm run replay:deep`), the replay guard's long run; hyper-mem.cjs (charts: hyper-mem-plot.cjs), memory over a real-time ride with sound on, Web Audio and WebGL bytes included; load-profile.cjs, a load timed phase by phase on the real clock (with `--press S --gaps` the title card's and Play's first frames over 50 ms; `--sync` the WebGL calls that wait, up to the hand-over); shader-audit.cjs, every shader program's weight, users and what the picture loses without it; pause-mem.cjs, pause and resume twelve times as a phone, failing if the pause screen keeps more textures after each (docs/PERFORMANCE.md); replay-mem.cjs, a player's run replayed drawn from start to end with the graphics memory and the caches logged; replay-hitches.cjs, a replay code played on the bench's harness with every slow frame listed and what happened in it; sight-check.cjs (`npm run sight`), the sight line over your riders: the bot at 1920x1080, failing if settled riders hide the road 60-150 m ahead for a quarter of a second, outside jumps and drawbridges; sight-sweep.cjs, the same over many seeds and sizes, every flagged frame to JSON; seam-sweep.cjs, the places where pieces of the road meet ridden with the canvas read every few steps, thin black seams across the road flagged; camera-jumps.cjs, a replay code played on the bench's harness with the camera and the road on the screen logged every frame and the frames where they jumped listed; variety-frames.cjs, the obstacle catalogue in play (turned cars, two-lane pieces, a mixed wall); pixdiff.cjs, which compares two frames pixel by pixel; lamp-probe.cjs, every lamp post read as a scene is ridden, listing any that moves while in view; og-image.cjs, the social preview (public/og.jpg: the title card over the city, 1200x630); public/overlap.html, a page that spends a set time of JavaScript and of GPU a frame and nothing else, to tell whether the browser lets the two overlap;
                equation-frames.cjs, frames of the dial and the times signs; hud-frames.cjs, the HUD layout; title-sun.cjs, the title card's striped sun measured against the real glyphs of NIGHT FACTOR at ten screen sizes (no bar edge near a letter's top or bottom; the script inside the screen), with `--shots` frames; dial-change-frames.cjs, the dial through changes (a strip per scene; `--canvas` the dial's own pixels, to compare builds; a palette change and hyperspace among its scenes); dial-time.cjs, the dial's drawing timed, old against new (`battlebike.dialBench`); one-long-run-frames.cjs, the wipeout,
                the leap and the landing, the bikes at 30 and 150 m/s, the score kept across two wipeouts; sky-frames.cjs, every sky; star-wink-frames.cjs, the starfield's stars winking in at the transition, then mid-way and near the ceiling;
                duel-frames.cjs, mechs and tanks fighting, held ahead and ridden past, desktop and phone; duel-rate.cjs, fights per minute ridden; duel-census.cjs, fights, flashes and tracer time per minute ridden at held numbers; mech-share.cjs (mechShare.ts), the share of pieces drawn as mechs and over how many lanes, rules 21 against 22; mech-census.cjs (mechCensus.ts), mechs by lane span and feet moved per minute at held numbers, on any rules;
@@ -318,6 +321,11 @@ test/          Rules tests (factorising, formations, smashing, armour, jump ramp
                against zeta, the low sun, no hazard colour in any sky, the blend, the lightning's timing and bolts).
                `test/handOver.test.ts`: a run handed over from the tutorial (the last card's reset, handOverState in sim.ts)
                replays to the same state from its code (Ed, question 536).
+               `test/replayGuard.test.ts`: the replay guard (Ed, question 703): seeded random runs played through a model of
+               main.ts's game loop (the title card, the tutorial and its hand-over, pauses, options changed, forks, wipeouts,
+               hyperspace, the ceiling and the ending), every pause's code played back as `?replay=` plays it and checked
+               against the state it came from; the #538 findings still open are expected failures (OPEN_FINDINGS).
+               `npm run replay:deep` (scripts/replay-deep.cjs) plays thousands more, over every core (docs/DEVELOPING.md).
                `test/pauseTutorial.test.ts`: no opening hint when a run starts from Play, and the pause screen's tutorial
                button and its confirm (Yes, No, T and Esc), and its controls (Resume, Tutorial, QR code, Voice, Sound,
                Credits with the licence credit, the copyright, Debug), in the page and the code (no DOM under vitest).
@@ -332,6 +340,44 @@ test/          Rules tests (factorising, formations, smashing, armour, jump ramp
 ```
 
 Adding a mechanic usually means: a new intent in `src/input`, a rule and an event in `src/sim`, numbers in `tuning.ts`, and something in `src/render` that reacts to the event.
+
+## Files the tree above leaves out
+
+Listed on 2026-12-19 from the bug review (issue #538), each in a line; fold them into the tree when a file's part of it changes.
+
+**Core**
+- `src/replay.ts`: replay codes: the Recorder, the code's encoding, the Replayer, and the older rules a code can be played on (`RULES`).
+- `src/tutorial.ts`: the tutorial: its cards, what it watches for, `holdRoad`, and the hand-over to a run.
+- `src/input/input.ts`: keys, swipes and taps turned into intents; the rules never see a key or a finger.
+- `src/debugLine.ts`: the pause screen's debug text, and `replayBlockers` (the settings that keep a run from a replay code).
+- `src/deviceInfo.ts`: the browser, system and device in short for the debug text, and `musicDrawnAhead`.
+- `src/approach.ts`: how long the new 2 is seen and heard riding in before the rules bring it in, after a wipeout.
+- `src/loading.ts`: the game's side of the loading screen (index.html draws ζ(½ + it)).
+- `src/perf.ts`: the performance overlay (`?perf`) and its hitch log.
+- `src/puzzleSliders.ts`: the ribbon's effects menu (`?effects=1`).
+- `src/whisperLabLines.ts`: the first lines' sound built into the whisper lab's single file (`npm run build:whisperlab`).
+- The garage's pages: `src/garage.ts` (the prime ladder), `src/garageCatalogue.ts` (`?catalogue`), `src/garageEras.ts` (`?eras`), `src/garageFaces.ts` (`?faces`), `src/garageTiers.ts` (`?tiers`).
+
+**`src/render/`**
+- `hyperspace.ts`: hyperspace drawn: the void, the vortex, the strip's ribbon, and the way in and out.
+- `calmLane.ts`: calm lane changes when nothing is being avoided (drawing only).
+- `convoy.ts`: a prime's power ridden as a convoy, each bike following the front one's path.
+- `laneMass.ts`, `peel.ts`: lane changes drawn with mass, and the peel (each bike sets off in turn).
+- `faceGear.ts`, `helmets.ts`, `headParts.ts`: riders' face gear and helmets, and the materials their parts are dressed in.
+- `jacket.ts`: the number on the back of a rider's jacket.
+- `poseFrame.ts`: framing the pause screen's formation.
+- `reach.ts`: how far the road reaches behind the bikes, and how far back the camera can be (pure).
+- `sparkFloor.ts`: the drawn road surface sparks and debris land on.
+- `startProbe.ts`: the first visit's starting quality level, from a quick test at load.
+- `surfaces.ts`: everything flat at road level, and how each keeps clear of the others (z-fighting).
+- `uneven.ts`: hand-painted, worn lane markings and street furniture not laid with a ruler.
+- `wreckRest.ts`: keeping a wreck on top of the road.
+
+**`scripts/`, named in no other doc**
+- Frames under the bench's harness: `camera-frames.cjs` (the camera among big obstacles), `city-fade-frames.cjs` (the far city coming into view), `drop-frames.cjs` (a broken deck, `?drop=near`), `headlight-frames.cjs`, `huge-colour-frames.cjs` (huge primes' colours), `invisible-obstacle-frames.cjs`, `level-scale-frames.cjs`, `ramp-ripple-frames.cjs`, `respawn-frames.cjs`, `runup-clear-frames.cjs`, `two-lane-frames.cjs`, `wreck-floor-frames.cjs`.
+- From the garage: `face-frames.cjs` (face gear contact sheets), `mech-garage-frames.cjs` (the mechs moving).
+- Measuring: `obstacle-drift.cjs` (does every obstacle keep its lane in view), `ramp-bots.cjs` (jump ramps with the level bots), `respawn-rev.cjs` (the new 2's rev rendered offline and measured).
+- Helpers: `glmem.js` (injected before a page: GPU memory per WebGL context, for `mem-check.cjs`), `solidFrameIds.test.ts` (which obstacle ids wear which model, for `solid-frames.cjs`).
 
 ## The road in the rules
 

@@ -15,6 +15,21 @@ export const WARM_DRAW_BATCH = 8;
 /** How many it draws a frame before the first frame (View.drawAhead): few, so each frame's first draws hold the graphics process briefly. */
 export const AHEAD_DRAW_BATCH = 2;
 
+/**
+ * Whether a mesh, sprite, line or points is a placeholder: its shape has no positions yet (a part waiting to be built,
+ * or a vehicle's part until a vehicle is shown). It draws nothing, but three.js would still pick a program for it, built
+ * for a shape with no positions or normals: a program play never draws with, as play gives the part its real shape
+ * before showing it. So the warm-up neither compiles one for it (its material is compiled on the stand-in instead, as
+ * compileScene does) nor draws it. Firefox links programs one at a time in its graphics process (the laptop: about
+ * 145 ms each, issue #494), so each program left out is load time saved. `?placeholders` compiles and draws them as
+ * before (2026-12-19, question 703), to compare.
+ */
+export const keepPlaceholders = typeof location !== 'undefined' && /[?&]placeholders(=|&|$)/.test(location.search);
+export function placeholder(o: THREE.Object3D): boolean {
+  const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+  return !!g && !g.getAttribute('position');
+}
+
 /** A material's graphics state: blending, depth, culling, colour writes, stencil and polygon offset. */
 export function materialState(m: THREE.Material): string {
   return [

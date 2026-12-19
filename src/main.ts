@@ -488,6 +488,9 @@ if (params.get('bodies') === '0') look.riderBodies = false;
     placeFootMech(state, lane, lane + 1, state.dist + 300, kind, 151, walkNear ?? -1);
   }
   if (wall === 'often') {
+    // (the first wall's row is read only by createState, so these two are for the runs after a restart or the tutorial's
+    // hand-over; this run's first wall is brought forward by nextWallRow below, and the gaps are read at each wall:
+    // checked 2026-12-19, issue #538 finding 10)
     tuning.wallFirstRow = 2;
     tuning.wallFirstSpread = 0;
     tuning.wallGapMin = 4;
@@ -1430,6 +1433,7 @@ function frame(now: number): void {
     judging = true;
     view.startJudging(performance.now() + 2000);
   }
+  if (levelCycle > 0) cycleLevels(now);
   if (!firstFrame) {
     end('build');
     begin('first frame');
@@ -1533,7 +1537,7 @@ function frame(now: number): void {
       // (then the pause screen's own warm-up, with its own patience: Ed, question 663, the loading may be longer)
       // (behind the loading screen only where no title card follows; with one, behind the title card: finishLoad)
       // (behind the loading screen, not the title card: Ed, 2026-12-15, question 677, "In the loading screen")
-      .then(() => (pauseWarmWanted ? warmPause() : undefined))
+      .then(() => (pauseWarmWanted ? warmPause() : how === 'compile' && !params.has('plainpause') ? warmPauseMain() : undefined))
       // (then the first seconds of the ride, rehearsed: Ed, question 663)
       .then(() => (rehearsalWanted() ? rehearseStart() : undefined))
       // (then, on a first visit to this device, the level to start on, from a few frames timed: Ed, question 682)
@@ -1657,6 +1661,18 @@ async function warmPause(): Promise<void> {
     console.warn('The pause screen could not be warmed up:', err);
   }
   end('pause screen');
+}
+/**
+ * Where the pause screen's whole warm-up is not run (only compiling: iPhones, iPads and Safari), its three programs on the
+ * game's renderer made behind the loading screen, so the first pause links none (Ed's iPhone, question 701; PauseScene.warmMain).
+ */
+function warmPauseMain(): void {
+  try {
+    pauseScene ??= makePauseScene();
+    pauseScene.warmMain(view.renderer);
+  } catch (err) {
+    console.warn('The pause screen could not be warmed up:', err);
+  }
 }
 /** The load's report once the loading screen has handed over (src/loadProfile.ts), and this browser's last one before. */
 let loadFinished: LoadReport | null = null;
@@ -1896,6 +1912,28 @@ crashes = startCrashLog(
 
 // Handy in the browser console, and for automated checks.
 (window as unknown as Record<string, unknown>).battlebike = battlebikeApi(mainContext());
+
+/**
+ * ?levelcycle=10 (with ?perf): in play, every 10 s (5 to 120) the next quality level, from the top down and round again,
+ * the ladder judging nothing; the perf report's `frames by level` then holds each level's frames taken turn about in one
+ * ride, through the same stretches of road and the same warmth of the phone (Ed's iPhone, question 701: the lighter levels
+ * measured slower than the top one, each measured at another time of the ride). Nothing is remembered for the device.
+ */
+const levelCycle = params.has('levelcycle') ? Math.min(120, Math.max(5, Number(params.get('levelcycle')) || 10)) : 0;
+let cycleNext = 0;
+let cycleTurn = -1;
+function cycleLevels(now: number): void {
+  if (mode !== 'play' || paused || !judging || loadingShowing()) {
+    // (time off the road does not count: the turn starts again when play does)
+    if (cycleNext) cycleNext = Math.max(cycleNext, now + 1000);
+    return;
+  }
+  if (now < cycleNext) return;
+  const levels = view.ladder.levels.length;
+  cycleTurn++;
+  view.forceLevel(levels - 1 - (cycleTurn % levels));
+  cycleNext = now + levelCycle * 1000;
+}
 
 /** the showcase's rows are numbered from here (the ordinary rows never get so far in a page's life) */
 const SHOWCASE_ROW = 1_000_000;

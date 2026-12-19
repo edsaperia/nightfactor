@@ -11,6 +11,7 @@
  * `?lightskip=0` leaves three.js's text as it was, for comparison.
  */
 import * as THREE from 'three';
+import { switches } from '../urlParams';
 
 const CALL = 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
 
@@ -29,7 +30,7 @@ export function skipDarkPointLights(chunk: string): string {
 let done = false;
 /** Patch three.js's shared shader text once (before the first program is compiled). */
 export function installLightSkip(search = typeof location === 'undefined' ? '' : location.search): void {
-  if (done || new URLSearchParams(search).get('lightskip') === '0') return;
+  if (done || switches(search).get('lightskip') === '0') return;
   done = true;
   const chunks = THREE.ShaderChunk as unknown as Record<string, string>;
   chunks.lights_fragment_begin = skipDarkPointLights(chunks.lights_fragment_begin);
