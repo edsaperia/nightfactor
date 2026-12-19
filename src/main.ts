@@ -1431,6 +1431,7 @@ function frame(now: number): void {
     judging = true;
     view.startJudging(performance.now() + 2000);
   }
+  if (levelCycle > 0) cycleLevels(now);
   if (!firstFrame) {
     end('build');
     begin('first frame');
@@ -2078,6 +2079,28 @@ crashes = startCrashLog(
     return view.forceLevel(n);
   },
 };
+
+/**
+ * ?levelcycle=10 (with ?perf): in play, every 10 s (5 to 120) the next quality level, from the top down and round again,
+ * the ladder judging nothing; the perf report's `frames by level` then holds each level's frames taken turn about in one
+ * ride, through the same stretches of road and the same warmth of the phone (Ed's iPhone, question 701: the lighter levels
+ * measured slower than the top one, each measured at another time of the ride). Nothing is remembered for the device.
+ */
+const levelCycle = params.has('levelcycle') ? Math.min(120, Math.max(5, Number(params.get('levelcycle')) || 10)) : 0;
+let cycleNext = 0;
+let cycleTurn = -1;
+function cycleLevels(now: number): void {
+  if (mode !== 'play' || paused || !judging || loadingShowing()) {
+    // (time off the road does not count: the turn starts again when play does)
+    if (cycleNext) cycleNext = Math.max(cycleNext, now + 1000);
+    return;
+  }
+  if (now < cycleNext) return;
+  const levels = view.ladder.levels.length;
+  cycleTurn++;
+  view.forceLevel(levels - 1 - (cycleTurn % levels));
+  cycleNext = now + levelCycle * 1000;
+}
 
 /** the showcase's rows are numbered from here (the ordinary rows never get so far in a page's life) */
 const SHOWCASE_ROW = 1_000_000;
