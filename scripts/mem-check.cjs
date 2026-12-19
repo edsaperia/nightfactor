@@ -22,7 +22,10 @@ const path = require('path');
 
 // (2D canvases: 44 since 2026-12-14, when freeing the painted textures' canvases brought the peak to about 30 from the
 // start and 32 starting in hyperspace; it was 64, which let the figure creep from 32 to 61 unremarked)
-const BUDGET = { gpuMB: 160, heapMB: 220, canvas2dMB: 44, programs: 140, contexts: 1 };
+// (programs 175 and contexts 2 since 2026-12-19, question 701: an iPhone gets the full warm-up, the pause screen's own
+// context and its programs made at load, as a desktop has since 2026-12-15; here 146 programs and 2 contexts, against
+// 117 and 1 with compiling alone, `--query '?nodraw'`. Ed's iPhone loaded and played that way, `?warm`, without a crash)
+const BUDGET = { gpuMB: 160, heapMB: 220, canvas2dMB: 44, programs: 175, contexts: 2 };
 // A figure within this share of its budget is called out (not a failure): creep shows before it breaks the budget.
 const NEAR = 0.85;
 

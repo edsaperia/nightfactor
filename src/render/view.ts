@@ -234,7 +234,7 @@ export class View {
   readonly spaceTint = new THREE.Color();
   private readonly noPoles = (o: Obstacle) => o.kind !== 'pole';
   drops: Drops = NO_DROPS;
-  private brokenDecks: BrokenDecks;
+  brokenDecks: BrokenDecks;
   /** the zeta range in the sky; made last, so everything else is made exactly as before it */
   readonly zeta: ZetaRange;
   /** the sky behind the range; made after it, so everything else is made exactly as before it */

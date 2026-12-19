@@ -365,7 +365,8 @@ export function perfFrameStart(): void {
     times[ringAt] = ms;
     jsTimes[ringAt] = lastJs;
     if (ms < 250) {
-      const key = `${src.renderer.getPixelRatio()}x q${src.level ? src.level() : src.quality()}`;
+      // (rounded: behind the loading screen the rehearsal draws at a width's share, 480 px over a 402 px window 1.1940298507462686x)
+      const key = `${+src.renderer.getPixelRatio().toFixed(2)}x q${src.level ? src.level() : src.quality()}`;
       let l = byLevel.get(key);
       if (!l) byLevel.set(key, (l = { ms: [], js: [] }));
       l.ms.push(ms);
