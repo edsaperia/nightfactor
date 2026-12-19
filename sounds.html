@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sound lab</title>
+<meta name="claude:search" content="Night Factor's sound lab: every sound and every state of the music, rendered through the game's own mix and limiter, measured (peak, limiter, loudness in LUFS) and played, alone or over the music; and the sound review's proposals as before and after pairs.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600;800&family=Red+Hat+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE an engineer's bench, for one listener checking a mix
+   IDEA the loss lab's panel, each sound a row with its meter readings beside the play button
+   COLOUR night navy chassis, phosphor cyan for what is fine, amber for what needs a look
+   TYPE Red Hat Display 800 + Red Hat Text, figures tabular
+   LAYOUT title, what plays under the sounds, then each group a table; proposals first */
+:root{color-scheme:dark;--bg:#0b1020;--panel:#121a33;--edge:#24305a;--ink:#e8ecf8;--dim:#9aa6c8;--sig:#4fe0d0;--warn:#f2b13c}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(16px,3vw,32px);padding-left:max(4vw,16px);padding-right:max(4vw,16px);max-width:1200px;margin:0 auto}
+h1{font:800 clamp(30px,4.4vw,46px)/1.05 "Red Hat Display",sans-serif;letter-spacing:-.02em;margin:0}
+h1 small{display:block;font:500 15px/1.4 "Red Hat Text",sans-serif;letter-spacing:0;color:var(--dim);margin-top:6px}
+h2{font:600 20px "Red Hat Display",sans-serif;margin:0 0 6px}
+p{margin:0 0 10px;color:var(--dim);font-size:15px}
+button{font:500 15px "Red Hat Text",sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--edge);border-radius:8px;min-height:44px;padding:0 14px;cursor:pointer}
+button:hover{border-color:var(--sig)}
+button:focus-visible{outline:2px solid var(--sig);outline-offset:2px}
+button[aria-pressed=true]{background:var(--sig);color:#04121a;border-color:var(--sig)}
+button:disabled{opacity:.7;cursor:progress}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.row>span.k{color:var(--dim);font-size:15px;min-width:9em}
+.card{margin-top:16px;border:1px solid var(--edge);border-radius:12px;background:var(--panel);padding:14px}
+.card.prop{border-color:#2a5d62}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th{font:600 13px "Red Hat Text",sans-serif;color:var(--dim);text-align:right;padding:4px 8px;white-space:nowrap;cursor:help}
+th:nth-child(2){text-align:left}
+td{padding:6px 8px;border-top:1px solid var(--edge);text-align:right;white-space:nowrap;font-size:15px}
+td:nth-child(2){text-align:left;white-space:normal;min-width:14em}
+td:first-child{width:52px}
+td b{font-weight:600;display:block}
+td small{color:var(--dim);font-size:13px}
+td.warn{color:var(--warn);font-weight:600}
+tr.after td{border-top:0;padding-top:0}
+tr.after small{color:var(--sig);font-weight:600}
+tr.before small{font-weight:600}
+button.play{min-width:44px;padding:0}
+.legend{font-size:14px}
+.legend b{color:var(--ink);font-weight:600}
+</style>
+</head>
+<body>
+<div class="band">
+  <h1>Sound lab<small>Every sound and every state of the music, through the game’s own mix and master limiter, measured as it leaves for the speakers. Press ▶ to hear one; what you hear is what was measured.</small></h1>
+  <div class="row"><span class="k">Under each sound</span><span id="bedRow" class="row" style="margin:0"></span></div>
+  <div class="row"><button id="measure">Measure everything</button></div>
+  <p class="legend" style="margin-top:12px"><b>Peak</b>: the loudest sample before the limiter → as it leaves (dBFS; amber over 0). <b>Limiter</b>: the most the limiter took off (dB; amber over 3). <b>Loudest moment</b> and <b>loudest 3 s</b>: loudness in LUFS (the music: about −15 integrated, −12 at its loudest moment). <b>Against the music</b> (pick something to play under the sounds): the sound’s loudest moment alone against the music’s integrated loudness alone (LU; above 0 it stands over the music, under −10 it is easily lost). <b>Proposals</b>: changes the sound review suggests to sounds already chosen; nothing in the game changes until Ed picks.</p>
+  <div id="proposals"></div>
+  <div id="groups"></div>
+</div>
+<script type="module" src="/src/soundLab.ts"></script>
+</body>
+</html>
