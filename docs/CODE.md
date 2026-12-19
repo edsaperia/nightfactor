@@ -74,6 +74,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
                  each program at its first use (`shaderChecksWanted`: ?perf, ?shadercheck, development) (tested)
   bloomFold.ts   the bloom's blend over the frame done where the frame is read (lens or output pass): one full-screen pass fewer (tested)
   uploadOnce.ts  the CPU cost of a draw: big shared uniform tables uploaded once per program per render, hidden things skipping the matrix walk (tested)
+  lightSkip.ts   lit pixels skip the point lights that cannot reach them (three.js's shared shader text patched once; tested)
   textureCache.ts  the number caches (holograms, labels, jackets): the most recently used kept, nothing freed that the scene still holds
   font.ts        Zen Dots, the typeface of the numbers and the HUD: bundled with the game (SIL Open Font License), never fetched from Google
   titleFont.ts   Mr Dafoe, the script of "Riemann's Revenge" on the title card and the pause screen's logo: bundled (SIL Open Font License,
