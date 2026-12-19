@@ -123,6 +123,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?plain` | draws the bikes without their reflections and their surface texture (`bikeDetail` in `src/render/bike.ts`, the switches for a bike's costlier surface parts), to see what a struggling device gains | `main.ts` | here |
 | `?noenv` | the bikes without their reflections only (`bikeDetail.reflections`) | `main.ts` | here |
 | `?notex` | the bikes without their surface texture only (`bikeDetail.texture`) | `main.ts` | here |
+| `?levelcycle=10` | in play, every 10 s (5 to 120) the next quality level, from the top down and round again, the ladder judging nothing and nothing remembered: with `?perf`, the report's `frames by level` compares the levels in one ride | `main.ts` | [PERFORMANCE](PERFORMANCE.md#reading-the-perf-report) |
 | `?nohl` | no headlights in any shader | `render/headlights.ts` | [PERFORMANCE](PERFORMANCE.md) |
 | `?lightskip=0` | every lit pixel works out every point light, as before question 701 (the default skips a light where it has come to nothing: the same picture) | `render/lightSkip.ts` | [PERFORMANCE](PERFORMANCE.md#point-lights-skipped-where-they-cannot-reach-question-701) |
 | `?peel=0` | the lane peel off | `main.ts` | [below](#useful-addresses) |
