@@ -14,8 +14,9 @@
  * - the JavaScript heap.
  * The first `--settle` seconds (60) are left out (the first pause builds its riders; caches fill). Then
  * each count's lowest over the last third of the cycles is compared with its highest over the first third: more than
- * its bound (GROWTH below) is a leak. A cache that fills and stays full passes; something that grows every pause
- * does not.
+ * its bound (GROWTH below), having risen at a quarter of the pauses or more (RISES), is a leak. A cache that fills
+ * and stays full passes, even in one big step (a new high score's riders built for the pause screen); something that
+ * grows every pause does not.
  *
  *   npm run build && npm run soak-guard -- [--minutes 4] [--dist dist] [--size 360x640@1] [--as phone|desktop]  [--strict] [--settle 60] [--out DIR]
  *
@@ -229,6 +230,8 @@ function installRider() {
 }
 
 const COUNTS = Object.keys(GROWTH);
+/** A count leaks if it grows past its bound and rose at this share of the pauses or more (a step or two is a cache). */
+const RISES = 0.25;
 
 /** Each count's growth: its lowest over the last third of the cycles less its highest over the first third. */
 function judge(samples, settle) {
@@ -243,7 +246,12 @@ function judge(samples, settle) {
     const l = Math.min(...late.map((s) => s[k] ?? 0));
     const first = used[0][k] ?? 0;
     const last = used[used.length - 1][k] ?? 0;
-    rows.push({ k, first, last, early: e, late: l, growth: +(l - e).toFixed(2), bound: GROWTH[k], grows: l - e > GROWTH[k] });
+    // (how often it rose from one pause to the next: a leak rises at most pauses, a cache filling (the pause screen
+    // building a new high score's riders, say) in a step or two)
+    let rises = 0;
+    for (let i = 1; i < used.length; i++) if ((used[i][k] ?? 0) > (used[i - 1][k] ?? 0)) rises++;
+    const share = used.length > 1 ? rises / (used.length - 1) : 0;
+    rows.push({ k, first, last, early: e, late: l, growth: +(l - e).toFixed(2), bound: GROWTH[k], share: +share.toFixed(2), grows: l - e > GROWTH[k] && share >= RISES });
   }
   return rows;
 }
@@ -351,14 +359,14 @@ async function main() {
     fs.mkdirSync(o.out, { recursive: true });
     fs.writeFileSync(path.join(o.out, 'soak-guard.json'), JSON.stringify({ options: o, samples, rows, problems }, null, 1));
   }
-  console.log('\ncount                       first    last   early peak  late low  growth  bound');
+  console.log('\ncount                       first    last   early peak  late low  growth  bound  rose at');
   const failures = [];
   const expected = [];
   const open = o.strict ? [] : OPEN;
   for (const r of rows) {
     const known = open.find((x) => x.counts.includes(r.k));
     const verdict = !r.grows ? 'ok' : known ? 'GROWS (open)' : 'GROWS';
-    console.log(`${r.k.padEnd(26)} ${String(r.first).padStart(7)} ${String(r.last).padStart(7)} ${String(r.early).padStart(11)} ${String(r.late).padStart(9)} ${String(r.growth).padStart(7)} ${String(r.bound).padStart(6)}  ${verdict}`);
+    console.log(`${r.k.padEnd(26)} ${String(r.first).padStart(7)} ${String(r.last).padStart(7)} ${String(r.early).padStart(11)} ${String(r.late).padStart(9)} ${String(r.growth).padStart(7)} ${String(r.bound).padStart(6)}  ${String(Math.round(r.share * 100)).padStart(5)}%  ${verdict}`);
     if (r.grows && known) expected.push(r.k);
     else if (r.grows) failures.push(`${r.k} grew by ${r.growth} (bound ${r.bound}): ${r.early} early, ${r.late} late`);
   }
