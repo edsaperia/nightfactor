@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CRITICAL, curveGaps, curveLine, durations, fullText, summaryLine, type LoadReport } from '../src/loadProfile';
+import { CRITICAL, curveGaps, curveLine, durations, fullText, netLine, netSummary, summaryLine, type LoadReport } from '../src/loadProfile';
 
 const report = (over: Partial<LoadReport> = {}): LoadReport => ({
   total: 31200,
@@ -142,5 +142,44 @@ describe("the curve's long gaps are named by what the load had begun", () => {
     const c = curveGaps([2750, 90], phases, true, 900, doings);
     expect(c.long).toBeUndefined();
     expect(curveLine(c)).not.toContain('longest');
+  });
+});
+
+describe("the load line's network part (Ed's iPhone, question 703)", () => {
+  const entries = [
+    { name: 'https://nightf.actor/', startTime: 0, responseEnd: 250, transferSize: 16300, decodedBodySize: 53000 },
+    { name: 'https://nightf.actor/assets/index-x.js', startTime: 260, responseEnd: 1400, transferSize: 180000, decodedBodySize: 500000 },
+    { name: 'https://nightf.actor/assets/zen-dots-latin-400-normal-x.woff2', startTime: 260, responseEnd: 600, transferSize: 14000, decodedBodySize: 13800 },
+    { name: 'https://nightf.actor/assets/mr-dafoe-latin-400-normal-x.woff2', startTime: 260, responseEnd: 650, transferSize: 17500, decodedBodySize: 17300 },
+    { name: 'blob:https://nightf.actor/0fd5', startTime: 270, responseEnd: 280, transferSize: 0, decodedBodySize: 900 },
+    { name: 'https://nightf.actor/whisper/l001.m4a', startTime: 40000, responseEnd: 40500, transferSize: 90000, decodedBodySize: 90000 },
+  ];
+
+  it('sums the files fetched before the hand-over, leaving out blobs and what came after', () => {
+    const n = netSummary(entries, 30000);
+    expect(n).toEqual({ files: 4, bytes: 227800, cached: 0, sized: true, last: 1400, fonts: 650 });
+    expect(netLine(n)).toBe('net 4 files, 222 kB, last in at 1.4 s, fonts at 0.7 s');
+  });
+
+  it("counts the files that came from the browser's cache", () => {
+    const n = netSummary(entries.map((e) => (e.name.endsWith('.js') ? { ...e, transferSize: 0 } : e)), 30000);
+    expect(n.cached).toBe(1);
+    expect(netLine(n)).toBe('net 4 files, 47 kB, 1 from the cache, last in at 1.4 s, fonts at 0.7 s');
+  });
+
+  it('says so where the browser gives no sizes', () => {
+    const n = netSummary(entries.map(({ name, startTime, responseEnd }) => ({ name, startTime, responseEnd })), 30000);
+    expect(netLine(n)).toBe('net 4 files, no sizes given, last in at 1.4 s, fonts at 0.7 s');
+  });
+
+  it('goes after what ran alongside; and the first frame says how long its compile aside took, and whether it gave up', () => {
+    const r = report({
+      phases: [...report().phases, { name: 'ahead', start: 4300, end: 8800 }],
+      counts: { aheadGaveUp: 1 },
+      net: { files: 29, bytes: 785 * 1024, cached: 0, sized: true, last: 1400, fonts: 600 },
+    });
+    expect(summaryLine(r)).toBe(
+      'load 31.2 s = script 1.1 + build 2.8 + first frame 4.8 (ahead 4.5, gave up) + shaders 17.0 (131 programs, 21.0 s waiting on them, slowest MeshStandardMaterial 0.9 s, parallel) + hold 5.2; alongside: fonts in at 2.0 s, sounds in at 5.9 s; net 29 files, 785 kB, last in at 1.4 s, fonts at 0.6 s',
+    );
   });
 });

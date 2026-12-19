@@ -46,7 +46,7 @@ import { BUILD, buildDefaults, changedSettings, debugLines, MIX_KEYS, replayBloc
 import { deviceNow, appleWebKit, musicDrawnAhead } from './deviceInfo';
 import { installProgramShare } from './render/programShare';
 import { throttleCompiles } from './render/compileQueue';
-import { begin, curveLine, doing, end, fullText, loadDone, loadReport, scriptStarted, setCurve, setSerialNote, setWarmMode, summaryLine, titleWarmBegin, titleWarmDone, watchCompiles, type LoadReport } from './loadProfile';
+import { begin, count, curveLine, doing, end, fullText, loadDone, loadReport, scriptStarted, setCurve, setSerialNote, setWarmMode, summaryLine, titleWarmBegin, titleWarmDone, watchCompiles, type LoadReport } from './loadProfile';
 import { endedText, startCrashLog, type Ended } from './crashLog';
 import { aheadCountsText } from './audio/ahead';
 import { TextureCache } from './render/textureCache';
@@ -63,6 +63,9 @@ import { openGrovePanel, openLightsPanel, openPanel } from './debugPanels';
 // The load profile (src/loadProfile.ts): the page until now, then each phase of the load.
 scriptStarted();
 begin('fonts');
+// (ended as they arrive, not once the first frame is drawn: a first frame of 13 s put "fonts in at 18.6 s" on Ed's iPhone,
+// question 703, though they had come long before; the load line's net part says when the files themselves arrived)
+void Promise.all([numberFontLoaded, titleFontLoaded]).then(() => end('fonts'));
 // Let the loading screen paint before the heavy work (building the city, compiling the shaders) holds the page.
 if (loadingShowing()) await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
 
@@ -1442,7 +1445,21 @@ function frame(now: number): void {
     doing('scene set up');
     view.render(state, acc / STEP, gameDt, true);
     ahead = 'going';
-    void Promise.race([view.compileAhead().then(() => (params.has('nodrawahead') ? undefined : view.drawAhead())), new Promise((resolve) => setTimeout(resolve, AHEAD_PATIENCE_MS))]).then(() => (ahead = 'done'));
+    // (timed as 'ahead' within the first frame, and noted if it ran out of patience: the load line says which part of a
+    // long first frame was the compile aside and which the draw; question 703)
+    begin('ahead');
+    void Promise.race([
+      view.compileAhead().then(() => (params.has('nodrawahead') ? undefined : view.drawAhead())),
+      new Promise<void>((resolve) =>
+        setTimeout(() => {
+          if (ahead === 'going') count('aheadGaveUp', 1);
+          resolve();
+        }, AHEAD_PATIENCE_MS),
+      ),
+    ]).then(() => {
+      end('ahead');
+      ahead = 'done';
+    });
   }
   const waitingAhead = ahead === 'going';
   if (!firstFrame && !waitingAhead) doing('first frame drawn');
@@ -1509,7 +1526,6 @@ function frame(now: number): void {
       pauseWarmWanted = how === 'full' && !params.has('plainpause') && !params.has('nopausewarm');
     }
     const fonts = Promise.all([numberFontLoaded, titleFontLoaded]);
-    void fonts.then(() => end('fonts'));
     const patience = new Promise((resolve) => setTimeout(resolve, 4000));
     // (Never held up for long by either: a slow device starts with what it has compiled. With the warm-up's draw behind
     // the loading screen, longer: what is not drawn here is drawn in front of the player.)
