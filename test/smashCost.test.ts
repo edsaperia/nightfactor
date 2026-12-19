@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { clearSfxTakes, FIGHT_SHOCK_MAX, FIGHT_STYLE, FIGHT_STYLES, fightDuck, fightLag, fightShock, FORK_TAKE, FORK_TAKES, SPLIT_TAKE, SPLIT_TAKES, FIGHT_HEAVY, FIGHT_SIZES, FIGHT_TAKES, FIGHT_VOICES, type FightSound, FOOTFALL_SIZES, FOOTFALL_TAKES, FOOTFALL_VOICES, footSizeIndex, POLE_CRASHES, POLE_PITCH, POLE_TAKES, prepareSfxTakes, preparedTakes, Sfx, geckoAudio, takeBatches, takeKeys, takesOf, BATCH_CHANNELS, SMASH_SIZES, SMASH_TAKES, WALL_PARTS, smashSizeIndex, MARKET_TAKES } from '../src/audio/sfx';
 import { Bursts, SPARE_BURSTS, SPARE_RINGS } from '../src/render/bursts';
 import { sizeForLevel, type Market } from '../src/sim/sim';
-import { fightDistance, fightSize, lostAtFork, marketLevel, MARKET_AIR, mechSize } from '../src/audio/audio';
+import { fightDistance, fightSize, lostAtFork, lostOffEdge, marketLevel, MARKET_AIR, mechSize } from '../src/audio/audio';
 import type { Obstacle } from '../src/sim/sim';
 import { POLE_VARIANT_RANGES, POLE_VOICINGS, randomVariant } from '../src/audio/poleSounds';
 
@@ -387,6 +387,15 @@ describe('the fights\' sounds (Ed, 2026-12-13, the crossfire: "This will all nee
     expect(fightSize(2, 'tank', 'shell')).toBe(0.4);
     expect(fightDistance({ ahead: 94, x: 0 })).toBe(100);
     expect(fightDistance({ ahead: -6, x: 30 })).toBe(30);
+  });
+});
+
+describe('bikes left off the edge of a narrowing road (the sound review, 2026-12-19: they were silent)', () => {
+  it('is heard once, not at a fork, and not over a wipeout', () => {
+    expect(lostOffEdge([{ type: 'forcedOff', prime: 7 }, { type: 'forcedOff', prime: 11 }])).toBe(true);
+    expect(lostOffEdge([{ type: 'fork', side: 1 }, { type: 'forcedOff', prime: 3, fork: true }])).toBe(false);
+    expect(lostOffEdge([{ type: 'forcedOff', prime: 7 }, { type: 'crash', obstacle: null }])).toBe(false);
+    expect(lostOffEdge([{ type: 'squeeze', dir: 1 }])).toBe(false);
   });
 });
 
