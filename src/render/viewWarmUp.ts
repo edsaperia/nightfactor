@@ -14,7 +14,7 @@ import { Trail } from './trail';
 import { perfEnd, perfStart } from '../perf';
 import { shareUnder } from './programShare';
 import { begin as loadBegin, count as loadCount, doing as loadDoing, end as loadEnd } from '../loadProfile';
-import { WARM_SEEN, WARM_REFLECTED, WARM_HURRY_MS, WARM_DRAW_BATCH, AHEAD_DRAW_BATCH, pipelineKey, WARM_BIKES } from './warmKeys';
+import { WARM_SEEN, WARM_REFLECTED, WARM_HURRY_MS, WARM_DRAW_BATCH, AHEAD_DRAW_BATCH, pipelineKey, WARM_BIKES, placeholder, keepPlaceholders } from './warmKeys';
 import type { View } from './view';
 
 /** Full-screen passes' materials compiled aside, for the buffer bound now (a pass is drawn as a scene of its own, unlit). */
@@ -169,10 +169,18 @@ export function warmUp(v: View, spread: boolean, draw = true, opts: { gate?: Pro
     // with (its real shape has normals), while its material on the stand-in above gets the one that is drawn. So
     // for the compile such a mesh borrows the stand-in's shape, and has its own back straight after (three.js picks
     // the programs as compileAsync is called; only the linking is waited for).
+    // (the samples' placeholders on the stand-in too, as compileScene does the scene's: keepPlaceholders)
+    const borrowed: [THREE.Mesh, THREE.BufferGeometry][] = [];
+    if (!keepPlaceholders) stage.traverse((o) => {
+      if (!(o as THREE.Mesh).isMesh || !placeholder(o)) return;
+      borrowed.push([o as THREE.Mesh, (o as THREE.Mesh).geometry]);
+      (o as THREE.Mesh).geometry = stub;
+    });
     const done = aside(() => Promise.all([
       v.renderer.compileAsync(stage, v.camera, v.scene),
       v.compileScene(stub),
     ]));
+    for (const [mesh, shape] of borrowed) mesh.geometry = shape;
     // The last pass to the screen is the lens at quality 2 and over and the plain output below it (updateQuality);
     // whichever is not in use now was compiled in play, the first time the quality ladder crossed 2. Each is drawn
     // once here, into a scrap of a target, so both programs exist before play.
@@ -289,6 +297,8 @@ export function drawOnce(v: View, stage: THREE.Group | null, spread: boolean, bu
     const add = (o: THREE.Object3D) => {
       const r = o as THREE.Mesh;
       if (!(r.isMesh || (o as THREE.Sprite).isSprite || (o as THREE.Points).isPoints || (o as THREE.Line).isLine)) return;
+      // (a placeholder draws nothing, and its program is one play never draws with: keepPlaceholders)
+      if (!keepPlaceholders && placeholder(o)) return;
       const key = pipelineKey(o, programOf);
       if (seen.has(key) || v.drawnAhead.has(key)) return;
       seen.add(key);

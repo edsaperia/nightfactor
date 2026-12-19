@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { pipelineKey } from '../src/render/warmKeys';
+import { pipelineKey, placeholder } from '../src/render/warmKeys';
 
 describe('the warm-up draw: one copy a pipeline', () => {
   const box = () => new THREE.BoxGeometry(1, 1, 1);
@@ -22,5 +22,18 @@ describe('the warm-up draw: one copy a pipeline', () => {
     shadowed.receiveShadow = true;
     expect(pipelineKey(shadowed)).not.toBe(pipelineKey(a));
     expect(pipelineKey(new THREE.Sprite(new THREE.SpriteMaterial()))).toMatch(/^sprite\//);
+  });
+});
+
+describe('the warm-up leaves out placeholders (question 703)', () => {
+  const red = new THREE.MeshStandardMaterial({ color: 0xff0000 });
+  it('takes a shape with no positions yet for a placeholder, and nothing else', () => {
+    expect(placeholder(new THREE.Mesh(new THREE.BufferGeometry(), red))).toBe(true);
+    expect(placeholder(new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), red))).toBe(false);
+    // (positions alone, as the run-ups' strip has, is a real shape: its program is drawn with)
+    const strip = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
+    expect(placeholder(new THREE.Mesh(strip, red))).toBe(false);
+    expect(placeholder(new THREE.Sprite(new THREE.SpriteMaterial()))).toBe(false);
+    expect(placeholder(new THREE.Group())).toBe(false);
   });
 });
