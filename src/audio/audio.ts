@@ -14,6 +14,7 @@ import { burnsThrough } from '../render/burnHoles';
 import { look } from '../render/look';
 import { masterLimiter } from './masterLimiter';
 import { Music } from './music';
+import { type NoteSweeper, sweepNotes } from './noteSweeper';
 import { type AudioMend, AudioWatchdog } from './watchdog';
 import { type MusicSettings } from './tempo';
 
@@ -135,6 +136,8 @@ export class GameAudio {
   private watchdog: AudioWatchdog | null = null;
   /** times the watchdog has rebuilt the music */
   private musicRebuilds = 0;
+  /** what lets the live music's finished notes go, and its whole graph when it is rebuilt */
+  private musicSweep: NoteSweeper | null = null;
 
   constructor() {
     try {
@@ -355,8 +358,14 @@ export class GameAudio {
       } catch {
         /* already */
       }
+      // (and its whole graph, now unheard: its limiter, reverb, drives and buses, and any notes still going; #538, 11)
+      this.musicSweep?.dispose();
     }
-    const m = new Music(this.ctx, this.musicBus);
+    // The music's finished notes are disconnected once silent (src/audio/noteSweeper.ts; issue #538, finding 4).
+    const sweep = sweepNotes(this.ctx);
+    const m = new Music(sweep.ctx, this.musicBus);
+    sweep.arm();
+    this.musicSweep = sweep;
     if (old) m.lookahead.stats = old.lookahead.stats;
     m.tempoFollowsSpeed = this.musicOptions.tempoFollowsSpeed;
     m.dnbEnabled = this.musicOptions.dnb;
@@ -879,6 +888,8 @@ export class GameAudio {
     ahead: number;
     worstTick: number;
     rebuilds: number;
+    /** the live music's nodes made and let go (src/audio/noteSweeper.ts) */
+    notesLetGo: { made: number; letGo: number; restored: number } | null;
     mends: string[];
     drawnAhead: { rendered: number; dropped: number; late: number; stale: number; renderMs: number; layMs: number; queuedAhead: number } | null;
   } | null {
@@ -890,6 +901,7 @@ export class GameAudio {
       sfxTakes: preparedTakes(),
       ...this.music.lookahead.stats,
       rebuilds: this.musicRebuilds,
+      notesLetGo: this.musicSweep ? { ...this.musicSweep.stats } : null,
       drawnAhead: this.music.ahead ? { ...this.music.ahead.stats } : null,
       mends: (this.watchdog?.mends ?? []).map((m) => `${m.what} at ${m.at.toFixed(1)} s`),
     };
