@@ -183,6 +183,8 @@ function dice(seed: number): () => number {
 /** The rendered takes: `smash:<size index>`, `wall:<parts>`, `pole:<crash>`, `foot:<size index>` and `fight:<sound>:<size index>`. */
 const takes = new Map<string, AudioBuffer[]>();
 let preparing: Promise<void> | null = null;
+/** the takes played at least once (for the hitch log's note of a take's first play) */
+const played = new WeakSet<AudioBuffer>();
 
 /** How many takes are ready (for tests and the debug report). */
 export function preparedTakes(): number {
@@ -280,13 +282,28 @@ export function takeBatches(jobs: readonly { seconds: number; channels?: number 
  * - `parallel`: an OfflineAudioContext for each take as before, but up to PARALLEL_RENDERS rendering at once, not one at a
  *   time: what Firefox gets (renderParallel says why);
  * - `chain`: the way before (`?soundchain`), one take at a time, each on its own context, a pause between.
- * `auto` is `parallel` in Firefox and `batches` elsewhere.
+ * `auto` is `parallel` in Firefox and in WebKit (Safari, and every browser on an iPhone), `batches` elsewhere.
  */
 export type TakeWay = 'auto' | 'batches' | 'parallel' | 'chain';
 
 /** Firefox's engine (Gecko), by its user agent: "Gecko/2010..." (Chrome and Safari say "like Gecko") */
 export function geckoAudio(userAgent: string): boolean {
   return /\bGecko\/\d/.test(userAgent) && !/like Gecko/.test(userAgent);
+}
+
+/**
+ * WebKit's engine (Safari, and every browser on an iPhone or iPad, whatever it calls itself), by its user agent:
+ * "AppleWebKit/" without Chrome's "Chrome/" (Android's Chrome and desktop Chrome and Edge say both).
+ * Since #534 the batches froze Ed's iPhone for 640 to 806 ms in play and at the pause, after the takes were all in; with
+ * the takes on contexts of their own (`?soundchain`) it did not (Ed, 2026-12-19, question 700; docs/PERFORMANCE.md).
+ */
+export function appleAudio(userAgent: string): boolean {
+  return /AppleWebKit\//.test(userAgent) && !/(Chrome|Chromium)\//.test(userAgent);
+}
+
+/** The way `auto` means in this browser: parallel in Firefox and WebKit, batches elsewhere (Chrome). */
+export function autoWay(userAgent: string): Exclude<TakeWay, 'auto'> {
+  return geckoAudio(userAgent) || appleAudio(userAgent) ? 'parallel' : 'batches';
 }
 
 /**
@@ -306,7 +323,7 @@ export function prepareSfxTakes(way: TakeWay = 'auto', pause = 30): Promise<void
   const Offline = (globalThis as { OfflineAudioContext?: typeof OfflineAudioContext }).OfflineAudioContext;
   if (!Offline) return Promise.resolve();
   const jobs = takeJobs();
-  if (way === 'auto') way = typeof navigator !== 'undefined' && geckoAudio(navigator.userAgent ?? '') ? 'parallel' : 'batches';
+  if (way === 'auto') way = autoWay(typeof navigator !== 'undefined' ? (navigator.userAgent ?? '') : '');
   lastWay = way;
   const run = async (): Promise<void> => {
     const rendered = way === 'chain' ? await renderChain(Offline, jobs, pause) : way === 'parallel' ? await renderParallel(Offline, jobs) : await renderBatches(Offline, jobs);
@@ -320,7 +337,7 @@ export function prepareSfxTakes(way: TakeWay = 'auto', pause = 30): Promise<void
     FOOTFALL_SIZES.forEach((_, i) => levelTakes(takes.get(`foot:${i}`)));
     for (const kind of FIGHT_HEAVY) FIGHT_SIZES.forEach((_, i) => levelTakes(takes.get(`fight:${kind}:${i}`)));
   };
-  preparing = run();
+  preparing = run().then(() => perfNote(`sound takes in (${way})`));
   return preparing;
 }
 
@@ -641,6 +658,11 @@ export class Sfx {
     if (i === last && list.length > 1) i = (i + 1 + Math.floor(this.rand() * (list.length - 1))) % list.length;
     this.lastTake.set(key, i);
     const src = this.ctx.createBufferSource();
+    // (a take's first play noted in the hitch log, ?perf: whether a long frame on an iPhone came with one, question 700)
+    if (!played.has(list[i])) {
+      played.add(list[i]);
+      perfNote('a take played for the first time');
+    }
     src.buffer = list[i];
     if (cents) src.playbackRate.value = Math.pow(2, cents / 1200);
     if (gain !== 1) {

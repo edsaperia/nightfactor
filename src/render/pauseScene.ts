@@ -37,7 +37,7 @@ import { bikeEnvironment, type Bike } from './bike';
 import { wallNow } from '../wallClock';
 import { guardedEnvironment } from './graphicsHealth';
 import { aside, live, quietly } from './colors';
-import { bikeForPrime, recolourBike } from './view';
+import { bikeForPrime, recolourBike } from './bikeBuild';
 import { eraOf, type Era } from './bikeLadder';
 import { poseFormation, type PosedRider } from './posePlan';
 import { frameFormation } from './poseFrame';

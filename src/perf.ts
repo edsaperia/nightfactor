@@ -24,6 +24,8 @@ export const perf = {
 const HITCH_MS = 50;
 /** How many hitches are kept. */
 const KEEP_HITCHES = 20;
+/** How many of the longest hitches since the start are kept besides (so a freeze early in a long run stays in the report: question 700). */
+const KEEP_LONGEST = 8;
 /** How many frame times are kept (enough for 10 s at 120 frames a second). */
 const RING = 1200;
 
@@ -144,6 +146,8 @@ let usual = 0;
 let startedAt = 0;
 let lastShown = 0;
 const hitches: Hitch[] = [];
+/** the longest hitches since the overlay started, longest first */
+const longest: Hitch[] = [];
 let lastHeap = 0;
 let lastGeos = -1;
 let lastTex = -1;
@@ -379,8 +383,14 @@ export function perfFrameStart(): void {
     // a second every frame is over 50 ms: there a hitch is a frame more than twice as long as usual.
     if (ms > HITCH_MS && ms < 1000 && ms > 2 * usual) {
       const gl = glTiming?.line();
-      hitches.push({ at: (now - startedAt) / 1000, ms, js: lastJs, what: (describe() || 'nothing noted') + (gl ? ` | ${gl}` : ''), where: src.where() });
+      const h: Hitch = { at: (now - startedAt) / 1000, ms, js: lastJs, what: (describe() || 'nothing noted') + (gl ? ` | ${gl}` : ''), where: src.where() };
+      hitches.push(h);
       if (hitches.length > KEEP_HITCHES) hitches.shift();
+      if (longest.length < KEEP_LONGEST || ms > longest[longest.length - 1].ms) {
+        longest.push(h);
+        longest.sort((a, b) => b.ms - a.ms);
+        if (longest.length > KEEP_LONGEST) longest.pop();
+      }
     }
   }
   lastStart = now;
@@ -570,6 +580,10 @@ export function perfReport(): string {
   if (src.near) lines.push(`debug text:\n${src.near()}`);
   lines.push(`hitches (last ${KEEP_HITCHES}, frames over ${HITCH_MS} ms and twice the usual): ${hitches.length ? '' : 'none'}`);
   for (const h of hitches) lines.push(`  ${h.at.toFixed(1)}s ${h.ms.toFixed(0)}ms (js ${h.js.toFixed(0)}) ${h.where} | ${h.what}`);
+  if (longest.length) {
+    lines.push(`longest hitches since the start (${KEEP_LONGEST}, longest first):`);
+    for (const h of longest) lines.push(`  ${h.at.toFixed(1)}s ${h.ms.toFixed(0)}ms (js ${h.js.toFixed(0)}) ${h.where} | ${h.what}`);
+  }
   return lines.join('\n');
 }
 

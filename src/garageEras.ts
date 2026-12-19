@@ -13,7 +13,7 @@
  */
 import * as THREE from 'three';
 import { generateBike, type Bike, type RiderPose } from './render/bike';
-import { bikeForPrime } from './render/view';
+import { bikeForPrime } from './render/bikeBuild';
 import { ERAS, eraForTier, type Era } from './render/bikeLadder';
 import { livePrime, primeTier } from './render/colors';
 import { figureGlitter, figureTilt } from './render/lightFigure';

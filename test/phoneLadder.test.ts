@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { BELOW_1X_FROM_PIXELS, describeLevel, LADDER_TIMING as T, ladderFor, QualityLadder, startLevel } from '../src/render/qualityLadder';
 import { qualityKey } from '../src/render/qualityMemory';
 import { startTestWanted } from '../src/render/startProbe';
-import viewSource from '../src/render/view.ts?raw';
+import qualitySource from '../src/render/viewQuality.ts?raw';
 import mainSource from '../src/main.ts?raw';
 
 /** a steady seeded generator */
@@ -19,7 +19,7 @@ const gauss = (r: () => number) => Math.sqrt(-2 * Math.log(r() + 1e-12)) * Math.
 describe('a phone is not held low by its own JavaScript', () => {
   it('judges frames by the display\'s refresh (the rAF timestamp), not by when the frame\'s work ends', () => {
     expect(mainSource).toContain('view.frameStamp = now;');
-    expect(viewSource).toContain('const now = this.frameStamp ?? performance.now();');
+    expect(qualitySource).toContain('const now = v.frameStamp ?? performance.now();');
   });
 
   it('a steady 60 whose JavaScript swings climbs and never steps down, timed by the refresh; timed by the work\'s end it sank', () => {
