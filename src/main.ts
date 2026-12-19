@@ -469,6 +469,9 @@ if (params.get('bodies') === '0') look.riderBodies = false;
     placeFootMech(state, lane, lane + 1, state.dist + 300, kind, 151, walkNear ?? -1);
   }
   if (wall === 'often') {
+    // (the first wall's row is read only by createState, so these two are for the runs after a restart or the tutorial's
+    // hand-over; this run's first wall is brought forward by nextWallRow below, and the gaps are read at each wall:
+    // checked 2026-12-19, issue #538 finding 10)
     tuning.wallFirstRow = 2;
     tuning.wallFirstSpread = 0;
     tuning.wallGapMin = 4;

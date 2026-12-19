@@ -20,6 +20,7 @@
 import * as THREE from 'three';
 import { uploadOnce } from './uploadOnce';
 import { withBend } from './bend';
+import { switches } from '../urlParams';
 
 /** at most this many headlights: one for each lane, and there are never more than 13 lanes */
 export const HEADLIGHT_CAP = 13;
@@ -156,7 +157,7 @@ const FRAG_APPLY = `
  * `?nohl`: no headlights in any shader (a switch for finding what a phone cannot take, 2026-12-07: the
  * live game crashed on Ed's iPhone after loading; this takes the headlights' loop out of every lit shader).
  */
-const HEADLIGHTS_OFF = typeof location !== 'undefined' && new URLSearchParams(location.search).has('nohl');
+const HEADLIGHTS_OFF = typeof location !== 'undefined' && switches(location.search).has('nohl');
 
 type Shader = { uniforms: Record<string, unknown>; vertexShader: string; fragmentShader?: string };
 

@@ -38,6 +38,7 @@
  *
  * Tested without a browser in test/compileQueue.test.ts.
  */
+import { switches } from '../urlParams';
 
 /** The WebGL calls this stands in front of. */
 export interface CompileGL {
@@ -349,6 +350,8 @@ export function throttleCompiles(
  * development; ?noshadercheck leaves it off even then (to time a load with ?perf as players have it).
  */
 export function shaderChecksWanted(search: string, dev: boolean): boolean {
-  if (/[?&]noshadercheck(=|&|$)/.test(search)) return false;
-  return dev || /[?&](perf|shadercheck)(=|&|$)/.test(search);
+  // (names in any case: ruling 694; `?PERF` turned the overlay on but not these checks, issue #538, finding 9)
+  const p = switches(search);
+  if (p.has('noshadercheck')) return false;
+  return dev || p.has('perf') || p.has('shadercheck');
 }

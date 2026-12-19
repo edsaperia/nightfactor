@@ -36,6 +36,7 @@ import { DEFAULT_VOICE, Whisper, whisperSaved, type WhisperStatus } from './whis
 import { EndingVoice } from './endingVoice';
 import { makeRiser, type Riser, setRiser } from './endingRiser';
 import type { VoiceReadiness } from '../ending';
+import { switches } from '../urlParams';
 
 /** The debug panel's choices of pole-crash sound: the game's, then each take Ed chose from (label to id). */
 export const POLE_SOUND_CHOICES: Record<string, string> = {
@@ -216,7 +217,7 @@ export class GameAudio {
       // A 60 ms output buffer, not Chrome's 10 ms (src/audio/buffer.ts: Ed's crackle, the fix from Witch).
       let query: string | null = null;
       try {
-        query = new URLSearchParams(location.search).get('latency');
+        query = switches(location.search).get('latency');
       } catch {
         /* no address */
       }
