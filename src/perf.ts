@@ -12,12 +12,13 @@
 import { timeGlCalls, type GlTiming } from './glTiming';
 import { rendererLabel } from './render/graphicsHealth';
 import type * as THREE from 'three';
+import { switches } from './urlParams';
 
 /** Whether the overlay is on. Hooks test this and nothing else while it is off. */
 export const perf = {
   on: false,
   /** with the overlay on, also time every WebGL call (`?perf&gltime`; glTiming.ts): costs a millisecond or two a frame, so asked for */
-  glTime: typeof location !== 'undefined' && /[?&]gltime(=|&|$)/.test(location.search),
+  glTime: typeof location !== 'undefined' && switches(location.search).has('gltime'),
 };
 
 /** A frame longer than this goes in the hitch log (ms). */

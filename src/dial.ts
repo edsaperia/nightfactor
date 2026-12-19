@@ -132,6 +132,7 @@ export function digitsOf(number: number, out: number[] = []): number[] {
 }
 
 import { LC_FRAMES, LC_TILE, LiquidCrystal } from './liquidCrystal';
+import { switches } from './urlParams';
 
 /**
  * The dial in hyperspace (Ed, 2026-12-13: "In hyperspace, let's change the chronometer colouring to look like liquid
@@ -158,7 +159,7 @@ export const RECRYSTAL = { time: 0.6, seeds: 12 };
 interface LcLayout { x: number; y: number; rot: number; s: number }
 
 /** `?dialshadow`: the dial's glow drawn with `shadowBlur` every redraw, as before 2026-12-17 (to compare: src/dialGlow.ts) */
-const DIAL_SHADOW = typeof location !== 'undefined' && new URLSearchParams(location.search).has('dialshadow');
+const DIAL_SHADOW = typeof location !== 'undefined' && switches(location.search).has('dialshadow');
 
 /**
  * What the dial's drawing has cost (for the checks: `battlebike.dial`): its redraws and their time in all (ms), the
