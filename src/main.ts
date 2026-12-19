@@ -1690,13 +1690,15 @@ let judging = false;
 let replayCheck: boolean | null = null;
 let replayArrived = false;
 
-/** Frame times over the last few seconds of play, for the pause screen (a ring of 240; nothing allocated). */
+/** Frame times over the last few seconds of play, for the pause screen (a ring of 240; nothing allocated). A gap of
+ * 5 s or more is taken for a hidden tab and left out; shorter ones count, so a freeze of a few seconds shows as the
+ * worst frame (Ed, 2026-12-19: it was 1 s, and an iPhone's freezes on play and on pause left no trace). */
 const frames = {
   times: new Float64Array(240),
   n: 0,
   prev: 0,
   note(now: number): void {
-    if (this.prev && now - this.prev < 1000) this.times[this.n++ % this.times.length] = now - this.prev;
+    if (this.prev && now - this.prev < 5000) this.times[this.n++ % this.times.length] = now - this.prev;
     this.prev = now;
   },
   /** frames a second, and the longest frame (ms), over the ring */
