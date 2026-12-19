@@ -1525,8 +1525,8 @@ function frame(now: number): void {
         warmDone = all;
       } else warm = all.then(() => end('shaders'));
       // Then the pause screen, opened once behind the loading screen, so the first pause links no shader and builds no
-      // rider (Ed, 2026-12-15, question 663; src/render/pauseScene.ts, warm). Where the full warm-up runs (not on an
-      // iPhone, which only compiles: memory), and not with ?plainpause or ?nopausewarm.
+      // rider (Ed, 2026-12-15, question 663; src/render/pauseScene.ts, warm). Where the full warm-up runs (not with
+      // ?nodraw, which only compiles), and not with ?plainpause or ?nopausewarm.
       pauseWarmWanted = how === 'full' && !params.has('plainpause') && !params.has('nopausewarm');
     }
     const fonts = Promise.all([numberFontLoaded, titleFontLoaded]);
@@ -1596,8 +1596,8 @@ let pauseWarmWanted = false;
  * The first seconds of the ride rehearsed behind the loading screen (src/render/view.ts, rehearse): a copy of the run,
  * play begun, ridden with no hand on it for REHEARSE_SECONDS and drawn every REHEARSE_STEP of them. What it builds and
  * sends to the graphics card is what the first seconds after Play would have. Only where a loading screen hides it and
- * the title card follows (not the bench, a replay or the tutorial), where the full warm-up runs (not an iPhone:
- * memory), and not with ?norehearsal.
+ * the title card follows (not the bench, a replay or the tutorial), where the full warm-up runs (not with ?nodraw),
+ * and not with ?norehearsal.
  */
 const REHEARSE_SECONDS = 6;
 const REHEARSE_STEP = 0.5;
@@ -1733,16 +1733,17 @@ const lastLoad = ((): { at: number; line: string } | null => {
 })();
 /**
  * How much warm-up (View.warmUp) to do: 'full' compiles every shader and then draws everything once, offscreen;
- * 'compile' only compiles; 'off' does neither. On iPhones, iPads and Safari the default is 'compile'
- * (2026-12-07: the full warm-up's drawing crashed the live game on Ed's iPhone; compiling alone, `?warm&nodraw`,
- * loads and plays there, and without it every first sight of a thing compiled its shader in play). Elsewhere
- * 'full'. `?nowarm` turns it off, `?nodraw` keeps only the compiling, and `?warm` asks for all of it anywhere.
+ * 'compile' only compiles; 'off' does neither. 'full' everywhere, iPhones, iPads and Safari included since 2026-12-19
+ * (question 701). From 2026-12-07 they had 'compile' alone: the warm-up's drawing, then all in one frame, crashed the
+ * live game on Ed's iPhone. Spread over frames a few pipelines at a time, `?warm` loaded and played there without a crash
+ * (his run on 1e7a92c: load 6.2 s, its draw 0.3 s; longest hitch 161 ms against 364 ms with compiling alone, which
+ * left Metal to finish each shader at its first draw in play). `?nowarm` turns it off, `?nodraw` keeps only the
+ * compiling (the iPhones' way before), and `?warm` is the default now, kept so old addresses still say the same.
  */
 function warmUpMode(p: Switches): 'off' | 'compile' | 'full' {
   if (p.has('nowarm')) return 'off';
   if (p.has('nodraw')) return 'compile';
-  if (p.has('warm')) return 'full';
-  return appleWebKit(navigator.userAgent, navigator.maxTouchPoints) ? 'compile' : 'full';
+  return 'full';
 }
 /** the loading screen has been told to hand over, and the quality ladder has started judging */
 let loadReadyCalled = false;

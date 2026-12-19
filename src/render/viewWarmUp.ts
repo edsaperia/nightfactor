@@ -132,6 +132,8 @@ export function warmUp(v: View, spread: boolean, draw = true, opts: { gate?: Pro
         v.runups.warmUpSample(new THREE.BufferGeometry().setAttribute('position', stub.getAttribute('position'))),
         ...v.bursts.warmUpSamples(stub),
         ...v.world.warmUpSamples(),
+        // A broken deck's edge, warnings and far side in their real shapes (Metal finishes a pipeline for the shape).
+        ...v.brokenDecks.warmUpSamples(),
         // A bike's trail: from the title card the first is made as play begins, and was compiled then.
         new Trail(0xffffff).mesh,
       );

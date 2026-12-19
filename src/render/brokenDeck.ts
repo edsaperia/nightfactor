@@ -304,6 +304,36 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, unfogged * (1.0 + ${FAR_BOOST.toFixed(2
 
   /** Build the edge and its warnings for one drop. Local frame: the earliest edge at z = 0, the deck's top at y = 0, the road ahead toward -z. */
   private build(p: DropPlace): void {
+    const [lit, glow] = this.shapes(p);
+    this.swap(this.near, lit);
+    this.swap(this.shine, glow);
+  }
+
+  /**
+   * For the shader warm-up (View.warmUp): the edge, its warnings and a far side, built for a made-up drop on the
+   * decks' own materials, as play builds them. The decks in the scene have no shape until one is planned; the stand-in
+   * the warm-up draws in their place gets the same programs but not the same shape (the warnings' glow is read from an
+   * attribute it lacks), and Metal (iPhones, Macs) finishes a pipeline for the shape it is first drawn with: Ed's
+   * iPhone, `?warm` on 1e7a92c, met a broken deck's near edge 164 s in with a first draw of 115 ms (question 701).
+   * Thrown away after the warm-up's draw (its shapes are let go; the materials are the scene's and stay).
+   */
+  warmUpSamples(): THREE.Mesh[] {
+    const p: DropPlace = { forkD: 1, plan: { edge: 101, length: 40, morph: 1 }, left: 0, right: 1, x: 0, y: 0, z: 0, far: null };
+    const [lit, glow] = quietly(() => this.shapes(p));
+    const far = quietly(() => farStubGeometry(this.laneWidth, 2 * this.laneWidth, 1, -this.laneWidth, this.laneWidth));
+    const out: THREE.Mesh[] = [];
+    for (const [g, like] of [[lit, this.near], [glow, this.shine], [far, this.farMesh]] as const) {
+      if (!g) continue;
+      const m = new THREE.Mesh(g, like.material);
+      m.name = like.name;
+      m.layers.mask = like.layers.mask;
+      out.push(m);
+    }
+    return out;
+  }
+
+  /** The edge's two shapes for one drop: the lit parts and the glowing warnings. */
+  private shapes(p: DropPlace): [THREE.BufferGeometry | null, THREE.BufferGeometry | null] {
     const rnd = seeded(p.forkD);
     const lit = new Parts(false);
     const glow = new Parts(true);
@@ -431,8 +461,7 @@ gl_FragColor.rgb = mix(gl_FragColor.rgb, unfogged * (1.0 + ${FAR_BOOST.toFixed(2
     // Two lamps on top of the gantry, flashing in turn.
     for (const side of [-1, 1]) glow.box(0.36, 0.36, 0.36, side * 1.9, GANTRY_HEIGHT + 0.6, signZ, [2.0, 0, 1.6], 0, 0, 0, [side < 0 ? 0 : 0.5, CHASE]);
 
-    this.swap(this.near, lit.build());
-    this.swap(this.shine, glow.build());
+    return [lit.build(), glow.build()];
   }
 
   /** The far side of the span (farStubGeometry). */

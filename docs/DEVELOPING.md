@@ -173,7 +173,8 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?serialpace=full\|learnt\|now` | where shaders do not compile aside (Firefox): when each program's link is asked about (`full` the default; `learnt` as #527 had it; `now` as before #527) | `render/compileQueue.ts` | [PERFORMANCE](PERFORMANCE.md#firefoxs-load-nearly-doubled-report-11) |
 | `?placeholders` | the warm-up compiles and draws the programs for placeholders (parts with no shape yet) as before 2026-12-19: seven programs play never draws with | `render/warmKeys.ts` | [PERFORMANCE](PERFORMANCE.md#firefox-programs-made-for-placeholders-question-703) |
 | `?serialpeak=N` | there, how many programs are handed over and not yet asked at once (8 by default) | `main.ts` | [PERFORMANCE](PERFORMANCE.md#firefoxs-load-nearly-doubled-report-11) |
-| `?warm` | the whole shader warm-up, draw included; `&nodraw` without the draw | `main.ts` | [PERFORMANCE](PERFORMANCE.md) |
+| `?warm` | the whole shader warm-up, draw included: the default everywhere since 2026-12-19 (iPhones, iPads and Safari only compiled before) | `main.ts` | [PERFORMANCE](PERFORMANCE.md) |
+| `?nodraw` | the warm-up compiles but does not draw (the iPhones' way until 2026-12-19, question 701), and the pause screen's warm-up and the rehearsal are left out | `main.ts` | [PERFORMANCE](PERFORMANCE.md) |
 | `?nowarm` | no warm-up: each shader compiles at its first draw | `main.ts` | [The scene harness](#checking-a-visual-change-the-scene-harness) |
 | `?plainpause` | the old pause card | `main.ts` | [SCREENS](SCREENS.md) |
 | `?whisper=now` | the whisper's first line a second into play | `main.ts` | [The whisper](#the-whisper) |
