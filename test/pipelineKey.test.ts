@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { pipelineKey } from '../src/render/view';
+import { pipelineKey } from '../src/render/warmKeys';
 
 describe('the warm-up draw: one copy a pipeline', () => {
   const box = () => new THREE.BoxGeometry(1, 1, 1);

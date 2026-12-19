@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { followRoll, Hyperspace, ROLL_MIN, type HyperspaceScene } from '../src/render/hyperspace';
-import { look } from '../src/render/view';
+import { look } from '../src/render/look';
 
 const TAU = Math.PI * 2;
 

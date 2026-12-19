@@ -11,7 +11,7 @@
 import { describe, expect, it } from 'vitest';
 import { Hyperspace, horizonOf, leadTargets, THIN_IN, THIN_OUT, type HyperspaceScene } from '../src/render/hyperspace';
 import type { Stretch } from '../src/sim/sim';
-import { look } from '../src/render/view';
+import { look } from '../src/render/look';
 
 const SPEED = 147;
 const DT = 1 / 60;
