@@ -182,6 +182,9 @@ src/audio/     Sound, driven by the same events.
                  (from Witch, question 532)
   watchdog.ts    once a second: resumes a suspended context, rebuilds music silent while it should be heard or with
                  anything not a number in it, and the sound effects likewise (from Witch, question 532)
+  noteSweeper.ts the live music's finished notes disconnected: a stand-in for its context that watches what each node
+                 connects to and, 2 s after a note's sources end, lets its chain go; buses and anything still fed are
+                 kept; the whole graph let go when the watchdog rebuilds the music (issue #538, findings 4 and 11)
   dnb.ts         the drum & bass gear: liquid, neurofunk, jump-up and breakbeat, in the soundtrack's key and chords
   hyper.ts       hyperspace's music, four directions to choose from (autonomic, atmospheric, dub techno, drumless), a
                  layer over the gears with a two-bar way in and out at the same tempo; in the music lab only, not yet
