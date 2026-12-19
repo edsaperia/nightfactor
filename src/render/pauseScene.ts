@@ -29,6 +29,7 @@
 import * as THREE from 'three';
 import { shaderChecksWanted } from './compileQueue';
 import { trackRenderer } from './uploadOnce';
+import { watchGpuMemory, type GpuMemory } from './gpuMemory';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -366,6 +367,8 @@ export class PauseScene {
   private showScene = new THREE.Scene();
   /** the riders' own renderer, on the transparent canvas above the logo; made at the first pause */
   private riders: THREE.WebGLRenderer | null = null;
+  /** the graphics memory held by the riders' renderer, estimated (src/render/gpuMemory.ts); null until the first pause */
+  gpuMemory: GpuMemory | null = null;
   /** what makes the reflections, made once for that renderer and kept (see `makeEnvRig`) */
   private envRig: EnvRig | null = null;
   /** the bikes' reflections: the city as it was at the pause, made for that renderer */
@@ -580,6 +583,8 @@ export class PauseScene {
       if (!this.riders) {
         this.riders = new THREE.WebGLRenderer({ canvas: this.canvas, alpha: true, antialias: false, premultipliedAlpha: true });
         trackRenderer(this.riders);
+        // (its graphics memory, for the crash report's breadcrumbs: this context is not the game's, issue #538 finding 2)
+        this.gpuMemory = watchGpuMemory(this.riders.getContext());
         // (no link status asked at each program's first use but with ?perf or ?shadercheck: compileQueue.ts shaderChecksWanted)
         this.riders.debug.checkShaderErrors = shaderChecksWanted(typeof location === 'undefined' ? '' : location.search, !!import.meta.env?.DEV);
         this.riders.setClearColor(0, 0);
@@ -728,8 +733,7 @@ export class PauseScene {
 
   /** Resuming, at once: the picture's buffers go (the riders stay built for the next pause). */
   close(): void {
-    this.composer?.dispose();
-    this.composer = null;
+    this.dropComposer();
     this.blurA?.dispose();
     this.blurB?.dispose();
     this.blurA = this.blurB = null;
@@ -757,6 +761,21 @@ export class PauseScene {
       this.quadScene.add(this.blurQuad);
     }
     if (!this.showQuad) this.showBackground();
+  }
+
+  /**
+   * The composer and its passes go. three's `EffectComposer.dispose` frees only its own two targets and copy pass, not
+   * the passes added to it, so the bloom's 11 half-float targets and its materials were left on the card at every pause
+   * (about 15 MB at phone size; issue #538, finding 1). Each pass is disposed here first. (Their shader programs stay
+   * linked: `keepPrograms`.)
+   */
+  private dropComposer(): void {
+    if (!this.composer) return;
+    for (const pass of this.composer.passes) pass.dispose();
+    this.composer.dispose();
+    this.composer = null;
+    this.bloom = null;
+    this.composite = null;
   }
 
   private ensureComposer(renderer: THREE.WebGLRenderer): void {

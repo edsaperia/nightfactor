@@ -118,6 +118,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?noenv` | the bikes without their reflections only (`bikeDetail.reflections`) | `main.ts` | here |
 | `?notex` | the bikes without their surface texture only (`bikeDetail.texture`) | `main.ts` | here |
 | `?nohl` | no headlights in any shader | `render/headlights.ts` | [PERFORMANCE](PERFORMANCE.md) |
+| `?lightskip=0` | every lit pixel works out every point light, as before question 701 (the default skips a light where it has come to nothing: the same picture) | `render/lightSkip.ts` | [PERFORMANCE](PERFORMANCE.md#point-lights-skipped-where-they-cannot-reach-question-701) |
 | `?peel=0` | the lane peel off | `main.ts` | [below](#useful-addresses) |
 | `?calm=0` | calm lane changes off | `main.ts` | [below](#useful-addresses) |
 | `?leanmodel=0` | the lane-change lean as before 2026-12-08 | `main.ts` | [below](#useful-addresses) |
@@ -234,6 +235,18 @@ Ed, 2026-12-14, question 644: "Fights need to be much more pronounced; ... heavi
 ### The loss lab (`/losses.html`)
 
 Ed, 2026-12-14, question 639: "Both, each its own": a sound for bikes lost at a split in hyperspace and another for bikes lost at a fork in the city. The lab plays three takes of each (`SPLIT_TAKES`, `FORK_TAKES` in `src/audio/sfx.ts`: *Glass tear*, *Prism*, *Low shimmer*; *Doppler fade*, *Rev and away*, *Distant*), left or right, for one to three bikes lost at once, over no music, hyperspace's starfield or the city's synthwave; the take the game plays is marked: Ed's picks (2026-12-14: "Split: low shimmer. Fork: distant"), *Low shimmer* and *Distant*; the others stay to compare. A pick is one line: `SPLIT_TAKE` or `FORK_TAKE`. `npm run build:losslab` makes it one self-contained file (`dist-losslab/losses.html`). In the game `GameAudio.handle` plays one sound for all the bikes lost in a step (`lostAtFork`), on the side not taken, the city's or the light one by the crossing's fade.
+
+### The sound lab (`/sounds.html`)
+
+Ed, 2026-12-19, question 701 (a full review of the sounds and the music, [SOUND-REVIEW](SOUND-REVIEW.md)): every sound
+the game makes and every state of the music, rendered offline through the game's own chain (the music's bus, the
+world's low-pass and level, the master and its limiter, the fights in front of the world; the game's rendered takes), and
+measured as it leaves for the speakers: the peak before the limiter and after it, how much the limiter took off, the
+loudest 400 ms and 3 s and the integrated loudness (EBU R128, `src/audio/loudness.ts`), and, with music under it (the
+city at 50, the city at a million, hyperspace), how far the sound stands over or under the music. ▶ plays the very render
+that was measured. At the top, the review's proposals to sounds Ed has chosen, each as it is now and as proposed; nothing
+in the game changes until he picks. `node scripts/sound-review.cjs` (with `npx vite --port 5199` running, or `--dist`
+on a build) measures everything and prints the table (`--beds none,city,hyper`, `--out file.json`), about 4 minutes.
 
 ### The city reprise lab (`/reprise.html`)
 
@@ -576,7 +589,7 @@ What each phase is: [PERFORMANCE](PERFORMANCE.md) (the load profile).
 
 When iOS runs short of memory it kills the page and Safari loads it again, back to the loading screen, and the debug text copied after that says nothing of what came before (Ed, 2026-12-08, in hyperspace).
 
-So while playing (not paused, not on the title card), every 4 s the game saves a **breadcrumb** in localStorage (`nightfactor.session`): the time, the seconds since the page opened, the debug text's first three lines and its machine line (quality, pixel ratio, frame rate and the worst frame of the last few seconds (the last 240 frames; a gap of 5 s or more is taken for a hidden tab and left out, so a freeze of a few seconds still shows: Ed, 2026-12-19), so a page killed in a stalled frame can be told from one killed for memory), the replay code so far (6,000 characters at most), the JavaScript heap where the browser tells it (Chromium only, not Safari), the renderer's live geometries, textures and shader programs, the graphics memory held (an estimate from what was uploaded and freed: `graphics ~120 MB (buffers 40, textures 70, targets 10)`, `src/render/gpuMemory.ts`; Safari tells no heap), the number caches and obstacle models kept with their memory, your riders, the bikes and obstacle visuals pooled, the scene's shapes with their vertex data, the bike shapes shared and the copies that saved (`battlebike.caches`; [PERFORMANCE](PERFORMANCE.md)), and the music drawn ahead's bars held, the OfflineAudioContexts made for it since the page opened and how many are still alive (not yet collected), and the audio they rendered, made and still alive (`audio bars held 4, contexts made 157 (3 alive), audio 380 MB (9 MB alive)`; alive is counted with a FinalizationRegistry, so on a phone it says whether the browser lets the bars go).
+So while playing or paused (not on the title card: paused too since 2026-12-19, issue #538, so a phone killed after many pauses leaves a breadcrumb from them), every 4 s the game saves a **breadcrumb** in localStorage (`nightfactor.session`): the time, the seconds since the page opened, the debug text's first three lines and its machine line (quality, pixel ratio, frame rate and the worst frame of the last few seconds (the last 240 frames; a gap of 5 s or more is taken for a hidden tab and left out, so a freeze of a few seconds still shows: Ed, 2026-12-19), so a page killed in a stalled frame can be told from one killed for memory), the replay code so far (6,000 characters at most), the JavaScript heap where the browser tells it (Chromium only, not Safari), the renderer's live geometries, textures and shader programs, the graphics memory held (an estimate from what was uploaded and freed: `graphics ~120 MB (buffers 40, textures 70, targets 10)`, `src/render/gpuMemory.ts`; Safari tells no heap; once the pause screen has been opened, its own context's estimate follows: `; pause screen ~20 MB (…)`), the number caches and obstacle models kept with their memory, your riders, the bikes and obstacle visuals pooled, the scene's shapes with their vertex data, the bike shapes shared and the copies that saved (`battlebike.caches`; [PERFORMANCE](PERFORMANCE.md)), and the music drawn ahead's bars held, the OfflineAudioContexts made for it since the page opened and how many are still alive (not yet collected), and the audio they rendered, made and still alive (`audio bars held 4, contexts made 157 (3 alive), audio 380 MB (9 MB alive)`; alive is counted with a FinalizationRegistry, so on a phone it says whether the browser lets the bars go).
 
 The page marks a **clean exit** when it is hidden or closed (`pagehide`, or `visibilitychange` to hidden) and clears the mark when it is shown again.
 
