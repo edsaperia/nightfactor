@@ -424,6 +424,9 @@ export function encodeReplay(r: Replay, sep = '-'): string {
   // played during its hold (the last card: up past 7), so from its first step.
   let at = r.from ? 0 : r.holdSteps;
   for (const { at: a, intent } of r.inputs) {
+    // (a negative gap, an input stamped before the hold ended or out of order, would be written as nonsense bits and the
+    // code fail its own check when read: refused here instead; issue #538, finding 13)
+    if (!(a - at >= 0) || !Number.isInteger(a)) throw new Error(`replay input at step ${a} comes before step ${at}`);
     w.golomb(a - at, 5);
     w.put(intentCode(intent), 3);
     at = a;
@@ -570,11 +573,28 @@ export class Replayer {
     return out;
   }
 
-  /** The inputs for the next step, counting it as run (the game loop runs the step itself). */
+  /**
+   * The inputs for the next step, counting it as run (the game loop runs the step itself, straight after). The road is
+   * held, or play begins, first, as the game loop did when the run was recorded (`holdNow`), so a pause within a step of
+   * pressing Play replays exactly too (issue #538, finding 5).
+   */
   take(): Intent[] {
+    this.holdNow();
     const intents = this.intentsNow();
     this.done++;
     return intents;
+  }
+
+  /**
+   * The title card's hold and the start of play, for the step about to run. The road is held while `done` is below
+   * `holdSteps`, and play begins at `holdSteps`. A run handed over from the tutorial whose play never began (paused
+   * while the last card was up: `title` false) was held at every step, since the game holds the road in the tutorial
+   * (issue #538, finding 3).
+   */
+  private holdNow(): void {
+    const r = this.replay;
+    if (r.title && this.done === r.holdSteps) startPlay(this.state, this.tuning);
+    if (r.title ? this.done < r.holdSteps : !!r.from) holdRoad(this.state, this.tuning);
   }
 
   /** Run steps (quietly, no drawing) until `upTo` steps have run. */
@@ -585,11 +605,8 @@ export class Replayer {
 
   /** Run the next step as the game loop did: the title card's hold, the start of play, the inputs. */
   stepOnce(): { intents: Intent[]; events: SimEvent[] } {
-    if (this.replay.title && this.done === this.replay.holdSteps) startPlay(this.state, this.tuning);
-    if (this.replay.title && this.done < this.replay.holdSteps) holdRoad(this.state, this.tuning);
-    const intents = this.intentsNow();
+    const intents = this.take();
     const events = step(this.state, intents, this.tuning);
-    this.done++;
     return { intents, events };
   }
 
