@@ -22,18 +22,18 @@ import { ribbonLaneScale } from './ribbonWidth';
 import { guardedEnvironment, noteGraphics } from './graphicsHealth';
 import { bikeDetail, makeBikeEnvironment, setBikeEnvironment, type Bike } from './bike';
 import { Bursts } from './bursts';
-import { BIG, WEAPONS, type DuelSound, type FightEvent } from './duels';
+import { WEAPONS, type DuelSound, type FightEvent } from './duels';
 import { quietly, currentPalette, live, liveColorVersion, livePrime, primeColor } from './colors';
-import { HAZARD, obstacleDebris, Obstacles, type BurnCut, type Footfall } from './obstacles';
+import { HAZARD, Obstacles, type BurnCut, type Footfall } from './obstacles';
 import { columnShift } from './coneColumns';
 import { Roadside } from './roadside';
 import { tallSpans, type TallSpan } from './clearance';
-import { rampColor, Ramps, RAMP_HEIGHT, RAMP_LENGTH, RAMP_WIDTH } from './ramps';
+import { Ramps, RAMP_HEIGHT, RAMP_LENGTH, RAMP_WIDTH } from './ramps';
 import { roadFloor, type Floor } from './sparkFloor';
-import { chooseTrick, isLoneJump, JUMP, jumpArc, landingBounce, trickFrame, trickPivot } from './jumpMotion';
+import { JUMP, jumpArc, landingBounce, trickFrame, trickPivot } from './jumpMotion';
 import { Walls } from './walls';
 import { RunUps } from './runup';
-import { ARCH_POLY_SECONDS, ringScale, RingRows, rowMid, sidesOf } from './rings';
+import { ARCH_POLY_SECONDS, RingRows } from './rings';
 import { RowLanes } from './rowLanes';
 import { PUZZLE_BLUE } from './puzzleColours';
 import { bend, BEND_START, installBend, keepUntwisted, nearFade, setOnRoad, sinkIntoVoid, twistBow, twistCam, twistOn, twistTable, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP, updateBend, voidCam, voidFade, voidZone } from './bend';
@@ -59,7 +59,6 @@ import { joinDrift, yPart } from './world';
 import { PathTrail, type TrailPoint } from './convoy';
 import { MAX_TIMES, TIMES_HEIGHT, TimesSigns, timesPlaces, type TimesPlace, type TimesRider } from './times';
 import { CameraDirector, cinematic } from './director';
-import { BURN_FROM, burnsThrough } from './burnHoles';
 import { rigBack, SIZE_CAMERA_BACK, SIZE_CAMERA_FROM, SIZE_CAMERA_UP } from './reach';
 import { sightFloor, SIGHT_TARGET_UP } from './sightLine';
 import { CALM, calmBody, calmLoose, calmStep, clearDanger, sweepLimits } from './calmLane';
@@ -79,13 +78,14 @@ import { TextureCache } from './textureCache';
 import { shareBloomBlurs } from './programShare';
 import { foldBloomBlend, frameGlsl } from './bloomFold';
 import { look } from './look';
-import { SHARPEN_GLSL, rendererName, wander, ROAD_AIM, DIVE_LOOK, ARRIVE_FROM, RIDE_HALF_W, RIDE_HALF_L, ARRIVE_TIME, LEAVE_TIME, DEPART_GONE, CAMERA_MARGIN, CAMERA_FIT_MARGIN, CAMERA_FIT_WIDE, CAMERA_SWAY_TIME, CAMERA_SWAY_FULL, CAMERA_ROLL, CAMERA_TURN, CAMERA_TURN_PAN, CAMERA_TURN_PAN_TALL, CAMERA_FOLLOW_RATE, TIGHTEN_ON, TIGHTEN_OFF, SHOVE_TIGHT, PEEL_ARC, SWEEP_GAP, CRANE_FOCUS, DOF_MAX, FOOT_JOLT_REACH, FIGHT_JOLT, FIGHT_JOLT_REACH, FOOT_DUST, LAMP_EASE, CA, SIGHT_AHEAD, LOSS, LOSS_TINTS, WRECKAGE, jumpReview, TRICK_PIVOT, JUMP_TICK, LEAP_FROM, UNSEEN_MAX, LEAP_HEIGHT, LEAP_WHEELIE, APPROACH_ACCEL, RIDE_UP_SHOWN, WHEELIE_RISE, WHEELIE_PIVOT, SIDE_RANGE, SIDE_HEIGHT, SIDE_LOOK_Y, SIDE_FOV, SIDE_KERB, type Slot, type Rider, FLOCK_TRAITS, FLOCK_LONG, SPARK, MARKET_DEBRIS, MARKET_BULB, BURN_SPARK, WHITE_HOT, BURN_DRIP, LANE_SHIFT_RATE, SPLIT_ROUND_MOST, stripField, REHEARSAL_WIDTH, WHITE_LIGHT, nearStrip } from './viewParts';
+import { SHARPEN_GLSL, rendererName, wander, ROAD_AIM, DIVE_LOOK, ARRIVE_FROM, RIDE_HALF_W, RIDE_HALF_L, ARRIVE_TIME, LEAVE_TIME, DEPART_GONE, CAMERA_MARGIN, CAMERA_FIT_MARGIN, CAMERA_FIT_WIDE, CAMERA_SWAY_TIME, CAMERA_SWAY_FULL, CAMERA_ROLL, CAMERA_TURN, CAMERA_TURN_PAN, CAMERA_TURN_PAN_TALL, CAMERA_FOLLOW_RATE, TIGHTEN_ON, TIGHTEN_OFF, PEEL_ARC, SWEEP_GAP, CRANE_FOCUS, DOF_MAX, LAMP_EASE, CA, SIGHT_AHEAD, LOSS, LOSS_TINTS, WRECKAGE, TRICK_PIVOT, JUMP_TICK, LEAP_FROM, UNSEEN_MAX, LEAP_HEIGHT, LEAP_WHEELIE, APPROACH_ACCEL, RIDE_UP_SHOWN, WHEELIE_RISE, WHEELIE_PIVOT, SIDE_RANGE, SIDE_HEIGHT, SIDE_LOOK_Y, SIDE_FOV, SIDE_KERB, type Slot, type Rider, FLOCK_TRAITS, FLOCK_LONG, SPARK, LANE_SHIFT_RATE, SPLIT_ROUND_MOST, stripField, REHEARSAL_WIDTH, WHITE_LIGHT, nearStrip } from './viewParts';
 import { bikeKey, recolourBike } from './bikeBuild';
 import * as warm from './viewWarmUp';
 import * as quality from './viewQuality';
 import * as reports from './viewReports';
 import * as bikes from './viewBikes';
 import * as pack from './viewPack';
+import * as onEvents from './viewEvents';
 
 export class View {
   readonly renderer: THREE.WebGLRenderer;
@@ -102,15 +102,15 @@ export class View {
   output = new OutputPass();
   private flare = new FlarePass();
   /** the distance in focus (metres), eased; and the near-miss focus pull under way */
-  private focus = 8;
-  private pull: { id: number; t: number; depth: number } | null = null;
+  focus = 8;
+  pull: { id: number; t: number; depth: number } | null = null;
   mirrorCam = new THREE.PerspectiveCamera();
   mirrorTarget = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
   /** the reflection's buffer is let go below quality 2, where nothing draws into it (renderMirror) */
   private mirrorFreed = false;
   time = 0;
   /** camera drift after a wipeout */
-  private swing = 0;
+  swing = 0;
   glowTex = makeGlowTexture();
   world!: World;
   obstacles: Obstacles;
@@ -120,7 +120,7 @@ export class View {
   walls: Walls;
   runups: RunUps;
   /** in hyperspace, the ring rows that stand for jump ramps (rings.ts) */
-  private rings: RingRows;
+  rings: RingRows;
   /** a shape row's lanes marked on the ribbon (the puzzle field) */
   private rowLanes = new RowLanes();
   bursts: Bursts;
@@ -411,8 +411,8 @@ export class View {
   /** the sky behind the range; made after it, so everything else is made exactly as before it */
   readonly sky: SkyDome;
   /** a lightning flash lit the haze last frame (so it is put back exactly once it has gone) */
-  private flashLit = false;
-  private flashTint = new THREE.Color(0.55, 0.6, 0.85);
+  flashLit = false;
+  flashTint = new THREE.Color(0.55, 0.6, 0.85);
   /** metres the lead bike has fallen off the broken deck it is going over (0 = none), for the camera director */
   private fallen = 0;
   /** the height of the road under the lead bike relative to it (below it in a fall), for the reflection */
@@ -451,7 +451,7 @@ export class View {
   /** scratch for the convoy's look-ups */
   trailPoint: TrailPoint = { x: 0, yaw: 0, roll: 0 };
   /** the sky light and ground bounce, in the palette's colours */
-  private hemi = new THREE.HemisphereLight(0x5a58b8, 0x1a0e18, 1.5);
+  hemi = new THREE.HemisphereLight(0x5a58b8, 0x1a0e18, 1.5);
   /** the live colours the bikes were last painted in (see liveColorVersion) */
   private painted = -1;
   private roadCentre = 0;
@@ -467,14 +467,14 @@ export class View {
   private headlights = new Headlights();
   private lampColor = new THREE.Color();
   private tailGlow = new THREE.PointLight(0xff1a2e, 3, 7, 1.6);
-  private shake = 0;
+  shake = 0;
   /** a heavy footfall's jolt: how hard (0 to 1) and how long ago (s); mostly vertical, a quarter of a second (`footfalls`) */
-  private jolt = 0;
-  private joltT = 1;
+  jolt = 0;
+  joltT = 1;
   /** each footfall of a mech in its gait, as it lands (for the sound: obstacles.ts `Footfall`) */
   onFootfall: ((f: Footfall) => void) | null = null;
-  private fovKick = 0;
-  private crashTime = -1;
+  fovKick = 0;
+  crashTime = -1;
   /** a new 2 has ridden in after a wipeout: its slot, when made, leaps over the wreck */
   leapPending = false;
   /**
@@ -517,20 +517,20 @@ export class View {
   onFight: ((e: FightEvent) => void) | null = null;
   private pivotScratch = { x: 0, y: 0, z: 0 };
   /** from a wipeout until the new 2 has landed: the base rig's swing holds, and the side shot plays */
-  private wipeShot = false;
+  wipeShot = false;
   /** metres the sight-line floor lifts the camera, eased (sightFloorLift) */
   sightLift = 0;
   /** each model's true top over its group's origin, a share of its nominal height (measured once from its vertices) */
   readonly modelTop = new WeakMap<Bike, number>();
   /** seconds since the new 2 landed (the base rig's swing easing back), or -1; and the swing it eases from */
-  private swingBackT = -1;
-  private swingFrom = 0;
+  swingBackT = -1;
+  swingFrom = 0;
   /** the new 2 riding in before its leap (drawing only), or null */
   private incoming: { bike: Bike; root: THREE.Group; z: number; x: number } | null = null;
   /** the side shot: which side of the road the camera is on (+1 right, -1 left), and what it looks at */
-  private sideSign = 1;
+  sideSign = 1;
   private sideAim = new THREE.Vector3();
-  private sideAimSet = false;
+  sideAimSet = false;
   private sideTarget = new THREE.Vector3();
   /** how far into the side shot the camera is, 0..1 (for the focus) */
   private sideW = 0;
@@ -567,7 +567,7 @@ export class View {
   shoved = 0;
   private lean = 0;
   /** the puzzle field's circles' blue (puzzleColours.ts), for the bikes' flash through a filled one */
-  private readonly puzzleBlue = new THREE.Color(PUZZLE_BLUE);
+  readonly puzzleBlue = new THREE.Color(PUZZLE_BLUE);
   /** the clock the bikes wander to; runs at `look.driftSpeed` */
   private driftTime = 0;
   /** the camera's sideways position, and the middle of the road it eases towards */
@@ -1265,248 +1265,11 @@ export class View {
   /** where a lane of the corridor itself lies (the strip's floor, the city's frame): laneToX less the shift still easing out */
   private corridorToX = (lane: number): number => (lane - this.roadCentre) * this.lane;
 
-  private cuts: BurnCut[] = [];
+  cuts: BurnCut[] = [];
 
-  /**
-   * Burnt through on a phase bike or later (Ed, 2026-12-12, question 612: "When you're on a phase bike and above, and
-   * you smash through an obstacle smaller than you, it would be cool if instead of knocking it out of the way you just
-   * burned a hole straight through it, leaving the model there but with a glowing hole, with no motion stop"; and "if
-   * there are multiple bikes colliding they will all cut holes"; burnHoles.ts). The model stays where it stood with a
-   * hole for every rider whose lane goes through it; sparks and molten drips at the rims; a light shake, no flash, no
-   * jump of the view (and no stillness: main.ts; nor the director's punch-in: smashWeight).
-   */
-  private burnThrough(o: Obstacle, state: SimState): void {
-    this.shake = Math.max(this.shake, 0.15);
-    // Every rider in its lane went through it (each lane of a two- or three-lane piece is smashed on its own, and the
-    // piece stays whole, burnt in the lanes burnt through: Ed, 2026-12-12, question 615).
-    const cuts = this.cuts;
-    cuts.length = 0;
-    const laneX = this.laneToX(o.lane);
-    for (const slot of this.slots) {
-      if (slot.air > 0.3) continue;
-      if (Math.abs(laneX - slot.x) >= this.lane * 0.5) continue;
-      const h = Math.max(1, slot.bike.height);
-      cuts.push({ x: slot.x, y: h * 0.5, rx: 0.62 * (slot.pack.length > 1 ? 1.15 : 1), ry: h * 0.6, color: slot.color });
-    }
-    this.obstacles.burn(o, cuts);
-    // Sparks thrown off the rims, white-hot in the rider's colour, and molten drips falling where it stands.
-    for (const c of cuts) {
-      const spark = BURN_SPARK.copy(c.color).lerp(WHITE_HOT, 0.5);
-      this.bursts.debris(c.x, c.y, o.d, spark, 12, state.speed * 0.45, 0.05);
-      this.bursts.debris(c.x, c.y * 0.6, o.d, BURN_DRIP, 8, state.speed * 0.08, 0.06);
-      this.bursts.spawn(c.x, c.y, o.d, spark, 2.2, 0.18, { core: 0.6 });
-    }
-  }
+  burnThrough(o: Obstacle, state: SimState): void { return onEvents.burnThrough(this, o, state); }
 
-  handle(events: readonly SimEvent[], state: SimState): void {
-    this.director.handle(events, state);
-    for (const e of events) {
-      if (e.type === 'edgeBump' || e.type === 'blocked') this.shake = Math.max(this.shake, 0.14);
-      else if (e.type === 'squeeze') {
-        this.shake = Math.max(this.shake, 0.35);
-        // The road is closing on the lane the bikes are in: no lingering in it.
-        this.shoved = SHOVE_TIGHT;
-      }
-      else if (e.type === 'forcedOff' && e.fork) {
-        // Left on the branch not taken: no wreck, it rides on up that branch (placeDeparting).
-        const branch = [...state.aux].reverse().find((a) => a.kind === 'split');
-        if (branch) this.forkLost.set(e.prime, branch);
-        else this.lostPrimes.add(e.prime);
-      }
-      else if (e.type === 'forcedOff') {
-        this.shake = Math.max(this.shake, 0.6);
-        this.lostPrimes.add(e.prime);
-        const slot = this.slots.find((sl) => sl.number === e.prime);
-        if (slot) this.bursts.spawn(slot.x, 1.0, state.dist, slot.color, 6, 0.35);
-      }
-      else if (e.type === 'nearMiss') {
-        this.fovKick = Math.max(this.fovKick, 1.2);
-        this.pull = { id: e.obstacle.id, t: 0, depth: this.focus };
-      }
-      else if (e.type === 'transform') this.fovKick = Math.max(this.fovKick, 2.5);
-      else if (e.type === 'stomp' || e.type === 'lift') {
-        // A mech's foot ahead (tuning.mechStomp, mechLift): stomped down, dust and grit thrown up and a jolt of the
-        // camera the nearer it is; lifted off, a puff of dust.
-        const x = this.laneToX(e.obstacle.lane);
-        const big = e.obstacle.size;
-        const dust = new THREE.Color(0x9a8f80);
-        if (e.type === 'stomp') {
-          // (the camera's jolt is the footfall's own: `footfalls`)
-          this.bursts.spawn(x, 0.4, e.obstacle.d, dust, 10 * big, 0.6, { tall: 1.2 });
-          this.bursts.debris(x, 0.3, e.obstacle.d, dust, Math.round(30 * big), 14, 0.14 * big, false);
-          this.bursts.spawn(x, 0.2, e.obstacle.d, live.hazard.color.clone(), 4 * big, 0.25);
-        } else this.bursts.spawn(x, 0.3, e.obstacle.d, dust, 5 * big, 0.5);
-      }
-      else if (e.type === 'smash' && e.obstacle.cone?.of === 'market') {
-        // A market stall ploughed through (Ed, 2026-12-10, question 597: markets "aren't solid"): a light shake and no jolt
-        // of the view; produce, crates and awning cloth thrown ahead with the bikes, and a little of the stall's bulbs' light.
-        this.shake = Math.max(this.shake, 0.12);
-        const x = this.laneToX(e.obstacle.lane);
-        const d = e.obstacle.d;
-        for (const [colour, count, size] of MARKET_DEBRIS) this.bursts.debris(x, 0.9, d, colour, count, state.speed * 1.05, size, false);
-        const cloth = obstacleDebris(e.obstacle);
-        if (cloth) this.bursts.debris(x, 1.8, d, cloth, 6, state.speed * 0.9, 0.16, false);
-        this.bursts.spawn(x, 1.6, d, MARKET_BULB, 3, 0.2, { follow: true });
-      } else if (e.type === 'smash' && e.obstacle.cone) {
-        // A column's piece (tuning.coneEvery): cones eight or so a second, a jam's cars or a platoon's tanks four or five: a
-        // small flash in the bike's colour and chunks of it flung ahead (more and bigger for a vehicle), no white flash or
-        // pillar of fire (a strobe at that rate), the camera barely shaken.
-        const vehicle = e.obstacle.cone.of !== 'cones';
-        this.shake = Math.max(this.shake, vehicle ? 0.35 : 0.22);
-        this.fovKick = Math.max(this.fovKick, vehicle ? 3.5 : 2.5);
-        const x = this.laneToX(e.obstacle.lane) + columnShift(e.obstacle);
-        this.bursts.spawn(x, 0.8, e.obstacle.d, primeColor(e.prime), vehicle ? 6.5 : 4.5, 0.25, { follow: true });
-        this.bursts.debris(x, 0.6, e.obstacle.d, WRECKAGE, vehicle ? 16 : 8, state.speed * 1.1, vehicle ? 0.16 : 0.1);
-        const chunks = obstacleDebris(e.obstacle);
-        if (chunks) this.bursts.debris(x, 0.7, e.obstacle.d, chunks, vehicle ? 18 : 12, state.speed * 1.05, vehicle ? 0.22 : 0.2, false);
-      } else if (e.type === 'smash' && burnsThrough(e.obstacle, state.score)) {
-        this.burnThrough(e.obstacle, state);
-      } else if (e.type === 'smash') {
-        const big = e.obstacle.size;
-        this.shake = Math.max(this.shake, 0.5 + 0.22 * big);
-        this.fovKick = Math.max(this.fovKick, 4 + 2 * big);
-        const x = this.laneToX(e.obstacle.lane);
-        const c = WRECKAGE;
-        const mine = primeColor(e.prime);
-        // A flash, a pillar of fire, and wreckage thrown forward with the bikes (no shock rings on the road: Ed, 2026-12-08).
-        this.bursts.spawn(x, 1.2, e.obstacle.d, c, 11 * big, 0.4);
-        this.bursts.spawn(x, 1.0, e.obstacle.d, mine, 7 * big, 0.3, { follow: true });
-        this.bursts.spawn(x, 2.0, e.obstacle.d, c, 5 * big, 0.55, { tall: 2.4 });
-        this.bursts.debris(x, 0.8, e.obstacle.d, c, Math.round(26 * big), state.speed * 1.15, 0.16 * big);
-        this.bursts.debris(x, 1.4, e.obstacle.d, mine, Math.round(8 * big), state.speed * 0.8, 0.09 * big);
-        // And chunks of whatever it was: painted panels, metal, glass.
-        const chunks = obstacleDebris(e.obstacle);
-        if (chunks) this.bursts.debris(x, 1.0, e.obstacle.d, chunks, Math.round(14 * big), state.speed * 1.0, 0.22 * big, false);
-        // An enemy rider you ram goes down and slides.
-        this.wipeOutRider(e.obstacle, state.speed * 0.8, state);
-      } else if (e.type === 'wallCleared') {
-        // The whole wall comes down: every part left standing breaks up, wreckage and torn hazard
-        // panels thrown forward (no shock ring across the road: Ed, 2026-12-08, "expanding circles under a smash, please remove"). (The bikes' own smashes have
-        // already flashed: no more flashes, so the bikes stay in sight.)
-        // (burnt through, on a phase bike or later: a lighter jolt and no jump of the view, Ed's "no motion stop")
-        const burnt = state.score >= BURN_FROM;
-        this.shake = Math.max(this.shake, burnt ? 0.3 : 1.1);
-        if (!burnt) this.fovKick = Math.max(this.fovKick, 9);
-        const hazard = live.hazard.color.clone();
-        const mid = this.laneToX(state.leadX + state.facing * (state.factors.length - 1) * 0.5);
-        for (const o of e.rest) {
-          const x = this.laneToX(o.lane);
-          const big = o.size;
-          this.bursts.debris(x, 0.8, o.d, WRECKAGE, Math.round(12 * big), state.speed * 1.1, 0.15 * big, false);
-          this.bursts.debris(x, 0.6, o.d, hazard, 10, state.speed * 0.9, 0.12, false);
-          const chunks = obstacleDebris(o);
-          if (chunks) this.bursts.debris(x, 1.0, o.d, chunks, Math.round(10 * big), state.speed, 0.2 * big, false);
-        }
-        // The panels behind the parts the bikes smashed go too.
-        this.bursts.debris(mid, 0.5, e.wall.d, hazard, 12 * e.smashed, state.speed * 1.2, 0.14, false);
-      } else if (e.type === 'hit' && e.obstacle.kind === 'pole') {
-        // A pole in hyperspace (Ed, 2026-12-08: "the sound and effect of crashing into a pole should be different,
-        // something more 'laser beam' like"): no wreckage; the pole sears white-hot its whole height, a beam of its light
-        // stands up where the bike was, and the rider's light scatters.
-        this.hitPrimes.add(e.prime);
-        if (e.lostBike) this.lostPrimes.add(e.prime);
-        const slot = this.slots.find((s) => s.number === e.prime);
-        this.poleSear(slot ? slot.x : this.laneToX(e.obstacle.lane), e.obstacle, state.speed, e.lostBike ? 1 : 0.7);
-      } else if (e.type === 'hit') {
-        this.shake = Math.max(this.shake, 1.0);
-        this.fovKick = Math.max(this.fovKick, 5);
-        this.hitPrimes.add(e.prime);
-        if (e.lostBike) this.lostPrimes.add(e.prime);
-        // A rider that hits you goes down too.
-        this.wipeOutRider(e.obstacle, e.obstacle.v, state);
-        const slot = this.slots.find((s) => s.number === e.prime);
-        const x = slot ? slot.x : this.laneToX(e.obstacle.lane);
-        const c = primeColor(e.prime);
-        this.bursts.spawn(x, 1.0, e.obstacle.d, c, e.lostBike ? 12 : 9, 0.5);
-        this.bursts.spawn(x, 1.6, e.obstacle.d, WRECKAGE, 6, 0.6, { tall: 2.2 });
-        // (no ring on the ground: Ed, 2026-12-15, "remove ground circles on collisions with obstacles")
-        this.bursts.debris(x, 0.8, e.obstacle.d, c, e.lostBike ? 30 : 18, state.speed * 0.6, 0.15);
-        this.bursts.debris(x, 0.6, e.obstacle.d, WRECKAGE, 14, state.speed * 0.9, 0.12);
-      } else if (e.type === 'jump' && e.ramp.ring) {
-        // Through a ring row's last ring (hyperspace): the +1 with no flight, in a flash of the ramp's light round each bike,
-        // and the last ring's light bursting outward round them (Ed, 2026-12-08: "some kind of effect when you go through
-        // the last one"; rings.ts).
-        // (in the puzzle field the circle's own blue, so the bikes' flash matches the circle they filled: Ed, 2026-12-09)
-        const c = e.ramp.span && e.ramp.span > 1 ? this.puzzleBlue.clone() : rampColor();
-        for (const b of e.bikes) {
-          const slot = this.slots[b.index];
-          if (!slot) continue;
-          this.bursts.spawn(slot.x, 1.2, e.ramp.d, c, 8, 0.45, { follow: true });
-          this.bursts.ring(slot.x, e.ramp.d, c, 9, 0.5);
-        }
-        this.rings.burst(this.laneToX(rowMid(e.ramp)), e.ramp.id, sidesOf(e.ramp), ringScale(e.ramp.span));
-        this.fovKick = Math.max(this.fovKick, 5);
-      } else if (e.type === 'jump') {
-        // Off the lip: each bike in the ramp's lane takes off, in a spray of the ramp's light.
-        const c = rampColor();
-        const lone = isLoneJump(e.bikes) && look.jumpTricks > 0;
-        for (const b of e.bikes) {
-          const slot = this.slots[b.index];
-          if (!slot) continue;
-          slot.jumpT = 0;
-          slot.touchT = -1;
-          // A pack takes the ramp one rider after another, each as it reaches the lip (packs jump plain).
-          slot.packT = b.riders > 1 ? 0 : -1;
-          // One rider alone over the ramp does a trick (packs and anything else jump plain).
-          slot.trick = lone ? chooseTrick(e.ramp.id, this.t.rampAirTime, slot.pack[0]?.bike.hasLegs ?? false, jumpReview.trick) : null;
-          this.bursts.spawn(slot.x, 0.6, e.ramp.d, c, 5, 0.3, { follow: true });
-          this.bursts.debris(slot.x, 0.9, e.ramp.d, c, 14, state.speed * 0.9, 0.06);
-        }
-        this.fovKick = Math.max(this.fovKick, 3);
-      } else if (e.type === 'land') {
-        // Touchdown: harder the bigger the jump, with sparks off the tyres and a kick of the camera to match.
-        const slot = this.slots[e.index];
-        const h = Math.max(0, look.jumpHeight);
-        this.shake = Math.max(this.shake, 0.3 + 0.45 * h);
-        this.fovKick = Math.max(this.fovKick, 2.5 * h);
-        if (slot) {
-          this.bursts.debris(slot.x, 0.1, state.dist, SPARK, Math.round(12 + 18 * h), state.speed * 0.4, 0.05);
-          if (h > 0.3) this.bursts.debris(slot.x, 0.25, state.dist, WRECKAGE, Math.round(6 * h), state.speed * 0.3, 0.08);
-        }
-      } else if (e.type === 'crash') {
-        this.shake = 1.5;
-        this.crashTime = state.time;
-        this.wipeShot = true;
-        this.swingBackT = -1;
-        this.sideAimSet = false;
-        // The side shot goes to the side of the road with more room.
-        const x = this.laneToX(state.leadX);
-        const roomRight = this.laneToX(state.roadRight) - x;
-        const roomLeft = x - this.laneToX(state.roadLeft);
-        this.sideSign = roomRight >= roomLeft ? 1 : -1;
-        if (e.obstacle?.kind === 'pole') {
-          // Into a pole (hyperspace): the laser's sear, bigger, and no wreckage thrown (poleSear).
-          this.poleSear(x, e.obstacle, state.speed, 1.5);
-          continue;
-        }
-        // One big blast, though no longer one that whites out the screen (Ed, 2026-12-06): the size of
-        // a smash's flash or smaller, with a dimmer core, so the wreck and the road stay in sight through it.
-        // (It goes off right in front of the camera, nearer than any smash, so it is smaller than a smash's.)
-        this.bursts.spawn(x, 1.5, state.dist, WRECKAGE, 8, 0.6, { core: 0.5 });
-        this.bursts.spawn(x, 2.5, state.dist, WRECKAGE, 4.5, 0.8, { tall: 3, core: 0.45 });
-        // No ring of light across the road at the crash (Ed, 2026-12-06).
-        this.bursts.debris(x, 1.0, state.dist, WRECKAGE, 50, state.speed * 0.7, 0.2);
-      } else if (e.type === 'respawn') {
-        // One long run: a new 2 rides in and leaps over the wreck (its slot is made in the next frame).
-        this.crashTime = -1;
-        this.leapPending = true;
-      } else if (e.type === 'landed') {
-        if (this.wipeShot) {
-          // The new 2 is down: the camera eases back behind it.
-          this.wipeShot = false;
-          this.swingBackT = 0;
-          this.swingFrom = this.swing;
-        }
-        const slot = this.slots[0];
-        this.shake = Math.max(this.shake, 0.7);
-        this.fovKick = Math.max(this.fovKick, 3);
-        if (slot) {
-          // No ring of light on the road where it lands (Ed, 2026-12-06): sparks and a jolt are enough.
-          this.bursts.debris(slot.x, 0.15, state.dist, SPARK, 24, state.speed * 0.5, 0.06);
-        }
-      }
-    }
-  }
+  handle(events: readonly SimEvent[], state: SimState): void { return onEvents.handle(this, events, state); }
 
   /**
    * The new 2 riding in before its leap (drawing only: in the rules it arrives at the respawn). Over the
@@ -1629,72 +1392,15 @@ export class View {
     return THREE.MathUtils.lerp(fov, THREE.MathUtils.lerp(SIDE_FOV[0], SIDE_FOV[1], tall), u);
   }
 
-  /** If that obstacle was an enemy rider, turn it into a sliding wreck. */
-  private wipeOutRider(o: Obstacle, speed: number, state: SimState): void {
-    if (o.kind !== 'rider') return;
-    const taken = this.obstacles.surrenderRider(o.id);
-    if (!taken) return;
-    // Thrown away from the middle of your formation.
-    const side = taken.x >= this.laneToX(state.leadX + state.facing * (state.factors.length - 1) * 0.5) ? 1 : -1;
-    // (Its height above the road under it: it was drawn on the road, which may be a side road's ramp.)
-    this.wrecks.add(taken.bike, taken.x, taken.y - this.lift(o.d), o.d, speed, side);
-  }
+  wipeOutRider(o: Obstacle, speed: number, state: SimState): void { return onEvents.wipeOutRider(this, o, speed, state); }
 
-  /** Turn one bike of a pack into a sliding wreck. */
-  wreckRider(slot: Slot, rider: Rider, state: SimState, side: number): void {
-    // A figure of light (hyperspace) is no machine to wreck: it is obliterated, in a glittering flash of pure energy.
-    if (rider.bike.spec.era === 'figure') {
-      this.obliterate(slot, rider, state);
-      return;
-    }
-    const bike = rider.bike;
-    bike.group.removeFromParent();
-    bike.group.position.set(0, 0, 0);
-    bike.group.rotation.x = 0;
-    bike.setAssembly(1);
-    bike.group.scale.setScalar(bike.spec.scale);
-    if (rider.old) this.putBike(rider.old);
-    this.dropTrail(rider.trail);
-    // The model is the wreck's now: a fresh one is built if that prime comes back.
-    // It goes over from wherever it was: on the road, in the air over a ramp, or falling off a broken deck.
-    const d = state.dist - rider.oz;
-    this.wrecks.add(bike, slot.x + rider.ox, slot.air + (rider.airY ?? 0) - this.lift(d), d, state.speed, side);
-  }
+  wreckRider(slot: Slot, rider: Rider, state: SimState, side: number): void { return onEvents.wreckRider(this, slot, rider, state, side); }
 
-  private readonly glitterCol = new THREE.Color();
+  readonly glitterCol = new THREE.Color();
 
-  /**
-   * A figure of light lost (Ed, 2026-12-08: "light riders hitting poles should be obliterated in a 'pure energy' kind of way
-   * instead of a physical collision; a glittering flash and a new sound"): no wreck, nothing tumbling or sliding; the
-   * figure is gone at once in a white-hot flash in its own colour, and bursts into a cloud of glittering motes of its
-   * light, thrown out all round and carried on with the bikes' speed, streaming past and falling behind as they fade.
-   * (The sound, on a pole: Sfx.poleCrash, explosive glass and the power going down, from the audio's own events.)
-   */
-  private obliterate(slot: Slot, rider: Rider, state: SimState): void {
-    const c = this.glitterCol.copy(livePrime(slot.number).color);
-    const x = slot.x + rider.ox;
-    const y = slot.air + (rider.airY ?? 0) + 1.0;
-    const d = state.dist - rider.oz;
-    this.retire(rider);
-    // the flash, carried with the bikes so it is seen at any speed: its colour round a white-hot core
-    this.bursts.spawn(x, y, d, c, 6, 0.32, { follow: rider.oz < 3, core: 2.6 });
-    this.bursts.spawn(x, y, d, WHITE_LIGHT, 2.5, 0.16, { follow: rider.oz < 3, core: 3 });
-    // the glitter: tiny glowing motes of its colour and of white, thrown out round it at about the bikes' own speed
-    this.bursts.debris(x, y - 0.4, d, c, 64, state.speed * 1.15, 0.07, true);
-    this.bursts.debris(x, y - 0.2, d, WHITE_LIGHT, 30, state.speed * 1.1, 0.05, true);
-  }
+  obliterate(slot: Slot, rider: Rider, state: SimState): void { return onEvents.obliterate(this, slot, rider, state); }
 
-  /** Turn every bike in a lane into sliding wrecks. */
-  wipeOutSlot(slot: Slot, state: SimState, side: number): void {
-    slot.pack.forEach((r, k) => {
-      if (r.leave >= 0) this.retire(r);
-      else this.wreckRider(slot, r, state, slot.pack.length > 1 ? (k % 2 ? 1 : -1) : side);
-    });
-    slot.pack = [];
-    slot.root.visible = false;
-    slot.under.visible = false;
-    this.spareRoots.push({ root: slot.root, label: slot.label, under: slot.under });
-  }
+  wipeOutSlot(slot: Slot, state: SimState, side: number): void { return onEvents.wipeOutSlot(this, slot, state, side); }
 
   /** Whether the road as drawn takes the branch that comes down at the fork at `forkD`. */
   private onDrop(road: readonly RoadSegment[], forkD: number): boolean {
@@ -3241,115 +2947,22 @@ export class View {
     twistOn.value = 0;
   }
 
-  private readonly searHot = new THREE.Color();
+  readonly searHot = new THREE.Color();
 
-  /**
-   * A bike ridden into a pole in hyperspace (Ed, 2026-12-08: "more 'laser beam' like"; `size` 0.7 a pack's rider, 1 a
-   * lost bike, 1.5 the wipeout): the pole sears white-hot its whole height (hyperspace.ts, POLE_SEAR), a beam of its light
-   * the pole's height flares up where the bike was and a hard white flash at the contact (no ring across the road); the rider of light is
-   * obliterated in a glittering flash of its own (obliterate). No wreckage, no fireball: nothing of a city crash.
-   */
-  /**
-   * The mechs' footfalls this frame (obstacles.ts `Footfall`; Ed, 2026-12-13: "We can have screenshake on heavy steps
-   * (bigger for bigger robots, and nearer you are to their foot landing)"): a short, sharp jolt of the camera, mostly
-   * down and back, as big as the mech (its hips' height) and falling off fast with how far the foot came down from the
-   * camera; several at once never add up (the hardest wins). A little dust thrown up where it landed (the rules' stomp
-   * has its own, bigger: `handle`). Each is handed on to `onFootfall` (the sound).
-   */
-  /**
-   * A hit in a fight near the riders shakes the camera a little (2026-12-14, question 644; look.fights): as the
-   * footfalls' jolt, as hard as the hit is heavy (`FightEvent.impact`) and falling off fast with how far ahead it
-   * landed; `?shake=` (look.footShake) turns it down or off with them.
-   */
-  private fightJolt(e: FightEvent): void {
-    const blow = e.type === 'blow' || e.type === 'block';
-    if (look.fights <= 0 || !(e.type.endsWith('Hit') || blow)) return;
-    // (look.fights 0.5 the shake as it was pronounced; above it, made big, stronger and reaching further: duels.ts BIG)
-    const K = look.fights * 2;
-    const B = Math.max(0, K - 1);
-    // (a blow shakes only when made big: before, only shots did)
-    if (blow && B <= 0) return;
-    const near = 1 / (1 + (Math.max(0, e.ahead) / (FIGHT_JOLT_REACH + BIG.joltReach * B)) ** 2);
-    // (weapons of war, 2026-12-15, question 660: the punch much stronger, WEAPONS.jolt)
-    const hard = FIGHT_JOLT * (e.impact ?? 0.5) * near * Math.min(1, K) * (1 + (BIG.jolt + WEAPONS.jolt) * Math.min(1, B) + BIG.jolt * Math.max(0, B - 1));
-    if (hard <= 0.02) return;
-    // Timed with the thump: when the sound is heard (FightEvent.thumpIn), not when the shot lands.
-    this.punches.push({ in: e.thumpIn ?? 0, hard, b: Math.min(1, B), heavy: (e.impact ?? 0.5) >= 0.8 });
-  }
+  private fightJolt(e: FightEvent): void { return onEvents.fightJolt(this, e); }
 
   /** near big hits waiting for their thump (fightJolt): seconds to go, how hard, how big the fights are, a heavy one */
-  private punches: { in: number; hard: number; b: number; heavy: boolean }[] = [];
+  punches: { in: number; hard: number; b: number; heavy: boolean }[] = [];
   /** the screen's flash from a near hit now (0 to 1) and its colour, fading over WEAPONS.flashFor */
-  private punch = 0;
-  private punchColor = new THREE.Color();
+  punch = 0;
+  punchColor = new THREE.Color();
 
-  /**
-   * A near big hit lands (its thump heard): the camera jolts (as a footfall, the hardest wins), and, made big, the
-   * whole camera shakes a little, the field of view kicks out with the lens's edge streak (a brief radial blur) and
-   * the frame flashes, white for a heavy one going orange: each by how hard, `?shake=` turning the shake down.
-   */
-  private punchesNow(dt: number): void {
-    for (let i = this.punches.length - 1; i >= 0; i--) {
-      const p = this.punches[i];
-      p.in -= dt;
-      if (p.in > 0) continue;
-      this.punches.splice(i, 1);
-      const now = this.jolt * Math.exp(-this.joltT / 0.07);
-      if (p.hard > now) {
-        this.jolt = Math.min(1, p.hard);
-        this.joltT = 0;
-      }
-      if (p.b <= 0) continue;
-      const h = Math.min(1, p.hard) * p.b;
-      this.shake = Math.max(this.shake, 0.55 * h * look.footShake);
-      this.fovKick = Math.max(this.fovKick, WEAPONS.kick * h);
-      if (h > this.punch) {
-        this.punch = h;
-        this.punchColor.setRGB(1, p.heavy ? 0.82 : 0.9, p.heavy ? 0.6 : 0.8);
-      }
-    }
-    this.punch = Math.max(0, this.punch - dt / WEAPONS.flashFor);
-  }
+  private punchesNow(dt: number): void { return onEvents.punchesNow(this, dt); }
 
-  private footfalls(): void {
-    for (const f of this.obstacles.footfalls) {
-      const near = 1 / (1 + (f.distance / FOOT_JOLT_REACH) ** 2);
-      const hard = Math.min(1, Math.max(0.25, f.size / 9)) * near;
-      const now = this.jolt * Math.exp(-this.joltT / 0.07);
-      if (hard > now && hard > 0.02) {
-        this.jolt = Math.min(1, hard);
-        this.joltT = 0;
-      }
-      if (!f.stomp && f.distance < 160) this.bursts.spawn(f.x, 0.3, f.d, FOOT_DUST, 2 + f.size * 0.5, 0.45, { tall: 0.6 });
-      this.onFootfall?.(f);
-    }
-  }
+  private footfalls(): void { return onEvents.footfalls(this); }
 
-  private poleSear(x: number, pole: Obstacle, speed: number, size: number): void {
-    this.hyperspace.poleHitBy(pole.id);
-    const hot = this.searHot.copy(live.hazard.color).lerp(WHITE_LIGHT, 0.55);
-    const H = look.poleHeight;
-    const w = 6 * size;
-    // (carried with the bikes: at these speeds the pole itself is behind the camera in a tenth of a second)
-    this.bursts.spawn(x, H * 0.45, pole.d, hot, w, 0.45, { follow: true, tall: H / (1.3 * w), core: 2.2 });
-    this.bursts.spawn(x, 1.4, pole.d, hot, 5 * size, 0.22, { follow: true, core: 2.4 });
-    // (the rider itself is obliterated in its own glittering flash: obliterate)
-    this.bursts.debris(x, 1.6, pole.d, live.hazard.color, Math.round(12 * size), speed * 0.7, 0.06, true);
-    // (no ring of light across the road: Ed, 2026-12-06, at the city's crash; it read as a thick white hoop on the ribbon)
-    this.shake = Math.max(this.shake, 0.5 * size);
-    this.fovKick = Math.max(this.fovKick, 6 * size);
-  }
+  poleSear(x: number, pole: Obstacle, speed: number, size: number): void { return onEvents.poleSear(this, x, pole, speed, size); }
 
-  /** A lightning flash lights the haze over the city and the riders, gently; put back exactly after. */
-  private lightFlash(flash: number): void {
-    if (flash <= 0 && !this.flashLit) return;
-    const fog = this.scene.fog as THREE.Fog;
-    fog.color.copy(live.haze.color);
-    this.hemi.intensity = 1.5;
-    this.flashLit = flash > 0;
-    if (!this.flashLit) return;
-    fog.color.lerp(this.flashTint, flash * 0.16);
-    this.hemi.intensity = 1.5 * (1 + 0.6 * flash);
-  }
+  private lightFlash(flash: number): void { return onEvents.lightFlash(this, flash); }
 }
 

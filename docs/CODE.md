@@ -25,6 +25,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   viewReports.ts what the View reports to the checks and the debug text: the bikes as drawn, the camera, the sight line
   viewBikes.ts   the View's bikes: the pools of built bikes and lane roots, a lane's pack of riders, building ahead for the next era and changing to it
   viewPack.ts    how the View rides each lane's pack: every rider's place, trail and sweep in a lane change, the peel's and stagger's starts, fitting the drawn formation to the rules'
+  viewEvents.ts  how the View answers the rules' events: hits, smashes, burns through, wipeouts and wrecks, and the jolts and flashes of fights, footfalls and poles
   warmKeys.ts    the shader warm-up's keys: which shader and graphics state a draw needs (pipelineKey), the bikes it warms with
   director.ts    the camera director: moods that follow the situation, fork pull-back, crane-up,
                  punch-in, the wipeout shot, the hand-held feel
