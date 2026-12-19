@@ -11,7 +11,7 @@ import { tuning, type Tuning } from '../sim/tuning';
 import { bomps } from '../render/obstacleCatalogue';
 import { isLoneJump } from '../render/jumpMotion';
 import { burnsThrough } from '../render/burnHoles';
-import { look } from '../render/view';
+import { look } from '../render/look';
 import { masterLimiter } from './masterLimiter';
 import { Music } from './music';
 import { type AudioMend, AudioWatchdog } from './watchdog';

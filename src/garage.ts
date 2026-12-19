@@ -29,7 +29,7 @@ import { currentPalette, hexNum, primeColor, setPalette } from './render/colors'
 import { deltaEHex, deuteranopiaHex } from './render/colorMath';
 import { PALETTES, primeHex } from './render/palettes';
 import { makeLabel, setLabel } from './render/labels';
-import { bikeForPrime } from './render/view';
+import { bikeForPrime } from './render/bikeBuild';
 import { nthPrime } from './sim/primes';
 import { HAZARD, obstacleName, Obstacles } from './render/obstacles';
 import { kindForLevel, obstacleHeight, OBSTACLE_SCALE, OBSTACLE_SHAPE, type Obstacle } from './sim/sim';

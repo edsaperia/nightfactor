@@ -14,7 +14,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { generateBike, makeBikeEnvironment, setBikeEnvironment, type Bike } from './render/bike';
-import { bikeForPrime } from './render/view';
+import { bikeForPrime } from './render/bikeBuild';
 import { currentPalette, hexNum, live, livePrime, primeTier, setPalette } from './render/colors';
 import { HAZARD, Obstacles } from './render/obstacles';
 import type { Model } from './render/obstacleModels';
