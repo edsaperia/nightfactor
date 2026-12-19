@@ -7,10 +7,10 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { clearSfxTakes, FIGHT_SHOCK_MAX, FIGHT_STYLE, FIGHT_STYLES, fightDuck, fightLag, fightShock, FORK_TAKE, FORK_TAKES, SPLIT_TAKE, SPLIT_TAKES, FIGHT_HEAVY, FIGHT_SIZES, FIGHT_TAKES, FIGHT_VOICES, type FightSound, FOOTFALL_SIZES, FOOTFALL_TAKES, FOOTFALL_VOICES, footSizeIndex, POLE_CRASHES, POLE_PITCH, POLE_TAKES, prepareSfxTakes, preparedTakes, Sfx, geckoAudio, takeBatches, takeKeys, takesOf, BATCH_CHANNELS, SMASH_SIZES, SMASH_TAKES, WALL_PARTS, smashSizeIndex, MARKET_TAKES } from '../src/audio/sfx';
+import { clearSfxTakes, FIGHT_SHOCK_MAX, FIGHT_STYLE, FIGHT_STYLES, fightDuck, fightLag, fightShock, FORK_TAKE, FORK_TAKES, SPLIT_TAKE, SPLIT_TAKES, FIGHT_HEAVY, FIGHT_SIZES, FIGHT_TAKES, FIGHT_VOICES, type FightSound, FOOTFALL_SIZES, FOOTFALL_TAKES, FOOTFALL_VOICES, footSizeIndex, POLE_CRASHES, POLE_PITCH, POLE_TAKES, prepareSfxTakes, preparedTakes, Sfx, geckoAudio, appleAudio, autoWay, takeBatches, takeKeys, takesOf, BATCH_CHANNELS, SMASH_SIZES, SMASH_TAKES, WALL_PARTS, smashSizeIndex, MARKET_TAKES } from '../src/audio/sfx';
 import { Bursts, SPARE_BURSTS, SPARE_RINGS } from '../src/render/bursts';
 import { sizeForLevel, type Market } from '../src/sim/sim';
-import { fightDistance, fightSize, lostAtFork, marketLevel, MARKET_AIR, mechSize } from '../src/audio/audio';
+import { fightDistance, fightSize, lostAtFork, lostOffEdge, marketLevel, MARKET_AIR, mechSize } from '../src/audio/audio';
 import type { Obstacle } from '../src/sim/sim';
 import { POLE_VARIANT_RANGES, POLE_VOICINGS, randomVariant } from '../src/audio/poleSounds';
 
@@ -390,6 +390,15 @@ describe('the fights\' sounds (Ed, 2026-12-13, the crossfire: "This will all nee
   });
 });
 
+describe('bikes left off the edge of a narrowing road (the sound review, 2026-12-19: they were silent)', () => {
+  it('is heard once, not at a fork, and not over a wipeout', () => {
+    expect(lostOffEdge([{ type: 'forcedOff', prime: 7 }, { type: 'forcedOff', prime: 11 }])).toBe(true);
+    expect(lostOffEdge([{ type: 'fork', side: 1 }, { type: 'forcedOff', prime: 3, fork: true }])).toBe(false);
+    expect(lostOffEdge([{ type: 'forcedOff', prime: 7 }, { type: 'crash', obstacle: null }])).toBe(false);
+    expect(lostOffEdge([{ type: 'squeeze', dir: 1 }])).toBe(false);
+  });
+});
+
 describe('bikes lost at a split or a fork (Ed, 2026-12-14, question 639: "Both, each its own")', () => {
   it('is one sound for all lost at once, on the side not taken', () => {
     expect(lostAtFork([{ type: 'laneChange', dir: 1 } as never])).toBeNull();
@@ -541,6 +550,30 @@ describe('the takes rendered in batches (question 697, REPORT 13)', () => {
     expect(geckoAudio('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36')).toBe(false);
     expect(geckoAudio('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1')).toBe(false);
     expect(geckoAudio('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/133.0 Mobile/15E148 Safari/605.1.15')).toBe(false);
+  });
+
+  it('are rendered a context a take in WebKit too (the batches froze iPhones in play, question 700), batches in Chrome', () => {
+    const ua = {
+      safari: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+      fxios: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/133.0 Mobile/15E148 Safari/605.1.15',
+      crios: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.6778.73 Mobile/15E148 Safari/604.1',
+      macSafari: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15',
+      chrome: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36',
+      android: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36',
+      edge: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0',
+      headless: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36',
+      firefox: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:162.0) Gecko/20100101 Firefox/162.0',
+    };
+    for (const k of ['safari', 'fxios', 'crios', 'macSafari'] as const) {
+      expect(appleAudio(ua[k])).toBe(true);
+      expect(autoWay(ua[k])).toBe('parallel');
+    }
+    for (const k of ['chrome', 'android', 'edge', 'headless'] as const) {
+      expect(appleAudio(ua[k])).toBe(false);
+      expect(autoWay(ua[k])).toBe('batches');
+    }
+    expect(appleAudio(ua.firefox)).toBe(false);
+    expect(autoWay(ua.firefox)).toBe('parallel');
   });
 
   it('fall back to a take at a time where a browser refuses a batch, so every take is still rendered', async () => {

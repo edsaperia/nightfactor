@@ -104,9 +104,12 @@ const params = switches(typeof __QUERY__ === 'string' ? __QUERY__ : location.sea
 // handful of batches, or in Firefox all at once (question 697, the laptop's REPORT 13: 87 renders in a chain, each
 // needing the main thread twice, took 20 s in Firefox behind the shader links' waits). ?soundchain: the way before, one
 // take at a time, 30 ms apart, from the end of the first frame; ?soundway=batches|parallel|chain picks a way (from the
-// start of the load; chain still from the first frame). Until a take is ready a smash is built live.
+// start of the load; chain still from the first frame; ?soundfrom=load|frame sets when, whatever the way). WebKit (Safari,
+// every iPhone browser) renders them in parallel since question 700. Until a take is ready a smash is built live.
 const soundWay: TakeWay = params.has('soundchain') ? 'chain' : ((['batches', 'parallel', 'chain'] as const).find((w) => w === params.get('soundway')) ?? 'auto');
-const soundChain = soundWay === 'chain';
+// ?soundfrom=load|frame: when the takes start, whatever the way (to tell the way from the timing on an iPhone, question
+// 700): from the start of the load, or from the end of the first frame as the chain always did.
+const soundFromFrame = params.get('soundfrom') === 'frame' || (soundWay === 'chain' && params.get('soundfrom') !== 'load');
 let soundsStarted: Promise<void> | null = null;
 function startSounds(): Promise<void> {
   if (!soundsStarted) {
@@ -115,7 +118,7 @@ function startSounds(): Promise<void> {
   }
   return soundsStarted;
 }
-if (loadingShowing() && !soundChain) void startSounds();
+if (loadingShowing() && !soundFromFrame) void startSounds();
 /** The starting number as the build has it (2): a fresh run after the ending starts there, whatever the address set. */
 const firstStart = tuning.startScore;
 // The settings as the build has them, before the address changes any: the pause screen lists what differs.
@@ -739,6 +742,7 @@ perfSetUp({
   renderer: view.renderer,
   scene: view.sceneForChecks,
   quality: () => look.quality,
+  level: () => `${look.quality}${look.bloomLite ? ' light bloom' : ''}`,
   qualityReport: () => view.qualityReport(),
   where: () => `${Math.floor(state.dist)} m on ${state.score}${state.alive ? '' : ' (wipeout)'}${cruise ? ` · ${cruise.status(state, tuning)}` : ''}`,
   // The pause screen's debug text: where, what was around, and a replay code for the spot.

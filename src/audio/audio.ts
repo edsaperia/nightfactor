@@ -34,6 +34,7 @@ import { POLE_SOUNDS, type PoleCrash } from './poleSounds';
 import { BUFFER, bufferHint, learnBuffer, learntBuffer, nextBuffer } from './buffer';
 import { DEFAULT_VOICE, Whisper, whisperSaved, type WhisperStatus } from './whisper';
 import { EndingVoice } from './endingVoice';
+import { makeRiser, type Riser, setRiser } from './endingRiser';
 import type { VoiceReadiness } from '../ending';
 
 /** The debug panel's choices of pole-crash sound: the game's, then each take Ed chose from (label to id). */
@@ -82,6 +83,14 @@ export function lostAtFork(events: readonly SimEvent[]): { side: -1 | 1; count: 
   return { side: taken && taken.side > 0 ? -1 : 1, count };
 }
 
+/**
+ * Whether bikes were left off the edge of a narrowing road in these events (not at a fork, which has its own sound, and
+ * not when the run wipes out with them: the wipeout says it all).
+ */
+export function lostOffEdge(events: readonly SimEvent[]): boolean {
+  return events.some((e) => e.type === 'forcedOff' && !e.fork) && !events.some((e) => e.type === 'crash');
+}
+
 /** How big a mech is, for its footfall (0 to 1): a giant by its lanes, else by its class, else a two-lane walker. */
 export function mechSize(o: Obstacle): number {
   if (o.giant) return 0.75 + (o.giant - 3) * 0.125;
@@ -102,7 +111,7 @@ export class GameAudio {
   /** how strong the fights are (?fights=: 0 their sound before #447's weight, 1 as made; the look builder's knob too) */
   fightStrength = 1;
   /** the ending's riser (setEnding): a rising chord over swelling air, made when the ending starts */
-  private riser: { gain: GainNode; oscs: OscillatorNode[]; noise: AudioBufferSourceNode; filter: BiquadFilterNode } | null = null;
+  private riser: Riser | null = null;
   /** the master limiter, the last node before the speakers (masterLimiter) */
   private limiter: AudioNode | null = null;
   private music: Music | null = null;
@@ -479,6 +488,9 @@ export class GameAudio {
     // sound for all lost at once, on the side not taken (the 'fork' event, sent with them, says the side taken).
     const lost = lostAtFork(events);
     if (lost) this.either(sfx, () => sfx.forkLoss(lost.side, lost.count), () => sfx.splitLoss(lost.side, lost.count));
+    // Bikes left off the edge as the road narrows (not at a fork): they were silent until 2026-12-19 (the sound review,
+    // question 701); a lost bike's crunch, once for all lost at once, unless the run wipes out with them.
+    if (lostOffEdge(events)) this.either(sfx, () => sfx.hit(true), () => lightCrash('bike'));
     for (const e of events) {
       if (e.type === 'smash') {
         // (nothing in the strip can be smashed; were a figure of light to smash something, it glitters as on a pole)
@@ -504,7 +516,8 @@ export class GameAudio {
         else this.either(sfx, () => sfx.hit(e.lostBike), () => lightCrash(e.lostBike ? 'bike' : 'pack'));
       }
       else if (e.type === 'transform') this.either(sfx, () => sfx.transform(e.to > e.from, state.score), () => sfx.transform(e.to > e.from, state.score, true));
-      else if (e.type === 'blocked' || e.type === 'edgeBump') this.either(sfx, () => sfx.blocked(state.score), () => sfx.blockedLight());
+      // (squeeze: the narrowing road shoving the bikes over, heard as the edge's touch of brakes: silent until 2026-12-19)
+      else if (e.type === 'blocked' || e.type === 'edgeBump' || e.type === 'squeeze') this.either(sfx, () => sfx.blocked(state.score), () => sfx.blockedLight());
       else if (e.type === 'laneChange') this.either(sfx, () => sfx.lane(state.score), () => sfx.laneLight(e.dir));
       else if (e.type === 'nearMiss') this.either(sfx, () => sfx.nearMiss(), () => sfx.nearMissLight());
       // (a stomp is the mech's footfall in its walking gait, played as it lands: the view's onFootfall calls footfall)
@@ -712,14 +725,16 @@ export class GameAudio {
       duck.gain.setValueAtTime(duck.gain.value, t);
       duck.gain.linearRampToValueAtTime(Math.min(duck.gain.value, low), t + 0.012);
       duck.gain.setTargetAtTime(1, t + 0.06, 0.09);
-      // Weapons of war: everything else goes quiet and dull for a moment, and a very near blast rings in the ears (question 660).
+    }
+    // Weapons of war: everything else goes quiet and dull for a moment, and a very near blast rings in the ears (question
+    // 660). (Until 2026-12-19 this sat inside the music's dip above, which weapons of war never makes, so it never played
+    // in the game: only in the fight lab.)
     const shock = fightShock(e.type, d, style, this.fightStrength);
     if (shock.db > 0.1 && this.worldGain && this.worldFilter && this.ctx) {
       const k = 1 - this.lightK;
       applyFightShock(this.worldGain, this.worldFilter, { db: shock.db * k, cutoff: shock.cutoff }, this.ctx.currentTime + fightLag(d, style));
       if (shock.ring * k > 0.001) this.sfx.earRing(shock.ring * k);
     }
-  }
   }
 
   /** Mechs and tanks fighting near the riders (src/render/duels.ts): a distant shot, a blow on armour, a blow blocked (the old three, before Duels.onEvent; unused in play). */
@@ -763,48 +778,9 @@ export class GameAudio {
     const level = Math.max(0, Math.min(1, music));
     this.musicTold.level = level;
     this.musicBus.gain.setTargetAtTime(level, now, level > this.musicBus.gain.value + 0.01 ? 1.2 : 0.08);
-    if (riser > 0 && !this.riser) {
-      const gain = ctx.createGain();
-      gain.gain.value = 0;
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.value = 300;
-      filter.Q.value = 2;
-      filter.connect(gain);
-      gain.connect(this.master);
-      // A major chord with an added ninth, sawtooths a little detuned, low at first.
-      const oscs = [1, 1.25, 1.5, 2, 2.25, 3].map((r, i) => {
-        const o = ctx.createOscillator();
-        o.type = i % 2 ? 'sawtooth' : 'triangle';
-        o.frequency.value = 110 * r;
-        o.detune.value = (i - 2.5) * 4;
-        o.connect(filter);
-        o.start();
-        return o;
-      });
-      const buffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
-      const data = buffer.getChannelData(0);
-      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-      const noise = ctx.createBufferSource();
-      noise.buffer = buffer;
-      noise.loop = true;
-      noise.connect(filter);
-      noise.start();
-      this.riser = { gain, oscs, noise, filter };
-    }
-    const r = this.riser;
-    if (!r) return;
-    const k = Math.max(0, Math.min(1, riser));
+    if (riser > 0 && !this.riser) this.riser = makeRiser(ctx, this.master);
     // Up an octave and open, louder as it climbs; cut quickly when it ends.
-    r.oscs.forEach((o, i) => o.frequency.setTargetAtTime(110 * [1, 1.25, 1.5, 2, 2.25, 3][i] * Math.pow(2, k), now, 0.05));
-    r.filter.frequency.setTargetAtTime(300 + 7000 * k * k, now, 0.05);
-    r.gain.gain.setTargetAtTime(this.muted ? 0 : 0.1 * k * k, now, k > 0 ? 0.05 : 0.02);
-    if (k <= 0) {
-      this.riser = null;
-      const stopAt = now + 0.3;
-      for (const o of r.oscs) o.stop(stopAt);
-      r.noise.stop(stopAt);
-    }
+    if (this.riser && !setRiser(this.riser, riser, now, this.muted)) this.riser = null;
   }
 
   /** the new 2's engine is already winding up (from its approach to its landing) */

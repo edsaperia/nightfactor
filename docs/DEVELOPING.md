@@ -156,7 +156,8 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?noserial` | where the browser cannot compile shaders aside (Firefox): the load hands them all over at once, as before | `main.ts` | [PERFORMANCE](PERFORMANCE.md#firefox-waits-inside-the-frame) |
 | `?titlewarm` | the warm-up's offscreen draw done behind the title card after the load (the title warm, as from 2026-12-10 to 2026-12-17), not behind the loading screen | `main.ts` | [PERFORMANCE](PERFORMANCE.md#loading-behind-the-loading-screen-question-693) |
 | `?soundchain` | the effects' takes rendered the way before question 697: one at a time, each on its own OfflineAudioContext, 30 ms apart, from the end of the first frame (`battlebike.sfxWay` says `chain`); to compare the load with the batches | `main.ts`, `audio/sfx.ts` | [PERFORMANCE](PERFORMANCE.md#the-effects-takes-in-a-few-renders-report-13-question-697) |
-| `?soundway=batches\|parallel\|chain` | the takes rendered that way, from the start of the load (`chain` from the first frame): `batches` (a handful of contexts, a channel for each take; the default outside Firefox) or `parallel` (a context for each take, eight rendering at once; Firefox's default). `batches` in Firefox sounds slightly different (see the link) | `main.ts`, `audio/sfx.ts` | [PERFORMANCE](PERFORMANCE.md#the-effects-takes-in-a-few-renders-report-13-question-697) |
+| `?soundway=batches\|parallel\|chain` | the takes rendered that way, from the start of the load (`chain` from the first frame): `batches` (a handful of contexts, a channel for each take; the default in Chrome and other Chromium browsers) or `parallel` (a context for each take, eight rendering at once; the default in Firefox and, since question 700, in WebKit: Safari and every iPhone browser). `batches` in Firefox sounds slightly different (see the link) | `main.ts`, `audio/sfx.ts` | [PERFORMANCE](PERFORMANCE.md#the-effects-takes-in-a-few-renders-report-13-question-697) |
+| `?soundfrom=load\|frame` | when the effects' takes start rendering, whatever the way: `load` from the start of the load (every way's default but `chain`), `frame` from the end of the first frame, the load then waiting for them in its `sound` phase (the chain's default). With `?soundway=` it tells the way from the timing on an iPhone (question 700); the `?perf` hitch log notes `sound takes in` and `a take played for the first time` | `main.ts` | [PERFORMANCE](PERFORMANCE.md#iphone-freezes-after-the-batches-question-700) |
 | `?nosoundload` | the sound engine made in the first tap or key, as before, not in the load (the effects' takes are still rendered behind the loading screen) | `main.ts` | [PERFORMANCE](PERFORMANCE.md#loading-behind-the-loading-screen-question-693) |
 | `?shadercheck` | three.js asks each shader program's link status and logs at its first use and reports a failed one (on with `?perf` and in `npm run dev`; off for players: in Firefox every ask is a wait) | `render/compileQueue.ts` | [PERFORMANCE](PERFORMANCE.md#loading-behind-the-loading-screen-question-693) |
 | `?noshadercheck` | the checks off even with `?perf` or in development, to time a load as players have it | `render/compileQueue.ts` | [PERFORMANCE](PERFORMANCE.md#loading-behind-the-loading-screen-question-693) |
@@ -232,6 +233,18 @@ Ed, 2026-12-14, question 644: "Fights need to be much more pronounced; ... heavi
 ### The loss lab (`/losses.html`)
 
 Ed, 2026-12-14, question 639: "Both, each its own": a sound for bikes lost at a split in hyperspace and another for bikes lost at a fork in the city. The lab plays three takes of each (`SPLIT_TAKES`, `FORK_TAKES` in `src/audio/sfx.ts`: *Glass tear*, *Prism*, *Low shimmer*; *Doppler fade*, *Rev and away*, *Distant*), left or right, for one to three bikes lost at once, over no music, hyperspace's starfield or the city's synthwave; the take the game plays is marked: Ed's picks (2026-12-14: "Split: low shimmer. Fork: distant"), *Low shimmer* and *Distant*; the others stay to compare. A pick is one line: `SPLIT_TAKE` or `FORK_TAKE`. `npm run build:losslab` makes it one self-contained file (`dist-losslab/losses.html`). In the game `GameAudio.handle` plays one sound for all the bikes lost in a step (`lostAtFork`), on the side not taken, the city's or the light one by the crossing's fade.
+
+### The sound lab (`/sounds.html`)
+
+Ed, 2026-12-19, question 701 (a full review of the sounds and the music, [SOUND-REVIEW](SOUND-REVIEW.md)): every sound
+the game makes and every state of the music, rendered offline through the game's own chain (the music's bus, the
+world's low-pass and level, the master and its limiter, the fights in front of the world; the game's rendered takes), and
+measured as it leaves for the speakers: the peak before the limiter and after it, how much the limiter took off, the
+loudest 400 ms and 3 s and the integrated loudness (EBU R128, `src/audio/loudness.ts`), and, with music under it (the
+city at 50, the city at a million, hyperspace), how far the sound stands over or under the music. ▶ plays the very render
+that was measured. At the top, the review's proposals to sounds Ed has chosen, each as it is now and as proposed; nothing
+in the game changes until he picks. `node scripts/sound-review.cjs` (with `npx vite --port 5199` running, or `--dist`
+on a build) measures everything and prints the table (`--beds none,city,hyper`, `--out file.json`), about 4 minutes.
 
 ### The city reprise lab (`/reprise.html`)
 
