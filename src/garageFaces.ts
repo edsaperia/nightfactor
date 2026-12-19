@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three';
 import type { Bike } from './render/bike';
-import { bikeForPrime } from './render/view';
+import { bikeForPrime } from './render/bikeBuild';
 import { faceGearFor } from './render/faceGear';
 import { helmetFor } from './render/helmets';
 import { chance, makeRng } from './sim/rng';
