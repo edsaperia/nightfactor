@@ -84,6 +84,7 @@ import * as reports from './viewReports';
 import * as bikes from './viewBikes';
 import * as pack from './viewPack';
 import * as onEvents from './viewEvents';
+import { switches } from '../urlParams';
 import * as cameraParts from './viewCamera';
 import * as signParts from './viewSigns';
 import * as splitParts from './viewSplit';
@@ -525,7 +526,7 @@ export class View {
     // (an arch's chevrons light with the arch, from the rings' own state of it: rowLanes.ts ARCHCHEV)
     this.rowLanes.arches = this.rings.archLights;
     // (?lanesolid=1: the lane dots as thick solid lines, for checking)
-    if (typeof location !== "undefined" && /[?&]lanesolid=1/.test(location.search)) this.rowLanes.solid = true;
+    if (typeof location !== "undefined" && switches(location.search).get('lanesolid') === '1') this.rowLanes.solid = true;
     this.rings.useSkirts(this.hyperspace.skirtUniforms());
     this.rings.gateColor = this.hyperspace.gateColor();
     this.bursts = new Bursts(this.glowTex);
