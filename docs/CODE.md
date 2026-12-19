@@ -26,6 +26,10 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   viewBikes.ts   the View's bikes: the pools of built bikes and lane roots, a lane's pack of riders, building ahead for the next era and changing to it
   viewPack.ts    how the View rides each lane's pack: every rider's place, trail and sweep in a lane change, the peel's and stagger's starts, fitting the drawn formation to the rules'
   viewEvents.ts  how the View answers the rules' events: hits, smashes, burns through, wipeouts and wrecks, and the jolts and flashes of fights, footfalls and poles
+  viewCamera.ts  the View's camera beyond the director's moods: a jump's side shot, the depth of field, the lift that keeps the road in sight, the drawbridge leap, the twist in hyperspace
+  viewSigns.ts   what the View places among the bikes each frame: headlights, times signs, the equation's equals sign
+  viewSplit.ts   riders of light coming apart and back together in hyperspace: the reform split and riders lost at a split
+  viewRoad.ts    the View's broken decks, the critical strip in hyperspace, and the new bike riding in after a wipeout
   warmKeys.ts    the shader warm-up's keys: which shader and graphics state a draw needs (pipelineKey), the bikes it warms with
   director.ts    the camera director: moods that follow the situation, fork pull-back, crane-up,
                  punch-in, the wipeout shot, the hand-held feel
