@@ -46,7 +46,7 @@ import { BUILD, buildDefaults, changedSettings, debugLines, MIX_KEYS, replayBloc
 import { deviceNow, appleWebKit, musicDrawnAhead } from './deviceInfo';
 import { installProgramShare } from './render/programShare';
 import { throttleCompiles } from './render/compileQueue';
-import { begin, curveLine, doing, end, fullText, loadDone, loadReport, scriptStarted, setCurve, setSerialNote, setWarmMode, summaryLine, titleWarmBegin, titleWarmDone, watchCompiles, type LoadReport } from './loadProfile';
+import { begin, count, curveLine, doing, end, fullText, loadDone, loadReport, scriptStarted, setCurve, setSerialNote, setWarmMode, summaryLine, titleWarmBegin, titleWarmDone, watchCompiles, type LoadReport } from './loadProfile';
 import { endedText, startCrashLog, type Ended } from './crashLog';
 import { aheadCountsText } from './audio/ahead';
 import { TextureCache } from './render/textureCache';
@@ -63,6 +63,9 @@ import { openGrovePanel, openLightsPanel, openPanel } from './debugPanels';
 // The load profile (src/loadProfile.ts): the page until now, then each phase of the load.
 scriptStarted();
 begin('fonts');
+// (ended as they arrive, not once the first frame is drawn: a first frame of 13 s put "fonts in at 18.6 s" on Ed's iPhone,
+// question 703, though they had come long before; the load line's net part says when the files themselves arrived)
+void Promise.all([numberFontLoaded, titleFontLoaded]).then(() => end('fonts'));
 // Let the loading screen paint before the heavy work (building the city, compiling the shaders) holds the page.
 if (loadingShowing()) await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
 
@@ -145,20 +148,29 @@ if (params.has('replay')) {
     report(`?replay: ${(err as Error).message}`);
   }
 }
-if (Number(params.get('score')) >= 2) tuning.startScore = Number(params.get('score'));
+// A replay sets its own start and plays with its own rules: the switches that would change them are ignored with it,
+// and said so, rather than left to show as drift at the end (issue #538, finding 8).
+const REPLAY_IGNORES = ['score', 'lanes', 'speed', 'topspeed', 'levels'];
+if (replay) {
+  const ignored = REPLAY_IGNORES.filter((k) => params.has(k)).map((k) => `?${k}`);
+  if (params.get('ending') === 'now') ignored.push('?ending=now');
+  if (params.get('hyperspace') === 'below') ignored.push('?hyperspace=below');
+  if (ignored.length) report(`?replay: ${ignored.join(', ')} ignored (a replay sets its own start)`);
+}
+if (!replay && Number(params.get('score')) >= 2) tuning.startScore = Number(params.get('score'));
 // ?ending=now (the ending, src/ending.ts): start at the ceiling, 2^53 - 1, and once the bikes are in hyperspace the game
 // swipes up once by itself; the rules refuse it at the ceiling, which (provedOn 'pushed', the default) is the trigger, so
 // the whole ending plays through the rules. ?ending=exact sets provedOn 'exact' (only reaching it exactly) for play.
-const endingNow = params.get('ending') === 'now';
+const endingNow = !replay && params.get('ending') === 'now';
 if (endingNow) tuning.startScore = MAX_SCORE;
 if (endingNow) tuning.provedOn = 'pushed';
 else if (params.get('ending') === 'exact') tuning.provedOn = 'exact';
 // Obstacle primes by place among the primes, as before the log scale (2026-12-07): to compare, and to replay older replay codes.
-if (params.get('levels') === 'index') tuning.levelScale = 'index';
+if (!replay && params.get('levels') === 'index') tuning.levelScale = 'index';
 // ?hyperspace=below (the /hyperspace page, Ed 2026-12-07): start on the largest power of two below the number where
 // hyperspace begins (tuning.hyperspaceEnter: 2^33 = 8,589,934,592 below ten billion), so it follows that number if it changes.
-if (params.get('hyperspace') === 'below') tuning.startScore = belowHyperspace(tuning.hyperspaceEnter);
-if (Number(params.get('lanes')) >= 1) tuning.laneCount = Math.floor(Number(params.get('lanes')));
+if (!replay && params.get('hyperspace') === 'below') tuning.startScore = belowHyperspace(tuning.hyperspaceEnter);
+if (!replay && Number(params.get('lanes')) >= 1) tuning.laneCount = Math.floor(Number(params.get('lanes')));
 // The puzzle field is hyperspace (tuning.hyperspacePuzzle; docs/HYPERSPACE.md; Ed, 2026-12-09: "On for everyone");
 // ?puzzle=0 rides the hyperspace before it. A replay plays back as it was recorded: a code from before the puzzle field
 // has no flag for it, and plays with it off. (The rules' own default stays off, so a seeded run with it off is
@@ -169,13 +181,13 @@ replayFlags.puzzle = tuning.hyperspacePuzzle;
 // ?runupclear=0 keeps only the old 40 m before each jump ramp, not its whole run-up (tuning.rampRunupClear), to compare.
 // ?speed=150 rides at that speed whatever the number (startSpeed and fullSpeed both set to it): for looking at the
 // drawing at speed with a small formation (the flock lane change at 150 m/s on a 30). Changes the run: not for play.
-if (Number(params.get('speed')) > 0) {
+if (!replay && Number(params.get('speed')) > 0) {
   tuning.startSpeed = tuning.fullSpeed = Number(params.get('speed'));
   tuning.speedTopFactor = 1;
 }
 // ?topspeed=0.85 flattens the city's top speed by that factor instead (tuning.speedTopFactor, 0.9; 1 the curve before
 // rules 25: Ed, 2026-12-13, question 626). It changes the rules, so the run keeps no replay code.
-if (params.has('topspeed') && Number(params.get('topspeed')) > 0) tuning.speedTopFactor = Number(params.get('topspeed'));
+if (!replay && params.has('topspeed') && Number(params.get('topspeed')) > 0) tuning.speedTopFactor = Number(params.get('topspeed'));
 if (params.has('runupclear')) tuning.rampRunupClear = Number(params.get('runupclear')) || 0;
 
 // ?plain turns off the reflections and surface texture on the bikes; ?noenv or ?notex just one of them.
@@ -300,6 +312,13 @@ if (!replay && params.get('arches') === '0' && tuning.hyperspacePuzzle) recorder
 if (params.get('cones') === 'often' || params.get('cones')?.startsWith('near')) recorder.spoil('?cones');
 for (const k of ['jam', 'platoon']) if (params.get(k)?.startsWith('near')) recorder.spoil(`?${k}`);
 if (params.get('market') === 'near' || params.get('market') === 'often') recorder.spoil('?market');
+// Switches that place things on the road, or change it on every step, without changing any setting the pause screen
+// compares (issue #538, finding 6).
+for (const [k, values] of [
+  ['hyperspace', ['near']], ['fork', ['split', 'splitup']], ['traffic', ['near', 'brake']], ['stage', ['near']],
+  ['giant', ['near']], ['stomp', ['near']], ['lift', ['near']],
+] as const) if ((values as readonly string[]).includes(params.get(k) ?? '')) recorder.spoil(`?${k}=${params.get(k)}`);
+if (endingNow) recorder.spoil('?ending=now');
 /** A replay being played: quietly up to its last two seconds, which then play on screen before it pauses. */
 let replaying: Replayer | null = null;
 if (replay) {
@@ -1361,6 +1380,12 @@ function frame(now: number): void {
     if (replaying?.finished) {
       // The replay has reached the step it was paused on: pause there, as it was.
       replayCheck = stateCheck(state) === replaying.replay.check;
+      // A run handed over from the tutorial and paused before play began: the replay held the road to here, and the game
+      // carries on in play, so play begins now, in the rules and in the code recorded from here (issue #538, finding 3).
+      if (replaying.replay.from && !replaying.replay.title) {
+        startPlay(state, tuning);
+        recorder.beginPlay();
+      }
       replaying = null;
       acc = 0;
       replayArrived = true;
@@ -1420,7 +1445,21 @@ function frame(now: number): void {
     doing('scene set up');
     view.render(state, acc / STEP, gameDt, true);
     ahead = 'going';
-    void Promise.race([view.compileAhead().then(() => (params.has('nodrawahead') ? undefined : view.drawAhead())), new Promise((resolve) => setTimeout(resolve, AHEAD_PATIENCE_MS))]).then(() => (ahead = 'done'));
+    // (timed as 'ahead' within the first frame, and noted if it ran out of patience: the load line says which part of a
+    // long first frame was the compile aside and which the draw; question 703)
+    begin('ahead');
+    void Promise.race([
+      view.compileAhead().then(() => (params.has('nodrawahead') ? undefined : view.drawAhead())),
+      new Promise<void>((resolve) =>
+        setTimeout(() => {
+          if (ahead === 'going') count('aheadGaveUp', 1);
+          resolve();
+        }, AHEAD_PATIENCE_MS),
+      ),
+    ]).then(() => {
+      end('ahead');
+      ahead = 'done';
+    });
   }
   const waitingAhead = ahead === 'going';
   if (!firstFrame && !waitingAhead) doing('first frame drawn');
@@ -1487,7 +1526,6 @@ function frame(now: number): void {
       pauseWarmWanted = how === 'full' && !params.has('plainpause') && !params.has('nopausewarm');
     }
     const fonts = Promise.all([numberFontLoaded, titleFontLoaded]);
-    void fonts.then(() => end('fonts'));
     const patience = new Promise((resolve) => setTimeout(resolve, 4000));
     // (Never held up for long by either: a slow device starts with what it has compiled. With the warm-up's draw behind
     // the loading screen, longer: what is not drawn here is drawn in front of the player.)
@@ -1767,7 +1805,13 @@ function replayCode(): { code: string; inputs: number } | { off: string; code?: 
   if (recorder.spoilt) return { off: recorder.spoilt };
   if (changed.length) return { off: `rules changed:${changed.join(',')}` };
   const r = recorder.replay(state);
-  const code = encodeReplay(r, ' ');
+  let code: string;
+  try {
+    code = encodeReplay(r, ' ');
+  } catch (e) {
+    // (a record the encoder refuses: said so, never a code that cannot be read; issue #538, finding 13)
+    return { off: `replay code failed: ${e instanceof Error ? e.message : String(e)}` };
+  }
   // Past about ten minutes of play the code is too long to read off a screenshot.
   if (code.length > REPLAY_SHOWN * 1.2) return { off: `run too long to show: ${r.inputs.length} inputs, ${code.replace(/ /g, '').length} characters`, code };
   return { code, inputs: r.inputs.length };
@@ -2126,6 +2170,7 @@ tunePanel.addRow('jump widths', () => (tuning.puzzleCycle ? `${tuning.puzzleCycl
 }, true);
 tunePanel.addRow('hyperspace speed: ease in/out (s)', () => tuning.hyperspaceSpeedEase.toFixed(1), (d) => {
   tuning.hyperspaceSpeedEase = Math.max(0.3, Math.min(10, Math.round((tuning.hyperspaceSpeedEase + d * 0.5) * 10) / 10));
+  recorder.spoil('hyperspace speed changed in play');
 }, true);
 tunePanel.addRow('hyperspace speed: shape', () => (tuning.hyperspaceSpeedShape >= 0.5 ? 'straight in log n' : 'same % per doubling'), () => {
   tuning.hyperspaceSpeedShape = tuning.hyperspaceSpeedShape >= 0.5 ? 0 : 1;

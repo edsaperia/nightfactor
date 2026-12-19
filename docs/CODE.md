@@ -26,6 +26,10 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   viewBikes.ts   the View's bikes: the pools of built bikes and lane roots, a lane's pack of riders, building ahead for the next era and changing to it
   viewPack.ts    how the View rides each lane's pack: every rider's place, trail and sweep in a lane change, the peel's and stagger's starts, fitting the drawn formation to the rules'
   viewEvents.ts  how the View answers the rules' events: hits, smashes, burns through, wipeouts and wrecks, and the jolts and flashes of fights, footfalls and poles
+  viewCamera.ts  the View's camera beyond the director's moods: a jump's side shot, the depth of field, the lift that keeps the road in sight, the drawbridge leap, the twist in hyperspace
+  viewSigns.ts   what the View places among the bikes each frame: headlights, times signs, the equation's equals sign
+  viewSplit.ts   riders of light coming apart and back together in hyperspace: the reform split and riders lost at a split
+  viewRoad.ts    the View's broken decks, the critical strip in hyperspace, and the new bike riding in after a wipeout
   warmKeys.ts    the shader warm-up's keys: which shader and graphics state a draw needs (pipelineKey), the bikes it warms with
   director.ts    the camera director: moods that follow the situation, fork pull-back, crane-up,
                  punch-in, the wipeout shot, the hand-held feel
@@ -241,6 +245,7 @@ src/main.ts    Wires it together.
 src/debugPanels.ts The tuning panels main.ts opens: the debug panel (#debug or the backquote key), the crystal trees' (?crystals)
                and seeing the obstacles (?lights); each reads and sets the running game through main.ts's `mainContext()`.
 src/obstacleMix.ts  The obstacle mix and the road's width as options (Ed, questions 573 and 574): the named sets (Spread, Classic; a table), the tuning they set, a − or + press, the "copy options" text and reading it back. Pure; tested in test/obstacleMix.test.ts.
+vite.config.ts  The builds (the site, the single-file pages, the labs), and on the site's page the two faces preloaded and Zen Dots declared, so they come with the scripts and the loading screen's word shows sooner (`nf-preload-fonts`; question 703).
 cruise/index.html  nightf.actor/cruise: sends you on to /?cruise=cycle (the cruise bot's cycle, drawn; DEVELOPING, *The cycle*).
 src/cruise.ts  The cruise bot (?cruise; Ed, questions 692 and 694): targets as numbers (max one below the ceiling), the band of numbers riding within 1 m/s of one (from the rules' targetSpeed), the
                schedule, and the bot, which plays up and down to the band and holds it through the game's inputs (swipes, ramps,
@@ -329,6 +334,44 @@ test/          Rules tests (factorising, formations, smashing, armour, jump ramp
 ```
 
 Adding a mechanic usually means: a new intent in `src/input`, a rule and an event in `src/sim`, numbers in `tuning.ts`, and something in `src/render` that reacts to the event.
+
+## Files the tree above leaves out
+
+Listed on 2026-12-19 from the bug review (issue #538), each in a line; fold them into the tree when a file's part of it changes.
+
+**Core**
+- `src/replay.ts`: replay codes: the Recorder, the code's encoding, the Replayer, and the older rules a code can be played on (`RULES`).
+- `src/tutorial.ts`: the tutorial: its cards, what it watches for, `holdRoad`, and the hand-over to a run.
+- `src/input/input.ts`: keys, swipes and taps turned into intents; the rules never see a key or a finger.
+- `src/debugLine.ts`: the pause screen's debug text, and `replayBlockers` (the settings that keep a run from a replay code).
+- `src/deviceInfo.ts`: the browser, system and device in short for the debug text, and `musicDrawnAhead`.
+- `src/approach.ts`: how long the new 2 is seen and heard riding in before the rules bring it in, after a wipeout.
+- `src/loading.ts`: the game's side of the loading screen (index.html draws ζ(½ + it)).
+- `src/perf.ts`: the performance overlay (`?perf`) and its hitch log.
+- `src/puzzleSliders.ts`: the ribbon's effects menu (`?effects=1`).
+- `src/whisperLabLines.ts`: the first lines' sound built into the whisper lab's single file (`npm run build:whisperlab`).
+- The garage's pages: `src/garage.ts` (the prime ladder), `src/garageCatalogue.ts` (`?catalogue`), `src/garageEras.ts` (`?eras`), `src/garageFaces.ts` (`?faces`), `src/garageTiers.ts` (`?tiers`).
+
+**`src/render/`**
+- `hyperspace.ts`: hyperspace drawn: the void, the vortex, the strip's ribbon, and the way in and out.
+- `calmLane.ts`: calm lane changes when nothing is being avoided (drawing only).
+- `convoy.ts`: a prime's power ridden as a convoy, each bike following the front one's path.
+- `laneMass.ts`, `peel.ts`: lane changes drawn with mass, and the peel (each bike sets off in turn).
+- `faceGear.ts`, `helmets.ts`, `headParts.ts`: riders' face gear and helmets, and the materials their parts are dressed in.
+- `jacket.ts`: the number on the back of a rider's jacket.
+- `poseFrame.ts`: framing the pause screen's formation.
+- `reach.ts`: how far the road reaches behind the bikes, and how far back the camera can be (pure).
+- `sparkFloor.ts`: the drawn road surface sparks and debris land on.
+- `startProbe.ts`: the first visit's starting quality level, from a quick test at load.
+- `surfaces.ts`: everything flat at road level, and how each keeps clear of the others (z-fighting).
+- `uneven.ts`: hand-painted, worn lane markings and street furniture not laid with a ruler.
+- `wreckRest.ts`: keeping a wreck on top of the road.
+
+**`scripts/`, named in no other doc**
+- Frames under the bench's harness: `camera-frames.cjs` (the camera among big obstacles), `city-fade-frames.cjs` (the far city coming into view), `drop-frames.cjs` (a broken deck, `?drop=near`), `headlight-frames.cjs`, `huge-colour-frames.cjs` (huge primes' colours), `invisible-obstacle-frames.cjs`, `level-scale-frames.cjs`, `ramp-ripple-frames.cjs`, `respawn-frames.cjs`, `runup-clear-frames.cjs`, `two-lane-frames.cjs`, `wreck-floor-frames.cjs`.
+- From the garage: `face-frames.cjs` (face gear contact sheets), `mech-garage-frames.cjs` (the mechs moving).
+- Measuring: `obstacle-drift.cjs` (does every obstacle keep its lane in view), `ramp-bots.cjs` (jump ramps with the level bots), `respawn-rev.cjs` (the new 2's rev rendered offline and measured).
+- Helpers: `glmem.js` (injected before a page: GPU memory per WebGL context, for `mem-check.cjs`), `solidFrameIds.test.ts` (which obstacle ids wear which model, for `solid-frames.cjs`).
 
 ## The road in the rules
 
