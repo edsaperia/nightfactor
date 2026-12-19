@@ -235,6 +235,7 @@ src/ending.ts  The ending (Ed, 2026-12-08): its clock (the world's fade, the vor
                test/cityCeiling.test.ts: why the ending can only come in hyperspace (question 568): the bound on a jump, Ed's
                3^32 run, and a search over jumpers near the threshold.
 src/main.ts    Wires it together.
+src/debugApi.ts `window.battlebike`: the game as the browser console and the automated checks see it, read through main.ts's `mainContext()`.
 src/debugPanels.ts The tuning panels main.ts opens: the debug panel (#debug or the backquote key), the crystal trees' (?crystals)
                and seeing the obstacles (?lights); each reads and sets the running game through main.ts's `mainContext()`.
 src/obstacleMix.ts  The obstacle mix and the road's width as options (Ed, questions 573 and 574): the named sets (Spread, Classic; a table), the tuning they set, a − or + press, the "copy options" text and reading it back. Pure; tested in test/obstacleMix.test.ts.
