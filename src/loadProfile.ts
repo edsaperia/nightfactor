@@ -64,6 +64,65 @@ export interface LoadReport {
   title?: TitleWarm;
   /** the loading screen's curve: its frame gaps, by phase */
   curve?: CurveGaps;
+  /** what the page fetched until the hand-over (Resource Timing): downloads apart from the device's own work */
+  net?: NetSummary;
+}
+
+/**
+ * The files the page fetched during the load, from Resource Timing (Ed's iPhone, question 703: a first visit's 25 s, how
+ * much of it is the network). Times in ms since navigation start.
+ */
+export interface NetSummary {
+  /** files fetched (the page itself included) */
+  files: number;
+  /** bytes over the wire (0 where the browser gives no sizes, or all came from the cache) */
+  bytes: number;
+  /** files that came from the browser's cache (no bytes over the wire, though the file has some) */
+  cached: number;
+  /** whether the browser gave sizes at all */
+  sized: boolean;
+  /** when the last file of the load arrived */
+  last: number;
+  /** when the fonts (.woff2) had arrived, if any was fetched */
+  fonts?: number;
+}
+
+/** One Resource (or Navigation) Timing entry, as much of it as the summary reads. */
+export interface NetEntry {
+  name: string;
+  startTime: number;
+  responseEnd: number;
+  transferSize?: number;
+  encodedBodySize?: number;
+  decodedBodySize?: number;
+}
+
+/** The files fetched before `until` (ms since navigation start), summed. Blobs and data: addresses are not fetches. */
+export function netSummary(entries: readonly NetEntry[], until: number): NetSummary {
+  let files = 0;
+  let bytes = 0;
+  let cached = 0;
+  let sized = false;
+  let last = 0;
+  let fonts: number | undefined;
+  for (const e of entries) {
+    if (!(e.startTime <= until) || /^(blob|data):/.test(e.name)) continue;
+    files++;
+    const t = e.transferSize ?? 0;
+    const body = e.decodedBodySize ?? e.encodedBodySize ?? 0;
+    if (t > 0 || body > 0) sized = true;
+    bytes += t;
+    if (t === 0 && body > 0) cached++;
+    last = Math.max(last, e.responseEnd);
+    if (/\.woff2?(\?|$)/.test(e.name)) fonts = Math.max(fonts ?? 0, e.responseEnd);
+  }
+  return { files, bytes, cached, sized, last, ...(fonts !== undefined ? { fonts } : {}) };
+}
+
+/** "net 29 files, 785 kB, last in at 1.4 s, fonts at 1.6 s" (", 27 from the cache"; "no sizes given" where none are). */
+export function netLine(n: NetSummary): string {
+  const size = !n.sized ? 'no sizes given' : `${Math.round(n.bytes / 1024)} kB${n.cached ? `, ${n.cached} from the cache` : ''}`;
+  return `net ${n.files} files, ${size}, last in at ${s1(n.last)} s${n.fonts !== undefined ? `, fonts at ${s1(n.fonts)} s` : ''}`;
 }
 
 export interface GapCount {
@@ -122,13 +181,16 @@ export function summaryLine(r: LoadReport): string {
   const programs = [...warmParts(d, inLoad), `${r.programs} programs, ${s1(r.compileMs)} s waiting on them${slow}`, r.parallel ? 'parallel' : `not parallel${r.serial ? ` (${r.serial})` : ''}`].join(', ');
   // (the programs go with the warm-up's shaders, or with the first frame where the warm-up waits for the title card)
   const on = d.shaders !== undefined ? 'shaders' : 'first frame';
-  const path = CRITICAL.filter((n) => d[n] !== undefined).map((n) => `${n} ${s1(d[n])}${n === on ? ` (${programs})` : ''}`);
+  // (the first frame's compile aside, where it ran: "first frame 13.4 (ahead 10.0, gave up)")
+  const ahead = d.ahead !== undefined ? `ahead ${s1(d.ahead)}${r.counts?.aheadGaveUp ? ', gave up' : ''}` : '';
+  const inner = (n: string) => [n === 'first frame' ? ahead : '', n === on ? programs : ''].filter(Boolean).join('; ');
+  const path = CRITICAL.filter((n) => d[n] !== undefined).map((n) => `${n} ${s1(d[n])}${inner(n) ? ` (${inner(n)})` : ''}`);
   const side = ALONGSIDE.flatMap((n) => {
     const p = r.phases.find((x) => x.name === n);
     if (!p) return [];
     return [Number.isFinite(p.end) ? `${n} in at ${s1(p.end)} s` : `${n} still going`];
   });
-  return `load ${s1(r.total)} s = ${path.join(' + ')}${side.length ? `; alongside: ${side.join(', ')}` : ''}${r.title ? `; ${titleLine(r.title)}` : ''}${r.curve ? `; ${curveLine(r.curve)}` : ''}`;
+  return `load ${s1(r.total)} s = ${path.join(' + ')}${side.length ? `; alongside: ${side.join(', ')}` : ''}${r.net ? `; ${netLine(r.net)}` : ''}${r.title ? `; ${titleLine(r.title)}` : ''}${r.curve ? `; ${curveLine(r.curve)}` : ''}`;
 }
 
 /**
@@ -379,7 +441,19 @@ export function loadReport(): LoadReport {
       }
     })(),
     warm: warmMode,
+    net: readNet(t),
   };
+}
+
+/** The page's own fetch and its files' (Resource Timing) up to `until`; undefined where the browser keeps none. */
+function readNet(until: number): NetSummary | undefined {
+  try {
+    if (typeof performance === 'undefined' || !performance.getEntriesByType) return undefined;
+    const entries = [...performance.getEntriesByType('navigation'), ...performance.getEntriesByType('resource')] as unknown as NetEntry[];
+    return entries.length ? netSummary(entries, until) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
