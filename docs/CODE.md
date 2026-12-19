@@ -235,6 +235,8 @@ src/ending.ts  The ending (Ed, 2026-12-08): its clock (the world's fade, the vor
                test/cityCeiling.test.ts: why the ending can only come in hyperspace (question 568): the bound on a jump, Ed's
                3^32 run, and a search over jumpers near the threshold.
 src/main.ts    Wires it together.
+src/debugPanels.ts The tuning panels main.ts opens: the debug panel (#debug or the backquote key), the crystal trees' (?crystals)
+               and seeing the obstacles (?lights); each reads and sets the running game through main.ts's `mainContext()`.
 src/obstacleMix.ts  The obstacle mix and the road's width as options (Ed, questions 573 and 574): the named sets (Spread, Classic; a table), the tuning they set, a − or + press, the "copy options" text and reading it back. Pure; tested in test/obstacleMix.test.ts.
 cruise/index.html  nightf.actor/cruise: sends you on to /?cruise=cycle (the cruise bot's cycle, drawn; DEVELOPING, *The cycle*).
 src/cruise.ts  The cruise bot (?cruise; Ed, questions 692 and 694): targets as numbers (max one below the ceiling), the band of numbers riding within 1 m/s of one (from the rules' targetSpeed), the
@@ -267,7 +269,7 @@ src/render/crystals.ts  The crystal trees drawn: the one dichroic-glass material
 src/render/grove.ts  The crystal trees in hyperspace: draws the rules' plantings (SimState.plantings, from the snake in sim.ts
                snakePoles; a tree in a lane is pole obstacles), each tree built from its p (entry 0, the transition 1, the
                ceiling 2), lit in the hazard colour when a bike would hit it, in road space so the bend and the twist carry them; groveKnobs and groveGlass, the
-               ?crystals panel's knobs (main.ts openGrovePanel).
+               ?crystals panel's knobs (debugPanels.ts openGrovePanel).
 src/render/birthLane.ts  Where a new bike first appears across the road: its formation slot, never past the road's edge (view.ts syncFormation).
 src/render/qualityMemory.ts  The quality level a device last held, remembered in localStorage under its renderer and screen, so a
                visit starts there (the ladder, qualityLadder.ts, then climbs or steps as ever).
