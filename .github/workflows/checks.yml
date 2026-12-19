@@ -31,3 +31,24 @@ jobs:
         run: npm run typecheck
       - name: Build
         run: npm run build
+
+  # The soak guard (Ed, question 703): four minutes of play in headless Chromium, paused and resumed again and again,
+  # through wipeouts and era changes with the music on, failing if graphics memory, audio nodes or the heap keep growing
+  # (scripts/soak-guard.cjs, docs/PERFORMANCE.md). Its own job, beside `checks`, so it adds no time to it: about 7 minutes.
+  soak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Install Chromium
+        run: npm install --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
+      - name: Build
+        run: npm run build
+      - name: Soak guard
+        run: npm run soak-guard -- --minutes 4

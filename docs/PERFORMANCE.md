@@ -243,6 +243,25 @@ Ed's iPhone (2026-12-19, question 701: Safari 27, iOS 18, 402x714 at dpr 3) step
 
 `node scripts/pause-mem.cjs` (after a build) pauses and resumes 12 times as a phone and fails if the pause screen's own context keeps more textures after each pause (issue #538, finding 1: three's `EffectComposer.dispose` does not dispose the passes added to it, so every pause left the bloom's 11 half-float targets behind, about 15 MB at phone size; measured on 2026-12-19, 24, 35, 46 … 79 textures over six pauses before, a flat 13 after). `PauseScene.dropComposer` disposes each pass first.
 
+### The soak guard (question 703, 2026-12-19)
+
+`npm run mem` looks at the load; the **soak guard** looks at what play keeps. `npm run build && npm run soak-guard` (`scripts/soak-guard.cjs`) plays four minutes in headless Chromium on the real clock with the sound on, as an iPhone (its user agent, so the music is played live; `--as desktop` draws it ahead in OfflineAudioContexts, as Chromium does), at 360x640. The game's cruise bot rides 40 and 60 by turns across an era's first number, 46 (`?cruise=40,60@6&cruiseLoop`, nothing hitting it, so it gets there at a software renderer's few frames a second); every 40 s it stands aside for 9 s while the guard rides recklessly into real hits (a wipeout). Every 3 to 9 s it pauses with Esc, looks at the pause screen for 1 to 2.5 s and resumes. At each resume, after a forced garbage collection, it counts:
+
+- in **each** WebGL context, the game's and the pause screen's (`#posed`): live textures, framebuffers, renderbuffers, buffers and shader programs, and the bytes held (`scripts/glmem.js`, as `npm run mem` counts them); and three.js's geometries and textures in each renderer;
+- Web Audio nodes alive on the live context and on offline ones, and OfflineAudioContexts alive (a FinalizationRegistry, so what the browser has let go of is not counted);
+- the JavaScript heap.
+
+After the first 60 s (the first pause builds its riders; caches fill), each count's lowest over the last third of the run is compared with its highest over the first third; growing by more than its bound (`GROWTH`), having risen at a quarter of the pauses or more (`RISES`), fails. A cache that fills and is pruned passes, even in one big step (the pause screen building a new high score's riders: on the first CI run, its textures went from 11 to 21 at one pause and stayed there); something that grows every pause fails. It also fails if the ride did not go where it should (fewer than 10 pauses, 2 era changes or 1 wipeout; no music) or the page threw. It runs on every pull request as the `soak` job of the checks (its own job beside `checks`, about 7 minutes with its install and build; it adds no time to `checks`).
+
+**Leaks known and not fixed** are listed in `OPEN` in the script: their counts may grow (printed `GROWS (open)`), and once none of them grows the guard fails with "fixed?", so whoever fixes one takes it out of the list and the guard holds it from then on. `--strict` ignores the list.
+
+- **#538 finding 1** (every pause left the bloom's 11 render targets in the pause screen's context) was held there until #549 fixed it: before, 11 textures and 11 framebuffers more at every pause (77 to 263 textures in four minutes); after, flat.
+- **Open: shader programs kept at every pause, since #549** (2026-12-19). The pause screen's context gains 8 programs a pause (16, 24, 32 … 210 over 23 pauses; before #549 it held at about 35 over eight minutes). `PauseScene.keepPrograms` pins every program the pause renderer makes (`usedTimes++`), so none is released, and since #549 each pause builds a new bloom and composite. Keeping the composer across pauses (resizing it) would avoid both leaks.
+
+The pause screen's buffers, geometries and bytes step up when a new high score brings a new formation to pose (about 400 buffers, 80 geometries and 9 MB a formation at 360x640), within the riders it keeps; their bounds allow that, while its textures, framebuffers and programs must stay put.
+
+What it measured on main, 2026-12-19 (four minutes, after the settle): the game's context flat (textures +6, framebuffers 0, programs 0, 89 to 95 MB, buffers and geometries rising and pruned); live music 200 to 300 nodes alive, flat; music drawn ahead 0 to 200 offline nodes and one OfflineAudioContext alive, flat; heap 45 to 52 MB, flat (the same on today's main, after #549, but for the programs above). SwiftShader: the counts are exact, the timings are not a phone's. Chromium frees finished audio nodes that are still connected, so a WebKit that does not (#538 finding 4, unconfirmed) cannot show here.
+
 ### Shader programs: compiled for the wrong shape, and compiled in play (December 2026)
 
 Ed, 2026-12-14, question 640, of the count flagged by the memory check (120 to 122 of 140 starting in hyperspace and at the city's top end): "Yes, look now".
