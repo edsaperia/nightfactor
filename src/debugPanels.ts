@@ -403,6 +403,9 @@ export async function openPanel(m: MainContext): Promise<void> {
   rules.add(tuning, 'rampAirTime', 0.3, 2, 0.05);
   rules.add(tuning, 'rampLandingClear', 0, 1.5, 0.05).name('ramp lane clear past landing (s)');
   rules.add(tuning, 'rampRunupClear', 0, 1, 1).name('ramp run-up kept clear (0 = old 40 m)');
+  // Any of these moved in play spoils the replay code, even if set back before the pause: the steps between ran with
+  // the other value (issue #538, finding 7). A restart starts a new record.
+  for (const c of rules.controllers) c.onChange(() => m.recorder.spoil(`rules setting ${c.property} changed in play`));
   rules.add({ restart: m.restart }, 'restart');
   const looks = gui.addFolder('Look');
   looks.add(look, 'bloomStrength', 0, 2, 0.05);

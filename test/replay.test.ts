@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { makeRng, rand } from '../src/sim/rng';
-import { createState, step, trafficSeed, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
+import { createState, handOverOf, handOverState, step, trafficSeed, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
 import { TRILLION_RULES, tuning as base } from '../src/sim/tuning';
 import { holdRoad } from '../src/tutorial';
 import { ARCHES_RULES, archesOn, decodeReplay, encodeReplay, olderRules, Recorder, replayFlags, Replayer, RULES, startPlay, stateCheck, type Replay } from '../src/replay';
@@ -125,6 +125,28 @@ describe('replay codes', () => {
     // The last two seconds as src/main.ts plays them on screen: it takes the inputs and runs the steps itself.
     while (!r.finished) step(r.state, r.take(), base);
     expect(digest(r.state)).toEqual(run.digests[run.digests.length - 1]);
+  });
+
+  it('a pause within a step of pressing Play: the game loop\'s take() begins play too (#538, finding 5)', () => {
+    // src/main.ts replays quietly to min(steps - 1, ...), leaving the step at holdSteps to take() in the frame loop.
+    const run = playRun(11, 300, 301);
+    const replay = decodeReplay(encodeReplay(run.rec.replay(run.s)));
+    const r = new Replayer(replay, { ...base });
+    r.advance(replay.holdSteps);
+    while (!r.finished) step(r.state, r.take(), base);
+    expect(JSON.parse(JSON.stringify(r.state))).toEqual(JSON.parse(JSON.stringify(run.s)));
+    // and taken a step at a time through the title card's hold as well
+    const r2 = new Replayer(replay, { ...base });
+    r2.advance(250);
+    while (!r2.finished) step(r2.state, r2.take(), base);
+    expect(JSON.parse(JSON.stringify(r2.state))).toEqual(JSON.parse(JSON.stringify(run.s)));
+  });
+
+  it('refuses to write an input stamped before the hold ended rather than a code that cannot be read (#538, finding 13)', () => {
+    const run = playRun(3, 120, 600);
+    const r = run.rec.replay(run.s);
+    expect(() => encodeReplay({ ...r, inputs: [{ at: 50, intent: INTENTS[0] }, ...r.inputs] })).toThrow(/comes before/);
+    expect(() => encodeReplay(r)).not.toThrow();
   });
 
   it('encodes every field exactly, including huge numbers and inputs in the same step', () => {
@@ -395,5 +417,63 @@ describe('hyperspace as splits and arches, for everyone from rules 23 (Ed, 2026-
     expect(olderRules(22)).toMatchObject({ hyperspaceArches: false, hyperspaceSpeed: false, archTreeWhole: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
     expect(olderRules(RULES).hyperspaceArches).toBeUndefined();
     expect(olderRules(RULES).hyperspaceSpeed).toBeUndefined();
+  });
+});
+
+/**
+ * A run handed over from the tutorial (src/main.ts handOver): a fresh run of the seed where the rider is, the road held
+ * (the last card is up) until play begins at `beginAt` (never, if null), the bot pressing all the while.
+ */
+function handedOverRun(seed: number, beginAt: number | null, steps: number) {
+  const t = { ...base };
+  const before = createState(seed, t);
+  for (let i = 0; i < 400; i++) {
+    holdRoad(before, t);
+    step(before, [], t);
+  }
+  const from = handOverOf(before);
+  const s = handOverState(seed, t, from);
+  const rec = new Recorder(seed, t.startScore, t.laneCount);
+  rec.from = from;
+  const bot = makeRng(seed * 13 + 5);
+  let playing = false;
+  for (let i = 0; i < steps; i++) {
+    if (!playing) holdRoad(s, t);
+    const intents: Intent[] = [];
+    if (rand(bot) < 0.02) intents.push(INTENTS[Math.floor(rand(bot) * 2)]);
+    rec.step(intents);
+    step(s, intents, t);
+    // (the tutorial's last card answered: beginRun, after the step)
+    if (!playing && i + 1 === beginAt) {
+      startPlay(s, t);
+      rec.beginPlay();
+      playing = true;
+    }
+  }
+  return { s, rec, from };
+}
+
+describe('runs handed over from the tutorial (#538, finding 3)', () => {
+  it('paused while the last card was still up (play never began): replays exactly, quietly and a step at a time', () => {
+    const run = handedOverRun(21, null, 600);
+    const replay = decodeReplay(encodeReplay(run.rec.replay(run.s)));
+    expect(replay).toMatchObject({ title: false, from: run.from });
+    const r = new Replayer(replay, { ...base });
+    r.advance(replay.steps);
+    expect(JSON.parse(JSON.stringify(r.state))).toEqual(JSON.parse(JSON.stringify(run.s)));
+    expect(stateCheck(r.state)).toBe(replay.check);
+    const r2 = new Replayer(replay, { ...base });
+    r2.advance(300);
+    while (!r2.finished) step(r2.state, r2.take(), base);
+    expect(stateCheck(r2.state)).toBe(replay.check);
+  });
+
+  it('paused after play began: replays exactly', () => {
+    const run = handedOverRun(22, 240, 60 * 40);
+    const replay = decodeReplay(encodeReplay(run.rec.replay(run.s)));
+    expect(replay).toMatchObject({ title: true, holdSteps: 240, from: run.from });
+    const r = new Replayer(replay, { ...base });
+    r.advance(replay.steps);
+    expect(JSON.parse(JSON.stringify(r.state))).toEqual(JSON.parse(JSON.stringify(run.s)));
   });
 });
