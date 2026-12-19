@@ -325,6 +325,44 @@ test/          Rules tests (factorising, formations, smashing, armour, jump ramp
 
 Adding a mechanic usually means: a new intent in `src/input`, a rule and an event in `src/sim`, numbers in `tuning.ts`, and something in `src/render` that reacts to the event.
 
+## Files the tree above leaves out
+
+Listed on 2026-12-19 from the bug review (issue #538), each in a line; fold them into the tree when a file's part of it changes.
+
+**Core**
+- `src/replay.ts`: replay codes: the Recorder, the code's encoding, the Replayer, and the older rules a code can be played on (`RULES`).
+- `src/tutorial.ts`: the tutorial: its cards, what it watches for, `holdRoad`, and the hand-over to a run.
+- `src/input/input.ts`: keys, swipes and taps turned into intents; the rules never see a key or a finger.
+- `src/debugLine.ts`: the pause screen's debug text, and `replayBlockers` (the settings that keep a run from a replay code).
+- `src/deviceInfo.ts`: the browser, system and device in short for the debug text, and `musicDrawnAhead`.
+- `src/approach.ts`: how long the new 2 is seen and heard riding in before the rules bring it in, after a wipeout.
+- `src/loading.ts`: the game's side of the loading screen (index.html draws ζ(½ + it)).
+- `src/perf.ts`: the performance overlay (`?perf`) and its hitch log.
+- `src/puzzleSliders.ts`: the ribbon's effects menu (`?effects=1`).
+- `src/whisperLabLines.ts`: the first lines' sound built into the whisper lab's single file (`npm run build:whisperlab`).
+- The garage's pages: `src/garage.ts` (the prime ladder), `src/garageCatalogue.ts` (`?catalogue`), `src/garageEras.ts` (`?eras`), `src/garageFaces.ts` (`?faces`), `src/garageTiers.ts` (`?tiers`).
+
+**`src/render/`**
+- `hyperspace.ts`: hyperspace drawn: the void, the vortex, the strip's ribbon, and the way in and out.
+- `calmLane.ts`: calm lane changes when nothing is being avoided (drawing only).
+- `convoy.ts`: a prime's power ridden as a convoy, each bike following the front one's path.
+- `laneMass.ts`, `peel.ts`: lane changes drawn with mass, and the peel (each bike sets off in turn).
+- `faceGear.ts`, `helmets.ts`, `headParts.ts`: riders' face gear and helmets, and the materials their parts are dressed in.
+- `jacket.ts`: the number on the back of a rider's jacket.
+- `poseFrame.ts`: framing the pause screen's formation.
+- `reach.ts`: how far the road reaches behind the bikes, and how far back the camera can be (pure).
+- `sparkFloor.ts`: the drawn road surface sparks and debris land on.
+- `startProbe.ts`: the first visit's starting quality level, from a quick test at load.
+- `surfaces.ts`: everything flat at road level, and how each keeps clear of the others (z-fighting).
+- `uneven.ts`: hand-painted, worn lane markings and street furniture not laid with a ruler.
+- `wreckRest.ts`: keeping a wreck on top of the road.
+
+**`scripts/`, named in no other doc**
+- Frames under the bench's harness: `camera-frames.cjs` (the camera among big obstacles), `city-fade-frames.cjs` (the far city coming into view), `drop-frames.cjs` (a broken deck, `?drop=near`), `headlight-frames.cjs`, `huge-colour-frames.cjs` (huge primes' colours), `invisible-obstacle-frames.cjs`, `level-scale-frames.cjs`, `ramp-ripple-frames.cjs`, `respawn-frames.cjs`, `runup-clear-frames.cjs`, `two-lane-frames.cjs`, `wreck-floor-frames.cjs`.
+- From the garage: `face-frames.cjs` (face gear contact sheets), `mech-garage-frames.cjs` (the mechs moving).
+- Measuring: `obstacle-drift.cjs` (does every obstacle keep its lane in view), `ramp-bots.cjs` (jump ramps with the level bots), `respawn-rev.cjs` (the new 2's rev rendered offline and measured).
+- Helpers: `glmem.js` (injected before a page: GPU memory per WebGL context, for `mem-check.cjs`), `solidFrameIds.test.ts` (which obstacle ids wear which model, for `solid-frames.cjs`).
+
 ## The road in the rules
 
 The road is a list of stretches, each with a left and right edge given as lane numbers (`state.road`), plus the next fork (`state.fork`) until you reach it. `roadView()` gives the road as it should be drawn, including side roads: the other branch, and both branches' roads about to merge. They are the same whichever branch the bikes are lined up for (the majority's, `headingFor`: Ed, question 523), so changing lane before a fork never makes a road appear or vanish; the lamps, gantries and footbridges beyond the fork glide to the level of the branch you line up for. After the fork, the branch you did not take runs on beside you for 170 m, then bends away sideways along a widening arc and ends behind the near row of towers 420 m past the fork, well before the rules forget it at 500 m, so it never vanishes in view; its own joining road and anything on it go with it, and so do any of your bikes left on it at the fork, riding on up it (`departing` in `view.ts`). Only what the rules have on that branch goes with it (what was stranded there when you took the fork, `state.offRoad`, and before the fork, what lies beyond it in its lanes): lane numbers carry on across the corridor, so once your own joining road has merged in on that side its lanes share the old branch's numbers, and what stands in them is on your road and drawn there (`onOtherBranch` in `src/render/otherBranch.ts`; Ed, 2026-12-07, "I just hit an invisible obstacle": it used to be hidden with the old branch). `laneCount`, `minLanes`, `maxLanes` and the fork distances in `tuning.ts` control it (`forks: false` switches forks off). The scenery is built round the widest the road can get. The road surface, markings and barriers are ribbons drawn by shaders that read each ribbon's edges and height from a small texture. Everything is drawn relative to the bikes, which stay at height zero: when your road climbs a ramp, the ground, the buildings and the other roads sink away beneath it.
