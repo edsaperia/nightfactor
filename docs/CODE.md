@@ -16,7 +16,17 @@ src/sim/       The rules. Plain data, fixed 60 Hz step, seeded randomness. No Th
   stages.ts      stages and size by comparison (question 578): each stage's classes for each size tier, the stage of a number (blended), the tier of a prime against your number, the stages' variants; pure, tested in test/stages.test.ts
 src/input/     Keyboard and touch, turned into intents ("change lane left").
 src/render/    Everything you see. Reads the state, listens to events, never changes the rules.
-  view.ts        camera, bike lights, bloom, shake
+  view.ts        camera, bike lights, bloom, shake: the View, which draws each frame
+  viewParts.ts   the View's timings and distances, a drawn bike's slot and riders (Slot, Rider), a rider's next pose, the sharpen shader
+  look.ts        `look`: the drawing's settings, set by URL switches and the debug panel, read across src/render
+  bikeBuild.ts   a prime's bike in an era (bikeForPrime, at once or in steps) and its recolouring: the game, the pause scene, the garage pages
+  viewWarmUp.ts  the View's shader warm-up: compiling every program ahead, drawing each pipeline once, the memory report
+  viewQuality.ts the View's quality ladder: judging frames, stepping the level, the start test, the quality lines
+  viewReports.ts what the View reports to the checks and the debug text: the bikes as drawn, the camera, the sight line
+  viewBikes.ts   the View's bikes: the pools of built bikes and lane roots, a lane's pack of riders, building ahead for the next era and changing to it
+  viewPack.ts    how the View rides each lane's pack: every rider's place, trail and sweep in a lane change, the peel's and stagger's starts, fitting the drawn formation to the rules'
+  viewEvents.ts  how the View answers the rules' events: hits, smashes, burns through, wipeouts and wrecks, and the jolts and flashes of fights, footfalls and poles
+  warmKeys.ts    the shader warm-up's keys: which shader and graphics state a draw needs (pipelineKey), the bikes it warms with
   director.ts    the camera director: moods that follow the situation, fork pull-back, crane-up,
                  punch-in, the wipeout shot, the hand-held feel
   world.ts       road ribbons, barriers, streetlights, footbridges, lantern strings
