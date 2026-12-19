@@ -45,8 +45,8 @@ describe('the wider ribbon: drawn lane width', () => {
   it('is the one width the drawing converts lanes to metres with (view.ts)', () => {
     // Only the things built once at the start (sized for the city's lane), and comparisons of the drawn width with the
     // city's (how far it has widened), read the tuning's width directly.
-    const direct = src.split('\n').filter((l: string) => /\b(this|v)\.t\.laneWidth/.test(l));
-    for (const l of direct) expect(l).toMatch(/setModelLane|new (Ramps|Walls|RunUps|RingRows|BrokenDecks)|this\.lane = this\.t\.laneWidth|(this|v)\.lane \/ (this|v)\.t\.laneWidth/);
+    const direct = src.split('\n').filter((l: string) => /\b(this|v|view)\.t\.laneWidth/.test(l));
+    for (const l of direct) expect(l).toMatch(/setModelLane|new (Ramps|Walls|RunUps|RingRows|BrokenDecks)|this\.lane = this\.t\.laneWidth|(this|v|view)\.lane \/ (this|v|view)\.t\.laneWidth/);
     expect(viewSrc).toMatch(/laneToX = \(lane: number\): number => \(lane - this\.roadCentre \+ this\.laneShift\) \* this\.lane;/);
     expect(viewSrc).toMatch(/this\.rings\.laneWidth = this\.lane;/);
   });
