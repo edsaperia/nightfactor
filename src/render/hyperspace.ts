@@ -36,6 +36,7 @@ import { gramBetween, zerosBetween } from './stripMath';
 import { STRIP_METRES_PER_T, STRIP_T0 } from '../sim/shapeRows';
 import { zetaRowComplex } from './zeta';
 import { MAX_SCORE } from '../sim/primes';
+import { switches } from '../urlParams';
 
 
 /**
@@ -785,7 +786,7 @@ vec3 dotsEdges(float dm, float dr, float sAl, float zs, out float studL, out flo
 `;
 
 // ?zeroshift=M (checks only): the zeros (their gates and bursts) come M metres sooner, to see one pass at once
-const ZERO_SHIFT = typeof location !== 'undefined' ? Number(new URLSearchParams(location.search).get('zeroshift')) || 0 : 0;
+const ZERO_SHIFT = typeof location !== 'undefined' ? Number(switches(location.search).get('zeroshift')) || 0 : 0;
 
 const RIBBON_FRAG = /* glsl */ `
 uniform sampler2D uZeta;

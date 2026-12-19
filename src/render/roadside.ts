@@ -29,6 +29,7 @@ import { canDuel, type Fighter } from './duels';
 import type { Fight, Model } from './obstacleModels';
 import type { Obstacles, SceneryHolder } from './obstacles';
 import type { World } from './world';
+import { switches } from '../urlParams';
 
 export const ROADSIDE = {
   /** a scene's place every this many metres along the road, moved up to half a spacing by its hash */
@@ -238,9 +239,9 @@ export interface RiverScene {
 // (Not every crossing has a set piece, and not every one is big: Ed, 2026-12-10, "variety, some have nothing, some just
 // have one just moving".)
 /** `?roadscene=pair` (or any kind) makes every roadside scene that kind, for review. */
-const ROAD_FORCE = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('roadscene') : null;
+const ROAD_FORCE = typeof location !== 'undefined' ? switches(location.search).get('roadscene') : null;
 /** `?riverscene=ford` (or any kind) gives every crossing that set piece, for review. */
-const RIVER_FORCE = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('riverscene') : null;
+const RIVER_FORCE = typeof location !== 'undefined' ? switches(location.search).get('riverscene') : null;
 const RIVER_KINDS: [RiverKind, number][] = [['none', 0.25], ['lone', 0.2], ['ford', 0.15], ['crossing', 0.1], ['battery', 0.1], ['standoff', 0.1], ['field', 0.1]];
 
 /**

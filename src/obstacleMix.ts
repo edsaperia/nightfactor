@@ -11,6 +11,7 @@
  * table (`NAMED_SETS`); the panel (src/tunePanel.ts) shows which one is on, or "custom".
  */
 import type { Tuning } from './sim/tuning';
+import { switches } from './urlParams';
 
 export interface MixOptions {
   /** the three bands' weights, percent: no bigger than your number, one of the next few primes above it, spread above that */
@@ -234,7 +235,8 @@ export function copyText(o: MixOptions): string {
  */
 export function parseOptions(text: string, base: MixOptions = DEFAULT_SET.options): MixOptions | null {
   const q = text.includes('?') ? text.slice(text.indexOf('?') + 1) : text;
-  const params = new URLSearchParams(q.trim().split(/\s+/)[0]);
+  // (names in any case, as every switch: ruling 694; issue #538, finding 9)
+  const params = switches(q.trim().split(/\s+/)[0]);
   const keys = ['set', 'mix', 'above', 'top', 'road', 'extras', 'stages', 'mid', 'cones', 'market'];
   if (!keys.some((k) => params.has(k))) return null;
   let o = { ...base };
