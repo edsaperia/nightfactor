@@ -203,6 +203,13 @@ Ed, 2026-12-15, question 665 ("All three now"), part (b), after the GPU audit of
 - **Fewer bloom mips: not done.** At the light bloom the chain's two smallest mips (79x42 and 40x21 at 2505x1343) are under 5% of the chain's work, itself about 1 ms on the Intel once the blend is gone; dropping them would lose the widest haze for nothing measurable.
 - **No per-frame uploads to remove.** The audit's 25 to 40 `bufferData` and one `generateMipmap` a frame were the scene harness skipping the shader warm-up (first draws); over 150 frames of play after the first 30 there are none (10 `bufferSubData` and 5 texture rows a frame: the zeta range's).
 
+### Point lights skipped where they cannot reach (question 701)
+
+Ed's iPhone (2026-12-19, question 701: Safari 27, iOS 18, 402x714 at dpr 3) stepped down from *1.5x everything* to *1x no lens or reflection, light bloom* within about 50 s of play; at the bottom it held about 55 frames a second. Each lit pixel of the city is lit by three.js by every point light in the scene (seven: the street lights, the obstacles' lights and the beacons'), and the whole physical light model was worked out for each, even where the light's colour had come to nothing: beyond its reach (`distance`) its fall-off is exactly 0, as is a light at no intensity, and most of the screen is out of reach of most of them. three.js marks that (`directLight.visible`); now the light model runs only where it is set (`src/render/lightSkip.ts`, `test/lightSkip.test.ts`: three.js's shared `lights_fragment_begin` text, patched once before the first program is compiled; no program added, none compiled again).
+
+- **The same picture:** what a skipped light would have added is exactly 0. `scripts/scene.cjs` frames at the city, a wall, a fork and a river (phone, quality 3, steps 60 and 150): 15 of 16 byte-identical, the river's step 60 one pixel by one level of 255.
+- **What it saves is the graphics card's, per pixel, and not measured here.** SwiftShader runs both sides of such a branch, so the bench shows nothing either way (402x714@1.5, quality 3, two runs each: scene pass 191 and 184 ms with `?lightskip=0`, 202 and 191 ms with it). With every point light taken out the scene pass was 172 ms against 185, so on SwiftShader the lights are a small part of a pixel's cost; on a phone's graphics card, where a branch the pixels nearby take alike is skipped, it may be more. `?lightskip=0` brings back the old shaders, to compare on the phone.
+
 ### Reading the perf report
 
 **Reading the perf report** (what the copied report says, line by line):
@@ -232,6 +239,8 @@ Ed, 2026-12-15, question 665 ("All three now"), part (b), after the GPU audit of
 `?nowarm` skips the warm-up everywhere, `?nodraw` keeps the compiling but not the draw, and `?nohl` takes the headlights out of every shader (their glare on the wet road still declared, as none, so the road compiles; it did not before 2026-12-10, and the road was not drawn; `test/headlightsOff.test.ts`): switches for finding what a phone cannot take.
 
 `npm run mem` (after a build) loads the game as a phone in Chromium and fails if graphics memory, the heap, 2D canvases, shader programs or WebGL contexts at load pass their budgets (`scripts/mem-check.cjs`). A figure within 15% of its budget is printed as `NEAR` (not a failure), so creep is seen before it breaks the budget.
+
+`node scripts/pause-mem.cjs` (after a build) pauses and resumes 12 times as a phone and fails if the pause screen's own context keeps more textures after each pause (issue #538, finding 1: three's `EffectComposer.dispose` does not dispose the passes added to it, so every pause left the bloom's 11 half-float targets behind, about 15 MB at phone size; measured on 2026-12-19, 24, 35, 46 … 79 textures over six pauses before, a flat 13 after). `PauseScene.dropComposer` disposes each pass first.
 
 ### Shader programs: compiled for the wrong shape, and compiled in play (December 2026)
 

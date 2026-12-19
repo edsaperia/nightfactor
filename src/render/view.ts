@@ -8,6 +8,7 @@ import { GameBodies, type BodyCandidate } from './gameBodies';
 import { setModelLane } from './obstacleKit';
 import * as THREE from 'three';
 import { skipHidden, trackRenderer } from './uploadOnce';
+import { installLightSkip } from './lightSkip';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -619,6 +620,7 @@ export class View {
   constructor(canvas: HTMLCanvasElement, public t: Tuning, state: SimState) {
     // The number caches (holograms, labels, jackets) never free what this scene still holds (src/render/textureCache.ts).
     TextureCache.roots.add(this.scene);
+    installLightSkip();
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     // Each program's link status and logs asked at its first use only with ?perf or ?shadercheck, or in development: the
     // asking waits for the link, and in Firefox each wait is a round trip to the process that links (67 of them, 13.2 s of
