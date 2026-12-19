@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildDefaults, changedSettings, replayBlockers, snapshotSettings } from '../src/debugLine';
 import { tuning } from '../src/sim/tuning';
-import { look } from '../src/render/view';
+import { look } from '../src/render/look';
 
 /** As the page sets things up: the defaults taken first, then the puzzle field on and its lane width. */
 function page(puzzle: boolean) {
