@@ -741,6 +741,7 @@ perfSetUp({
   renderer: view.renderer,
   scene: view.sceneForChecks,
   quality: () => look.quality,
+  level: () => `${look.quality}${look.bloomLite ? ' light bloom' : ''}`,
   qualityReport: () => view.qualityReport(),
   where: () => `${Math.floor(state.dist)} m on ${state.score}${state.alive ? '' : ' (wipeout)'}${cruise ? ` · ${cruise.status(state, tuning)}` : ''}`,
   // The pause screen's debug text: where, what was around, and a replay code for the spot.

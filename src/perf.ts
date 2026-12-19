@@ -108,6 +108,8 @@ export interface PerfSource {
   scene?: THREE.Object3D;
   /** the graphics quality step (3 is all of it) */
   quality: () => number;
+  /** the quality step with what else sets the level apart (the light bloom), for the report's frames by level */
+  level?: () => string;
   /** the quality ladder: its levels, where it is, the best held, and its changes with their reasons */
   qualityReport?: () => string[];
   /** where in the game we are, for the report and the hitch log (distance, number) */
@@ -123,6 +125,13 @@ let panel: HTMLDivElement | null = null;
 let text: HTMLPreElement | null = null;
 const times = new Float32Array(RING);
 const stamps = new Float64Array(RING);
+/** each frame's JavaScript (the frame callback, start to end), beside its time in `times` (question 701: on a phone with no
+ * timer on its graphics card, a frame much longer than its JavaScript is waiting on the graphics card) */
+const jsTimes = new Float32Array(RING);
+/** The last frames at each quality level (its pixel ratio and quality), their times and their JavaScript's, for the
+ * report: where the steps' frame time goes (question 701). At most LEVEL_KEEP frames a level; a gap over 250 ms left out. */
+const byLevel = new Map<string, { ms: number[]; js: number[] }>();
+const LEVEL_KEEP = 600;
 let ringAt = 0;
 let ringCount = 0;
 let frameStart = 0;
@@ -303,6 +312,7 @@ export function setPerf(on: boolean): void {
   startedAt = clock();
   lastStart = 0;
   ringCount = 0;
+  byLevel.clear();
   lastGeos = lastTex = lastPrograms = -1;
   makePanel();
 }
@@ -352,6 +362,18 @@ export function perfFrameStart(): void {
   if (lastStart) {
     const ms = now - lastStart;
     times[ringAt] = ms;
+    jsTimes[ringAt] = lastJs;
+    if (ms < 250) {
+      const key = `${src.renderer.getPixelRatio()}x q${src.level ? src.level() : src.quality()}`;
+      let l = byLevel.get(key);
+      if (!l) byLevel.set(key, (l = { ms: [], js: [] }));
+      l.ms.push(ms);
+      l.js.push(lastJs);
+      if (l.ms.length > LEVEL_KEEP) {
+        l.ms.shift();
+        l.js.shift();
+      }
+    }
     stamps[ringAt] = now;
     ringAt = (ringAt + 1) % RING;
     ringCount = Math.min(RING, ringCount + 1);
@@ -488,14 +510,14 @@ function recentN(n: number): number[] {
   return out;
 }
 
-/** The frame times of the last `seconds`, newest last. */
-function recent(seconds: number): number[] {
+/** The frame times of the last `seconds`, newest last (or, with `ring` = jsTimes, their JavaScript times). */
+function recent(seconds: number, ring: Float32Array = times): number[] {
   const out: number[] = [];
   const now = stamps[(ringAt + RING - 1) % RING];
   for (let i = 1; i <= ringCount; i++) {
     const k = (ringAt + RING - i) % RING;
     if (now - stamps[k] > seconds * 1000) break;
-    out.push(times[k]);
+    out.push(ring[k]);
   }
   return out.reverse();
 }
@@ -510,6 +532,7 @@ function stats() {
   const last3 = recent(3);
   const last10 = recent(10);
   const med = median(last3);
+  const js = median(recent(3, jsTimes));
   const mean = last3.length ? last3.reduce((a, b) => a + b, 0) / last3.length : 0;
   const worst = last10.length ? Math.max(...last10) : 0;
   const over = (ms: number) => last10.filter((t) => t > ms).length;
@@ -517,7 +540,7 @@ function stats() {
   const info = r.info;
   const mem = memory();
   return {
-    fps: mean > 0 ? 1000 / mean : 0, med, worst, over33: over(33.4), over50: over(HITCH_MS), n10: last10.length,
+    fps: mean > 0 ? 1000 / mean : 0, med, js, worst, over33: over(33.4), over50: over(HITCH_MS), n10: last10.length,
     calls, tris, programs: info.programs?.length ?? 0, geos: info.memory.geometries, tex: info.memory.textures,
     quality: src!.quality(), ratio: r.getPixelRatio(),
     heap: mem ? `${(mem.usedJSHeapSize / 1e6).toFixed(0)}/${(mem.jsHeapSizeLimit / 1e6).toFixed(0)} MB` : 'n/a',
@@ -530,7 +553,7 @@ function show(): void {
   const s = stats();
   const last = hitches[hitches.length - 1];
   text.textContent = [
-    `${s.fps.toFixed(0)} fps  med ${s.med.toFixed(1)}ms`,
+    `${s.fps.toFixed(0)} fps  med ${s.med.toFixed(1)}ms  js ${s.js.toFixed(1)}ms`,
     `worst 10s ${s.worst.toFixed(0)}ms  >50ms ${s.over50}`,
     `calls ${s.calls}  tris ${(s.tris / 1000).toFixed(0)}k  prog ${s.programs}`,
     `quality ${s.quality}  ratio ${s.ratio}  ${s.size}`,
@@ -548,10 +571,11 @@ export function perfReport(): string {
     `Night Factor perf report ${src.build ?? ''} at ${((clock() - startedAt) / 1000).toFixed(0)} s`,
     `device: ${gpuName} | ${navigator.userAgent}`,
     `screen ${screen.width}x${screen.height} dpr ${window.devicePixelRatio} canvas ${s.size} ratio ${s.ratio} quality ${s.quality}`,
-    `fps ${s.fps.toFixed(1)} | median ${s.med.toFixed(1)} ms (3 s) | worst ${s.worst.toFixed(0)} ms (10 s) | over 33 ms ${s.over33}/${s.n10}, over 50 ms ${s.over50}/${s.n10} (10 s)`,
+    `fps ${s.fps.toFixed(1)} | median ${s.med.toFixed(1)} ms (3 s), its JavaScript ${s.js.toFixed(1)} ms | worst ${s.worst.toFixed(0)} ms (10 s) | over 33 ms ${s.over33}/${s.n10}, over 50 ms ${s.over50}/${s.n10} (10 s)`,
     `draw calls ${s.calls} | triangles ${s.tris} | programs ${s.programs} | geometries ${s.geos} | textures ${s.tex} | heap ${s.heap}`,
     `where: ${src.where()}`,
     ...(src.qualityReport ? src.qualityReport() : []),
+    ...levelLines(),
   ];
   if (src.near) lines.push(`debug text:\n${src.near()}`);
   lines.push(`hitches (last ${KEEP_HITCHES}, frames over ${HITCH_MS} ms and twice the usual): ${hitches.length ? '' : 'none'}`);
@@ -561,6 +585,16 @@ export function perfReport(): string {
     for (const h of longest) lines.push(`  ${h.at.toFixed(1)}s ${h.ms.toFixed(0)}ms (js ${h.js.toFixed(0)}) ${h.where} | ${h.what}`);
   }
   return lines.join('\n');
+}
+
+/** Each quality level met: its frames' median and 95th percentile, and their JavaScript's median (question 701). */
+function levelLines(): string[] {
+  if (!byLevel.size) return [];
+  const p95 = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length * 0.95)] ?? 0;
+  return [
+    `frames by level (the last ${LEVEL_KEEP} at each; a frame well over its JavaScript waits on the graphics card):`,
+    ...[...byLevel].map(([k, l]) => `  ${k}: ${l.ms.length} frames, median ${median(l.ms).toFixed(1)} ms, p95 ${p95(l.ms).toFixed(1)} ms, JavaScript median ${median(l.js).toFixed(1)} ms`),
+  ];
 }
 
 /** Put the report in the clipboard (with a fallback for browsers without the clipboard API). */
