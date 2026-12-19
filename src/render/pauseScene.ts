@@ -711,6 +711,52 @@ export class PauseScene {
     });
   }
 
+  /**
+   * The pause screen's programs on the game's own renderer, and only those, drawn once behind the loading screen where
+   * the whole pause warm-up (`warm`) is not run: iPhones, iPads and Safari (Ed's iPhone, question 701: the first pause
+   * linked three programs, 71 to 291 ms; "no shaders compiled in play"). The blur into a buffer and the shown frame
+   * into a buffer (the reflections' read, `readCity`), each drawn once, so a driver that finishes a shader at its first
+   * draw (Metal) has done so; the shown frame's program for the screen compiled (its first draw stays the pause's). With
+   * copies of the two materials, made aside and kept (never disposed, so three.js keeps their programs, which the pause's
+   * own quads, made as before at the first pause, then share): a seeded run draws exactly what it did. Nothing of the
+   * riders: their renderer is made at the first pause, as before.
+   */
+  warmMain(renderer: THREE.WebGLRenderer): void {
+    aside(() => {
+      const quad = (shader: typeof BLUR | typeof SHOW) => {
+        const scene = new THREE.Scene();
+        const mat = new THREE.ShaderMaterial({ ...shader, uniforms: THREE.UniformsUtils.clone(shader.uniforms), depthTest: false, depthWrite: false });
+        scene.add(new THREE.Mesh(this.warmPlane ??= new THREE.PlaneGeometry(2, 2), mat));
+        return { scene, uniforms: mat.uniforms };
+      };
+      const blur = quad(BLUR);
+      const show = quad(SHOW);
+      const a = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false });
+      const b = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false });
+      const before = renderer.getRenderTarget();
+      try {
+        blur.uniforms.tSrc.value = b.texture;
+        renderer.setRenderTarget(a);
+        renderer.render(blur.scene, this.quadCam);
+        show.uniforms.tSrc.value = a.texture;
+        renderer.setRenderTarget(b);
+        renderer.render(show.scene, this.quadCam);
+        // To the screen it is compiled, not drawn: drawn there during the load, the game's canvas stayed black once
+        // the scene harness drew every frame (not understood; the frames are byte-identical to main's without it).
+        renderer.setRenderTarget(null);
+        renderer.compile(show.scene, this.quadCam);
+      } finally {
+        renderer.setRenderTarget(before);
+        blur.uniforms.tSrc.value = null;
+        show.uniforms.tSrc.value = null;
+        a.dispose();
+        b.dispose();
+      }
+    });
+  }
+  /** the stand-in shape of warmMain's quads (kept with them) */
+  private warmPlane: THREE.PlaneGeometry | null = null;
+
   /** The blurred frame on the game's canvas (again after a resize, which clears it). */
   private showBackground(): void {
     if (!this.main || !this.blurB) return;
