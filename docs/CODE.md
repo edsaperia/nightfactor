@@ -23,6 +23,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   viewWarmUp.ts  the View's shader warm-up: compiling every program ahead, drawing each pipeline once, the memory report
   viewQuality.ts the View's quality ladder: judging frames, stepping the level, the start test, the quality lines
   viewReports.ts what the View reports to the checks and the debug text: the bikes as drawn, the camera, the sight line
+  viewBikes.ts   the View's bikes: the pools of built bikes and lane roots, a lane's pack of riders, building ahead for the next era and changing to it
   warmKeys.ts    the shader warm-up's keys: which shader and graphics state a draw needs (pipelineKey), the bikes it warms with
   director.ts    the camera director: moods that follow the situation, fork pull-back, crane-up,
                  punch-in, the wipeout shot, the hand-held feel
