@@ -425,3 +425,23 @@ export function aside<T>(make: () => T): T {
     quietSeed = seed;
   }
 }
+
+/**
+ * `aside`, for work done in steps that belongs together (a bike built a part at a time, pauseScene.ts): each step is
+ * aside like `aside`'s, but the steps draw on one quiet sequence between them, begun where `quietly`'s generator stood
+ * at the first step, so the whole draws the numbers it would have drawn made in one piece (three.js's ids among them:
+ * batch.ts merges a bike's parts by their materials' ids, which must not repeat within the bike).
+ */
+export function asideInSteps(): <T>(make: () => T) => T {
+  let own: number | null = null;
+  return <T>(make: () => T): T => {
+    const seed = quietSeed;
+    quietSeed = own ?? seed;
+    try {
+      return quietly(make);
+    } finally {
+      own = quietSeed;
+      quietSeed = seed;
+    }
+  };
+}

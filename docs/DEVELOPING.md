@@ -81,6 +81,12 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?cruise=1000000` | the cruise bot: plays the run to that number (so to its speed: the speed follows the number) and holds the numbers riding within 1 m/s of it, with real hits (it dodges, breaks walls, loses bikes when hit; `&autopilot` as well for nothing to hit it, as the perf scripts' `--cruise` do); no replay code. Numbers, not speeds (question 694): `1e6` is a million, `max` one below the ceiling (2^53 − 2), any case (`MAX`). `?cruise=40,1e6,max@60` holds each 60 s once reached, then holds the last; `&cruiseLoop` goes round the list for ever. Except for the cycle it plays ahead, not drawn, until it holds the first number; `&cruiseAhead=0` to watch the climb. `[` `]` divide and multiply the number by 10 in play, `{` `}` by 2, as does the debug panel's Cruise slider (a power of ten). Its line is in the debug text and the perf report's *where* (*run*) | `main.ts`, `cruise.ts` | [below](#the-cruise-bot) |
 | `&grove.heightTo=100` | any of the crystal trees' knobs (`groveKnobs`), with `?crystals` | `main.ts` | [HYPERSPACE](HYPERSPACE.md#crystal-trees) |
 | `?puzzle=0` | hyperspace as before the puzzle field (*run*) | `main.ts` | [below](#useful-addresses) |
+| `?hspeed=1&hentry=90&hfinal=270&hshape=1&hease=3` | hyperspace's own speed and its settings: the speed at the entry and at the ceiling (m/s), its shape (0 the same % per doubling, 1 straight in log n) and the seconds it eases in and out over (`tuning.hyperspaceSpeed`, `hyperspaceSpeedEntry`, `…Final`, `…Shape`, `…Ease`; the options rows change them in play; no replay code) (*run*) | `main.ts` | [HYPERSPACE](HYPERSPACE.md) |
+| `?poles=0` | the puzzle field with no poles (`tuning.puzzlePolesOn`; with `?arches=0`) (*run*) | `main.ts` | [HYPERSPACE](HYPERSPACE.md) |
+| `?cycle=2,3,4,5,6` | the puzzle field's widths in that order, moving on only when one is scored (`tuning.puzzleCycle`; with `?arches=0`) (*run*) | `main.ts` | [HYPERSPACE](HYPERSPACE.md) |
+| `?ribbon=flat` | hyperspace's ribbon with no shape and no bend (`look.puzzleShape`) | `main.ts` | [HYPERSPACE](HYPERSPACE.md) |
+| `?effects=1` | the ribbon's effects menu: − and + for each of its shapes and the strip's pole density, in play | `puzzleSliders.ts` | [HYPERSPACE](HYPERSPACE.md) |
+| `?lanesolid=1` | the lane dots drawn as thick solid lines, for checking where they fall | `render/view.ts`, `render/rowLanes.ts` | here |
 | `?ending=now` | plays the ending; `=exact` ends only on reaching the ceiling exactly (*run*) | `main.ts` | [below](#useful-addresses), [RULES](RULES.md#hence-the-refused-rise) |
 | `?trick=backflip` | every lone jumper does that trick | `main.ts` | [below](#useful-addresses) |
 | `?jump=0` | the old, lower jump | `main.ts` | [below](#useful-addresses) |
@@ -117,6 +123,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?plain` | draws the bikes without their reflections and their surface texture (`bikeDetail` in `src/render/bike.ts`, the switches for a bike's costlier surface parts), to see what a struggling device gains | `main.ts` | here |
 | `?noenv` | the bikes without their reflections only (`bikeDetail.reflections`) | `main.ts` | here |
 | `?notex` | the bikes without their surface texture only (`bikeDetail.texture`) | `main.ts` | here |
+| `?levelcycle=10` | in play, every 10 s (5 to 120) the next quality level, from the top down and round again, the ladder judging nothing and nothing remembered: with `?perf`, the report's `frames by level` compares the levels in one ride | `main.ts` | [PERFORMANCE](PERFORMANCE.md#reading-the-perf-report) |
 | `?nohl` | no headlights in any shader | `render/headlights.ts` | [PERFORMANCE](PERFORMANCE.md) |
 | `?lightskip=0` | every lit pixel works out every point light, as before question 701 (the default skips a light where it has come to nothing: the same picture) | `render/lightSkip.ts` | [PERFORMANCE](PERFORMANCE.md#point-lights-skipped-where-they-cannot-reach-question-701) |
 | `?peel=0` | the lane peel off | `main.ts` | [below](#useful-addresses) |
