@@ -1620,8 +1620,7 @@ export class World {
    * How far sideways a joining road is drawn D metres along as it swings in from where it starts (its plan), or null
    * before its start (not drawn). 0 once it runs in its own line.
    */
-  private inShift(a: AuxRoad, D: number, drops: Drops): number | null {
-    const plan = this.joinPlans.get(World.joinKey(a));
+  private inShift(a: AuxRoad, D: number, drops: Drops, plan = this.joinPlans.get(World.joinKey(a))): number | null {
     if (!plan || this.farSideOf(a, drops)) return 0;
     const x = D - plan.start;
     if (x < 0) return null;
@@ -1840,17 +1839,18 @@ export class World {
       for (const m of strip.meshes) m.visible = !!a;
       if (!a) continue;
       strip.seam.uSeam.value.set(a.kind === 'join' ? -a.side : 0, a.kind === 'join' ? a.d : -1e6);
+      // (its join plan looked up once, not at every sample: the key is a new string each time, question 706)
+      const plan = a.kind === 'join' ? this.joinPlans.get(World.joinKey(a)) : undefined;
       const drawn = this.bake(strip, dist, (D) => {
         const x = a.kind === 'split' ? D - a.d : a.d - D;
         if (x < 0) return null;
         // A joining road swings in from where it starts (curveAway.ts); before its start it is not drawn.
-        const swing = a.kind === 'join' ? this.inShift(a, D, drops) : 0;
+        const swing = a.kind === 'join' ? this.inShift(a, D, drops, plan) : 0;
         if (swing === null) return null;
         // A joining road on the level the road arrived at its fork begins only where the ramp branch has left
         // that level: before then that level is taken by your road, and its barrier would stand in your lanes
         // (unless it is still swung out clear of them).
         if (a.kind === 'join' && a.fork && a.level === a.fork.level && D < a.fork.d + RAMP_START + RAMP_LENGTH / 2) {
-          const plan = this.joinPlans.get(World.joinKey(a));
           if (!plan || Math.abs(swing) < plan.near) return null;
         }
         // Over a broken deck it begins only beyond the landing, as the far side of the collapsed span.

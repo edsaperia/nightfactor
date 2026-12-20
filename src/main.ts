@@ -2,6 +2,7 @@
  * Wires the pieces together: input -> intents -> simulation -> events -> view.
  * The simulation runs on a fixed 60 Hz step; drawing runs as fast as the screen.
  */
+import { setMusicVars } from './audio/musicVar';
 import { LADDER_TIMING } from './render/qualityLadder';
 import { beatElapsed } from './render/qualityHold';
 import type { FightEvent } from './render/duels';
@@ -794,6 +795,16 @@ let hailstone: { rules: import('./ideas/hailstone').Hailstone; view: import('./i
 if (params.get('idea')?.toLowerCase() === 'hailstone') {
   void import('./ideas/hailstone').then((m) => (hailstone = { rules: new m.Hailstone(params.get('hail') === 'near'), view: new m.HailstoneView(view.scene) }));
 }
+// ?idea=wave (docs/IDEAS.md): another prototype encounter, the same way.
+let wave: { rules: import('./ideas/wave').Wave; view: import('./ideas/wave').WaveView } | null = null;
+if (params.get('idea')?.toLowerCase() === 'wave') {
+  void import('./ideas/wave').then((m) => (wave = { rules: new m.Wave(params.get('wave') === 'near'), view: new m.WaveView(view.scene) }));
+}
+// ?idea=funnel (docs/IDEAS.md): another prototype encounter, the same way.
+let funnel: { rules: import('./ideas/funnel').Funnel; view: import('./ideas/funnel').FunnelView } | null = null;
+if (params.get('idea')?.toLowerCase() === 'funnel') {
+  void import('./ideas/funnel').then((m) => (funnel = { rules: new m.Funnel(params.get('funnel') === 'near'), view: new m.FunnelView(view.scene) }));
+}
 // Each mech footfall in its walking gait (Ed, 2026-12-13; render/obstacles.ts `Footfall`): its sound, as big as the mech, as near as the foot.
 view.onFootfall = (f) => audio.footfall(mechSize(f.obstacle), f.distance);
 // The soundtrack (Ed, 2026-12-06): the tempo follows the speed, and above the number 100 the Liquid drum &
@@ -801,7 +812,9 @@ view.onFootfall = (f) => audio.footfall(mechSize(f.obstacle), f.distance);
 // synthwave alone; ?music=fixed is the old soundtrack (the synthwave at a fixed 108 beats a minute);
 // &musicset= takes the music lab's copied settings (JSON). ?music=dnb, from before, is the default now.
 // ?starlead=bright (or harsh, raw, off): the starfield lead's sound (src/audio/starLead.ts; Ed, 2026-12-12).
+// ?musicvar=name (or a,b): the music improvement loop's proposals (src/audio/musicVar.ts, /music-lab.html; question 706).
 {
+  setMusicVars(params.get('musicvar'));
   const m = params.get('music');
   let settings = params.has('musicset') ? parseMusicSettings(params.get('musicset')) : undefined;
   const lead = params.get('starlead');
@@ -1285,6 +1298,8 @@ function frame(now: number): void {
   if (paused) {
     // The pause screen: the posed riders over the frozen game (or the last picture, dimmed by the card).
     hailstone?.view?.hide();
+    wave?.view.hide();
+    funnel?.view.hide();
     // (Its riders have their own lighting: the game's headlights are left off them.)
     if (posedPause && pauseScene) {
       const posed = pauseScene;
@@ -1347,6 +1362,8 @@ function frame(now: number): void {
     if (endingArmed) state.obstacles = state.obstacles.filter((o) => o.d - state.dist > 40);
     const events = step(state, intents, tuning);
     if (hailstone && mode === 'play') hailstone.rules.step(state, tuning, events);
+    if (wave && mode === 'play') wave.rules.step(state, tuning, events, STEP);
+    if (funnel && mode === 'play') funnel.rules.step(state, tuning, events);
     if (lightsPanel) showcase();
     // The tutorial's last card has already put the number back to the start, nothing banked (src/tutorial.ts).
     const over = tutorial ? tutorial.update(state, events) : false;
@@ -1498,6 +1515,11 @@ function frame(now: number): void {
   }
   const waitingAhead = ahead === 'going';
   if (!firstFrame && !waitingAhead) doing('first frame drawn');
+  wave?.view.update(wave.rules, state, view.laneToX, view.lane, now);
+  if (funnel) {
+    funnel.view.update(funnel.rules, state);
+    funnel.view.draw(funnel.rules, state.prevDist + (state.dist - state.prevDist) * (acc / STEP), view.laneToX, view.lane, view.lift);
+  }
   if (hailstone?.view) {
     const drawDist = state.prevDist + (state.dist - state.prevDist) * (acc / STEP);
     hailstone.view.update(hailstone.rules, state, drawDist, view.laneToX, view.lane, view.lift, now);

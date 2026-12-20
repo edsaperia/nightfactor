@@ -12,7 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const { build, serve } = require('./bench.cjs');
 
-const FAMILIES = ['walls', 'mechs', 'tanks', 'crawlers', 'tiny', 'small', 'cars', 'large'];
+const FAMILIES = ['walls', 'riders-today', 'riders-exo', 'riders-hover', 'riders-phase', 'riders-light', 'riders-star', 'mechs', 'tanks', 'crawlers', 'tiny', 'small', 'cars', 'large'];
 
 function args() {
   const a = process.argv.slice(2);

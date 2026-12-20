@@ -31,6 +31,14 @@ import { classForLevel, colossusTier, type SizeClass } from './sim/sizeClasses';
 import { OBSTACLE_SCALE, type Obstacle } from './sim/sim';
 import { nthPrime, primeIndex } from './sim/primes';
 import { tuning } from './sim/tuning';
+import { makeBikeEnvironment, setBikeEnvironment, type Bike } from './render/bike';
+import { recolourBike } from './render/bikeBuild';
+import { ERA_NAMES, riderCells } from './render/showroomRiders';
+
+/** The riders' tabs, an era each (the showroom's riders and bikes: `showroomRiders.ts`). */
+type RiderEra = 'today' | 'exo' | 'hover' | 'phase' | 'light' | 'star';
+const RIDER_ERAS: RiderEra[] = ['today', 'exo', 'hover', 'phase', 'light', 'star'];
+type Tab = Family | 'walls' | `riders-${RiderEra}`;
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const params = new URLSearchParams(location.search);
@@ -87,6 +95,9 @@ interface Cell {
   pieces: Piece[];
   /** how many builds it has (for *Build*) */
   builds: number;
+  /** a rider and bike, drawn as itself (the riders' tabs), with its cost */
+  bike?: Bike;
+  cost?: { tris: number; draws: number };
 }
 
 const PRIME: Record<SizeClass, number> = { cone: 2, tyres: 3, barrel: 5, wreck: 7, skip: 11, car: 17, van: 23, truck: 37, heavy: 47, huge: 67, industry: 67, war: 101, titan: 149, colossus: 1009 };
@@ -127,23 +138,36 @@ function wallCell(design: Barricade | NewBarricade, fresh: boolean, build: numbe
   return { name: `${name}, a gate of ${two ? 'two lanes' : 'one lane'}`, fresh, note: fresh ? NEW_BARRICADE_NOTES[design as NewBarricade] : 'in the game', pieces, builds: 2 };
 }
 
-const FAMILIES: (Family | 'walls')[] = ['walls', 'mechs', 'tanks', 'crawlers', 'tiny', 'small', 'cars', 'large'];
+const FAMILIES: Tab[] = ['walls', ...RIDER_ERAS.map((e) => `riders-${e}` as const), 'mechs', 'tanks', 'crawlers', 'tiny', 'small', 'cars', 'large'];
 const findVariant = (id: string): Variant => [...CATALOGUE, ...MACHINES].find((v) => v.id === id)!;
 
-function cellsFor(family: Family | 'walls', build: number, dice: number, newOnly: boolean): Cell[] {
+let bikeEnv = false;
+function cellsFor(family: Tab, build: number, dice: number, newOnly: boolean): Cell[] {
+  if (family.startsWith('riders-')) {
+    if (!bikeEnv) {
+      setBikeEnvironment(makeBikeEnvironment(renderer));
+      bikeEnv = true;
+    }
+    return riderCells(family.slice(7) as RiderEra, dice, newOnly).map((c) => {
+      recolourBike(c.bike, c.prime);
+      const note = c.fresh ? `${c.note} (adds ${c.added.draws} draw${c.added.draws === 1 ? '' : 's'}, ${c.added.tris.toLocaleString('en')} tris)` : c.note;
+      return { name: c.name, fresh: c.fresh, note, pieces: [], builds: 1, bike: c.bike, cost: c.cost };
+    });
+  }
   if (family === 'walls') {
     return [
       ...(newOnly ? [] : BARRICADES.map((d) => wallCell(d, false, build))),
       ...NEW_BARRICADES.map((d) => wallCell(d, true, build)),
     ];
   }
-  const now = newOnly ? [] : FAMILY_NOW[family].map((id) => variantCell(findVariant(id), false, 'in the game', build, dice));
+  const now = newOnly ? [] : FAMILY_NOW[family as Family].map((id) => variantCell(findVariant(id), false, 'in the game', build, dice));
   const fresh = SHOWROOM.filter((v) => v.fam === family).map((v) => variantCell(v, true, v.note, build, dice));
   return [...now, ...fresh];
 }
 
 /** What a model costs to draw: its triangles, its draw calls (a kind of part each, and its flames), its materials. */
 function costOf(cell: Cell): { tris: number; draws: number; moves: boolean } {
+  if (cell.cost) return { ...cell.cost, moves: false };
   const models = [...new Set(cell.pieces.map((p) => p.model))];
   let tris = 0;
   let draws = 0;
@@ -158,7 +182,7 @@ function costOf(cell: Cell): { tris: number; draws: number; moves: boolean } {
 
 // --- State -------------------------------------------------------------------------------------------------------
 
-let family = (FAMILIES as string[]).includes(params.get('family') ?? '') ? (params.get('family') as Family | 'walls') : 'walls';
+let family: Tab = (FAMILIES as string[]).includes(params.get('family') ?? '') ? (params.get('family') as Tab) : 'walls';
 let build = Number(params.get('build')) || 0;
 let dice = Number(params.get('dice')) || 0;
 let newOnly = params.has('new');
@@ -189,7 +213,11 @@ function layRoad(i: number, lanes: number, x0: number): void {
   }
 }
 
+const bikes = new THREE.Group();
+scene.add(bikes);
 function show(): void {
+  for (const c of cells) c.bike?.dispose();
+  bikes.clear();
   cells = cellsFor(family, build, dice, newOnly);
   for (const c of [...roads.children]) {
     roads.remove(c);
@@ -198,6 +226,12 @@ function show(): void {
   byId.clear();
   things = [];
   cells.forEach((cell, i) => {
+    if (cell.bike) {
+      cell.bike.group.position.set(i * SPACING, 0, 0);
+      bikes.add(cell.bike.group);
+      layRoad(i, 1, 0);
+      return;
+    }
     layRoad(i, cell.pieces.length, Math.min(...cell.pieces.map((p) => p.x)));
     for (const piece of cell.pieces) {
       const id = nextId++;
@@ -207,7 +241,8 @@ function show(): void {
   });
   obstacles.models = (o) => byId.get(o.id)!.piece.model;
   obstacles.bare = (o) => !!byId.get(o.id)!.piece.bare;
-  $('title').textContent = `${FAMILY_TITLES[family]} · ${currentPalette().name}`;
+  const title = family.startsWith('riders-') ? `Enemy riders, ${ERA_NAMES[family.slice(7) as RiderEra]} (one every 3 s at any number): each size family, then kits on the machine and the rider` : FAMILY_TITLES[family as Family | 'walls'];
+  $('title').textContent = `${title} · ${currentPalette().name}`;
   for (const b of document.querySelectorAll<HTMLButtonElement>('#tabs button')) b.setAttribute('aria-pressed', String(b.dataset.family === family));
   $('newOnly').setAttribute('aria-pressed', String(newOnly));
   $('turn').setAttribute('aria-pressed', String(turning));
@@ -279,6 +314,12 @@ function captions(): void {
 
 /** Each cell's extent: across, up, along. */
 function extent(cell: Cell): { cx: number; h: number; r: number } {
+  if (cell.bike) {
+    const s = cell.bike.spec;
+    const len = (s.wheelbase + s.rearRadius + s.frontRadius) * s.scale + 0.6;
+    const h = cell.bike.height * 1.1 + 0.2;
+    return { cx: 0, h, r: 0.5 * Math.hypot(2.0 * s.scale, h, len) };
+  }
   const hw = Math.max(...cell.pieces.map((p) => (p.model.halfWidth ?? 1.1) * OBSTACLE_SCALE));
   const len = Math.max(...cell.pieces.map((p) => (p.model.front ?? 2) * OBSTACLE_SCALE));
   const x0 = Math.min(...cell.pieces.map((p) => p.x)) - hw;
@@ -331,6 +372,7 @@ renderer.setAnimationLoop(() => {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   if (turning) yaw += dt * 0.25;
+  if (!params.has('still')) for (const c of cells) c.bike?.tick?.(dt);
   obstacles.update(things, 0, (o) => {
     const at = byId.get(o.id);
     return { x: at ? at.cell * SPACING + at.piece.x : 0, y: 0 };
@@ -344,8 +386,10 @@ const tabs = $('tabs');
 for (const f of FAMILIES) {
   const b = document.createElement('button');
   b.dataset.family = f;
-  const n = f === 'walls' ? NEW_BARRICADES.length : SHOWROOM.filter((v) => v.fam === f).length;
-  b.innerHTML = `${{ walls: 'Smash walls', mechs: 'Mechs', tanks: 'Heavy tanks', crawlers: 'Crawlers', tiny: 'Tiny', small: 'Small', cars: 'Cars & vans', large: 'Large' }[f]}<span class="count">+${n}</span>`;
+  const era = f.startsWith('riders-') ? (f.slice(7) as RiderEra) : null;
+  const n = era ? 11 : f === 'walls' ? NEW_BARRICADES.length : SHOWROOM.filter((v) => v.fam === f).length;
+  const label = era ? `Riders: ${{ today: 'today', exo: 'exo', hover: 'hover', phase: 'phase', light: 'light', star: 'starship' }[era]}` : { walls: 'Smash walls', mechs: 'Mechs', tanks: 'Heavy tanks', crawlers: 'Crawlers', tiny: 'Tiny', small: 'Small', cars: 'Cars & vans', large: 'Large' }[f as Family | 'walls'];
+  b.innerHTML = `${label}<span class="count">+${n}</span>`;
   b.onclick = () => {
     family = f;
     focus = -1;

@@ -187,6 +187,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?music=synth` | the synthwave alone; `=fixed` the old fixed-108 soundtrack | `main.ts` | [CODE](CODE.md) |
 | `&musicset=` | the music lab's copied settings | `main.ts` | [CODE](CODE.md) |
 | `?starlead=raw` | the starfield lead's take: `bright`, `harsh` (the default), `raw` or `off` | `main.ts` | [HYPERSPACE](HYPERSPACE.md#two-phases-mountains-and-starfield) |
+| `?musicvar=hookfirst` | the music improvement loop's proposals, one or several (`?musicvar=hookfirst,crossfit`, any case): off unless named, the music exactly as before; each is listed in `/music-lab.html` and `src/audio/musicVar.ts` | `main.ts`, `audio/musicVar.ts` | [SOUND-REVIEW](SOUND-REVIEW.md#music) |
 | `?ahead=0` | the music played live anywhere; `=1` drawn ahead anywhere | `main.ts` | [The audio check](#the-audio-check-and-the-whisper-lab) |
 | `?audiocheck` | the audio check panel | `main.ts` | [The audio check](#the-audio-check-and-the-whisper-lab) |
 | `?latency=` | the audio output buffer for one load | `audio/audio.ts` | [The audio check](#the-audio-check-and-the-whisper-lab) |
@@ -243,7 +244,7 @@ The debug panel itself opens with `/#debug` (a hash, not a switch).
 
 | Switch | What it does | Read in | Described in |
 | --- | --- | --- | --- |
-| `?family=walls` | that family's tab (`walls`, `mechs`, `tanks`, `crawlers`, `tiny`, `small`, `cars`, `large`) | `showroom.ts` | [The showroom](#the-showroom) |
+| `?family=walls` | that family's tab (`walls`, `riders-today`, `riders-exo`, `riders-hover`, `riders-phase`, `riders-light`, `riders-star`, `mechs`, `tanks`, `crawlers`, `tiny`, `small`, `cars`, `large`) | `showroom.ts` | [The showroom](#the-showroom) |
 | `&new` | the new variations only | `showroom.ts` | [The showroom](#the-showroom) |
 | `&build=1`, `&dice=7` | every model's build, and the roll of its dice (0 to 127) | `showroom.ts` | [The showroom](#the-showroom) |
 | `&focus=4` | that cell alone, large, with a line on what it is | `showroom.ts` | [The showroom](#the-showroom) |
@@ -275,6 +276,29 @@ city at 50, the city at a million, hyperspace), how far the sound stands over or
 that was measured. At the top, the review's proposals to sounds Ed has chosen, each as it is now and as proposed; nothing
 in the game changes until he picks. `node scripts/sound-review.cjs` (with `npx vite --port 5199` running, or `--dist`
 on a build) measures everything and prints the table (`--beds none,city,hyper`, `--out file.json`), about 4 minutes.
+
+### The music lab for the improvement loop (`/music-lab.html`)
+
+Ed, 2026-12-20, question 706 (a loop of render, measure, critique, vary, overnight; the findings are in
+[SOUND-REVIEW](SOUND-REVIEW.md#music)): every state of the music (the title card's city at 2, the city at 50, the switch
+to drum & bass, Liquid held, Liquid with three wipeouts and climbs back, into, through and out of hyperspace, the
+starfield, the ending, and a whole 15-minute run as the cruise bot rode it, `src/musicLabRun.ts`) rendered offline
+through the music's own graph and the master limiter, laid a second at a time as the game lays it, Math.random seeded so
+each render is the same. Measured: loudness, its range and the largest step from one second to the next; the bands; how
+much is a bar heard before and the longest stretch with nothing new (each bar's sixteenths' spectra and pitch classes,
+`src/audio/musicMeasure.ts`); how much has a melody and how many different bars of it; melody a semitone above its chord
+and the city's chord against hyperspace's at a crossing (from the music's trace, `MUSIC_TRACE`); and the render's cost.
+Each state plays as it is now and with each variation that touches it (`?musicvar=` in the game); the measures the loop
+took show at once (`src/musicLabResults.json`), and a play renders it again. `node scripts/music-loop.cjs` measures
+everything headless (`--states`, `--vars all|none|a,b`, `--jobs 3`, `--out`, `--write` to keep the measures for the page,
+`--effects` for the bands of a few small effects, `--wav state:var:from:secs:file`), on a build of its own, so the code can
+change while it runs; all states and variations take about 20 minutes.
+
+**The default unchanged, proved**: `--hash --out main.json` on main and on a branch, then `--compare main.json
+branch.json`, says for every state whether the music made exactly the same calls to lay it (every node, start, stop,
+automation and value set, with its numbers, hashed) and the largest difference in level of any 50 ms. The samples
+themselves are not compared bit for bit: two renders of the same build differ by about −125 dB (the browser's reverb runs
+on threads of its own).
 
 ### The city reprise lab (`/reprise.html`)
 
@@ -365,7 +389,9 @@ Useful addresses while developing:
   The rules, the 0.18 s lane change, the hit-boxes, the one-lane trail limit and the danger tighten are unchanged.
 
   The debug panel's Look folder has *organic peel* (0 is the block peel before it, as `?peel=0`), *organic spread max*, *peel reflexes*, *peel eagerness*, *peel follow the rider ahead* and *peel lines*. `node scripts/peel-frames.cjs --only two,two-run,six,six-run,sixteen,sixteen-run [--query peel=0]` saves the comparison strips and prints when each rider set off.
+- `?idea=funnel` turns on the funnel, a prototype encounter ([IDEAS](IDEAS.md#3-the-funnel-built); `src/ideas/funnel.ts`): barriers narrowing the road to one lane, the first about 250 m into the run, then one every 60 s of riding; `&funnel=near` plans the first at once (reached about six seconds on). Not for replay codes. For a look: `node scripts/scene.cjs --scene custom --query "seed=3&score=30&idea=funnel&funnel=near" --shots 330,420,520 --inputs 340:up`.
 - `?idea=hailstone` turns on the hailstone, a prototype encounter ([IDEAS](IDEAS.md#1-the-hailstone-built); `src/ideas/hailstone.ts`): eight Collatz gates, the first about 250 m into the run, then one every 70 s of riding; `&hail=near` plans the first at once (reached about seven seconds on). It changes the number, so it is not for replay codes (they neither carry it nor change). For a look: `node scripts/scene.cjs --scene custom --query "seed=3&score=27&idea=hailstone&hail=near" --shots 300,455,1000,1150`.
+- `?idea=wave` turns on the wave, a prototype encounter ([IDEAS](IDEAS.md#2-the-wave-built); `src/ideas/wave.ts`): a wall of static chasing with a number of its own for 24 s, the first about 300 m into the run, then one every 60 s of riding; `&wave=near` brings the first at once. Not for replay codes. For a look: `node scripts/scene.cjs --scene custom --query "seed=3&score=30&idea=wave&wave=near" --shots 300,700,1000`.
 - **Lane changes with mass** (drawing only, Ed, 2026-12-06; `src/render/laneMass.ts`): on top of the peel the bikes are drawn as heavy things.
 
   The rules' 0.18 s lane change and the hit-boxes do not change.
@@ -489,6 +515,7 @@ Useful addresses while developing:
 
 - Every cell is one model with its number over it, marked NOW (in the game) or NEW, and its cost: triangles, draw calls (a kind of part each: paint, metal, lights, accents, signs, graffiti, flames) and *moving* where it takes the moving materials (idle motion). `test/showroom.test.ts` holds every new one to no more than one and a half times the triangles, and one draw call more, than its family's dearest model in the game, and checks none is registered in play.
 - Drag turns every model together, the wheel or a pinch zooms, *Turn* turns them slowly; tap a model to see it alone, large, with a line on what it is, and tap again for the family. *Build* steps every model to its next build (another pose, burning, facing you), *Dice* rolls its dice again (paint, faction, details), *New only* hides the models in the game. The palette is picked at the top (the page reloads in it).
+- **Riders**, a tab an era (the coordinator's brief of 2026-12-20: an enemy rider is the most repeated thing in a ride, one every 3 s at any number, and every enemy of a prime in an era is the same machine, only its paint differing): the enemy riders of the five size families as play builds them (3, 7, 17, 29, 43), then the era's three machine kits on a street bike and a superbike, and the five rider kits on a street bike (`src/render/showroomRiders.ts`). A kit is laid on the bike as built, merged into one mesh per material in the bike's own materials, so it follows the palette and the enemy's paint and adds no material or shader program; each cell's line says what it adds. `test/showroomRiders.test.ts` lays every kit on every size in every era: no material added, at most 5 draw calls, at most 8% of the bike's triangles (or 600), and only the showroom imports it. *Dice* changes the paint and the head.
 - Lit as the workshop and the garage's catalogue light the models: the palette's sky and ground light, a plain key light, a rim in the palette's neon.
 - `node scripts/showroom-frames.cjs [--only walls,mechs] [--size desktop,phone] [--query "palette=jade"] [--no-focus]` shoots every family's sheet on a desktop and a phone, and each new model alone, into `frames/showroom`, with every cell's cost in `costs.json`.
 - `node scripts/repeat-census.cjs [seconds=120] [seeds=1-10] [scores=13,30,53,113,400,5000,1000000]` (`scripts/repeatCensus.ts`, the rules only, no browser) counts, at each held number, the pieces a ride meets a minute by what they wear (a catalogue variant, a rider, a smash wall, a column) and how many seconds pass between two of the same; `--json` for all of it.
@@ -589,7 +616,7 @@ It builds the checkout (under a second; `--dist DIR` uses a build you made), sta
 
 When a change to the look is meant, the check fails on the scenes it touches: look at the differences, then `node scripts/picture-check.cjs --update` draws new references and pushes them to `frames-store` (with `scripts/push-frames.sh`), and say so in the PR. `--only city,wall` runs some of the checks; `--refs DIR` compares with a folder of references instead (`--update --no-push` makes one in `frames/picture-check/ref`). GitHub's raw URLs are cached for up to five minutes, so straight after an `--update` the check still fetches the old references: compare with `--refs frames/picture-check/ref` or wait. The references record the Chromium that drew them; a different Chromium may draw a few pixels differently.
 
-**A change meant to leave the picture as it is** (question 706: optimising the models): `node scripts/same-frames.cjs --before DIR --after DIR` (each a build: `npx vite build --outDir DIR` on each checkout) draws fifteen shots on the scene harness (the city, a wall, a river, a fork, traffic, hyperspace, the pause screen, cars at 19, machines at 89, mechs at 163, colossi at 1000003) and seventeen garage pages (the catalogue's, the ladder, the eras, the obstacles) from both builds, on the bench's fixed clock with `Math.random` seeded, and compares the PNGs byte for byte (`--only city,garage-mechs` for some; `--out`, frames/same by default). Two runs of one build give the same bytes. It takes about twenty minutes. For the obstacle models alone, `node scripts/model-census.cjs --digests before.json` on one checkout and `--compare before.json` on the other say in ten seconds whether any model's bytes changed (*Models, 2026-12-20* in [PERFORMANCE](PERFORMANCE.md)).
+**A change meant to leave the picture as it is** (question 706: optimising the models): `node scripts/same-frames.cjs --before DIR --after DIR` (each a build: `npx vite build --outDir DIR` on each checkout) draws fifteen shots on the scene harness (the city, a wall, a river, a fork, traffic, hyperspace, the pause screen, cars at 19, machines at 89, mechs at 163, colossi at 1000003) seventeen garage pages (the catalogue's, the ladder, the eras, the obstacles) and the showroom's eight sheets (held still) from both builds, on the bench's fixed clock with `Math.random` seeded, and compares the PNGs byte for byte (`--only city,garage-mechs,showroom-walls` for some; `--out`, frames/same by default). Two runs of one build give the same bytes. It takes about twenty minutes. For the obstacle models alone, `node scripts/model-census.cjs --digests before.json` on one checkout and `--compare before.json` on the other say in ten seconds whether any model's bytes changed (`--showroom` the same for the showroom's models and their families', with each one's cost) (*Models, 2026-12-20* in [PERFORMANCE](PERFORMANCE.md)).
 
 It is not in CI. Tried on a GitHub runner (PR #190), whose Playwright Chromium was 153 against 158 here, every scene differed from the references by 0.01% to 2.7% of its pixels, scattered over the whole picture; three of the six failed. A tolerance loose enough to pass there would come close to missing a real regression (the city hidden changes 4.6% of the pause screen). Run it locally, on the machine and Chromium that drew the references; running it in CI would need references drawn by the runner itself.
 
