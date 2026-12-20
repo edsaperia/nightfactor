@@ -227,30 +227,44 @@ function update(rm: RiderMerge, stamp: number): void {
   for (const mg of rm.merged) fill(rm, mg);
 }
 
-/** One part's triangles (a group's range, or all), non-indexed, with only the attributes the merged program reads. */
+/**
+ * One part's triangles (a group's range, or all) as an indexed shape of only the corners they use, with only the
+ * attributes the merged program reads, and each corner's part and material as two bytes.
+ */
 function piece(g: THREE.BufferGeometry, start: number, count: number, names: string[], part: number, pal: number): THREE.BufferGeometry {
   const index = g.index;
   const total = index ? index.count : g.attributes.position.count;
-  const from = Math.max(0, start);
-  const to = Math.min(total, start + count, g.drawRange.start + g.drawRange.count);
-  const n = Math.max(0, to - Math.max(from, g.drawRange.start));
-  const first = Math.max(from, g.drawRange.start);
+  const first = Math.max(0, start, g.drawRange.start);
+  const end = Math.min(total, start + count, g.drawRange.start + g.drawRange.count);
+  const n = Math.max(0, end - first);
+  // the corners used, in order of first use
+  const remap = new Map<number, number>();
+  const corners: number[] = [];
+  const idx = new Uint32Array(n);
+  for (let i = 0; i < n; i++) {
+    const v = index ? index.getX(first + i) : first + i;
+    let k = remap.get(v);
+    if (k === undefined) {
+      k = corners.length;
+      remap.set(v, k);
+      corners.push(v);
+    }
+    idx[i] = k;
+  }
   const out = new THREE.BufferGeometry();
   for (const name of names) {
     const a = g.attributes[name] as THREE.BufferAttribute;
-    const arr = new Float32Array(n * a.itemSize);
-    for (let i = 0; i < n; i++) {
-      const v = index ? index.getX(first + i) : first + i;
-      for (let c = 0; c < a.itemSize; c++) arr[i * a.itemSize + c] = a.getComponent(v, c);
-    }
+    const arr = new Float32Array(corners.length * a.itemSize);
+    for (let i = 0; i < corners.length; i++) for (let c = 0; c < a.itemSize; c++) arr[i * a.itemSize + c] = a.getComponent(corners[i], c);
     out.setAttribute(name, new THREE.BufferAttribute(arr, a.itemSize));
   }
-  const rmArr = new Float32Array(n * 2);
-  for (let i = 0; i < n; i++) {
-    rmArr[i * 2] = part;
-    rmArr[i * 2 + 1] = pal;
+  const rm = new Uint8Array(corners.length * 2);
+  for (let i = 0; i < corners.length; i++) {
+    rm[i * 2] = part;
+    rm[i * 2 + 1] = pal;
   }
-  out.setAttribute('aRM', new THREE.BufferAttribute(rmArr, 2));
+  out.setAttribute('aRM', new THREE.BufferAttribute(rm, 2));
+  out.setIndex(new THREE.BufferAttribute(idx, 1));
   return out;
 }
 
