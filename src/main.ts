@@ -557,6 +557,8 @@ if (params.has('duel')) look.duels = params.get('duel') === 'often' ? 1 : Math.m
 if (params.has('fights')) look.fights = Math.max(0, Math.min(2, Number(params.get('fights')) || 0));
 // ?crossfire=often makes every neighbouring pair of armed machines that can trade shots do so (look.crossfire); ?crossfire=0 none.
 if (params.has('crossfire')) look.crossfire = params.get('crossfire') === 'often' ? 1 : Math.max(0, Math.min(1, Number(params.get('crossfire')) || 0));
+// ?fightvar=tell,scar,far,calm: the fights review's proposals (look.fightVar; docs/FIGHTS-REVIEW.md), each off by default.
+if (params.has('fightvar')) look.fightVar = (params.get('fightvar') ?? '').toLowerCase();
 // ?obstaclemotion=0 stands the obstacles' idle motion still (src/render/motion.ts); 0.3 to 0.4 is about the slow motions' rates before 2026-12-09.
 if (params.has('obstaclemotion')) look.obstacleMotion = Number(params.get('obstaclemotion')) || 0;
 if (params.has('leanmodel')) look.laneLeanModel = Number(params.get('leanmodel')) || 0;

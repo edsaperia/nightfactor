@@ -58,5 +58,6 @@ The whisper heard during play reads *The Riemann Hypothesis for humans* by Olga 
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md): the frame budget, the quality ladder, the perf report and overlay, shaders, the benchmark, the soak and z-fighting.
 - [docs/DEVELOPING.md](docs/DEVELOPING.md): the debug panel, URL switches, frame scripts, the garage pages and the workshop.
 - [docs/SOUND-REVIEW.md](docs/SOUND-REVIEW.md): the sound review (2026-12-19): every sound and the music measured through the game's mix, the findings ranked, and the sound lab (`/sounds.html`) to hear them.
+- [docs/FIGHTS-REVIEW.md](docs/FIGHTS-REVIEW.md): the fights review (2026-12-20): the fights between machines measured over many seeds and numbers, filmed, the findings ranked, and the proposals (`?fightvar=`, `/fightvars.html`) and rules ideas for Ed.
 - [docs/OUTSIDE-REPORTS.md](docs/OUTSIDE-REPORTS.md): measuring the live game on your own computer and browser, and sending the report as a pull request (`scripts/outside-perf.cjs`, reports in `perf-reports/`).
 - [CLAUDE.md](CLAUDE.md): how the project is run, for the agents that build it.

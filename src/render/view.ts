@@ -1371,6 +1371,7 @@ export class View {
     this.obstacles.mechFall = look.mechFall;
     this.obstacles.sceneFall = look.sceneFall;
     this.obstacles.duels.strength = look.fights;
+    this.obstacles.duels.setVars(look.fightVar);
     // (crossfire: more from the military stage up; at 1, ?crossfire=often, every pair that can)
     this.obstacles.duels.cross = look.crossfire >= 1 ? 1 : look.crossfire * (state.score >= 1e5 ? 1 : 0.6);
     this.obstacles.idleRate = look.obstacleMotion;
@@ -2086,7 +2087,7 @@ export class View {
     const skirt = Math.max(this.hyperspace.skirtAt(skX, -camZ), this.hyperspace.skirtAt(skX, -camZ * 0.5), this.hyperspace.rideAt(skX, 0, state.speed));
     this.camSkirt += (skirt - this.camSkirt) * Math.min(1, dt * (skirt > this.camSkirt ? 12 : 4));
     // A heavy footfall's jolt: down and back up, a quarter of a second (`footfalls`).
-    this.punchesNow(dt);
+    this.punchesNow(dt, state);
     this.joltT += dt;
     const jolt = this.jolt * look.footShake * Math.exp(-this.joltT / 0.07) * Math.sin(Math.min(1, this.joltT / 0.25) * Math.PI * 3) * 0.32;
     const camPos = this.camPos.set(this.camX + sx + sw * 4.5, camY + sy - jolt + sw * 1.6 - camSlope * camZ + this.landDip * 0.6 + this.camSkirt + cinematic.hyperLift * strip, camZ - sw * 2.5);
@@ -2248,7 +2249,7 @@ export class View {
   punch = 0;
   punchColor = new THREE.Color();
 
-  private punchesNow(dt: number): void { return onEvents.punchesNow(this, dt); }
+  private punchesNow(dt: number, state: SimState): void { return onEvents.punchesNow(this, dt, state); }
 
   private footfalls(): void { return onEvents.footfalls(this); }
 
