@@ -124,6 +124,12 @@ function drawTitleVeil(now: number): void {
 // time: a backdrop blur over the live game is the compositor's work each frame, and the first second after Play waited on
 // the graphics side in both browsers while the card faded (the laptop's REPORT 15, issue #494). Players keep the blur.
 if (params.has('noveilblur') && typeof document !== 'undefined') document.documentElement.classList.add('nf-noveilblur');
+// ?titlegrow=0: the title card fades at Play without its 6% grow (src/hud.ts hideTitle); ?hudfade=0: the dial, the score,
+// the readouts and the pause button appear at Play at once, not faded in (index.html, html.nf-nohudfade). Both to time
+// what the first half-second after Play waits on: frames of about 65 ms with a few ms of JavaScript and nothing new drawn
+// in Firefox, with or without the veil's blur, and one of 105 to 119 ms in Chrome (the laptop's REPORT 16, issue #494).
+if (params.get('titlegrow') === '0' && typeof document !== 'undefined') document.documentElement.classList.add('nf-nogrow');
+if (params.get('hudfade') === '0' && typeof document !== 'undefined') document.documentElement.classList.add('nf-nohudfade');
 // The effects' takes (smashes, walls, footfalls, fights, pole crashes) are rendered into buffers, so a smash in play plays
 // one node rather than building about 150 (src/audio/sfx.ts; Ed, 2026-12-07). Behind the loading screen, from the start of
 // the load, alongside the rest of it, and waited for in its 'sound' phase (Ed, 2026-12-17, after question 693: "it is

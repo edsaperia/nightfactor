@@ -376,6 +376,8 @@
       html.nf-veil-gl #title::before { -webkit-backdrop-filter: none; backdrop-filter: none; }
       /* ?veil=fade: the page's blur while the card shows, dropped at once as its fade begins at Play. */
       html.nf-veil-fade #hud:not(.titled) #title::before { -webkit-backdrop-filter: none; backdrop-filter: none; }
+      /* ?hudfade=0 (src/main.ts): the HUD appears at Play at once, to time its fade-ins' cost to the compositor. */
+      html.nf-nohudfade #dial, html.nf-nohudfade #score, html.nf-nohudfade .readout, html.nf-nohudfade #pause { transition: none !important; }
       /* While loading the title card (veil and all) waits unseen; when the curve has nearly faded away it fades in. */
       html.nf-loading #hud.titled #title { opacity: 0; }
       html.nf-titling #hud.titled #title { transition: opacity 0.6s ease-out; }

@@ -538,7 +538,8 @@ export class Hud {
         if (from < 0) from = now;
         const ms = now - from;
         if (ms < TITLE_EXIT_S * 1000) {
-          title.style.transform = `scale(${titleExitScale(ms)})`;
+          // (?titlegrow=0: it fades where it stands, to time the grow's cost to the compositor: main.ts)
+          title.style.transform = document.documentElement.classList.contains('nf-nogrow') ? 'scale(1)' : `scale(${titleExitScale(ms)})`;
           requestAnimationFrame(step);
         } else {
           // (gone: the stylesheet's own hidden state holds from here)
