@@ -20,6 +20,7 @@
  * the rest); stepping and glitching only swap which texture the back shows and nudge it, never redraw.
  */
 import * as THREE from 'three';
+import { quietly } from './colors';
 import { numberFont, onNumberFontReady } from './font';
 import { TextureCache } from './textureCache';
 
@@ -220,9 +221,13 @@ export function jacketFrameAt(t: number, pages: number, seed: number): { page: n
  * (riderBody.ts) lays it on both.
  */
 export function jacketPlate(geometry: THREE.BufferGeometry, make: (side: THREE.Side) => THREE.MeshBasicMaterial): { plate: THREE.Mesh; materials: THREE.MeshBasicMaterial[] } {
-  const materials = [make(THREE.BackSide), make(THREE.FrontSide)];
-  const plate = new THREE.Mesh(geometry, materials[0]);
-  const front = new THREE.Mesh(geometry, materials[1]);
+  // (the front's material and mesh made quietly: three.js gives each a random id, and a seeded run must draw on
+  // Math.random as it did when the plate was one mesh)
+  const back = make(THREE.BackSide);
+  const frontMat = quietly(() => make(THREE.FrontSide));
+  const materials = [back, frontMat];
+  const plate = new THREE.Mesh(geometry, back);
+  const front = quietly(() => new THREE.Mesh(geometry, frontMat));
   plate.add(front);
   plate.userData.detail = front.userData.detail = 'number';
   plate.renderOrder = front.renderOrder = 2;
