@@ -20,9 +20,9 @@
  *
  *   npm run build && npm run soak-guard -- [--minutes 4] [--dist dist] [--size 360x640@1] [--as phone|desktop]  [--strict] [--settle 60] [--out DIR]
  *
- * The ride: `--query` (by default `seed=3&score=44`; with the warm-up behind the loading screen, as a player loads: two
- * runs with `&nowarm` on GitHub's runner never loaded), ridden by installRider: the number swung across an era's first
- * number and back, and wipeouts on purpose.
+ * The ride: `--query` (by default `seed=3&score=44&nowarm`: no warm-up behind the loading screen. Its draw, which iPhones
+ * get since #561, held GitHub's runner's SwiftShader for minutes; without it the runner loads in about 20 s, 2026-12-20),
+ * ridden by installRider: the number swung across an era's first number and back, and wipeouts on purpose.
  *
  * It prints each phase as it goes, stamped with the seconds since the start. A page that does not answer in 30 s is
  * reported, the load has `--load-limit` seconds (300), and the whole run `--deadline` seconds (the ride plus the load
@@ -74,7 +74,7 @@ const ERAS = [46, 2150, 1e5, 4.64e6, 2.15e8, 1e10];
 
 function args() {
   const a = process.argv.slice(2);
-  const o = { minutes: 4, dist: 'dist', size: '360x640@1', as: 'phone', strict: false, out: null, settle: 60, answer: 20, loadLimit: 300, deadline: 0, query: 'seed=3&score=44' };
+  const o = { minutes: 4, dist: 'dist', size: '360x640@1', as: 'phone', strict: false, out: null, settle: 60, answer: 20, loadLimit: 300, deadline: 0, query: 'seed=3&score=44&nowarm' };
   for (let i = 0; i < a.length; i++) {
     const k = a[i];
     const v = () => a[++i];

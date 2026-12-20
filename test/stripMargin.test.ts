@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MARGIN_CUT, marginAlpha } from '../src/render/hyperspace';
-import src from '../src/render/hyperspace.ts?raw';
+/** hyperspace's source: hyperspace.ts and the files split out of it (src/render/hyperspace*.ts) */
+const src = Object.values(import.meta.glob<string>('../src/render/hyperspace*.ts', { query: '?raw', import: 'default', eager: true })).join('\n');
 
 // The critical strip's margin outside its rails (the coordinator's live check, 2026-12-08): it was drawn dark and wrote
 // depth for metres beyond the rail, so where a fork's branch lay level with the road it hid the branch and left ragged

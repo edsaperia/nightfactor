@@ -36,7 +36,8 @@ import { RunUps } from './runup';
 import { RingRows } from './rings';
 import { RowLanes } from './rowLanes';
 import { PUZZLE_BLUE } from './puzzleColours';
-import { installBend, keepUntwisted, nearFade, setOnRoad, sinkIntoVoid, twistCam, updateBend, voidCam, voidFade } from './bend';
+import { installBend, keepUntwisted, nearFade, setOnRoad, sinkIntoVoid, twistCam, updateBend, voidCam, voidFade, voidZone } from './bend';
+import { hideSunk, unhide } from './voidCull';
 import { fitJoins } from './curveAway';
 import { Hyperspace } from './hyperspace';
 import { groveX } from './groveX';
@@ -2218,7 +2219,10 @@ export class View {
     pt = perfSlow(pt, 'reflection pass', 12);
     const twisted = this.twistCamera(dt);
     if (draw) this.renderRiderMask();
+    // (what has sunk wholly into hyperspace's void, drawing nothing, left out of the scene pass: voidCull.ts)
+    if (draw) hideSunk(this.scene, voidZone.value, voidFade.value, this.sunk);
     if (draw) this.composer.render(dt);
+    unhide(this.sunk);
     if (twisted) this.untwistCamera();
     perfSlow(pt, 'render passes', 25);
     this.adaptQuality();
@@ -2228,6 +2232,8 @@ export class View {
 
   camRoll = 0;
   readonly gateFlash = new THREE.Color();
+  /** the meshes left out of this frame's scene pass, sunk wholly into the void (voidCull.ts) */
+  private readonly sunk: THREE.Object3D[] = [];
 
   private twistCamera(dt: number): boolean { return cameraParts.twistCamera(this, dt); }
 
