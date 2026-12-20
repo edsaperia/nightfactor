@@ -92,8 +92,56 @@ function seeded(seed: number): () => number {
 
 export const SEED = 20261220;
 
-/** Lay a state's music into an offline context (the game's music graph, the master limiter), with `vars` on. */
-function lay(ctx: OfflineAudioContext, state: State, vars: string[]): { music: Music; trace: MusicTraceLog } {
+/**
+ * Every call the music makes to lay its sound (each node made, each start and stop, each automation and value set, with
+ * its numbers), hashed: two renders with the same hash laid exactly the same notes. The proof that the default is
+ * unchanged, since the samples themselves differ by a hair from render to render (the browser's reverb runs on threads
+ * of its own: about −125 dB).
+ */
+const calls = { hash: 2166136261, n: 0 };
+function note(name: string, args: ArrayLike<unknown>): void {
+  let h = calls.hash;
+  const text = name + ':' + Array.from(args).map((a) => (typeof a === 'number' ? a.toPrecision(9) : typeof a === 'string' ? a : '')).join(',');
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619) >>> 0;
+  calls.hash = h;
+  calls.n++;
+}
+function watchCalls(): () => void {
+  calls.hash = 2166136261;
+  calls.n = 0;
+  const undo: (() => void)[] = [];
+  const wrap = (proto: object, name: string) => {
+    const was = (proto as Record<string, unknown>)[name] as (...a: unknown[]) => unknown;
+    (proto as Record<string, unknown>)[name] = function (this: unknown, ...a: unknown[]) {
+      note(name, a);
+      return was.apply(this, a);
+    };
+    undo.push(() => ((proto as Record<string, unknown>)[name] = was));
+  };
+  for (const m of ['setValueAtTime', 'linearRampToValueAtTime', 'exponentialRampToValueAtTime', 'setTargetAtTime', 'cancelScheduledValues', 'setValueCurveAtTime']) wrap(AudioParam.prototype, m);
+  for (const m of ['start', 'stop']) wrap(AudioScheduledSourceNode.prototype, m);
+  for (const m of ['createOscillator', 'createGain', 'createBiquadFilter', 'createBufferSource', 'createDelay', 'createWaveShaper', 'createConvolver', 'createStereoPanner', 'createDynamicsCompressor', 'createPeriodicWave']) wrap(BaseAudioContext.prototype, m);
+  const setter = (proto: object, prop: string) => {
+    const d = Object.getOwnPropertyDescriptor(proto, prop)!;
+    Object.defineProperty(proto, prop, { ...d, set(this: unknown, v: unknown) {
+      note(prop, [v]);
+      d.set!.call(this, v);
+    } });
+    undo.push(() => Object.defineProperty(proto, prop, d));
+  };
+  setter(AudioParam.prototype, 'value');
+  setter(OscillatorNode.prototype, 'type');
+  setter(BiquadFilterNode.prototype, 'type');
+  return () => undo.reverse().forEach((u) => u());
+}
+
+/**
+ * Lay a state's music into an offline context (the game's music graph, the master limiter), with `vars` on, and render
+ * it. The music is told the speed every 50 ms and laid 0.35 s ahead, a second at a time as the render reaches it (as the
+ * game lays it: laying minutes of notes at once makes the browser's offline graph carry every one of them, many times
+ * slower). Math.random is seeded for the whole render, so every render of a state is the same.
+ */
+async function lay(ctx: OfflineAudioContext, state: State, vars: string[]): Promise<{ music: Music; trace: MusicTraceLog; buffer: AudioBuffer; calls: string }> {
   const plan = state.plan();
   const master = ctx.createGain();
   const lim = masterLimiter(ctx);
@@ -103,6 +151,7 @@ function lay(ctx: OfflineAudioContext, state: State, vars: string[]): { music: M
   musicBus.connect(master);
   const random = Math.random;
   const trace: MusicTraceLog = { notes: [], bars: [] };
+  const unwatch = watchCalls();
   Math.random = seeded(SEED);
   MUSIC_VAR.on = new Set(vars);
   MUSIC_TRACE.log = trace;
@@ -119,33 +168,55 @@ function lay(ctx: OfflineAudioContext, state: State, vars: string[]): { music: M
       return p[p.length - 1][1];
     };
     const inside = (spans: [number, number][] | undefined, t: number) => !!spans?.some(([a, b]) => t >= a && t < b);
+    // (one suspension a render quantum, running every cue due then)
+    const cues = new Map<number, (() => void)[]>();
+    const at = (t: number, fn: () => void) => {
+      const frame = Math.max(0, Math.round((t * RATE) / 128));
+      if (frame === 0) return fn();
+      if (!cues.has(frame)) {
+        cues.set(frame, []);
+        void ctx.suspend((frame * 128) / RATE).then(() => {
+          for (const run of cues.get(frame) ?? []) run();
+          void ctx.resume();
+        });
+      }
+      cues.get(frame)!.push(fn);
+    };
+    const dt = 0.05;
+    const steps = Math.ceil(state.seconds / dt);
+    // the muffle after a wipeout, on the frame it changes
+    let muffled = false;
+    for (let i = 0; i < steps; i++) {
+      const t = i * dt;
+      if (inside(plan.muffle, t) !== muffled) {
+        muffled = !muffled;
+        const on = muffled;
+        at(Math.max(128 / RATE, t), () => m.setMuffled(on));
+      }
+    }
     let v = speedAt(0);
     m.setSpeed(v);
     m.setEnergy(Math.min(1, speedFeel(v)));
     m.begin(0.05);
-    const dt = 0.05;
-    let muffled = false;
-    for (let t = 0; t < state.seconds; t += dt) {
-      const want = speedAt(t);
-      v += (want - v) * (1 - Math.exp(-dt / (want > v ? 0.5 : 0.3)));
-      m.setSpeed(v);
-      m.setEnergy(Math.min(1, speedFeel(v)));
-      m.setHyperspace(inside(plan.hyper, t));
-      m.setStarfield(inside(plan.star, t));
-      if (inside(plan.muffle, t) !== muffled) {
-        muffled = !muffled;
-        const on = muffled;
-        const at = Math.max(1, Math.round((t * RATE) / 128)) * 128 / RATE;
-        void ctx.suspend(at).then(() => {
-          m.setMuffled(on);
-          void ctx.resume();
-        });
+    let i = 0;
+    const chunk = (until: number) => {
+      for (; i < steps && i * dt < until - 1e-9; i++) {
+        const t = i * dt;
+        const want = speedAt(t);
+        v += (want - v) * (1 - Math.exp(-dt / (want > v ? 0.5 : 0.3)));
+        m.setSpeed(v);
+        m.setEnergy(Math.min(1, speedFeel(v)));
+        m.setHyperspace(inside(plan.hyper, t));
+        m.setStarfield(inside(plan.star, t));
+        m.scheduleUntil(t + 0.35);
       }
-      m.scheduleUntil(t + 0.35);
-    }
+    };
+    for (let k = 0; k < state.seconds; k++) at(k, () => chunk(k + 1));
     if (plan.level) for (let t = 0; t < state.seconds; t += 0.05) musicBus.gain.setValueAtTime(plan.level(t), t);
-    return { music: m, trace };
+    const buffer = await ctx.startRendering();
+    return { music: m, trace, buffer, calls: calls.hash.toString(16).padStart(8, '0') + '/' + calls.n };
   } finally {
+    unwatch();
     Math.random = random;
     MUSIC_VAR.on = new Set();
     MUSIC_TRACE.log = null;
@@ -173,8 +244,10 @@ export interface Measures {
   /** render time for a second of music, ms (Chromium, this machine), and sound sources made a second */
   msPerSec: number;
   sourcesPerSec: number;
-  /** a hash of the samples (the same state, the same variations: the same hash) */
+  /** a hash of every call the music made to lay it, and how many (the same hash: exactly the same notes laid) */
   hash: string;
+  /** the level of each 50 ms, dB (to compare two renders: the samples differ by about −125 dB from render to render) */
+  blocks: number[];
 }
 
 /** How close two bars' prints must be to count as one bar heard again (calibrated on the drum & bass's exact 32-bar loop). */
@@ -182,13 +255,15 @@ export const SAME_BAR = 0.06;
 
 const renders = new Map<string, { buffer: AudioBuffer; m: Measures }>();
 
-function hashOf(chs: Float32Array[]): string {
-  let h = 2166136261 >>> 0;
-  for (const c of chs) {
-    const u = new Uint32Array(c.buffer, c.byteOffset, c.length);
-    for (let i = 0; i < u.length; i++) h = Math.imul(h ^ u[i], 16777619) >>> 0;
+function blockLevels(L: Float32Array, R: Float32Array): number[] {
+  const w = Math.round(RATE * 0.05);
+  const out: number[] = [];
+  for (let a = 0; a + w <= L.length; a += w) {
+    let p = 0;
+    for (let i = a; i < a + w; i++) p += L[i] * L[i] + R[i] * R[i];
+    out.push(Math.round(10 * Math.log10(1e-12 + p / (2 * w)) * 1e4) / 1e4);
   }
-  return h.toString(16).padStart(8, '0');
+  return out;
 }
 
 export async function render(stateId: string, vars: string[] = []): Promise<{ buffer: AudioBuffer; m: Measures }> {
@@ -198,8 +273,7 @@ export async function render(stateId: string, vars: string[] = []): Promise<{ bu
   const state = STATES.find((s) => s.id === stateId)!;
   const ctx = new OfflineAudioContext({ numberOfChannels: 2, length: Math.ceil(state.seconds * RATE), sampleRate: RATE });
   const t0 = performance.now();
-  const { music, trace } = lay(ctx, state, vars);
-  const buffer = await ctx.startRendering();
+  const { music, trace, buffer, calls: callHash } = await lay(ctx, state, vars);
   const ms = performance.now() - t0;
   const cost = music.readCost(1e9);
   const L = buffer.getChannelData(0);
@@ -220,7 +294,8 @@ export async function render(stateId: string, vars: string[] = []): Promise<{ bu
     clash: clashes(trace, minutes),
     // (readCost divides the sources made by the time since it began counting, 0: read at 1e9 s, times 1e9 is the count)
     msPerSec: ms / state.seconds, sourcesPerSec: (cost.sourcesPerSec * 1e9) / state.seconds,
-    hash: hashOf([L, R]),
+    hash: callHash,
+    blocks: blockLevels(L, R),
   };
   const result = { buffer, m };
   renders.set(key, result);
@@ -371,6 +446,23 @@ window.musicLab = {
   states: () => STATES.map(({ id, label, seconds }) => ({ id, label, seconds })),
   variations: () => MUSIC_VARIATIONS.map((v) => ({ ...v, states: VAR_STATES[v.name] ?? [] })),
   measure: async (state: string, vars: string[] = []) => (await render(state, vars)).m,
+  /** render a state twice afresh: how far apart the two are (the browser's reverb runs on its own threads) */
+  twice: async (state: string, vars: string[] = []) => {
+    const a = (await render(state, vars)).buffer;
+    renders.clear();
+    const b = (await render(state, vars)).buffer;
+    let most = 0, diff = 0, sig = 0;
+    for (let c = 0; c < 2; c++) {
+      const x = a.getChannelData(c), y = b.getChannelData(c);
+      for (let i = 0; i < x.length; i++) {
+        const d = x[i] - y[i];
+        most = Math.max(most, Math.abs(d));
+        diff += d * d;
+        sig += x[i] * x[i];
+      }
+    }
+    return { most, belowDb: 10 * Math.log10(diff / sig) };
+  },
   effectBands,
   bands: BANDS.map((b) => b[0]),
   /** a stretch of a render as 16-bit PCM WAV bytes (base64), for listening outside the page */

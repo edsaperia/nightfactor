@@ -203,6 +203,13 @@ src/audio/     Sound, driven by the same events.
                  integrated) and the limiter's gain reduction; pure, for the sound lab
   (src/soundLab.ts, sounds.html: the sound lab, every sound and state of the music rendered through the game's chain,
                  measured and played, and the sound review's proposals before and after; scripts/sound-review.cjs prints it)
+  musicVar.ts    the music's variations, off unless ?musicvar= names them (the improvement loop's proposals, question 706),
+                 and the trace the music lab writes while it renders (each bar's chords, each melodic note; null in play)
+  musicMeasure.ts  the music lab's measures: band balance, each bar's print and how often bars repeat, clashes of the
+                 melody with its chord and of two layers' chords, level steps, loudness range; pure
+  (src/musicVarLab.ts, music-lab.html: the music lab for the improvement loop, every state of the music rendered offline,
+                 seeded, measured, as it is and with each variation; src/musicLabRun.ts the cruise bot's run it plays,
+                 src/musicLabResults.json the loop's measures it shows; scripts/music-loop.cjs runs it headless)
   masterLimiter.ts  the limiter before the speakers (audio.ts), on its own so the music lab can mix the whisper as in play
   harmony.ts     the key, chords and scale both gears share
   sfx.ts         smashes, hits, score blips, thunder (the smash and wall sounds rendered into buffers ahead of time, in a

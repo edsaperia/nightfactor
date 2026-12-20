@@ -184,6 +184,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?music=synth` | the synthwave alone; `=fixed` the old fixed-108 soundtrack | `main.ts` | [CODE](CODE.md) |
 | `&musicset=` | the music lab's copied settings | `main.ts` | [CODE](CODE.md) |
 | `?starlead=raw` | the starfield lead's take: `bright`, `harsh` (the default), `raw` or `off` | `main.ts` | [HYPERSPACE](HYPERSPACE.md#two-phases-mountains-and-starfield) |
+| `?musicvar=hookfirst` | the music improvement loop's proposals, one or several (`?musicvar=hookfirst,crossfit`, any case): off unless named, the music exactly as before; each is listed in `/music-lab.html` and `src/audio/musicVar.ts` | `main.ts`, `audio/musicVar.ts` | [SOUND-REVIEW](SOUND-REVIEW.md#music) |
 | `?ahead=0` | the music played live anywhere; `=1` drawn ahead anywhere | `main.ts` | [The audio check](#the-audio-check-and-the-whisper-lab) |
 | `?audiocheck` | the audio check panel | `main.ts` | [The audio check](#the-audio-check-and-the-whisper-lab) |
 | `?latency=` | the audio output buffer for one load | `audio/audio.ts` | [The audio check](#the-audio-check-and-the-whisper-lab) |
@@ -255,6 +256,29 @@ city at 50, the city at a million, hyperspace), how far the sound stands over or
 that was measured. At the top, the review's proposals to sounds Ed has chosen, each as it is now and as proposed; nothing
 in the game changes until he picks. `node scripts/sound-review.cjs` (with `npx vite --port 5199` running, or `--dist`
 on a build) measures everything and prints the table (`--beds none,city,hyper`, `--out file.json`), about 4 minutes.
+
+### The music lab for the improvement loop (`/music-lab.html`)
+
+Ed, 2026-12-20, question 706 (a loop of render, measure, critique, vary, overnight; the findings are in
+[SOUND-REVIEW](SOUND-REVIEW.md#music)): every state of the music (the title card's city at 2, the city at 50, the switch
+to drum & bass, Liquid held, Liquid with three wipeouts and climbs back, into, through and out of hyperspace, the
+starfield, the ending, and a whole 15-minute run as the cruise bot rode it, `src/musicLabRun.ts`) rendered offline
+through the music's own graph and the master limiter, laid a second at a time as the game lays it, Math.random seeded so
+each render is the same. Measured: loudness, its range and the largest step from one second to the next; the bands; how
+much is a bar heard before and the longest stretch with nothing new (each bar's sixteenths' spectra and pitch classes,
+`src/audio/musicMeasure.ts`); how much has a melody and how many different bars of it; melody a semitone above its chord
+and the city's chord against hyperspace's at a crossing (from the music's trace, `MUSIC_TRACE`); and the render's cost.
+Each state plays as it is now and with each variation that touches it (`?musicvar=` in the game); the measures the loop
+took show at once (`src/musicLabResults.json`), and a play renders it again. `node scripts/music-loop.cjs` measures
+everything headless (`--states`, `--vars all|none|a,b`, `--jobs 3`, `--out`, `--write` to keep the measures for the page,
+`--effects` for the bands of a few small effects, `--wav state:var:from:secs:file`), on a build of its own, so the code can
+change while it runs; all states and variations take about 20 minutes.
+
+**The default unchanged, proved**: `--hash --out main.json` on main and on a branch, then `--compare main.json
+branch.json`, says for every state whether the music made exactly the same calls to lay it (every node, start, stop,
+automation and value set, with its numbers, hashed) and the largest difference in level of any 50 ms. The samples
+themselves are not compared bit for bit: two renders of the same build differ by about −125 dB (the browser's reverb runs
+on threads of its own).
 
 ### The city reprise lab (`/reprise.html`)
 

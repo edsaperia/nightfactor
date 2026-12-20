@@ -23,6 +23,7 @@ const { execFileSync } = require('child_process');
 async function main() {
   const a = process.argv.slice(2);
   const opt = (k, d) => (a.includes(k) ? a[a.indexOf(k) + 1] : d);
+  if (a.includes('--compare')) return compare(opt('--compare'), a[a.indexOf('--compare') + 2]);
   let base = opt('--url', null);
   let server = null;
   if (!base) {
@@ -98,7 +99,7 @@ async function main() {
     const had = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
     const r1 = (x) => (typeof x === 'number' ? Math.round(x * 1000) / 1000 : x);
     for (const m of rows) {
-      const { nearest, ...rep } = m.rep;
+      const { nearest, ...rep } = m.rep; // eslint-disable-line no-unused-vars
       had[`${m.state}|${m.vars.join(',')}`] = {
         state: m.state, vars: m.vars, seconds: m.seconds, integrated: r1(m.integrated), momentaryMax: r1(m.momentaryMax), range: r1(m.range), step: r1(m.step), peak: r1(m.peak),
         bands: m.bands.map(r1), rep: Object.fromEntries(Object.entries(rep).map(([k, v]) => [k, r1(v)])), melody: r1(m.melody), melodyVariety: r1(m.melodyVariety),
@@ -116,6 +117,27 @@ async function main() {
     server?.close();
   }
 }
+/**
+ * --compare a.json b.json (two --hash --out files, say main's and a branch's): for each state, whether every call the
+ * music made was the same, and the largest difference in level of any 50 ms between the two renders (dB).
+ */
+function compare(fa, fb) {
+  const A = JSON.parse(fs.readFileSync(fa, 'utf8'));
+  const B = JSON.parse(fs.readFileSync(fb, 'utf8'));
+  let same = true;
+  for (const x of A.filter((r) => !r.vars.length)) {
+    const y = B.find((r) => r.state === x.state && !r.vars.length);
+    if (!y) continue;
+    let most = 0;
+    for (let i = 0; i < Math.min(x.blocks.length, y.blocks.length); i++) if (x.blocks[i] > -90) most = Math.max(most, Math.abs(x.blocks[i] - y.blocks[i]));
+    const ok = x.hash === y.hash;
+    same &&= ok;
+    console.log(`${x.state.padEnd(9)} calls ${x.hash} ${ok ? '=' : '≠'} ${y.hash}   largest 50 ms level difference ${most.toFixed(5)} dB`);
+  }
+  console.log(same ? 'every state laid exactly the same' : 'DIFFERENT');
+  if (!same) process.exitCode = 1;
+}
+
 main().catch((e) => {
   console.error(e);
   process.exit(1);
