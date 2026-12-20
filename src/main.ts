@@ -882,7 +882,11 @@ function beginRun(): void {
  */
 function handOver(): void {
   const from = handOverOf(state);
-  Object.assign(state, handOverState(state.seed, tuning, from));
+  const fresh = handOverState(state.seed, tuning, from);
+  // (the optional fields the tutorial set and a fresh run lacks go too, as the replay starts without them: the hyperspace
+  // poles' wave, `snake` and `plantings`, from a tutorial ridden in hyperspace; #558, 'leftovers')
+  for (const k of Object.keys(state)) if (!(k in fresh)) delete (state as unknown as Record<string, unknown>)[k];
+  Object.assign(state, fresh);
   const spoilt = recorder.spoilt;
   recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount, mixNow);
   recorder.from = from;
@@ -1385,7 +1389,8 @@ function frame(now: number): void {
     }
     acc -= STEP;
     if (replaying?.finished) {
-      // The replay has reached the step it was paused on: pause there, as it was.
+      // The replay has reached the step it was paused on: pause there, as it was (and play begins there if it began on it).
+      replaying.arrive();
       replayCheck = stateCheck(state) === replaying.replay.check;
       // A run handed over from the tutorial and paused before play began: the replay held the road to here, and the game
       // carries on in play, so play begins now, in the rules and in the code recorded from here (issue #538, finding 3).
