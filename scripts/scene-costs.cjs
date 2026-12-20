@@ -8,11 +8,12 @@
  * GPU's times are the CPU's time doing the GPU's work: proportions between passes and scenes, not a real chip's ms.
  *
  *   node scripts/scene-costs.cjs [--dist DIR] [--only city-today,fork] [--sizes phone,phone0,desktop] [--frames 30]
- *                                [--json out.json] [--md out.md] [--draws]
+ *                                [--json out.json] [--md out.md] [--draws] [--query "ridermerge=1"]
  *
  *   --sizes     phone: 402x714 touch at 1.5x, quality 3; phone0: the same at 1x, quality 0; desktop: 1280x720 at 2x, quality 3
  *   --frames    drawn frames measured per scene (default 30), after the scene's own undrawn lead-in
  *   --draws     also list one frame's draws by pass and owner (bench.cjs --breakdown), top 12
+ *   --query     switches added to every scene's address (to measure a switch: scripts/switch-diff.cjs measures how it looks)
  *
  * Every frame is drawn on the harness's fixed clock, so counts are the same run to run; times vary by a fifth or so.
  */
@@ -60,7 +61,7 @@ const SIZES = {
 
 function args() {
   const a = process.argv.slice(2);
-  const o = { only: null, sizes: ['phone', 'phone0', 'desktop'], frames: 30, json: null, md: null, draws: false, dist: null };
+  const o = { only: null, sizes: ['phone', 'phone0', 'desktop'], frames: 30, json: null, md: null, draws: false, dist: null, query: '' };
   for (let i = 0; i < a.length; i++) {
     const v = () => a[++i];
     if (a[i] === '--dist') o.dist = v();
@@ -70,6 +71,7 @@ function args() {
     else if (a[i] === '--json') o.json = v();
     else if (a[i] === '--md') o.md = v();
     else if (a[i] === '--draws') o.draws = true;
+    else if (a[i] === '--query') o.query = v();
     else throw new Error(`unknown option ${a[i]}`);
   }
   return o;
@@ -102,7 +104,7 @@ function group(file) {
       if (o.only && !o.only.includes(sc.name)) continue;
       const t0 = Date.now();
       try {
-        await s.load({ scene: 'custom', query: `${sc.query}&quality=${sz.quality}` });
+        await s.load({ scene: 'custom', query: `${sc.query}&quality=${sz.quality}${o.query ? `&${o.query}` : ''}` });
         await s.page.evaluate(instrument, true);
         if (sc.pause) {
           await s.step(sc.skip, { draw: 'none' });

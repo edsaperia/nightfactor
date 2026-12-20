@@ -86,6 +86,7 @@ import * as bikes from './viewBikes';
 import * as pack from './viewPack';
 import * as onEvents from './viewEvents';
 import { switches } from '../urlParams';
+import { RIDER_MERGE, riderMergeContainer, riderMergeLimits, riderMergeSync, riderMergeTidy } from './riderMerge';
 import * as cameraParts from './viewCamera';
 import * as signParts from './viewSigns';
 import * as splitParts from './viewSplit';
@@ -456,6 +457,13 @@ export class View {
     TextureCache.roots.add(this.scene);
     installLightSkip();
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    riderMergeLimits(this.renderer);
+    if (RIDER_MERGE) {
+      const merged = new THREE.Group();
+      merged.name = 'riderMerge';
+      this.scene.add(merged);
+      riderMergeContainer(merged);
+    }
     // Each program's link status and logs asked at its first use only with ?perf or ?shadercheck, or in development: the
     // asking waits for the link, and in Firefox each wait is a round trip to the process that links (67 of them, 13.2 s of
     // a cold load on Intel UHD: the laptop's REPORT 10, issue #494). Shaders that never compile still fail to draw.
@@ -1277,6 +1285,8 @@ export class View {
   }
 
   render(state: SimState, alpha: number, dt: number, holdPicture = false): void {
+    // (?ridermerge=1: bikes whose parts changed merged again before the frame is drawn; riderMerge.ts)
+    riderMergeTidy();
     // The wider ribbon (ribbonWidth.ts): the drawn lane eases wider with the void (strip.here, as of the last frame).
     this.lane = this.t.laneWidth * ribbonLaneScale(this.hyperspace.here, look.ribbonWidth);
     this.rings.laneWidth = this.lane;
@@ -2237,6 +2247,7 @@ export class View {
     const draw = this.drawFrames && !holdPicture;
     // (hidden things skip the matrix walk: uploadOnce.ts skipHidden, question 665; done inside the render's own walk,
     // skipHiddenInWalk, set up with the renderer)
+    if (draw) riderMergeSync();
     if (this.hyperspace.here < 0.6 && draw) this.renderMirror();
     pt = perfSlow(pt, 'reflection pass', 12);
     const twisted = this.twistCamera(dt);
