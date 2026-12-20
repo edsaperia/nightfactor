@@ -273,6 +273,27 @@ describe('where the browser does not compile in parallel', () => {
     expect(throttleCompiles(fakeGL(true) as never, 8, () => undefined, 2, false, () => 0, 'full', 1).max).toBe(8);
   });
 
+  it('with pace now, a heavy program (long source) goes alone in its go, never with another (REPORT 15)', () => {
+    const gl = { ...fakeGL(false), shaderSource: (_s: unknown, _source: unknown) => undefined };
+    const timers: (() => void)[] = [];
+    throttleCompiles(gl as never, 8, (fn) => void timers.push(fn), 2, true, () => 0, 'now');
+    const prog = (id: string, chars: number) => {
+      const p = { id }, v = { id: `${id}v` }, f = { id: `${id}f` };
+      gl.shaderSource(v, 'x'.repeat(chars / 2));
+      gl.shaderSource(f, 'x'.repeat(chars / 2));
+      gl.compileShader(v);
+      gl.compileShader(f);
+      gl.attachShader(p, v);
+      gl.attachShader(p, f);
+      gl.linkProgram(p);
+    };
+    for (const [id, chars] of [['a', 30000], ['b', 120000], ['c', 30000], ['d', 30000], ['e', 120000], ['f', 110000], ['g', 30000]] as const) prog(id, chars);
+    while (timers.length) timers.shift()!();
+    // each go between flushes: the light ones two at a time, a heavy one alone
+    const goes = gl.calls.filter((c) => c.startsWith('link') || c === 'flush').join(' ').split('flush').map((x) => x.trim()).filter(Boolean);
+    expect(goes).toEqual(['link a', 'link b', 'link c link d', 'link e', 'link f', 'link g']);
+  });
+
   it('settled also comes when the last ones waiting are let through early and used, or at stop', async () => {
     const gl = fakeGL(false);
     const q = throttleCompiles(gl as never, 8, () => undefined, 1, true);
