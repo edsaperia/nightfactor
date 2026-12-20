@@ -74,7 +74,7 @@ const ERAS = [46, 2150, 1e5, 4.64e6, 2.15e8, 1e10];
 
 function args() {
   const a = process.argv.slice(2);
-  const o = { minutes: 4, dist: 'dist', size: '360x640@1', as: 'phone', strict: false, out: null, settle: 60, answer: 20, loadLimit: 300, deadline: 0, query: 'seed=3&score=44' };
+  const o = { minutes: 4, dist: 'dist', size: '360x640@1', as: 'phone', strict: false, out: null, settle: 60, angle: 'swiftshader', answer: 20, loadLimit: 300, deadline: 0, query: 'seed=3&score=44' };
   for (let i = 0; i < a.length; i++) {
     const k = a[i];
     const v = () => a[++i];
@@ -87,6 +87,7 @@ function args() {
     else if (k === '--settle') o.settle = Number(v());
     else if (k === '--load-limit') o.loadLimit = Number(v());
     else if (k === '--answer') o.answer = Number(v());
+    else if (k === '--angle') o.angle = v();
     else if (k === '--deadline') o.deadline = Number(v());
     else if (k === '--query') o.query = v();
     else throw new Error(`unknown option ${k}`);
@@ -327,7 +328,7 @@ async function main() {
     // (WebGL on SwiftShader, and nothing else on it: on GitHub's runner Chromium also put its compositing, rasterization
     // and 2D canvases on SwiftShader, and the page's main thread waited on that one slow graphics process from the
     // first second of the load, never answering, 2026-12-20; here they are software anyway)
-    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist',
+    args: ['--use-gl=angle', `--use-angle=${o.angle}`, '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist',
       '--disable-gpu-compositing', '--disable-gpu-rasterization', '--disable-accelerated-2d-canvas',
       '--enable-precise-memory-info', '--js-flags=--expose-gc', '--autoplay-policy=no-user-gesture-required'],
   });

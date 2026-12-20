@@ -56,3 +56,28 @@ jobs:
         env:
           DEBUG: pw:browser
         run: npm run soak-guard -- --minutes 4
+
+  # TEMPORARY (to be removed before merging): which load finishes on GitHub's runner.
+  soak-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        probe:
+          - { name: as-now, args: "" }
+          - { name: nodraw, args: "--query 'seed=3&score=44&nodraw'" }
+          - { name: nowarm, args: "--query 'seed=3&score=44&nowarm'" }
+          - { name: small, args: "--size 180x320@1" }
+          - { name: angle-gl, args: "--angle gl" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm install --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
+      - run: npx vite build --sourcemap
+      - name: Probe ${{ matrix.probe.name }}
+        run: node scripts/soak-guard.cjs --minutes 1 --load-limit 420 --deadline 600 ${{ matrix.probe.args }} || true
