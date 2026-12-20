@@ -7,7 +7,7 @@ import { watchGpuMemory, type GpuMemory } from './gpuMemory';
 import { GameBodies, type BodyCandidate } from './gameBodies';
 import { setModelLane } from './obstacleKit';
 import * as THREE from 'three';
-import { skipHidden, trackRenderer } from './uploadOnce';
+import { skipHiddenInWalk, trackRenderer } from './uploadOnce';
 import { installLightSkip } from './lightSkip';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -459,6 +459,7 @@ export class View {
     this.renderer.debug.checkShaderErrors = shaderChecksWanted(typeof location === 'undefined' ? '' : location.search, !!import.meta.env?.DEV);
     // (the shared uniform tables uploaded once per program per render: uploadOnce.ts, question 665)
     trackRenderer(this.renderer);
+    skipHiddenInWalk(this.scene);
     // (the graphics memory held, estimated from the uploads, for the crash report: src/render/gpuMemory.ts)
     this.gpuMemory = watchGpuMemory(this.renderer.getContext());
     // Phones and tablets (a coarse pointer) start at 1.5x: much cheaper, and hard to tell apart on a
@@ -2213,8 +2214,8 @@ export class View {
     pt = perfSlow(pt, 'bikes and camera');
     // In the void there is no wet road to reflect anything: the reflection pass is skipped.
     const draw = this.drawFrames && !holdPicture;
-    // (hidden things skip the matrix walk: uploadOnce.ts skipHidden, question 665)
-    if (draw) skipHidden(this.scene);
+    // (hidden things skip the matrix walk: uploadOnce.ts skipHidden, question 665; done inside the render's own walk,
+    // skipHiddenInWalk, set up with the renderer)
     if (this.hyperspace.here < 0.6 && draw) this.renderMirror();
     pt = perfSlow(pt, 'reflection pass', 12);
     const twisted = this.twistCamera(dt);
