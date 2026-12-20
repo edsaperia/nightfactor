@@ -32,6 +32,8 @@ export interface Crumb {
   audio?: string;
   /** the number caches' textures and their memory (src/render/textureCache.ts) */
   caches?: string;
+  /** what went wrong without stopping the game: a view's event handler that threw, a sound given a NaN (#598, finding 5) */
+  faults?: string;
 }
 
 /** The session now being played, as stored. */
@@ -124,6 +126,7 @@ export function crumbText(c: Crumb): string {
     `programs ${c.programs}`,
     ...(c.gpu ? [`graphics ${c.gpu}`] : []),
     ...(c.caches ? [`caches ${c.caches}`] : []),
+    ...(c.faults ? [`faults ${c.faults}`] : []),
     ...(c.audio ? [`audio ${c.audio}`] : []),
   ].join(' · ');
   return [counts, c.lines, `replay ${c.replay}`].join('\n');
