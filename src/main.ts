@@ -1293,7 +1293,11 @@ function frame(now: number): void {
     requestAnimationFrame(frame);
     return;
   }
-  const dt = Math.min(0.1, (now - last) / 1000);
+  // Never backwards: a frame's timestamp can be older than `last` (performance.now() at a resume, or before a long
+  // block of work at the load: the cruise bot playing ahead, a long replay's catch-up), and a negative time flung the
+  // bikes' drawn places to NaN, the view grey and, in hyperspace, the frame loop into an exception (the playtest bot,
+  // 2026-12-20: -47 s at the first frame after `?cruise=max` played ahead on a slow load).
+  const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   // (the quality ladder judges frames by this, the display's refresh, not by when the frame's work ends: question 686)
   view.frameStamp = now;
   // (a hit-stop and slow motion last their real length, however slow the frames: qualityHold.ts, question 657)
