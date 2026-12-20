@@ -561,6 +561,8 @@ if (params.has('duel')) look.duels = params.get('duel') === 'often' ? 1 : Math.m
 if (params.has('fights')) look.fights = Math.max(0, Math.min(2, Number(params.get('fights')) || 0));
 // ?crossfire=often makes every neighbouring pair of armed machines that can trade shots do so (look.crossfire); ?crossfire=0 none.
 if (params.has('crossfire')) look.crossfire = params.get('crossfire') === 'often' ? 1 : Math.max(0, Math.min(1, Number(params.get('crossfire')) || 0));
+// ?fightvar=tell,scar,far,calm: the fights review's proposals (look.fightVar; docs/FIGHTS-REVIEW.md), each off by default.
+if (params.has('fightvar')) look.fightVar = (params.get('fightvar') ?? '').toLowerCase();
 // ?obstaclemotion=0 stands the obstacles' idle motion still (src/render/motion.ts); 0.3 to 0.4 is about the slow motions' rates before 2026-12-09.
 if (params.has('obstaclemotion')) look.obstacleMotion = Number(params.get('obstaclemotion')) || 0;
 if (params.has('leanmodel')) look.laneLeanModel = Number(params.get('leanmodel')) || 0;
@@ -582,7 +584,10 @@ if (params.has('autopilot')) tuning.noHits = params.get('autopilot') !== '0';
 // [ and ] divide and multiply the number by 10 in play ({ and } by 2), as does the debug panel's slider.
 const cruisePlan = replay ? null : parseCruise(params.get('cruise'), params.has('cruiseLoop') && params.get('cruiseLoop') !== '0');
 const cruise = cruisePlan ? new CruiseBot(cruisePlan, tuning) : null;
-if (tuning.noHits) recorder.spoil(cruise ? 'cruise' : 'autopilot');
+// A run with the cruise bot keeps no replay code (docs/DEVELOPING.md): it plays ahead before the first frame without
+// recording it, so a code would replay a different run (the playtest bot, 2026-12-20: real hits left it a code).
+if (cruise) recorder.spoil('cruise');
+else if (tuning.noHits) recorder.spoil('autopilot');
 // ?hyperlead=0 (or any strength) sets look.hyperLead, the lead-in to and out of hyperspace on the horizon.
 if (params.has('hyperlead')) look.hyperLead = Number(params.get('hyperlead')) || 0;
 // ?critline=0 draws hyperspace's critical line as the thin silvery line of before (look.critLine; 1 the pixel trace).
@@ -1291,7 +1296,11 @@ function frame(now: number): void {
     requestAnimationFrame(frame);
     return;
   }
-  const dt = Math.min(0.1, (now - last) / 1000);
+  // Never backwards: a frame's timestamp can be older than `last` (performance.now() at a resume, or before a long
+  // block of work at the load: the cruise bot playing ahead, a long replay's catch-up), and a negative time flung the
+  // bikes' drawn places to NaN, the view grey and, in hyperspace, the frame loop into an exception (the playtest bot,
+  // 2026-12-20: -47 s at the first frame after `?cruise=max` played ahead on a slow load).
+  const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   // (the quality ladder judges frames by this, the display's refresh, not by when the frame's work ends: question 686)
   view.frameStamp = now;
   // (a hit-stop and slow motion last their real length, however slow the frames: qualityHold.ts, question 657)
