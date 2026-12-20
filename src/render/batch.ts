@@ -65,7 +65,9 @@ export class Batch {
         if (!group) groups.set(key, (group = { material, geos: [] }));
         // The part's place relative to the parent, baked into a copy of its geometry.
         tmp.multiplyMatrices(inverse, mesh.matrixWorld);
-        const geo = mesh.geometry.clone();
+        // (copied into a plain geometry: `clone` builds a default cylinder, sphere or box through the shape's own
+        // constructor first, then copies over it, most of a bike's build; question 706. The same arrays.)
+        const geo = new THREE.BufferGeometry().copy(mesh.geometry);
         geo.applyMatrix4(tmp);
         // A mirrored part's triangles turn the other way round once baked in: put them back,
         // so the front of each face is still its front (which side is lit, which is culled).
