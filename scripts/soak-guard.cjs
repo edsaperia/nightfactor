@@ -324,7 +324,11 @@ async function main() {
   const server = await serve(dist);
   step('launching Chromium');
   const browser = await chromium.launch({
+    // (WebGL on SwiftShader, and nothing else on it: on GitHub's runner Chromium also put its compositing, rasterization
+    // and 2D canvases on SwiftShader, and the page's main thread waited on that one slow graphics process from the
+    // first second of the load, never answering, 2026-12-20; here they are software anyway)
     args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist',
+      '--disable-gpu-compositing', '--disable-gpu-rasterization', '--disable-accelerated-2d-canvas',
       '--enable-precise-memory-info', '--js-flags=--expose-gc', '--autoplay-policy=no-user-gesture-required'],
   });
   let closing = false;
