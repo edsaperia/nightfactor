@@ -43,7 +43,7 @@ import { MAX_SCORE } from './sim/primes';
 import { PauseScene, type WarmReport } from './render/pauseScene';
 import { graphicsNotes, rendererLabel } from './render/graphicsHealth';
 import { BUILD, buildDefaults, changedSettings, debugLines, MIX_KEYS, replayBlockers, snapshotSettings } from './debugLine';
-import { deviceNow, appleWebKit, musicDrawnAhead } from './deviceInfo';
+import { deviceNow, appleWebKit, gecko, musicDrawnAhead } from './deviceInfo';
 import { installProgramShare } from './render/programShare';
 import { throttleCompiles } from './render/compileQueue';
 import { TitleVeil, veilMode } from './render/titleVeil';
@@ -106,7 +106,7 @@ declare const __QUERY__: string;
 const params = switches(typeof __QUERY__ === 'string' ? __QUERY__ : location.search);
 // ?veil=gl|once|fade: the title card's veil blurred another way, to compare (src/render/titleVeil.ts; the laptop's REPORT
 // 16: the page's backdrop blur cost Firefox 64 to 92 ms frames on the title card). The page's own blur is the default.
-const veil = new TitleVeil(veilMode(typeof __QUERY__ === 'string' ? __QUERY__ : location.search));
+const veil = new TitleVeil(veilMode(typeof __QUERY__ === 'string' ? __QUERY__ : location.search, typeof navigator !== 'undefined' && gecko(navigator.userAgent)));
 if (veil.mode !== 'css' && typeof document !== 'undefined') document.documentElement.classList.add(`nf-veil-${veil.drawsBlur ? 'gl' : veil.mode}`);
 /** when the title card was last up (ms), so the veil is drawn through its fade at Play and not looked for after */
 let titleSeenAt = -Infinity;

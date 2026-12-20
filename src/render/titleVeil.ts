@@ -3,8 +3,9 @@
  * #494). The card darkens and blurs the live game behind it with a CSS `backdrop-filter: blur(3px)` (index.html,
  * `#title::before`). In Firefox on Intel UHD that blur, done by the compositor again every frame over the whole game,
  * made a frame of 64 to 92 ms every quarter second on the title card, and frames over 140 ms through the card's fade at
- * Play (REPORT 16: gone with `?noveilblur`). Chrome was not affected. These are options, each behind a switch, for Ed to
- * compare (the default is unchanged):
+ * Play (REPORT 16: gone with `?noveilblur`). Chrome was not affected. Firefox draws it the `gl` way since 2026-12-20 (Ed,
+ * question 714: "veil gl"); everywhere else the page's blur stays. Each way can be asked for by its switch, to compare
+ * (`?veil=css` is the page's blur):
  *
  * - `?veil=gl`: each frame while the card shows, the game copies its own finished frame and blurs it into the canvas
  *   (two passes, a Gaussian as wide as CSS's 3 px blur at the canvas's own scale), mixed with the sharp frame by the card's
@@ -22,11 +23,15 @@ import * as THREE from 'three';
 
 export type VeilMode = 'css' | 'gl' | 'once' | 'fade';
 
-/** The veil's way from the address (`?veil=gl|once|fade`); anything else is the page's own blur, as before. */
-export function veilMode(search: string): VeilMode {
+/**
+ * The veil's way: `?veil=css|gl|once|fade` if the address says; otherwise `gl` in Firefox (`gecko`: Ed, 2026-12-20,
+ * question 714, "veil gl", after the laptop's REPORT 16) and the page's own blur everywhere else, as before.
+ */
+export function veilMode(search: string, gecko = false): VeilMode {
   const m = /[?&]veil=([a-z]+)/i.exec(search);
   const v = m ? m[1].toLowerCase() : '';
-  return v === 'gl' || v === 'once' || v === 'fade' ? v : 'css';
+  if (v === 'css' || v === 'gl' || v === 'once' || v === 'fade') return v;
+  return gecko ? 'gl' : 'css';
 }
 
 /** The CSS blur's radius in CSS pixels (index.html, `--veil-blur`). CSS's blur(r) is a Gaussian of standard deviation r. */

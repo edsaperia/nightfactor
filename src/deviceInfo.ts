@@ -101,6 +101,11 @@ export function deviceNow(): string {
  * site as a Mac with touch), and Safari on a Mac. These are where the full warm-up's drawing crashed the game
  * (2026-12-07) and where the music drawn ahead is not used (Ed, 2026-12-10).
  */
+/** Firefox's engine, Gecko, by its user agent ("Gecko/20100101"; Chrome, Safari and Firefox on iPhones say "like Gecko"). */
+export function gecko(ua: string): boolean {
+  return /\bGecko\/\d/.test(ua) && !/like Gecko/.test(ua);
+}
+
 export function appleWebKit(ua: string, maxTouchPoints = 0): boolean {
   const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && maxTouchPoints > 1);
   const safari = /Safari\//.test(ua) && !/Chrome|Chromium|CriOS|FxiOS|Edg|Firefox|Android/.test(ua);
