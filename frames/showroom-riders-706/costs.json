@@ -1,0 +1,116 @@
+{
+ "riders-hover": [
+  {
+   "name": "hover bike, scooter (3)",
+   "fresh": false,
+   "tris": 10152,
+   "draws": 26,
+   "moves": false
+  },
+  {
+   "name": "hover bike, street bike (7)",
+   "fresh": false,
+   "tris": 8340,
+   "draws": 24,
+   "moves": false
+  },
+  {
+   "name": "hover bike, cruiser (17)",
+   "fresh": false,
+   "tris": 8360,
+   "draws": 25,
+   "moves": false
+  },
+  {
+   "name": "hover bike, superbike (29)",
+   "fresh": false,
+   "tris": 8656,
+   "draws": 25,
+   "moves": false
+  },
+  {
+   "name": "hover bike, titan (43)",
+   "fresh": false,
+   "tris": 9788,
+   "draws": 26,
+   "moves": false
+  },
+  {
+   "name": "street bike (7), gunship",
+   "fresh": true,
+   "tris": 8516,
+   "draws": 27,
+   "moves": false
+  },
+  {
+   "name": "superbike (29), gunship",
+   "fresh": true,
+   "tris": 8832,
+   "draws": 28,
+   "moves": false
+  },
+  {
+   "name": "street bike (7), fins",
+   "fresh": true,
+   "tris": 8388,
+   "draws": 26,
+   "moves": false
+  },
+  {
+   "name": "superbike (29), fins",
+   "fresh": true,
+   "tris": 8704,
+   "draws": 27,
+   "moves": false
+  },
+  {
+   "name": "street bike (7), thrusters",
+   "fresh": true,
+   "tris": 8764,
+   "draws": 27,
+   "moves": false
+  },
+  {
+   "name": "superbike (29), thrusters",
+   "fresh": true,
+   "tris": 9080,
+   "draws": 28,
+   "moves": false
+  },
+  {
+   "name": "street bike (7), rider: pauldrons",
+   "fresh": true,
+   "tris": 8708,
+   "draws": 27,
+   "moves": false
+  },
+  {
+   "name": "street bike (7), rider: scarf",
+   "fresh": true,
+   "tris": 8484,
+   "draws": 25,
+   "moves": false
+  },
+  {
+   "name": "street bike (7), rider: pack",
+   "fresh": true,
+   "tris": 8424,
+   "draws": 28,
+   "moves": false
+  },
+  {
+   "name": "street bike (7), rider: crest",
+   "fresh": true,
+   "tris": 8480,
+   "draws": 27,
+   "moves": false
+  },
+  {
+   "name": "street bike (7), rider: banner",
+   "fresh": true,
+   "tris": 8377,
+   "draws": 28,
+   "moves": false
+  }
+ ]
+}
