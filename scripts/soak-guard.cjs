@@ -20,8 +20,13 @@
  *
  *   npm run build && npm run soak-guard -- [--minutes 4] [--dist dist] [--size 360x640@1] [--as phone|desktop]  [--strict] [--settle 60] [--out DIR]
  *
- * The ride: `--query` (by default `seed=3&cruise=40,60@6&cruiseLoop`: the cruise bot rides 40 and 60 by turns, 6 s each,
- * across the second era's first number, 46, on the game's own inputs), with wipeouts on purpose (installRider).
+ * The ride: `--query` (by default `seed=3&score=44&nowarm`: no warm-up behind the loading screen. Its draw, which iPhones
+ * get since #561, held GitHub's runner's SwiftShader for minutes; without it the runner loads in about 20 s, 2026-12-20),
+ * ridden by installRider: the number swung across an era's first number and back, and wipeouts on purpose.
+ *
+ * It prints each phase as it goes, stamped with the seconds since the start. A page that does not answer in 30 s is
+ * reported, the load has `--load-limit` seconds (300), and the whole run `--deadline` seconds (the ride plus the load
+ * limit plus two minutes): past it, it says where it stopped (and with `--out`, saves stuck.png) and fails.
  *
  * --as phone (the default) loads with an iPhone's user agent, so the music is played live note by note as on an
  * iPhone; --as desktop draws the music ahead in OfflineAudioContexts, as Chromium does. --strict fails on the open
@@ -34,15 +39,17 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
-const { serve } = require('./bench.cjs');
+const { serve, loadMap, sourceLineAt } = require('./bench.cjs');
 
 /**
  * How much each count may grow from the first third of the run to the last (after the settle). Set from runs of main
  * (2026-12-19), with room for caches that fill and are pruned.
  */
 const GROWTH = {
-  'game GL textures': 20, 'game GL framebuffers': 6, 'game GL renderbuffers': 6, 'game GL buffers': 60, 'game GL programs': 6, 'game GL MB': 24,
-  'game three geometries': 80, 'game three textures': 20,
+  // (the game's buffers and geometries rise and are pruned by the hundred as caches fill: wide bounds; programs
+  // the warm-up missed are compiled as things are first seen)
+  'game GL textures': 20, 'game GL framebuffers': 6, 'game GL renderbuffers': 6, 'game GL buffers': 600, 'game GL programs': 40, 'game GL MB': 24,
+  'game three geometries': 150, 'game three textures': 20,
   // (the pause screen poses your high score's formation: a new peak builds its riders, up to the few kept (pauseScene.ts),
   // about 400 buffers, 80 geometries and 9 MB a formation at 360x640; its textures, framebuffers and programs stay put)
   'pause GL textures': 6, 'pause GL framebuffers': 4, 'pause GL renderbuffers': 4, 'pause GL buffers': 2000, 'pause GL programs': 4, 'pause GL MB': 48,
@@ -58,20 +65,16 @@ const GROWTH = {
  */
 const OPEN = [
   // (#538 finding 1, the bloom's 11 render targets left at every pause, was held here until #549 fixed it, 2026-12-19)
-  {
-    finding: 'shader programs kept at every pause since #549 (pause GL programs +8 a pause: PauseScene.keepPrograms pins every program the pause renderer makes, and each pause now makes a new bloom and composite)',
-    counts: ['pause GL programs'],
-  },
+  // (and the 8 shader programs kept at every pause after #549, held here until the composer was kept across pauses, 2026-12-19)
 ];
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.7 Mobile/15E148 Safari/604.1';
-/** The eras' first numbers (docs/GLOSSARY.md, era): a crossing of one is an era change. */
+/** The eras' first numbers (docs/GLOSSARY.md, era): a crossing of one is an era change (installRider has its own copy). */
 const ERAS = [46, 2150, 1e5, 4.64e6, 2.15e8, 1e10];
-const eraOf = (n) => ERAS.filter((x) => n >= x).length;
 
 function args() {
   const a = process.argv.slice(2);
-  const o = { minutes: 4, dist: 'dist', size: '360x640@1', as: 'phone', strict: false, out: null, settle: 60, query: 'seed=3&cruise=40,60@6&cruiseLoop' };
+  const o = { minutes: 4, dist: 'dist', size: '360x640@1', as: 'phone', strict: false, out: null, settle: 60, answer: 20, loadLimit: 300, deadline: 0, query: 'seed=3&score=44&nowarm' };
   for (let i = 0; i < a.length; i++) {
     const k = a[i];
     const v = () => a[++i];
@@ -82,9 +85,14 @@ function args() {
     else if (k === '--strict') o.strict = true;
     else if (k === '--out') o.out = v();
     else if (k === '--settle') o.settle = Number(v());
+    else if (k === '--load-limit') o.loadLimit = Number(v());
+    else if (k === '--answer') o.answer = Number(v());
+    else if (k === '--deadline') o.deadline = Number(v());
     else if (k === '--query') o.query = v();
     else throw new Error(`unknown option ${k}`);
   }
+  // (the whole run's limit, by default the ride plus the load's limit plus two minutes for the rest)
+  if (!o.deadline) o.deadline = Math.round(o.minutes * 60 + o.loadLimit + 120);
   return o;
 }
 
@@ -188,36 +196,61 @@ function sample() {
 }
 
 /**
- * In the page: wipeouts on purpose. The game's cruise bot (`?cruise=…&cruiseLoop`, src/cruise.ts) rides, across an era's
- * first number and back, on the game's own inputs, with nothing hitting the bikes (tuning.noHits, so it gets there on a
- * software renderer's few frames a second); every 40 s of riding (pauses not counted) it stands aside for 9 s while this
- * rides recklessly into real hits: the number down until the biggest thing coming is bigger than every bike, and into it.
+ * In the page: the rider, on the game's own inputs (the same swipes and lane changes as the keys). It swings the number
+ * across the second era's first number, 46, a swipe at a time (up to 48, down to 41, below 41.4 where the game goes
+ * back an era), with nothing hitting the bikes (tuning.noHits), until two era changes; then it rides recklessly into
+ * real hits until a wipeout: the number down until the biggest thing coming is bigger than every bike, and into it;
+ * and again. Each phase ends on what it was for, not on the clock (capped at 150 s and 60 s), so a slow machine's few
+ * frames a second only make it take longer.
  */
 function installRider() {
   const bb = window.battlebike;
+  const ERAS = [46, 2150, 1e5, 4.64e6, 2.15e8, 1e10];
   let reckless = false;
-  // (the cruise bot stands aside while reckless: its own step, on the same object the game calls)
-  if (bb.cruise) {
-    const step = bb.cruise.step.bind(bb.cruise);
-    bb.cruise.step = (...a) => (reckless ? [] : step(...a));
-  }
-  let frame = 0;
-  let rode = 0;
+  let up = true;
+  let phaseFor = 0;
+  let acted = 0;
+  let respawnsAt = 0;
+  let erasAt = 0;
   let last = performance.now();
+  let era = -1;
+  window.__eraChanges = 0;
   const ride = () => {
     requestAnimationFrame(ride);
     const t = performance.now();
-    const dt = Math.min(0.1, (t - last) / 1000);
+    if (bb.state) {
+      const e = ERAS.filter((x) => bb.state.score >= x).length;
+      if (era >= 0 && e !== era) window.__eraChanges++;
+      era = e;
+    }
+    const dt = Math.min(1, (t - last) / 1000);
     last = t;
     const s = bb.state;
-    if (!s || !s.alive || bb.paused) return;
-    rode += dt;
-    frame++;
-    reckless = rode % 40 >= 31;
-    // (nothing hits the bikes while the bot rides, so it gets across the era's line; the bursts meet real hits)
+    if (!s || bb.paused) return;
+    phaseFor += dt;
+    // (each phase ends on what it was for, not on the clock, so a slow machine only takes longer: two era changes, then
+    // a wipeout; with a cap on each in case it cannot)
+    if (!reckless && ((window.__eraChanges - erasAt >= 2 && phaseFor >= 20) || phaseFor >= 150)) {
+      reckless = true;
+      phaseFor = 0;
+      respawnsAt = s.respawns;
+    } else if (reckless && (s.respawns > respawnsAt || !s.alive || phaseFor >= 60)) {
+      reckless = false;
+      phaseFor = 0;
+      erasAt = window.__eraChanges;
+    }
+    window.__reckless = reckless;
+    // (nothing hits the bikes while the bot rides, so it gets across the era's line; the reckless ride meets real hits)
     bb.tuning.noHits = !reckless;
-    if (!reckless) return;
-    if (frame % 6) return;
+    if (!s.alive || t - acted < 150) return;
+    acted = t;
+    if (!reckless) {
+      // Across 46 and back, a swipe at a time.
+      if (s.score >= 48) up = false;
+      else if (s.score <= 41) up = true;
+      if (s.cooldown <= 0 && !s.queued) bb.input.push({ type: 'shift', delta: up ? 1 : -1, side: 0 });
+      return;
+    }
     // The biggest thing coming: into it if it is bigger than every bike, or the number down until it is.
     let best = null;
     for (const o of s.obstacles) if (o.d - s.dist > 8 && o.d - s.dist < 90 && (!best || o.level > best.level)) best = o;
@@ -262,69 +295,145 @@ async function main() {
   if (!m) throw new Error(`bad size ${o.size}`);
   const dist = path.resolve(o.dist);
   if (!fs.existsSync(path.join(dist, 'index.html'))) throw new Error(`no build in ${dist}: run npm run build first`);
+  // Progress as it goes, each line stamped with the seconds since the start, so a run that stops shows where.
+  const began = Date.now();
+  let phase = 'starting';
+  const say = (msg) => console.log(`[${((Date.now() - began) / 1000).toFixed(0).padStart(4)} s] ${msg}`);
+  const step = (p) => { phase = p; say(p); };
+  const problems = [];
+  const consoleLines = [];
+  let page = null;
+  // A deadline for the whole run: rather than be cut off silently by the job's own limit, say where it stopped and fail.
+  const deadline = setTimeout(async () => {
+    say(`FAIL: not finished in ${o.deadline} s, stopped at: ${phase}`);
+    say(`page errors: ${problems.slice(0, 5).join(' | ') || 'none'}`);
+    say(`console (last 20):\n${consoleLines.slice(-20).join('\n') || 'nothing'}`);
+    if (o.out && page) {
+      fs.mkdirSync(o.out, { recursive: true });
+      await page.screenshot({ path: path.join(o.out, 'stuck.png'), timeout: 10000 }).catch(() => {});
+    }
+    process.exit(1);
+  }, o.deadline * 1000);
+  deadline.unref();
+  /** page.evaluate with a limit: a page whose main thread does not answer for `ms` is reported, not waited on for ever. */
+  const limit = (promise, ms = 30000) => Promise.race([
+    promise,
+    new Promise((_, no) => setTimeout(() => no(new Error(`the page did not answer in ${ms / 1000} s (${phase})`)), ms).unref()),
+  ]);
+  const ask = (fn, arg, ms) => limit(page.evaluate(fn, arg), ms);
   const server = await serve(dist);
+  step('launching Chromium');
   const browser = await chromium.launch({
+    // (WebGL on SwiftShader, and nothing else on it: on GitHub's runner Chromium also put its compositing, rasterization
+    // and 2D canvases on SwiftShader, and the page's main thread waited on that one slow graphics process from the
+    // first second of the load, never answering, 2026-12-20; here they are software anyway)
     args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist',
+      '--disable-gpu-compositing', '--disable-gpu-rasterization', '--disable-accelerated-2d-canvas',
       '--enable-precise-memory-info', '--js-flags=--expose-gc', '--autoplay-policy=no-user-gesture-required'],
   });
+  let closing = false;
+  browser.on('disconnected', () => { if (!closing) say(`the browser went away (${phase})`); });
   const phone = o.as === 'phone';
   const context = await browser.newContext({
     viewport: { width: +m[1], height: +m[2] }, deviceScaleFactor: +(m[3] || 1), hasTouch: phone, isMobile: phone,
     ...(phone ? { userAgent: IPHONE } : {}),
   });
-  const page = await context.newPage();
-  const problems = [];
-  page.on('pageerror', (e) => problems.push(String(e)));
+  page = await context.newPage();
+  // A page whose main thread is busy for long: the debugger stops it where it is and the stack is printed, mapped to the
+  // source where the build has source maps (`vite build --sourcemap`, as the soak job builds).
+  const maps = new Map();
+  const placeOf = (url, line, col) => {
+    const file = url && /\/assets\/[^/?]+\.js/.exec(url) ? path.join(dist, 'assets', url.split('/assets/')[1].split('?')[0]) : null;
+    if (file && fs.existsSync(`${file}.map`)) {
+      if (!maps.has(file)) maps.set(file, loadMap(`${file}.map`));
+      const at = sourceLineAt(maps.get(file), line, col);
+      if (at) return at;
+    }
+    return `${(url || '?').replace(/^.*\//, '')}:${line + 1}:${col + 1}`;
+  };
+  // (a session kept for it: one made while the page is stuck may itself wait on the page)
+  const debug = await context.newCDPSession(page);
+  const scripts = new Map();
+  debug.on('Debugger.scriptParsed', (e) => scripts.set(e.scriptId, e.url));
+  await debug.send('Debugger.enable');
+  const stackNow = async (why) => {
+    try {
+      const paused = new Promise((ok) => debug.once('Debugger.paused', ok));
+      await limit(debug.send('Debugger.pause'), 10000);
+      const ev = await limit(paused, 15000);
+      say(`${why}: the page is busy in`);
+      for (const f of ev.callFrames.slice(0, 14)) console.log(`    ${f.functionName || '(anonymous)'}  ${placeOf(f.url || scripts.get(f.location.scriptId), f.location.lineNumber, f.location.columnNumber || 0)}`);
+      await limit(debug.send('Debugger.resume'), 10000).catch(() => {});
+    } catch (e) {
+      // (the debugger stops JavaScript; a main thread held in the browser's own code, waiting on the graphics process
+      // say, cannot be stopped, and does not answer)
+      say(`${why}: no stack: the page is not running JavaScript (held in the browser's own code?): ${e.message}`);
+    }
+  };
+  page.on('pageerror', (e) => { problems.push(String(e)); say(`page error: ${String(e).slice(0, 300)}`); });
+  page.on('crash', () => say(`the page crashed (${phase})`));
+  // (errors, and warnings once each: three and ANGLE repeat theirs)
+  const seenWarnings = new Set();
+  page.on('console', (msg) => {
+    const line = `${msg.type()}: ${msg.text()}`.slice(0, 300);
+    if (msg.type() === 'error') consoleLines.push(line);
+    else if (msg.type() === 'warning' && !seenWarnings.has(line)) { seenWarnings.add(line); consoleLines.push(line); }
+  });
   await page.addInitScript({ path: path.join(__dirname, 'glmem.js') });
   await page.addInitScript(counters);
   const t0 = Date.now();
+  step(`opening ${o.query} as ${o.as} at ${o.size}`);
   await page.goto(`http://127.0.0.1:${server.address().port}/index.html?${o.query}`);
-  // (what the page is doing while it loads, every 15 s, so a load that never ends says where it stopped)
-  const consoleLines = [];
-  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') consoleLines.push(`${m.type()}: ${m.text()}`.slice(0, 300)); });
-  for (let waited = 0; ; waited += 15) {
-    const where = await page.evaluate(() => ({
+  step('loading');
+  let busyLooks = 0;
+  // (what the page is doing while it loads, every 10 s; a page busy in one long piece of work says so)
+  for (;;) {
+    const waited = (Date.now() - t0) / 1000;
+    const where = await ask(() => ({
       started: !!(window.battlebike && window.battlebike.state),
       loading: !!(window.nfLoad && window.nfLoad.showing()),
-      loader: (document.querySelector('#loader')?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200),
-      gl: !!document.createElement('canvas').getContext('webgl2'),
-    })).catch((e) => ({ error: String(e) }));
+      loader: (document.querySelector('#loader')?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 120),
+    }), undefined, o.answer * 1000).catch((e) => ({ busy: e.message }));
     if (where.started && !where.loading) break;
-    if (waited >= 300) {
-      console.log(`the game did not load in ${waited} s: ${JSON.stringify(where)}`);
-      console.log(`page errors: ${problems.slice(0, 5).join(' | ') || 'none'}`);
-      console.log(`console:\n${consoleLines.slice(-20).join('\n') || 'nothing'}`);
-      throw new Error('the game did not load');
+    // (a page that does not answer: where it is, now and then)
+    if (where.busy && busyLooks === 0) {
+      const info = await limit(browser.newBrowserCDPSession().then((b) => b.send('SystemInfo.getInfo')), 10000).catch((e) => ({ error: e.message }));
+      const gpu = info.gpu ? { devices: info.gpu.devices?.map((d) => `${d.vendorString} ${d.deviceString}`), status: info.gpu.featureStatus, driverBugs: info.gpu.driverBugWorkarounds?.length } : info;
+      say(`the browser's graphics: ${JSON.stringify(gpu).slice(0, 1500)}`);
     }
-    if (waited && waited % 15 === 0) console.log(`loading, ${waited} s: ${JSON.stringify(where)}${problems.length ? ` errors: ${problems.length}` : ''}`);
-    await page.waitForTimeout(15000);
+    if (where.busy && (busyLooks++ % 3 === 0)) await stackNow(`loading, ${waited.toFixed(0)} s`);
+    if (waited >= o.loadLimit) {
+      say(`FAIL: the game did not load in ${o.loadLimit} s: ${JSON.stringify(where)}`);
+      say(`page errors: ${problems.slice(0, 5).join(' | ') || 'none'}`);
+      say(`console (last 20):\n${consoleLines.slice(-20).join('\n') || 'nothing'}`);
+      process.exit(1);
+    }
+    say(`loading, ${waited.toFixed(0)} s: ${JSON.stringify(where)}`);
+    await page.waitForTimeout(10000);
   }
   // A key press unlocks the sound (as a player's first tap does); then the rider takes over.
-  await page.keyboard.press('Shift');
-  await page.evaluate(installRider);
+  await limit(page.keyboard.press('Shift'));
+  await ask(installRider);
   const client = await context.newCDPSession(page);
   const gc = async () => {
-    await client.send('HeapProfiler.collectGarbage');
+    await limit(client.send('HeapProfiler.collectGarbage'));
     await page.waitForTimeout(150);
-    await client.send('HeapProfiler.collectGarbage');
+    await limit(client.send('HeapProfiler.collectGarbage'));
     await page.waitForTimeout(150);
-    return (await client.send('Runtime.getHeapUsage')).usedSize;
+    return (await limit(client.send('Runtime.getHeapUsage'))).usedSize;
   };
-  console.log(`loaded in ${((Date.now() - t0) / 1000).toFixed(1)} s; riding ${o.minutes} min as ${o.as} at ${o.size}, paused every few seconds`);
+  step(`loaded in ${((Date.now() - t0) / 1000).toFixed(1)} s; riding ${o.minutes} min, paused every few seconds`);
   const samples = [];
   let dice = 7;
   const roll = () => ((dice = (dice * 1103515245 + 12345) >>> 0) / 4294967296);
   const start = Date.now();
   let eraChanges = 0;
-  let era = null;
   let pauses = 0;
   let respawns0 = null;
   let music = null;
+  // (counted in the page at every frame, installRider: a quick crossing between two looks from here is not missed)
   const watchEra = async () => {
-    const n = await page.evaluate(() => window.battlebike.state.score);
-    const e = eraOf(n);
-    if (era !== null && e !== era) eraChanges++;
-    era = e;
+    eraChanges = await ask(() => window.__eraChanges || 0);
   };
   while ((Date.now() - start) / 60000 < o.minutes) {
     // Ride 3 to 9 s, watching the era each second.
@@ -334,22 +443,24 @@ async function main() {
       await watchEra();
     }
     // Pause (Esc, as a player does), look at the pause screen for 1 to 2.5 s, resume.
-    await page.keyboard.press('Escape');
+    await limit(page.keyboard.press('Escape'));
     await page.waitForTimeout(1000 + roll() * 1500);
-    const wasPaused = await page.evaluate(() => window.battlebike.paused);
+    phase = `pause ${pauses + 1}`;
+    const wasPaused = await ask(() => window.battlebike.paused);
     if (wasPaused) {
       pauses++;
-      await page.keyboard.press('Escape');
+      await limit(page.keyboard.press('Escape'));
     }
     await page.waitForTimeout(300);
     const heap = await gc();
-    const s = { t: +((Date.now() - start) / 1000).toFixed(1), 'heap MB': +(heap / 1048576).toFixed(1), ...(await page.evaluate(sample)) };
+    const s = { t: +((Date.now() - start) / 1000).toFixed(1), 'heap MB': +(heap / 1048576).toFixed(1), ...(await ask(sample)) };
     if (respawns0 === null) respawns0 = s.respawns;
     if (s.music) music = s.music;
     samples.push(s);
     const show = (k) => (s[k] === undefined ? '-' : s[k]);
     console.log(`${String(s.t).padStart(6)} s  on ${s.score}${s.alive ? '' : ' (wipeout)'}  pauses ${pauses}  eras changed ${eraChanges}  respawns ${s.respawns - respawns0}  | game tex ${show('game GL textures')} fb ${show('game GL framebuffers')} ${show('game GL MB')} MB  | pause tex ${show('pause GL textures')} fb ${show('pause GL framebuffers')} ${show('pause GL MB')} MB three ${show('pause three textures')}  | audio live ${s['audio nodes (live)']} offline ${s['audio nodes (offline)']} ctx ${s['offline audio contexts']}  | heap ${s['heap MB']} MB`);
   }
+  closing = true;
   await browser.close();
   server.close();
 
