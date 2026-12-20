@@ -32,7 +32,7 @@ import * as THREE from 'three';
 export const RIDER_LAYER = 2;
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { addRemap } from './remap';
-import { JacketShow } from './jacket';
+import { JacketShow, jacketPlate } from './jacket';
 import type { Bike, BikeSpec, RiderPose } from './bike';
 
 /** the lean for a number (radians): 0 at 5 billion (UPRIGHT_AT) and below, about 10° at ten billion, 90° from a hundred trillion to the ceiling */
@@ -217,17 +217,21 @@ export function buildLightFigure(spec: BikeSpec): Bike {
   // The number, in dark digits straight on the back, curving round it (Ed: "the number is dark"; "put the
   // dark numbers straight on their backs").
   const jacketRemap = { value: IDENTITY };
-  const backMat = track(new THREE.MeshBasicMaterial({
-    transparent: true, side: THREE.DoubleSide, depthWrite: false, color: new THREE.Color(0.02, 0.02, 0.035),
-    // Colour blends as normal transparency; the frame's alpha is cut where the digits are, as the floating
-    // numbers cut it (labels.ts), so the lens (lens.ts, uCut) can take the glow back off them: they cut through it.
-    blending: THREE.CustomBlending,
-    blendSrc: THREE.SrcAlphaFactor,
-    blendDst: THREE.OneMinusSrcAlphaFactor,
-    blendSrcAlpha: THREE.ZeroFactor,
-    blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
-  }));
-  addRemap(backMat, jacketRemap);
+  // (its back faces and its front faces two meshes: jacketPlate, below)
+  const backMaterial = (side: THREE.Side) => {
+    const m = track(new THREE.MeshBasicMaterial({
+      transparent: true, side, depthWrite: false, color: new THREE.Color(0.02, 0.02, 0.035),
+      // Colour blends as normal transparency; the frame's alpha is cut where the digits are, as the floating
+      // numbers cut it (labels.ts), so the lens (lens.ts, uCut) can take the glow back off them: they cut through it.
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.SrcAlphaFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
+      blendSrcAlpha: THREE.ZeroFactor,
+      blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+    }));
+    addRemap(m, jacketRemap);
+    return m;
+  };
   const backGeo = new THREE.PlaneGeometry(0.3, 0.38, 8, 1);
   {
     // Bent round the back (its section is a rounded box: flat across the middle, curving away at the sides).
@@ -238,14 +242,12 @@ export function buildLightFigure(spec: BikeSpec): Bike {
     }
     backGeo.computeVertexNormals();
   }
-  const back = new THREE.Mesh(track(backGeo), backMat);
+  const { plate: back, materials: backMats } = jacketPlate(track(backGeo), backMaterial);
   back.position.set(0, 1.23, 0.113);
   back.visible = false;
-  back.renderOrder = 2;
-  back.userData.detail = 'number';
   figure.add(back);
   // (plain digits, no edge: stroke 0)
-  const jacketShow = new JacketShow(back, backMat, 0);
+  const jacketShow = new JacketShow(back, backMats, 0);
 
   // The glitter: sparks of light streaming back from where the figure was, in its colour, twinkling.
   const SPARKS = 100;

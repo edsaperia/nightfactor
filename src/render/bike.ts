@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { perfEnd, perfStart } from '../perf';
 import { chance, makeRng, pick, range } from '../sim/rng';
-import { JacketShow } from './jacket';
+import { JacketShow, jacketPlate } from './jacket';
 import { addRemap } from './remap';
 import { Batch, meshesUnder } from './batch';
 import { shareShapes } from './geometryShare';
@@ -1602,16 +1602,15 @@ export function* buildBikeSteps(spec: BikeSpec, headSeed?: number | null): Gener
   backGeo.setAttribute('position', new THREE.Float32BufferAttribute(backPos, 3));
   backGeo.setAttribute('uv', new THREE.Float32BufferAttribute(backUv, 2));
   backGeo.setIndex(backIdx);
-  const backMat = track(new THREE.MeshBasicMaterial({
-    transparent: true, side: THREE.DoubleSide, depthWrite: false, color: new THREE.Color(1.0, 1.0, 1.0),
-  }));
-  addRemap(backMat, jacketRemap);
-  const back = new THREE.Mesh(backGeo, backMat);
-  back.userData.detail = 'number';
+  // (its back faces and its front faces two meshes: jacketPlate)
+  const { plate: back, materials: backMats } = jacketPlate(backGeo, (side) => {
+    const m = track(new THREE.MeshBasicMaterial({ transparent: true, side, depthWrite: false, color: new THREE.Color(1.0, 1.0, 1.0) }));
+    addRemap(m, jacketRemap);
+    return m;
+  });
   back.visible = false;
-  back.renderOrder = 2;
   body_.add(back);
-  const jacketShow = new JacketShow(back, backMat);
+  const jacketShow = new JacketShow(back, backMats);
   const headAt = v(shoulder.x + headForward, shoulder.y + 0.17, 0);
   // The head turns on the neck.
   const neck = new THREE.Group();
