@@ -177,3 +177,145 @@ then the voice over the music at 0.2 (5).
   the rest are built per sound (5 to 40 nodes each) and freed when they end.
 - **Load**: the takes render behind the loading screen (Ed, 2026-12-17); the ending's voice is fetched only when the
   ending begins; the whisper's lines one at a time as they come.
+
+## Music
+
+Ed, 2026-12-20, question 706: a loop through the night of render, measure, critique, vary, re-measure, keeping only
+variations that measurably improve without breaking a ruling. Overnight rule (question 706): nothing heard in the game
+changes; every proposal is behind a switch, `?musicvar=name`, off by default. The listening page is the **music lab for
+the loop**, `/music-lab.html` (`src/musicVarLab.ts`; [DEVELOPING](DEVELOPING.md#the-music-lab-for-the-improvement-loop-music-labhtml)):
+each state as it is now and with each variation that touches it, the measures beside each. `node scripts/music-loop.cjs`
+measures everything headless.
+
+**How it was measured.** Eleven states, each rendered offline through the music's own graph and the master limiter, laid
+a second at a time as the game lays it, Math.random and the song seeded, so every render of a state is the same: the
+title card's city at 2 (4 min), the city at 50 (3 min), the switch to drum & bass (1 min), Liquid held at a million (5
+min), Liquid with three wipeouts and climbs back past 100 as the cruise bot climbed (6 min), into hyperspace, through
+it (5 min), the starfield (5 min), out again, the ending, and **a whole run of 15 minutes as the cruise bot rode it**
+(`?cruise=max`, seed 1, real hits, recorded headless through the rules' own step: `src/musicLabRun.ts`). The bot spent
+1.5 to 4.5 minutes below 100 (the synthwave), 2 to 10 minutes in Liquid and 7 to 8 minutes past the starfield over three
+seeds, so the long stays are what a player hears most. Measured: loudness (integrated, range, the largest step from one
+second to the next), the bands, repetition (each bar's sixteenths' spectra and pitch classes; how many bars are as close
+to an earlier bar as the drum & bass's own repeats, the longest stretch of those, and **how new each bar is**: its
+distance from the nearest bar before it, on average), the melody (the share of bars with the hook or the starfield lead,
+different bars of it a minute), clashes (from the music's own trace of chords and notes, `MUSIC_TRACE`: melody a semitone
+over a note of the chord under it, a minor ninth; the city's chord and hyperspace's unrelated at a crossing) and the
+cost (render time and sound sources a second).
+
+**The default is unchanged, proved.** Every call the music makes to lay its sound (each node made, each start and stop,
+each automation and value set, with its numbers) is hashed while it renders. With no variation on, all eleven states give
+the same hash on this branch as on main (`--hash`, then `--compare`), and the same level in every 50 ms. (The samples
+cannot be compared bit for bit: two renders of the same build differ by about −125 dB, the browser's reverb running on
+threads of its own.)
+
+### The music as it is, in one table
+
+| State | Loudness (LUFS) | Range (LU) | Largest 1 s step (LU) | With a melody | How new each bar is | Longest with nothing new | Melody clashing (s a min) | Render (ms a s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Title, the city at 2 | −15.1 | 1.5 | 2.8 | 35% | 7.4 | 24 s | 0 | 270 |
+| The city at 50 | −15.0 | 1.4 | 3.3 | 34% | 10.0 | 14 s | 0 | 280 |
+| The switch to drum & bass | −15.3 | 2.7 | 2.8 | 12% | 17.7 | 0 | 0 | 150 |
+| **Liquid, held** | −15.4 | 1.7 | 2.1 | **10%** | 7.9 | 10 s | 0 | 300 |
+| Liquid with wipeouts | −15.2 | 1.5 | 2.5 | 24% | 12.5 | 4 s | 0 | 340 |
+| Into hyperspace | −15.5 | 1.8 | 2.2 | 2% | 18.0 | 0 | 0 (**chords 1.4 s a min**) | 180 |
+| Hyperspace, held | −15.5 | 0.9 | 1.7 | 0% | 10.0 | 13 s | 0 | 320 |
+| **The starfield** | −14.6 | 0.8 | 1.7 | 76% | 11.0 | **26 s** | **1.4** | **580** |
+| Out of hyperspace | −15.5 | 1.3 | 2.0 | 7% | 18.7 | 0 | 0 | 165 |
+| The ending | −16.3 | 13.0 | 11.4 (its fade) | | | | 0 | 190 |
+| A whole run (15 min) | −15.0 | 1.7 | 4.4 | 45% | 10.7 | 26 s | 0.5 | |
+
+(Render time: Chromium's offline render on the build machine, three at once; a phone is several times slower. Only the
+ratios between states mean much.)
+
+### Findings, ranked
+
+#### M1. Liquid, most of a run, has a melody in a tenth of its bars (proposed: `hookall`, or `hookfirst`)
+
+Liquid plays the synthwave's hook in half time only in the second half of every 32 bars (`dnb.ts`), and the hook's own
+plan leaves bars empty, so held at a million only **10%** of its bars have a melody; the rest is drums, bass, keys and
+pad on a 32-bar loop (35% of bars as close to an earlier one as its own repeats). Liquid starts again from its bar 0 at
+every change of gear, so after each wipeout and climb back past 100 the first 16 bars (about 23 s) have none either.
+**`hookall`**: the hook in both halves, the second carrying on the first's hook, changed a little or new, as the
+synthwave's sections do: a melody in **19%** of bars (24% just after the switch, 12% now), how new each bar is 7.9 →
+**8.8** (+12%), bars heard before 35% → **24%**, the longest with nothing new 10 → **6 s**; over the whole run, a melody in
+45% → 49% of bars. **`hookfirst`** is the smaller step: the hook in the first half instead of the second, so it comes in
+with the drop (18% of bars just after the switch, 12% held). Neither changes the bass, the drums or the keys (Ed's
+rulings: Liquid carries the synthwave's bassline; his mix). The hook brings its rare clash with it (C over G, 0.3 s a
+minute with wipeouts: M6).
+
+#### M2. The starfield lead holds a minor ninth over its chord 3% of the time (proposed: `starfit`)
+
+The starfield is where a player stays longest, and its lead is the most exposed melody in the game. Its generated
+phrases climb in steps of one or two scale notes from a chord note to a chord note (Ed's rules, 2026-12-12), so the notes
+between can fall a semitone over a note of the chord: **C over Em** (over its B) and **F over Am** (over its E), 4.3 s and
+2.7 s in five minutes, 1.4 s a minute, 3.4% of the lead's time; each is a held note of six or eight sixteenths. **`starfit`**:
+of the ways the climb can place its steps of two, the one holding such a note shortest; when every way still clashes,
+another of the phrase's allowed last notes (on the chord, three to six steps up, higher than the last phrase ended, room
+left for the next); the fourth phrase's two steps the other way round when that is cleaner. Every rule Ed set holds
+(checked in `test/musicMeasure.test.ts` over 60 seeds: the same rhythm and first notes, steps of one or two, ends on the
+chord and climbing, the fourth's resolve unchanged). Measured: the lead's clashes **1.4 → 0 s a minute** in the starfield (and over the whole run, 0.5 → 0.1, the rest
+being the city's hook, M6). The cost: fewer choices make the tune a little less varied (how new each bar is 11.0 → 10.7,
+different bars of melody 4.8 → 4.6 a minute, the longest with nothing new 26 → 29 s); `seqvary` more than makes that up
+if both are taken. A first version, choosing only where the 2s fall, changed nothing: most clashes sit in climbs of three
+single steps, which have no choice to make.
+
+#### M3. Into hyperspace, two unrelated chords at once (proposed: `crossfit`)
+
+Hyperspace's song always starts on Am, whatever chord Liquid is playing, and through its two bars in both are heard
+(the lift, then the city fading): on Em or Dm under Am, two harmonies at once, **1.4 s a minute** of the crossing state,
+about two bars each time. **`crossfit`**: hyperspace starts where its own song has the city's chord, and its next if it can
+(its chords are the city's in the same order, four bars a chord instead of two), so the crossing is on one chord: 0 s.
+Nothing else changes (the same tempo, levels, lift and arrival). The way out was measured too: in these renders it landed
+on related chords already; a matching fix for it measured no gain and moved Liquid's hook onto a clash, so it was dropped.
+
+#### M4. Hyperspace and the starfield repeat on a short loop (proposed: `seqvary`)
+
+The Sequencer's bass plays one 16-step figure (a turn on every fourth bar) on a chord every four bars, and its chords go
+round every 64 bars; with the drums' own variety the starfield goes up to **26 s** with nothing new. **`seqvary`**: every
+16 bars the sequence takes another of three shapes on the same notes (the third and seventh changing places; the octave
+jumping on the offbeats), and every other 32 bars the arpeggio moves in eighths: how new each bar is 10.0 → **11.0** in
+hyperspace and 11.0 → **12.0** in the starfield (+9%), the starfield's longest with nothing new 26 → **20 s**. Ed chose
+the Sequencer and Liquid's kit under it (2026-12-07, 08); its figure is not his ruling.
+
+#### M5. Liquid over long runs (proposed, weakly: `liquidvary`)
+
+**`liquidvary`**: every other 32 bars the ride cymbal in place of the quiet sixteenth hats (as a drum & bass tune moves to
+its next section), the keys' voicing changing every 32 bars and their stabs pushed every other 32, the pad's filter
+breathing over 64 bars. Measured: how new each bar is 7.9 → 8.2 (+4%), the rest unchanged. Kept for Ed to hear, ranked
+last: the measure moves less than for the others.
+
+#### M6. The city's hook (noted)
+
+The synthwave's hook is pentatonic and anchored on the bar's chord; a note a semitone over the chord can only be C over
+Em or G (over their B). Measured: none in the title's four minutes, the city at 50 or Liquid held; over the whole run 1.1 s
+of C over G in fifteen minutes. A fix (moving such a note to the next scale note) was written and dropped: nothing to fix
+in the renders.
+
+#### M7. Level and transitions (noted: no problems)
+
+Every state sits at −14.6 to −15.5 LUFS integrated with a range of 0.8 to 2.7 LU, and no state or crossing steps more than
+3.3 LU from one second to the next (4.4 over the whole run, at the wipeouts' muffle; the ending's 11 LU is its fade).
+Every change of gear, hyperspace and the lead lands on a downbeat by construction (`Music.scheduleBar`). This agrees with
+finding 12 above.
+
+#### M8. Where the effects sit against the music (noted, for the effects' proposals B and C)
+
+The music's energy is in the sub and bass (60 Hz and under is 1 to 5 dB of the whole) and the city's music leaves the
+presence band, 2 to 6 kHz, nearly empty (−25 to −28 dB of the whole); the starfield's lead fills it (−14.5). The city's
+lane change is a sub and bass sound (its bands −3 and −4 dB) and its near miss a low-mid one: both where the music is
+heaviest, which is part of why they are lost (findings 4, B and C). A little presence in them would carry further than
+level alone. The light riders' sounds are presence sounds, clear in hyperspace but competing with the lead in the
+starfield. Effects are not this loop's; noted for whoever takes B and C.
+
+#### M9. Cost (noted)
+
+The starfield costs about twice the rest (its render 580 ms a second against 270 to 340 for the city, Liquid and
+hyperspace without the lead; sound sources 25 a second in the synthwave, 46 in Liquid, 37 in the starfield). iPhones play
+the music live (Ed, 2026-12-10), so the starfield is their heaviest stretch of music. The variations add at most a few
+sources a second (`hookall` doubles the hook's stabs, about 2 a second).
+
+#### M10. What the music does not follow (noted)
+
+The music reads the speed, hyperspace, the starfield, the muffle after a wipeout and the ending's level, and nothing
+else: forks, rivers, the moods and the palettes are not heard in it. Nothing proposed without Ed's direction. The pause
+cannot be rendered (it suspends the whole context): finding 9 above stands.

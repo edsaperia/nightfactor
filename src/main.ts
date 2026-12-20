@@ -2,6 +2,7 @@
  * Wires the pieces together: input -> intents -> simulation -> events -> view.
  * The simulation runs on a fixed 60 Hz step; drawing runs as fast as the screen.
  */
+import { setMusicVars } from './audio/musicVar';
 import { LADDER_TIMING } from './render/qualityLadder';
 import { beatElapsed } from './render/qualityHold';
 import type { FightEvent } from './render/duels';
@@ -801,7 +802,9 @@ view.onFootfall = (f) => audio.footfall(mechSize(f.obstacle), f.distance);
 // synthwave alone; ?music=fixed is the old soundtrack (the synthwave at a fixed 108 beats a minute);
 // &musicset= takes the music lab's copied settings (JSON). ?music=dnb, from before, is the default now.
 // ?starlead=bright (or harsh, raw, off): the starfield lead's sound (src/audio/starLead.ts; Ed, 2026-12-12).
+// ?musicvar=name (or a,b): the music improvement loop's proposals (src/audio/musicVar.ts, /music-lab.html; question 706).
 {
+  setMusicVars(params.get('musicvar'));
   const m = params.get('music');
   let settings = params.has('musicset') ? parseMusicSettings(params.get('musicset')) : undefined;
   const lead = params.get('starlead');

@@ -7,7 +7,7 @@
  *   node scripts/same-frames.cjs --before DIR --after DIR [--out DIR] [--only city,garage-tiny] [--size phone]
  *
  * Builds: `npx vite build --outDir DIR` on each checkout (or `--before main`: this script builds origin/main in a
- * worktree). Writes each shot as <name>-before.png / -after.png in --out (default frames/same) and, where they differ,
+ * worktree; `--only showroom-walls,showroom-cars` shoots only those of the showroom's sheets). Writes each shot as <name>-before.png / -after.png in --out (default frames/same) and, where they differ,
  * <name>-diff.png; exits 1 if any differ.
  */
 'use strict';
@@ -31,7 +31,9 @@ const SHOTS = [
 ];
 // The garage's catalogue pages, drawn on the same fixed clock (garage.html; garageCatalogue.ts).
 const GARAGE = ['tiny', 'small', 'cars', 'large', 'angles', 'across', 'wide', 'huge', 'machines', 'colossi', 'mechs', 'tanks', 'two', 'walls'].map((p) => ({ name: `garage-${p}`, garage: `catalogue&page=${p}` }))
-  .concat([{ name: 'garage-ladder', garage: '' }, { name: 'garage-eras', garage: 'eras' }, { name: 'garage-obstacles', garage: 'obstacles' }]);
+  .concat([{ name: 'garage-ladder', garage: '' }, { name: 'garage-eras', garage: 'eras' }, { name: 'garage-obstacles', garage: 'obstacles' }])
+  // The showroom's sheets (showroom.html; question 706), held still, each family's models in the game beside the new.
+  .concat(['walls', 'mechs', 'tanks', 'crawlers', 'tiny', 'small', 'cars', 'large'].map((f) => ({ name: `showroom-${f}`, page: 'showroom.html', garage: `family=${f}&still` })));
 
 function args() {
   const a = process.argv.slice(2);
@@ -71,7 +73,7 @@ async function shootAll(dist, o, tag) {
     const g = await h.open('desktop');
     for (const spec of GARAGE) {
       if (o.only && !o.only.includes(spec.name)) continue;
-      await g.page.goto(`http://127.0.0.1:${h.port}/garage.html?${spec.garage}`);
+      await g.page.goto(`http://127.0.0.1:${h.port}/${spec.page ?? 'garage.html'}?${spec.garage}`);
       // (the page's modules load on the real clock; then a few frames on the fixed one, each drawn)
       await g.page.waitForFunction(() => !!window.__bench && document.readyState === 'complete', null, { timeout: 120000 });
       await g.page.waitForTimeout(300);
