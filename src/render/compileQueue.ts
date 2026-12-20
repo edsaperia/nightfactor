@@ -80,11 +80,13 @@ export const COMPILE_PER_TICK = 2;
 export const SERIAL_LAG = { startMs: 60, minMs: 2, maxMs: 1500, askMs: 3 };
 /**
  * With `serial`, when each program let through is asked its link status:
- * - `full` (the default): the oldest is asked once it is due (`lag`, learnt as in `learnt` but capped at `fullMaxMs`), or
+ * - `full` (the game's default until 2026-12-20, `?serialpace=full`; this function's default still): the oldest is asked once it is due (`lag`, learnt as in `learnt` but capped at `fullMaxMs`), or
  *   at once when `max` are out and more wait their turn, so the graphics side always has the next ones to link and never
  *   runs dry while the page waits for a guess to come due;
  * - `learnt` (2026-12-17, #527, `?serialpace=learnt`): only once due, `lag` up to 1.5 s;
- * - `now` (before #527, `?serialpace=now`): each go's programs straight after their link, so the page waits for them there.
+ * - `now` (before #527, and the game's default again since 2026-12-20: Ed, question 713, the laptop's REPORT 16, 0.9 s
+ *   shorter loads in Firefox): each go's programs straight after their link, so the page waits for them there; a heavy
+ *   program goes alone (HEAVY_SOURCE).
  */
 export type SerialPace = 'full' | 'learnt' | 'now';
 /** with `full`: the most `lag` may grow to (ms) */
