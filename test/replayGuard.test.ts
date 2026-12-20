@@ -495,6 +495,27 @@ describe('replay guard: the cases the bug review #538 found', () => {
     expect(res.problem).toBeNull();
   });
 
+  // #598 finding 4 (the overnight playtest's s015): near the ceiling, the tutorial started again from the pause screen
+  // past ten billion, ridden in hyperspace and ended there, then played on and paused. Its codes did not replay on the
+  // build it ran on (6e25794, before #564 dropped the tutorial's hyperspace wave at the hand-over); on main they do.
+  it('#598 finding 4: the tutorial started again past ten billion, ended, played on and paused, replays', () => {
+    const g = new Game({ seed: 30498, title: true, startScore: 9007199254740984, laneCount: base.laneCount, puzzle: true, options: { ...DEFAULT_SET.options } });
+    for (let i = 0; i < 120; i++) g.frameStep([]);
+    g.leaveTitle(false);
+    const bot = makeRng(30597);
+    const press = () => (rand(bot) < 0.02 ? [ALL[Math.floor(rand(bot) * ALL.length)]] : []);
+    for (let i = 0; i < 60 * 30; i++) g.frameStep(press());
+    g.tutorialAgain(213487);
+    for (let i = 0; i < 60 * 50; i++) g.frameStep(g.tutorial ? g.pupil(i) : []);
+    expect(g.state.snake).toBeDefined();
+    g.endTutorial();
+    for (let i = 0; i < 60 * 120; i++) g.frameStep(press());
+    expect(g.recorder.from).toBeDefined();
+    expect(g.leftovers).toBe(true);
+    const res = checkPause(g, 120)!;
+    expect(res.problem).toBeNull();
+  });
+
   // #538 finding 13 (fixed by #551): an input before the hold ends gives a negative gap; the encoder refuses it.
   it('#538 finding 13: the encoder refuses an input stamped before the hold ends', () => {
     const r: Replay = { seed: 1, startScore: 2, laneCount: 6, title: true, holdSteps: 100, steps: 200, inputs: [{ at: 50, intent: UP }], check: 0, options: { ...DEFAULT_SET.options } };
