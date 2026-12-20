@@ -414,7 +414,8 @@ export function fallenWalker(k: Kit, rng: Rng, spec: Omit<WalkerSpec, 'fallen'>,
   // Its real outline laid down (paint and metal: what it is made of, lights and flames aside).
   const probe = new Kit(1);
   draw(probe);
-  const { geos } = probe.build();
+  // (measured from its parts as they were made: not merged, nor its edge strips laid)
+  const { tris: made } = probe.measure();
   const lo = new THREE.Vector3(Infinity, Infinity, Infinity);
   const hi = new THREE.Vector3(-Infinity, -Infinity, -Infinity);
   const v = new THREE.Vector3();
@@ -422,13 +423,10 @@ export function fallenWalker(k: Kit, rng: Rng, spec: Omit<WalkerSpec, 'fallen'>,
   // (and how tall it stood, for its fall: `Kit.fall`)
   let rawLo = Infinity;
   let rawHi = -Infinity;
-  for (const g of [geos.paint, geos.metal]) {
-    if (!g) continue;
-    const src = g.index ? g.toNonIndexed() : g;
-    const p = src.attributes.position;
-    const out = new Float32Array(p.count * 3);
-    for (let i = 0; i < p.count; i++) {
-      v.set(p.getX(i), p.getY(i), p.getZ(i));
+  for (const p of made) {
+    const out = new Float32Array(p.length);
+    for (let i = 0; i < p.length / 3; i++) {
+      v.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]);
       rawLo = Math.min(rawLo, v.y);
       rawHi = Math.max(rawHi, v.y);
       v.applyMatrix4(lay);
@@ -439,9 +437,7 @@ export function fallenWalker(k: Kit, rng: Rng, spec: Omit<WalkerSpec, 'fallen'>,
       hi.max(v);
     }
     laid.push(out);
-    if (src !== g) src.dispose();
   }
-  for (const g of Object.values(geos)) g?.dispose();
   const span = (n - 1) * spec.col + 2 * LANE - 0.15;
   const scale = Math.min(1, span / (hi.x - lo.x), (2 * halfLength * 0.96) / (hi.z - lo.z));
   const mid = ((n - 1) * spec.col) / 2;

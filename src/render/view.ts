@@ -7,7 +7,7 @@ import { watchGpuMemory, type GpuMemory } from './gpuMemory';
 import { GameBodies, type BodyCandidate } from './gameBodies';
 import { setModelLane } from './obstacleKit';
 import * as THREE from 'three';
-import { skipHidden, trackRenderer } from './uploadOnce';
+import { skipHiddenInWalk, trackRenderer } from './uploadOnce';
 import { installLightSkip } from './lightSkip';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -77,7 +77,7 @@ import { TextureCache } from './textureCache';
 import { shareBloomBlurs } from './programShare';
 import { foldBloomBlend, frameGlsl } from './bloomFold';
 import { look } from './look';
-import { SHARPEN_GLSL, rendererName, wander, DIVE_LOOK, ARRIVE_FROM, RIDE_HALF_W, RIDE_HALF_L, ARRIVE_TIME, LEAVE_TIME, DEPART_GONE, CAMERA_MARGIN, CAMERA_FIT_MARGIN, CAMERA_FIT_WIDE, CAMERA_SWAY_TIME, CAMERA_SWAY_FULL, CAMERA_ROLL, CAMERA_TURN, CAMERA_TURN_PAN, CAMERA_TURN_PAN_TALL, CAMERA_FOLLOW_RATE, TIGHTEN_ON, TIGHTEN_OFF, PEEL_ARC, SWEEP_GAP, DOF_MAX, SIGHT_AHEAD, WRECKAGE, TRICK_PIVOT, JUMP_TICK, LEAP_FROM, LEAP_HEIGHT, LEAP_WHEELIE, WHEELIE_PIVOT, type Slot, type Rider, FLOCK_TRAITS, FLOCK_LONG, SPARK, LANE_SHIFT_RATE, SPLIT_ROUND_MOST, REHEARSAL_WIDTH, nearStrip } from './viewParts';
+import { SHARPEN_GLSL, rendererName, wander, DIVE_LOOK, ARRIVE_FROM, RIDE_HALF_W, RIDE_HALF_L, ARRIVE_TIME, LEAVE_TIME, DEPART_GONE, CAMERA_MARGIN, CAMERA_FIT_MARGIN, CAMERA_FIT_WIDE, CAMERA_SWAY_TIME, CAMERA_SWAY_FULL, CAMERA_ROLL, CAMERA_TURN, CAMERA_TURN_PAN, CAMERA_TURN_PAN_TALL, CAMERA_FOLLOW_RATE, TIGHTEN_ON, TIGHTEN_OFF, PEEL_ARC, SWEEP_GAP, DOF_MAX, SIGHT_AHEAD, WRECKAGE, TRICK_PIVOT, JUMP_TICK, LEAP_FROM, LEAP_HEIGHT, LEAP_WHEELIE, WHEELIE_PIVOT, type Slot, type Rider, type DeferredBike, FLOCK_TRAITS, FLOCK_LONG, SPARK, LANE_SHIFT_RATE, SPLIT_ROUND_MOST, REHEARSAL_WIDTH, nearStrip } from './viewParts';
 import { bikeKey, recolourBike } from './bikeBuild';
 import * as warm from './viewWarmUp';
 import * as quality from './viewQuality';
@@ -148,6 +148,9 @@ export class View {
   /** bikes are being built ahead (prebuildEra): for a coming era, or for refactoring a jumped formation */
   prebuilding = false;
   prebuildSpent = 0;
+  /** what this frame has spent building bikes whole (getBike, ms), and the formation's bikes left for later frames (question 701) */
+  bikeBuildSpent = 0;
+  deferredBikes: DeferredBike[] = [];
   /** the bike being built ahead, a slice a frame (prebuildEra) */
   aheadJob: { key: string; prime: number; ahead: boolean; run: Generator<void, Bike> } | null = null;
   /** the bikes wanted ready for it (worked out once per number) */
@@ -459,6 +462,7 @@ export class View {
     this.renderer.debug.checkShaderErrors = shaderChecksWanted(typeof location === 'undefined' ? '' : location.search, !!import.meta.env?.DEV);
     // (the shared uniform tables uploaded once per program per render: uploadOnce.ts, question 665)
     trackRenderer(this.renderer);
+    skipHiddenInWalk(this.scene);
     // (the graphics memory held, estimated from the uploads, for the crash report: src/render/gpuMemory.ts)
     this.gpuMemory = watchGpuMemory(this.renderer.getContext());
     // Phones and tablets (a coarse pointer) start at 1.5x: much cheaper, and hard to tell apart on a
@@ -468,7 +472,8 @@ export class View {
     this.renderer.setPixelRatio(startRatio);
     // The ladder it steps down and back up (2x only after a long smooth stretch on a phone).
     // (the levels below 1x only where 1x is a large picture: question 686)
-    const levels = ladderFor(window.devicePixelRatio || 1, window.innerWidth * window.innerHeight);
+    // (no light-bloom steps on iPhones, iPads and Safari: look.ladderLiteBloom, question 710)
+    const levels = ladderFor(window.devicePixelRatio || 1, window.innerWidth * window.innerHeight, look.ladderLiteBloom);
     this.touch = touch;
     // (from the level this device last held, if lower: on Intel graphics every visit used to start at the top and
     // take half a minute to come down; keyed by the renderer and the screen: qualityMemory.ts)
@@ -1159,6 +1164,10 @@ export class View {
   releaseSlot(slot: Slot): void { return bikes.releaseSlot(this, slot); }
 
   getBike(prime: number, head: 'random' | 'defer', era: Era = this.era): Bike { return bikes.getBike(this, prime, head, era); }
+  /** whether a bike for `prime` may be had this frame: from the pool, or with the frame's formation budget left (question 701) */
+  mayGetBike(prime: number): boolean { return bikes.mayGetBike(this, prime); }
+  /** the formation's bikes left from earlier frames, as many as this frame may have (question 701) */
+  catchUpBikes(): void { return bikes.catchUpBikes(this); }
 
   putBike(bike: Bike): void { return bikes.putBike(this, bike); }
 
@@ -1486,6 +1495,8 @@ export class View {
     // The era first, so bikes new to the formation come in it; then whoever still rides the old era changes.
     this.followEra(state, dt);
     const formed = budgetNow();
+    // (the bikes a big change left for later, before this frame's: question 701)
+    this.catchUpBikes();
     const rebuilt = this.syncFormation(state, leadLane);
     // (a formation rebuilt has built or fetched its bikes: that is this frame's building done, so the riders' bodies, the
     // bikes built ahead and the pause screen's riders wait for the next)
@@ -1893,11 +1904,20 @@ export class View {
         slot.root.position.set(slot.x, air, back + leapBack + (slot.drop ?? 0));
       }
       // A trick turns the bike about its middle, not about the road under its wheels.
+      const untrick = (slot.untrick ??= { on: false, flip: 0, spin: 0, roll: 0, x: 0, y: 0, z: 0 });
+      untrick.on = !!(trick.flip || trick.roll || trick.spin);
+      untrick.flip = trick.flip;
+      untrick.spin = trick.spin;
+      untrick.roll = trick.roll;
+      untrick.x = untrick.y = untrick.z = 0;
       if (trick.flip || trick.roll) {
         const off = trickPivot(trick, TRICK_PIVOT * slot.bike.spec.scale, this.pivotScratch);
         slot.root.position.x += off.x;
         slot.root.position.y += off.y;
         slot.root.position.z += off.z;
+        untrick.x = off.x;
+        untrick.y = off.y;
+        untrick.z = off.z;
       }
       slot.root.scale.set(1, squash, 1);
       // Nose up on a climb, down on a descent. The turn into a lane change is each rider's own (ridePack),
@@ -1937,6 +1957,7 @@ export class View {
       slot.ride = 0;
       slot.root.position.set(slot.x, 0, back);
       slot.root.rotation.set(0, 0, 0);
+      if (slot.untrick) slot.untrick.on = false;
       slot.convoy = false;
       slot.label.visible = false;
       slot.under.position.set(slot.x, SURFACES.glowPool.lift, back);
@@ -1963,6 +1984,7 @@ export class View {
       // Turned to follow the branch's bend (and leaning into it).
       const yaw = Math.atan2(ahead - away, 2);
       slot.root.rotation.set(0, -yaw, -yaw * 0.6);
+      if (slot.untrick) slot.untrick.on = false;
       slot.convoy = false;
       slot.label.visible = false;
       slot.under.visible = true;
@@ -2213,8 +2235,8 @@ export class View {
     pt = perfSlow(pt, 'bikes and camera');
     // In the void there is no wet road to reflect anything: the reflection pass is skipped.
     const draw = this.drawFrames && !holdPicture;
-    // (hidden things skip the matrix walk: uploadOnce.ts skipHidden, question 665)
-    if (draw) skipHidden(this.scene);
+    // (hidden things skip the matrix walk: uploadOnce.ts skipHidden, question 665; done inside the render's own walk,
+    // skipHiddenInWalk, set up with the renderer)
     if (this.hyperspace.here < 0.6 && draw) this.renderMirror();
     pt = perfSlow(pt, 'reflection pass', 12);
     const twisted = this.twistCamera(dt);

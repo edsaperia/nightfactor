@@ -9,6 +9,7 @@
  */
 import { marketStallModel } from './market';
 import * as THREE from 'three';
+import { quietly } from './colors';
 import { perfEnd, perfStart } from '../perf';
 import { TextureCache } from './textureCache';
 import { makeRng, pick, range, type Rng } from '../sim/rng';
@@ -800,17 +801,8 @@ function probeOf(draw: (k: Kit) => void): Probe {
   if (got) return got;
   const probe = new Kit(1);
   draw(probe);
-  const { geos } = probe.build();
-  const box = new THREE.Box3();
-  const tris: Float32Array[] = [];
-  for (const g of [geos.paint, geos.metal]) {
-    if (!g) continue;
-    g.computeBoundingBox();
-    box.union(g.boundingBox!);
-    tris.push((g.attributes.position as THREE.BufferAttribute).array as Float32Array);
-  }
-  for (const g of Object.values(geos)) g?.dispose();
-  const out = { box, tris };
+  // (measured from its parts as they were made: not merged, nor its edge strips laid)
+  const out = probe.measure();
   probes.set(draw, out);
   return out;
 }
@@ -2209,6 +2201,12 @@ export function stageDress(o: Obstacle, partnerHere: boolean, wall: Wall | undef
 }
 
 export function variantModel(variant: Variant, build: number, cls: SizeClass, variation = 0, tier = 0): Model {
+  // (made quietly: three.js draws Math.random for every geometry's id, so how a model is made, how many shapes along the
+  // way, no longer moves a seeded run's sparks and flames; question 706)
+  return quietly(() => makeVariantModel(variant, build, cls, variation, tier));
+}
+
+function makeVariantModel(variant: Variant, build: number, cls: SizeClass, variation: number, tier: number): Model {
   const key = variantKey(variant, build, cls, variation, tier);
   lastAsked.set(key, ++asks);
   let model = models.get(key);
@@ -2293,7 +2291,7 @@ export function catalogueModel(level: number, id: number, lanes: 1 | 2 | 3 | 4 =
     if (!m) {
       evict();
       const t0 = perfStart();
-      keep(key, (m = buildHuge(level, v)));
+      keep(key, (m = quietly(() => buildHuge(level, v))));
       perfEnd(t0, 'huge model built');
     }
     return m;
@@ -2319,9 +2317,11 @@ export function barricadeModel(design: Barricade, lane: number, part: Gate | 'bl
   let m = segments.get(key);
   if (m) return m;
   const t0 = perfStart();
-  const k = new Kit(hashId(lane, 9));
-  const top = part === 'block' ? barricadeBlock(k, design, COLUMN, lane % 6) : barricadeSegment(k, design, COLUMN, lane % 6, part);
-  const geo = k.build();
+  const { k, top, geo } = quietly(() => {
+    const k = new Kit(hashId(lane, 9));
+    const top = part === 'block' ? barricadeBlock(k, design, COLUMN, lane % 6) : barricadeSegment(k, design, COLUMN, lane % 6, part);
+    return { k, top, geo: k.build() };
+  });
   m = { ...geo, top, light: k.flameColor ?? AMBER.clone(), lightPower: k.flameColor ? 50 : 24, flickers: !!k.flameColor, debris: new THREE.Color(C.concrete), name: design, fixedWidth: true };
   segments.set(key, m);
   perfEnd(t0, 'barricade model built');
