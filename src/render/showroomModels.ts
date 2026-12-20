@@ -10,6 +10,7 @@
  * catalogue (`CATALOGUE` in obstacleCatalogue.ts) with its weight; a barricade by joining `BARRICADES`.
  */
 import * as THREE from 'three';
+import { quietly } from './colors';
 import { pick, range, type Rng } from '../sim/rng';
 import { AMBER, C, cylGeo, dim, Kit, L, lattice, PLASMA, type Colour, type Model, type V3 } from './obstacleModels';
 
@@ -1199,11 +1200,13 @@ export function newBarricadeModel(design: NewBarricade, lane: number, part: Gate
   const key = `${design}:${lane % 6}:${part}`;
   let m = newSegments.get(key);
   if (m) return m;
-  const k = new Kit(hashId(lane, 9) ^ (design.length * 7919));
-  const top = part === 'block' ? newBlock(k, design, COLUMN, lane % 6) : newSegment(k, design, COLUMN, lane % 6, part);
-  k.trim = 1;
-  k.tint = 0;
-  const geo = k.build();
+  const { k, top, geo } = quietly(() => {
+    const k = new Kit(hashId(lane, 9) ^ (design.length * 7919));
+    const top = part === 'block' ? newBlock(k, design, COLUMN, lane % 6) : newSegment(k, design, COLUMN, lane % 6, part);
+    k.trim = 1;
+    k.tint = 0;
+    return { k, top, geo: k.build() };
+  });
   m = { ...geo, top, light: k.flameColor ?? AMBER.clone(), lightPower: k.flameColor ? 50 : 24, flickers: !!k.flameColor, debris: new THREE.Color(C.concrete), name: NEW_BARRICADE_NAMES[design], fixedWidth: true };
   newSegments.set(key, m);
   return m;
