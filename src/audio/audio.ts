@@ -137,6 +137,19 @@ export class GameAudio {
   private watchdog: AudioWatchdog | null = null;
   /** times the watchdog has rebuilt the music */
   private musicRebuilds = 0;
+
+  /**
+   * Sounds the view asked for with a number that is not a number (NaN or infinite), left unplayed (#598, finding 5): set
+   * on an AudioParam, one throws, and the throw came inside the game's frame and stopped it. Counted, with the last, for
+   * the crash report's breadcrumb.
+   */
+  readonly unplayable = { count: 0, last: '' };
+  private finite(what: string, ...values: number[]): boolean {
+    if (values.every(Number.isFinite)) return true;
+    if (this.unplayable.count++ === 0) console.warn(`sound: ${what} given ${values.join(', ')}; left unplayed`);
+    this.unplayable.last = `${what}(${values.join(', ')})`;
+    return false;
+  }
   /** what lets the live music's finished notes go, and its whole graph when it is rebuilt */
   private musicSweep: NoteSweeper | null = null;
 
@@ -708,10 +721,12 @@ export class GameAudio {
    * sounds do. The walking gait's footfalls call it (main.ts, `View.onFootfall`), the rules' stomp among them.
    */
   footfall(size: number, distance: number): void {
+    if (!this.finite('footfall', size, distance)) return;
     if (this.sfx && !this.muted) this.sfx.quietly(1 - this.lightK, () => this.sfx!.footfall(size, distance));
   }
 
   thunder(level: number): void {
+    if (!this.finite('thunder', level)) return;
     if (this.sfx && !this.muted) this.sfx.quietly(1 - this.lightK, () => this.sfx!.thunder(level));
   }
 
@@ -724,6 +739,7 @@ export class GameAudio {
     if (!this.sfx || this.muted) return;
     const style = this.fightStrength <= 0 ? 0 : FIGHT_STYLE;
     const d = fightDistance(e);
+    if (!this.finite('fight', d, e.size, e.impact ?? 1)) return;
     this.sfx.quietly(1 - this.lightK, () => this.sfx!.fight(e.type, fightSize(e.size, e.machine, e.type), d, e.machine, style, Math.max(1e-3, this.fightStrength), e.impact ?? 1));
     // A big hit near: the music dips a few dB for a quarter second, as it lands (Ed, 2026-12-14, question 644).
     const db = fightDuck(e.type, d, style, this.fightStrength) * (1 - this.lightK);
