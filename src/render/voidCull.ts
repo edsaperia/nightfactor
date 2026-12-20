@@ -2,8 +2,10 @@
  * What has sunk wholly into hyperspace's void is not drawn (question 706: the overnight performance push). Deep in
  * hyperspace the city is still there, sunk 80 m and dissolved (bend.ts, `sinkIntoVoid`): every fragment of a thing whose
  * every vertex is in the void is thrown away (`discard`), or, for a see-through thing, drawn with no alpha. The towers,
- * the road, the barriers, the lamps' posts, the footbridges and the gantries were still sent each frame, about 90 of the
- * 134 draws of a frame in hyperspace, and their vertices still worked out.
+ * the road, the barriers, the lamps, the footbridges and the gantries were still sent each frame, about 90 of the 134 draws
+ * of a frame in hyperspace, and their vertices still worked out. What can be shown to draw nothing is left out: 16 of
+ * them (hyperspace ridden 134 → 118 draws, the ending 132 → 115); the towers and the road, whose shapes are rewritten in
+ * place, and the lamps' added glows, whose alpha the lens reads, are drawn as before.
  *
  * Here, for the scene pass only, a mesh is left out when it would put nothing at all into the frame, its colour, its alpha
  * or its depth:
