@@ -146,6 +146,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   hyperspaceRibbon.ts hyperspace's ribbon: its mesh and material, its shape, and its geometry along the road (the bow, its edges as lanes come and go, the camera's roll on it)
   hyperspaceField.ts the critical strip's surface: ζ's heat a row at a time into its texture, the zeros marked, the gates over them, a ribbon's shape along the road
   hyperspaceVortex.ts the vortex on hyperspace's horizon: the prime spiral's dots, the streaking stars (STARS), turned and pinned to the camera; the lead-in to the horizon
+  hyperspaceUpdate.ts hyperspace each frame: update sets everything drawn from the scene's state (the void, ribbons, poles, skirts, gates, stars, vortex); shape lays the strip's curve, bow and twist along the road
   hyperspaceParts.ts hyperspace's numbers and pure parts: the cooled colours, the lead-in, the poles' skirts, sinking and rising, the gates' flashes, the void along the road (hyperspace.ts re-exports what others import)
   ribbonWidth.ts the wider ribbon: the drawn lane's width in hyperspace, eased with the void (drawing only; view.ts `lane`)
   qualityHold.ts  which frames the quality ladder judges: a beat's hold lets go after 4 s on end, beats count down in real time, a long gap left out only after a pause (question 657; pure, test/qualityHold.test.ts)

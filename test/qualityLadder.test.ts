@@ -19,6 +19,16 @@ describe('the quality ladder', () => {
     expect(ladderFor(2)).toEqual([...LADDER]);
   });
 
+  it('on iPhones, iPads and Safari has no light-bloom steps: 1x, 1.5x no reflection, 1.5x no lens, 1.5x everything, 2x (question 710)', () => {
+    expect(ladderFor(3, 402 * 874, false)).toEqual([
+      { ratio: 1, quality: 0 }, { ratio: 1.5, quality: 1 }, { ratio: 1.5, quality: 2 }, { ratio: 1.5, quality: 3 }, { ratio: 2, quality: 3 },
+    ]);
+    expect(ladderFor(3, 402 * 874, false).some((l) => l.liteBloom)).toBe(false);
+    // (elsewhere unchanged)
+    expect(ladderFor(3, 402 * 874)).toEqual(ladderFor(3, 402 * 874, true));
+    expect(ladderFor(3, 402 * 874).filter((l) => l.liteBloom)).toHaveLength(4);
+  });
+
   it('caps the pixel ratio at the screen and drops levels that come out the same', () => {
     expect(ladderFor(1)).toEqual([
       { ratio: 0.6, quality: 0, liteBloom: true }, { ratio: 0.75, quality: 0, liteBloom: true }, { ratio: 0.85, quality: 0, liteBloom: true },

@@ -32,6 +32,11 @@ export const look = {
    * reflection). Set by the quality ladder; `?bloom=lite` or `?bloom=full` pins it.
    */
   bloomLite: false,
+  /**
+   * whether the quality ladder has its light-bloom steps (qualityLadder.ts ladderFor). Not on iPhones, iPads and Safari
+   * (Ed, 2026-12-20, question 710: "Drop them now"): there they measured slower than full bloom. `?applebloom=lite` keeps them.
+   */
+  ladderLiteBloom: true,
   /** wet-road reflection strength; 0 = dry */
   wet: 0.6,
   /** edge streaking at speed, colour fringing, corner darkening, film grain */

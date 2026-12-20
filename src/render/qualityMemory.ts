@@ -21,7 +21,14 @@ const sameLevel = (a: Level, b: Level): boolean => a.ratio === b.ratio && a.qual
 /** The level to start on: the remembered one when it is on this ladder and below the usual start, else the usual start. */
 export function rememberedStart(levels: readonly Level[], remembered: Level | null, usual: number): number {
   if (!remembered) return usual;
-  const i = levels.findIndex((l) => sameLevel(l, remembered));
+  let i = levels.findIndex((l) => sameLevel(l, remembered));
+  // A light-bloom level remembered where the ladder has none now (iPhones, iPads and Safari since question 710): the same
+  // sharpness and quality with the full bloom (1.5x everything, light bloom: 1.5x everything). Quality 0 and 1 are one
+  // level at a ratio (ladderFor), so either matches.
+  if (i < 0 && remembered.liteBloom) {
+    const q = (n: number) => Math.max(1, n);
+    i = levels.findIndex((l) => !l.liteBloom && l.ratio === remembered.ratio && q(l.quality) === q(remembered.quality));
+  }
   return i >= 0 ? Math.min(usual, i) : usual;
 }
 
