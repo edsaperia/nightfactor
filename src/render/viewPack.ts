@@ -15,11 +15,14 @@ import { PEEL, peelBias, peelCap, peelEagerness, peelGap, planPeel } from './pee
 import { MASS, RiderBody, sweepStep } from './laneMass';
 import { keepApart, keepApartFrom, LOOSE, looseOffset, looseWander } from './packLoose';
 import { unroll } from './unroll';
+import { tailLightAt } from './tailLightAt';
 import { flockFree, rippleDelay, flockLength, flockLong, flockLoose, FLOCK, packRoom, softRoom } from './flock';
 import { riderSwingLanes, riderTraits, spreadPacks, varietyAmount, varietyReflex } from './riderVariety';
 import { look } from './look';
 import { ARRIVE_FROM, RIDE_HALF_W, RIDE_HALF_L, ARRIVE_TIME, LEAVE_TIME, STAGGER_JITTER, PEEL_PLAN, TIGHTEN_PULL, SEP_EASE, OWN_LEAN_EASE, RIDER_ROLL_CAP, TIGHTEN_HOLD, LOSS, STAGGER_CARRY, MORPH_TIME, JUMP_TICK, LEAP_FROM, type Slot, type Rider, REST, LAGGED, LOOSE_OFF, UNROLLED, FLOCK_LOOSE, FLOCK_LONG, SPARK, nextPose } from './viewParts';
 import type { View } from './view';
+
+const TAIL_AT = new THREE.Vector3();
 
 /**
  * Match the drawn bikes to the state's prime factors, lane by lane:
@@ -625,9 +628,10 @@ export function ridePack(v: View, slot: Slot, speed: number, dt: number, dist: n
       if (Math.random() < 0.5) v.bursts.spawn(tipX, 0.1, tipD, SPARK, 1.3, 0.14);
     }
     for (let w = 0; w < 2; w++) r.bike.wheels[w].rotation.z -= (speed * dt) / r.bike.wheelRadii[w];
-    const tail = r.bike.tailLight;
     r.trail.mesh.visible = alive;
-    r.trail.update(dist, slot.x + x, tail.y + (slot.air ?? 0) + (r.airY ?? hopY), tail.z + 0.05 + rootBack + z, r.bike.tailWidth * 1.15, streak);
+    // (from the light as drawn: leaning, turned and sized with the bike, so the streak never parts from it: tailLightAt.ts)
+    const light = tailLightAt(slot, r, TAIL_AT);
+    r.trail.update(dist, light.x, light.y, light.z, r.bike.tailWidth * 1.15, streak);
   }
   // The pack's jump is over once its last rider has landed and settled: every jacket shows the new number.
   if (rippling && slot.packT! >= packJumpDone(packBack, speed, air)) {

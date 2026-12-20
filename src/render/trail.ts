@@ -91,7 +91,12 @@ export class Trail {
    * @param length how long the streak is, in metres
    */
   update(dist: number, x: number, y: number, z: number, width: number, length: number): void {
-    this.history.push({ dist, x });
+    // A frame that has not moved on (a hit-stop's stillness, a frame between two of the rules' steps) takes the place of
+    // the last sample rather than adding a second at the same distance, which the front would take instead of this one:
+    // the streak stayed where the light had been a frame before while the bike slid across (Ed, 2026-12-20).
+    const last = this.history[this.history.length - 1];
+    if (last && dist <= last.dist) last.x = x;
+    else this.history.push({ dist, x });
     while (this.history.length > 2 && this.history[1].dist < dist - length - 2) this.history.shift();
 
     const half = width / 2;
