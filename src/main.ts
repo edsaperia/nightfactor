@@ -782,6 +782,11 @@ perfSetUp({
   }
 });
 const audio = new GameAudio();
+// ?idea=hailstone (docs/IDEAS.md): a prototype encounter, loaded only when asked for, so the game without it is untouched.
+let hailstone: { rules: import('./ideas/hailstone').Hailstone; view: import('./ideas/hailstone').HailstoneView | null } | null = null;
+if (params.get('idea')?.toLowerCase() === 'hailstone') {
+  void import('./ideas/hailstone').then((m) => (hailstone = { rules: new m.Hailstone(params.get('hail') === 'near'), view: new m.HailstoneView(view.scene) }));
+}
 // Each mech footfall in its walking gait (Ed, 2026-12-13; render/obstacles.ts `Footfall`): its sound, as big as the mech, as near as the foot.
 view.onFootfall = (f) => audio.footfall(mechSize(f.obstacle), f.distance);
 // The soundtrack (Ed, 2026-12-06): the tempo follows the speed, and above the number 100 the Liquid drum &
@@ -1272,6 +1277,7 @@ function frame(now: number): void {
   }
   if (paused) {
     // The pause screen: the posed riders over the frozen game (or the last picture, dimmed by the card).
+    hailstone?.view?.hide();
     // (Its riders have their own lighting: the game's headlights are left off them.)
     if (posedPause && pauseScene) {
       const posed = pauseScene;
@@ -1325,6 +1331,7 @@ function frame(now: number): void {
     // ?ending=now rides in untouched: nothing stays on the road within 40 m of the bikes until the ending is set off.
     if (endingArmed) state.obstacles = state.obstacles.filter((o) => o.d - state.dist > 40);
     const events = step(state, intents, tuning);
+    if (hailstone && mode === 'play') hailstone.rules.step(state, tuning, events);
     if (lightsPanel) showcase();
     // The tutorial's last card has already put the number back to the start, nothing banked (src/tutorial.ts).
     const over = tutorial ? tutorial.update(state, events) : false;
@@ -1476,6 +1483,10 @@ function frame(now: number): void {
   }
   const waitingAhead = ahead === 'going';
   if (!firstFrame && !waitingAhead) doing('first frame drawn');
+  if (hailstone?.view) {
+    const drawDist = state.prevDist + (state.dist - state.prevDist) * (acc / STEP);
+    hailstone.view.update(hailstone.rules, state, drawDist, view.laneToX, view.lane, view.lift, now);
+  }
   if (!waitingAhead && (!firstFrame || loadReadyCalled || !loadingShowing())) view.render(state, acc / STEP, gameDt, holdingTitle);
   if (loadReadyCalled && !loadFinished && !loadingShowing()) finishLoad();
   if (revealBikes) {
