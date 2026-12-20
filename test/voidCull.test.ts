@@ -58,4 +58,28 @@ describe('what has sunk wholly into the void is left out of the scene pass (ques
     expect(inside.visible).toBe(true);
     expect(hideSunk(root, zone, 0.5, [])).toEqual([]);
   });
+
+  it('a mesh its shader moves along the road is judged by where it says it can be, not by its bounds', () => {
+    const zone = new THREE.Vector4(-100, 500, 320, 260);
+    const mat = sunk(new THREE.MeshBasicMaterial(), 'discard');
+    const towers = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), mat);
+    towers.frustumCulled = false;
+    let reach = [-300, 50];
+    towers.userData.voidSpan = (_m: THREE.Mesh, out: number[]) => {
+      out[0] = reach[0];
+      out[1] = reach[1];
+      return true;
+    };
+    const root = new THREE.Group();
+    root.add(towers);
+    root.updateMatrixWorld(true);
+    expect(hideSunk(root, zone, 1, [])).toEqual([towers]);
+    towers.visible = true;
+    // (reaching 600 m ahead, past the void's end)
+    reach = [-600, 50];
+    expect(hideSunk(root, zone, 1, [])).toEqual([]);
+    // (it cannot tell)
+    towers.userData.voidSpan = () => false;
+    expect(hideSunk(root, zone, 1, [])).toEqual([]);
+  });
 });

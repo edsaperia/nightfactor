@@ -452,6 +452,23 @@ class Layer {
     this.uniforms.uCityDetail.value = this.spec.detail ? v : 0;
   }
 
+  /**
+   * Where along the road a mesh of this layer's towers can be, in world z (voidCull.ts): the shader puts each slot at
+   * cityZ, between `behind` less the span and `behind`, plus the vertex's own z; the mesh's matrix must not turn x or y
+   * into z. False where it cannot tell.
+   */
+  readonly voidSpan = (mesh: THREE.Mesh, out: number[]): boolean => {
+    const g = mesh.geometry;
+    if (!g.boundingBox) g.computeBoundingBox();
+    const box = g.boundingBox;
+    const e = mesh.matrixWorld.elements;
+    if (!box || box.isEmpty() || e[2] !== 0 || e[6] !== 0 || !(e[10] > 0)) return false;
+    const span = this.spec.spacing * this.spec.count;
+    out[0] = e[10] * (box.min.z + this.spec.behind - span) + e[14];
+    out[1] = e[10] * (box.max.z + this.spec.behind) + e[14];
+    return true;
+  };
+
   /** Where a slot is along the road now (the same sum the shader does). */
   slotZ(slot: number, dist: number): number {
     const span = this.spec.spacing * this.spec.count;
@@ -1379,15 +1396,15 @@ export class City {
         const bucket = B.facades.get(style)!;
         if (bucket.empty) continue;
         const mat = layer.material(new THREE.MeshBasicMaterial({ map: textures.get(style)!, vertexColors: true, fog: spec.fog }), cellTextures.get(style));
-        this.add(bucket, mat, `${name} towers (${style})`);
+        this.add(bucket, mat, `${name} towers (${style})`, spec.gate ? undefined : layer);
       }
-      if (!B.solid.empty) this.add(B.solid, layer.material(new THREE.MeshBasicMaterial({ vertexColors: true, fog: spec.fog })), `${name} solid`);
+      if (!B.solid.empty) this.add(B.solid, layer.material(new THREE.MeshBasicMaterial({ vertexColors: true, fog: spec.fog })), `${name} solid`, spec.gate ? undefined : layer);
       if (!B.blink.empty) {
         const mat = layer.material(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }), undefined, true);
         this.blinkMats.push(mat);
-        this.add(B.blink, mat, `${name} lights`);
+        this.add(B.blink, mat, `${name} lights`, spec.gate ? undefined : layer);
       }
-      if (!B.graf.empty) this.add(B.graf, graffitiMaterial(layer, spec.fog), `${name} graffiti`);
+      if (!B.graf.empty) this.add(B.graf, graffitiMaterial(layer, spec.fog), `${name} graffiti`, spec.gate ? undefined : layer);
       for (const a of layer.attachments) {
         a.mesh.name ||= `${name} sign`;
         this.group.add(a.mesh);
@@ -1591,12 +1608,15 @@ export class City {
   private added: THREE.Mesh[] = [];
   private gateMeshes: THREE.Mesh[] = [];
 
-  private add(bucket: Bucket, mat: THREE.Material, name: string): void {
+  private add(bucket: Bucket, mat: THREE.Material, name: string, layer?: Layer): void {
     const mesh = new THREE.Mesh(bucket.geometry(), mat);
     mesh.name = name;
     this.added.push(mesh);
     // The shader moves the towers, so the mesh's own bounds mean nothing.
     mesh.frustumCulled = false;
+    // Where along the road its towers can be, for leaving them out where they have sunk wholly into hyperspace's void
+    // (voidCull.ts): each slot slides within the layer's span behind its own place (the shader's cityZ).
+    if (layer) mesh.userData.voidSpan = layer.voidSpan;
     this.group.add(mesh);
   }
 
