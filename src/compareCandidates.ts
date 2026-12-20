@@ -35,6 +35,30 @@ export const COMPARE_CANDIDATES: CompareCandidate[] = [
     right: 'lightskip=0',
     start: 'score=60',
   },
+  {
+    name: 'ridermerge',
+    title: 'Each rider in a few draws (about 10 instead of 40; a pack of ten 2s 1,297 → 633 draws a frame)',
+    look: 'The right side draws each rider\'s parts together, a few draws a rider. The riders should look the same, near and far, in the wet road too: their outlines, paint, metal, lights and helmets. Change machine (up or down) and crash once to see them come apart and back together.',
+    left: '',
+    right: 'ridermerge=1',
+    start: 'score=1024',
+  },
+  {
+    name: 'progmerge-remap',
+    title: 'Four shader programs fewer at load: unlit things drawn through the identity colour remap',
+    look: 'The right side draws every unlit thing (lights, glows, signs, lamp heads) through a colour remap that changes nothing, so they share the drifting colours\' programs. The picture should be the same everywhere; only the load is shorter (Firefox).',
+    left: '',
+    right: 'progmerge=remap',
+    start: 'score=60',
+  },
+  {
+    name: 'progmerge-single',
+    title: 'One program fewer: see-through two-sided glass drawn in one pass',
+    look: 'The right side draws the enemy riders\' smoked-glass bodywork (exo-bikes and hover bikes, from 1,009 up) in one pass instead of back faces then front faces. Look at an enemy rider\'s glass where it overlaps itself: it may be a shade lighter or darker there.',
+    left: '',
+    right: 'progmerge=single',
+    start: 'score=1009',
+  },
 ];
 
 /** The candidate of this name (any case), or undefined. */
