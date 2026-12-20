@@ -243,7 +243,14 @@ export function throttleCompiles(
     } else {
       flying.delete(p as WebGLProgram);
       // (asked of now by its user, who waits for it: no need to ask again; the next is timed from now)
-      const i = unasked.findIndex((u) => u.program === p);
+      // (a loop, not findIndex: no function made at every program switch in play)
+      let i = -1;
+      for (let k = 0; k < unasked.length; k++) {
+        if (unasked[k].program === p) {
+          i = k;
+          break;
+        }
+      }
       if (i >= 0) {
         unasked.splice(i, 1);
         if (i === 0) doneAt = now();
