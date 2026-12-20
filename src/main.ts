@@ -61,6 +61,7 @@ import { attachPuzzleSliders } from './puzzleSliders';
 import { archesOn, decodeReplay, encodeReplay, olderRules, olderRulesText, Recorder, replayFlags, Replayer, RULES, startPlay, stateCheck, type Replay } from './replay';
 import { openGrovePanel, openLightsPanel, openPanel } from './debugPanels';
 import { battlebikeApi } from './debugApi';
+import { Lockstep } from './lockstep';
 import { guarded as guardedBy, type Faults } from './faults';
 
 // The load profile (src/loadProfile.ts): the page until now, then each phase of the load.
@@ -919,6 +920,14 @@ window.addEventListener('pointerdown', (e) => audio.wake(e.pointerType), { passi
 
 const input = new IntentQueue();
 attachKeyboard(input);
+// ?lockstep=lead|follow: one of the compare page's two copies, kept on the same run as the other (src/lockstep.ts,
+// compare.html): the lead waits for the page's go, the follow copy takes the lead's inputs at their steps.
+const lockstepRole = params.get('lockstep');
+const lockstep = lockstepRole === 'lead' || lockstepRole === 'follow' ? new Lockstep(lockstepRole) : null;
+if (lockstep) {
+  lockstep.sound = (on) => audio.setMuted(!on, false);
+  lockstep.unlock = () => audio.unlock();
+}
 // ?swipeside=40&swipeup=20: the swipe's bands in degrees (lane changes within `side` of flat, straight up/down within `up`
 // of upright, diagonals between; input/input.ts swipeAngles), to try others.
 for (const [k, key] of [['swipeside', 'side'], ['swipeup', 'up']] as const) {
@@ -1383,12 +1392,15 @@ function frame(now: number): void {
   // no frame is drawn, and the loading screen, which lifts once frames come smoothly, would stay up for ever (the
   // playtest bot, 2026-12-20: on a slow load the last 2 s of a replay are played before the loading screen has gone).
   if (replayArrived) acc = 0;
+  if (lockstep) acc = lockstep.catchUp(acc, STEP);
   let pt = perfStart();
-  while (acc >= STEP) {
+  while (acc >= STEP && (!lockstep || lockstep.may())) {
     if (mode !== 'play') holdRoad(state, tuning);
     if (mode === 'title') input.drain();
     // A replay feeds its own inputs (the player's wait until it pauses); either way the run is recorded.
     let intents = replaying ? replaying.take() : input.drain();
+    // (the compare page's copies: the lead's own, logged; the follow copy's, the lead's at this step)
+    if (lockstep) intents = lockstep.intents(intents);
     // The ending: input has stopped.
     if (ending.running) intents = [];
     else if (endingArmed && endingSwipeAt >= 0 && now >= endingSwipeAt && !state.proved) {
@@ -1408,6 +1420,7 @@ function frame(now: number): void {
     // ?ending=now rides in untouched: nothing stays on the road within 40 m of the bikes until the ending is set off.
     if (endingArmed) state.obstacles = state.obstacles.filter((o) => o.d - state.dist > 40);
     const events = step(state, intents, tuning);
+    lockstep?.stepped(state);
     if (hailstone && mode === 'play') hailstone.rules.step(state, tuning, events);
     if (wave && mode === 'play') wave.rules.step(state, tuning, events, STEP);
     if (funnel && mode === 'play') funnel.rules.step(state, tuning, events);
@@ -1491,6 +1504,7 @@ function frame(now: number): void {
     }
     if (freeze > 0) break;
   }
+  if (lockstep) acc = lockstep.settle(acc, STEP);
   pt = perfSlow(pt, 'rules and events');
   runEnding(dt);
   // ?ending=now: a second and a half after the bikes are wholly in the void, the swipe up that sets it off.
@@ -1667,6 +1681,10 @@ function frame(now: number): void {
     );
   }
   view.lastFrameJs = performance.now() - frameBegan;
+  if (lockstep) {
+    lockstep.frames++;
+    lockstep.frameMs += view.lastFrameJs;
+  }
   perfFrameEnd();
   requestAnimationFrame(frame);
 }
@@ -2252,6 +2270,7 @@ function mainContext() {
     get fightLog() { return fightLog; },
     get hud() { return hud; },
     get input() { return input; },
+    get lockstep() { return lockstep; },
     get params() { return params; },
     get pause() { return pause; },
     get replayCode() { return replayCode; },

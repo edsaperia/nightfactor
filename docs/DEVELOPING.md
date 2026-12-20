@@ -127,6 +127,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?ladderjs=0` | the quality ladder counts every frame over 20 ms as a missed refresh, frames made late by their own JavaScript included, as before question 705 | `main.ts` | [PERFORMANCE](PERFORMANCE.md#the-quality-ladder) |
 | `?levelcycle=10` | in play, every 10 s (5 to 120) the next quality level, from the top down and round again, the ladder judging nothing and nothing remembered: with `?perf`, the report's `frames by level` compares the levels in one ride | `main.ts` | [PERFORMANCE](PERFORMANCE.md#reading-the-perf-report) |
 | `?nohl` | no headlights in any shader | `render/headlights.ts` | [PERFORMANCE](PERFORMANCE.md) |
+| `?lockstep=lead` / `?lockstep=follow` | one of [the compare page](#the-compare-page-comparehtml)'s two copies: the lead waits for the page's go and logs every input with its step; the follow copy runs no step past the lead and takes the lead's inputs at their steps, never its own keys (nothing changes without it) | `main.ts`, `lockstep.ts` | [The compare page](#the-compare-page-comparehtml) |
 | `?lightskip=0` | every lit pixel works out every point light, as before question 701 (the default skips a light where it has come to nothing: the same picture) | `render/lightSkip.ts` | [PERFORMANCE](PERFORMANCE.md#point-lights-skipped-where-they-cannot-reach-question-701) |
 | `?peel=0` | the lane peel off | `main.ts` | [below](#useful-addresses) |
 | `?calm=0` | calm lane changes off | `main.ts` | [below](#useful-addresses) |
@@ -198,6 +199,18 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?latency=` | the audio output buffer for one load | `audio/audio.ts` | [The audio check](#the-audio-check-and-the-whisper-lab) |
 
 The debug panel itself opens with `/#debug` (a hash, not a switch).
+
+### The compare page (`/compare.html`)
+
+| Switch | What it does | Read in | Described in |
+| --- | --- | --- | --- |
+| `?candidate=<name>` | opens a candidate from `src/compareCandidates.ts`: its title and what to look for, its switches on B, its start on both | `compare.ts` | [The compare page](#the-compare-page-comparehtml) |
+| `?left=`, `?right=` | the switches for A and for B by hand (over a candidate's), as in an address without the `?`: `?right=lightskip%3D0` | `compare.ts` | here |
+| `?start=` | switches for both copies (where to start: `score=210`) | `compare.ts` | here |
+| `?seed=` | the seed of both (default: a new one each load) | `compare.ts` | here |
+| `?perf` | the perf overlay on both | `compare.ts` | here |
+| `?sound=A\|B\|off` | which copy is heard (default B) | `compare.ts` | here |
+| `?autostart` | starts the run once both have loaded, without Play (for scripts) | `compare.ts` | here |
 
 ### The garage (`/garage.html`)
 
@@ -707,6 +720,17 @@ npx vitest run -t "settles on its lane"                  # tests whose name matc
 npx vitest related src/render/peel.ts --run              # the test files that import this source file, directly or not
 npx vitest                                               # watch mode: reruns the tests a saved file affects
 ```
+
+## The compare page (`/compare.html`)
+
+**Two copies of the game side by side on the same run** (Ed, 2026-12-20: "Can I play the game side-by-side with and without [a change] on desktop, two narrow screens next to each other using the same inputs?"). A link per candidate, `https://nightf.actor/compare.html?candidate=<name>`, opens straight into it: A (the default) on the left, B (the candidate's switches) on the right, on the same seed and from the candidate's start, with a line or two above saying what changed and what to look for. Press Play (or Enter) and ride with the keys, or swipe with the mouse or trackpad over either copy; Space or Esc pauses both. Then OK or NO (with a note if wanted) makes a code, `CMP <name> OK` or `CMP <name> NO: <note>`, to copy and paste to the coordinator (if the clipboard is refused the code is selected, for Cmd+C).
+
+- **Same run, step for step**: A leads (`?lockstep=lead`, `src/lockstep.ts`): the page sends it every key and swipe, and A logs each with the step it reached the rules on. The page hands those to B (`?lockstep=follow`), which runs no step past A and takes each step's inputs from A's log, so the two are one run however different their frame rates (B is a frame or two behind; a B that falls further behind catches up in a burst). Every 30 steps each keeps a check of its state (replay.ts's `stateCheck` and the number), which the page compares at the same step: the badge reads *same run ✓* with the count of checks that agreed, and goes red with the step and both numbers if they ever differ (a switch on one side that changes the rules, say `?score=` on B only, will do that: put such switches under *Both*).
+- **Each side's cost**: under each copy its frames a second and the mean JavaScript time of its frames (the copy's own `view.lastFrameJs`); `?perf` (or the Advanced checkbox) puts the full perf overlay on both. Both copies share the computer, the main thread and the graphics card, so each one's numbers are lowered by the other: compare them with each other, not with the game alone.
+- **Flip** (F, or the button) swaps the two on screen, the run carrying on, to rule out a left/right bias; **Blink** (B) shows one view, A and B in turn every second, in the same place; **Sound** (M, or A/B/Off) is heard from one copy only (default B), not saved as the game's own sound switch.
+- **Advanced** (folded): the switches of A, B and both by hand, the seed, the presets (every candidate), the perf overlay; *Start again with these* reloads with them in the address. Any switch the game reads works.
+- **Adding a candidate**: an entry in `COMPARE_CANDIDATES` (`src/compareCandidates.ts`): `name` (the link's), `title`, `look` (what changed, what to look for), `right` (B's switches), `left` (A's, default none), `start` (both: where what is compared shows soon), `seed` (fixed, if wanted). Its link works once deployed.
+- **The check**: `node scripts/compare-check.cjs --minutes 3.5 --shots frames/compare-check` (with `npx vite preview --port 5199` after a build, or `npx vite --port 5199`, untouched while it runs: a reload restarts the copies) plays the page at 1600x900 in headless Chromium with random keys and swipes, a pause, a flip and a blink, forces a wipeout if play has not brought one, then holds A, lets B catch up and compares the two states field by field; it exits 1 if they differ. `test/lockstep.test.ts` does the same for the lockstep itself on two copies of the rules at different frame rates.
 
 ## The replay guard
 
