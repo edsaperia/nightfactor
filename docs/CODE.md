@@ -276,6 +276,7 @@ src/loadProfile.ts  The load profile: each phase of the load timed (performance.
 src/wallClock.ts The wall clock, for time-boxing work that is never drawn in play (the pause screen's riders built in the
                background): the bench's real clock where the bench holds performance.now() still; tested in
                test/wallClock.test.ts.
+src/faults.ts  `guarded`: the view's event handlers wrapped so a throw in one is counted for the crash report's breadcrumb instead of ending the frame loop (#598, finding 5). Pure, tested in test/soundGuard.test.ts.
 src/crashLog.ts  The crash report: a breadcrumb in localStorage every few seconds of play, a clean exit marked when the page is
                hidden or closed, and the last 3 sessions that ended otherwise (iOS killing the page) in the debug text. Pure
                but for `startCrashLog`; tested in test/crashLog.test.ts.

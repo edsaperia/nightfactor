@@ -60,6 +60,7 @@ import { attachPuzzleSliders } from './puzzleSliders';
 import { archesOn, decodeReplay, encodeReplay, olderRules, olderRulesText, Recorder, replayFlags, Replayer, RULES, startPlay, stateCheck, type Replay } from './replay';
 import { openGrovePanel, openLightsPanel, openPanel } from './debugPanels';
 import { battlebikeApi } from './debugApi';
+import { guarded as guardedBy, type Faults } from './faults';
 
 // The load profile (src/loadProfile.ts): the page until now, then each phase of the load.
 scriptStarted();
@@ -806,7 +807,18 @@ if (params.get('idea')?.toLowerCase() === 'funnel') {
   void import('./ideas/funnel').then((m) => (funnel = { rules: new m.Funnel(params.get('funnel') === 'near'), view: new m.FunnelView(view.scene) }));
 }
 // Each mech footfall in its walking gait (Ed, 2026-12-13; render/obstacles.ts `Footfall`): its sound, as big as the mech, as near as the foot.
-view.onFootfall = (f) => audio.footfall(mechSize(f.obstacle), f.distance);
+// The view's event handlers, guarded: a throw in one is counted for the breadcrumb, not the end of the frame loop (#598,
+// finding 5; src/faults.ts).
+const handlerFaults: Faults = { count: 0, last: '' };
+const guarded = <A extends unknown[]>(name: string, f: (...a: A) => void) => guardedBy(handlerFaults, name, f);
+/** The faults for the breadcrumb, or undefined when there were none. */
+function faultsText(): string | undefined {
+  const parts: string[] = [];
+  if (handlerFaults.count) parts.push(`handlers threw ${handlerFaults.count} (last ${handlerFaults.last})`);
+  if (audio.unplayable.count) parts.push(`sounds given NaN ${audio.unplayable.count} (last ${audio.unplayable.last})`);
+  return parts.length ? parts.join('; ') : undefined;
+}
+view.onFootfall = guarded('onFootfall', (f) => audio.footfall(mechSize(f.obstacle), f.distance));
 // The soundtrack (Ed, 2026-12-06): the tempo follows the speed, and above the number 100 the Liquid drum &
 // bass gear takes over at the same tempo (Ed: "include the liquid gear"). ?music=synth keeps to the
 // synthwave alone; ?music=fixed is the old soundtrack (the synthwave at a fixed 108 beats a minute);
@@ -838,18 +850,18 @@ if (params.has('whisperphone')) audio.setWhisperPhone(Math.max(0, Math.min(1, Nu
 if (params.has('whisperdistance')) audio.setWhisperDistance(Math.max(0, Math.min(1, Number(params.get('whisperdistance')) || 0)));
 // ?whisperpitch=300 sets how much higher the whisper plays, in cents (the debug panel's slider).
 if (params.has('whisperpitch')) audio.setWhisperPitch(Math.max(-1200, Math.min(1200, Number(params.get('whisperpitch')) || 0)));
-view.sky.onThunder = (level) => audio.thunder(level);
-view.onBridgeLeap = (phase) => audio.bridgeLeap(phase);
+view.sky.onThunder = guarded('onThunder', (level: number) => audio.thunder(level));
+view.onBridgeLeap = guarded('onBridgeLeap', (phase: 'off' | 'land') => audio.bridgeLeap(phase));
 // (the last few fight events, for automated checks: battlebike.fights)
 const fightLog: FightEvent[] = [];
 // ?fights= how strong the fights are (Ed, 2026-12-14, question 644; 0 their sound before, 1 as made, up to 1.5)
 if (params.has('fights')) audio.fightStrength = Math.max(0, Math.min(1.5, Number(params.get('fights')) || 0));
-view.onFight = (e) => {
+view.onFight = guarded('onFight', (e: FightEvent) => {
   audio.fight(e);
   fightLog.push(e);
   if (fightLog.length > 40) fightLog.shift();
-};
-view.onEntry = (phase) => audio.entryLeap(phase);
+});
+view.onEntry = guarded('onEntry', (phase: 'off' | 'land') => audio.entryLeap(phase));
 const hud = new Hud(
   audio.muted,
   (muted) => {
@@ -1971,6 +1983,7 @@ crashes = startCrashLog(
       // (and the pause screen's own context, which the game's does not count)
       gpu: gpuMemoryText(view.gpuMemory) + (pauseScene?.gpuMemory ? `; pause screen ${gpuMemoryText(pauseScene.gpuMemory)}` : ''),
       caches: cachesNow(),
+      faults: faultsText(),
       audio: held === null ? undefined : `bars held ${held}, ${aheadCountsText()}`,
     };
   },
