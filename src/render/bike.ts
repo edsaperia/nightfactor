@@ -2064,8 +2064,8 @@ export function* buildBikeSteps(spec: BikeSpec, headSeed?: number | null): Gener
   // Inside each armour layer, arm, the jacket and the head nothing moves: each is drawn as one mesh per
   // material. The frame's own parts fly about when the bike comes apart, so they are merged only while
   // it is whole. Each wheel's spokes and rings turn with it and never move within it, so they are merged
-  // too, one mesh per material under the wheel (Ed's choice, question 706: hair-thin, merged spokes can land
-  // a pixel differently far off; 8 to 26 fewer draw calls a bike in each pass).
+  // too, one mesh per material under the wheel, turning with it (question 706: about 14 fewer draw calls a
+  // bike in each pass; the harness's frames byte for byte the same, scripts/same-frames.cjs).
   const batches: Batch[] = [];
   for (const wheel of [rearWheel, frontWheel]) batches.push(new Batch(wheel, meshesUnder(wheel)));
   for (const g of armour) batches.push(new Batch(g, meshesUnder(g)));
