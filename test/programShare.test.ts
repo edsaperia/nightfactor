@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { shareBloomBlurs, shareMaterial, shareObject, WHITE } from '../src/render/programShare';
+import { mergeMore, shareBloomBlurs, shareMaterial, shareObject, WHITE } from '../src/render/programShare';
 
 describe('fewer shader programs, nothing drawn differently', () => {
   it('gives an unlit material without a texture a white one, and leaves the rest alone', () => {
@@ -74,5 +74,39 @@ describe('fewer shader programs, nothing drawn differently', () => {
       expect((m.uniforms.gaussianOffsets.value as number[]).slice(0, before[i].pairs)).toEqual(before[i].o);
     });
     expect(blurs[0].fragmentShader).toContain('if ( i >= uPairs ) break;');
+  });
+});
+
+describe('the ?progmerge= candidates (programs merged further)', () => {
+  it('remap: an unlit material without a hook of its own shares the remapped programs, through the identity', () => {
+    const plain = new THREE.MeshBasicMaterial({ color: 0x336699 });
+    const key = plain.customProgramCacheKey();
+    mergeMore(plain, new Set(['remap']));
+    expect(plain.customProgramCacheKey()).toBe(`${key}|remap`);
+    const shader = { vertexShader: THREE.ShaderLib.basic.vertexShader, fragmentShader: THREE.ShaderLib.basic.fragmentShader, uniforms: {} } as unknown as THREE.WebGLProgramParametersWithUniforms;
+    plain.onBeforeCompile(shader, undefined as unknown as THREE.WebGLRenderer);
+    const remap = (shader.uniforms as Record<string, { value: THREE.Matrix3 }>).uRemap.value;
+    expect(remap.equals(new THREE.Matrix3())).toBe(true);
+    const lit = new THREE.MeshStandardMaterial();
+    const litKey = lit.customProgramCacheKey();
+    mergeMore(lit, new Set(['remap']));
+    expect(lit.customProgramCacheKey()).toBe(litKey);
+    const hooked = new THREE.MeshBasicMaterial();
+    hooked.onBeforeCompile = () => {};
+    const hookedKey = hooked.customProgramCacheKey();
+    mergeMore(hooked, new Set(['remap']));
+    expect(hooked.customProgramCacheKey()).toBe(hookedKey);
+  });
+
+  it('single: a see-through two-sided unlit material that blends normally is drawn in one pass', () => {
+    const glass = new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide, depthWrite: false });
+    mergeMore(glass, new Set(['single']));
+    expect(glass.forceSinglePass).toBe(true);
+    const front = new THREE.MeshBasicMaterial({ transparent: true });
+    mergeMore(front, new Set(['single']));
+    expect(front.forceSinglePass).toBe(false);
+    const none = new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide });
+    mergeMore(none, new Set());
+    expect(none.forceSinglePass).toBe(false);
   });
 });

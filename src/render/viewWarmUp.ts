@@ -16,6 +16,7 @@ import { shareUnder } from './programShare';
 import { begin as loadBegin, count as loadCount, doing as loadDoing, end as loadEnd } from '../loadProfile';
 import { WARM_SEEN, WARM_REFLECTED, WARM_HURRY_MS, WARM_DRAW_BATCH, AHEAD_DRAW_BATCH, pipelineKey, WARM_BIKES, placeholder, keepPlaceholders } from './warmKeys';
 import type { View } from './view';
+import { RIDER_MERGE, mergeRider, withPartsHidden, forgetMergesUnder } from './riderMerge';
 
 /** Full-screen passes' materials compiled aside, for the buffer bound now (a pass is drawn as a scene of its own, unlit). */
 export function compileQuads(v: View, materials: THREE.Material[]): Promise<unknown> {
@@ -45,7 +46,7 @@ export function compileScene(v: View, stub: THREE.BufferGeometry): Promise<unkno
     borrowed.push([mesh, mesh.geometry]);
     mesh.geometry = stub;
   });
-  const done = v.renderer.compileAsync(v.scene, v.camera);
+  const done = withPartsHidden(() => v.renderer.compileAsync(v.scene, v.camera));
   for (const [mesh, shape] of borrowed) mesh.geometry = shape;
   return done;
 }
@@ -150,7 +151,9 @@ export function warmUp(v: View, spread: boolean, draw = true, opts: { gate?: Pro
       const base = livePrime(prime).baseColor;
       const bike = generateBike(prime, { tier: primeTier(prime), era, headSeed: head, neonColor: base.getHex(), paint: base.getHex() });
       bike.setJacket(' ', base);
+      // (?ridermerge=1: merged as the game's bikes are, so the merged programs are the ones compiled; riderMerge.ts)
       stage.add(bike.group);
+      mergeRider(bike.group, stage);
     }),
     // Every palette's colours for huge primes, worked out now rather than the first time the drift reaches it.
     ...PALETTES.map((p) => () => void hugeColours(p)),
@@ -179,7 +182,7 @@ export function warmUp(v: View, spread: boolean, draw = true, opts: { gate?: Pro
       (o as THREE.Mesh).geometry = stub;
     });
     const done = aside(() => Promise.all([
-      v.renderer.compileAsync(stage, v.camera, v.scene),
+      withPartsHidden(() => v.renderer.compileAsync(stage, v.camera, v.scene)),
       v.compileScene(stub),
     ]));
     for (const [mesh, shape] of borrowed) mesh.geometry = shape;
@@ -301,6 +304,8 @@ export function drawOnce(v: View, stage: THREE.Group | null, spread: boolean, bu
       if (!(r.isMesh || (o as THREE.Sprite).isSprite || (o as THREE.Points).isPoints || (o as THREE.Line).isLine)) return;
       // (a placeholder draws nothing, and its program is one play never draws with: keepPlaceholders)
       if (!keepPlaceholders && placeholder(o)) return;
+      // (?ridermerge=1: a bike's merged parts are on no layer, drawn by their merged meshes: riderMerge.ts)
+      if (RIDER_MERGE && o.layers.mask === 0) return;
       const key = pipelineKey(o, programOf);
       if (seen.has(key) || v.drawnAhead.has(key)) return;
       seen.add(key);
@@ -370,6 +375,7 @@ export function drawOnce(v: View, stage: THREE.Group | null, spread: boolean, bu
       scene.dispose();
       mirror.dispose();
       if (!stage) return;
+      forgetMergesUnder(stage);
       // The samples' own shapes (a stand-in, the thrown-away bikes) are let go again on the graphics card;
       // their materials are kept, so their shaders stay compiled.
       const inScene = new Set<THREE.BufferGeometry>();

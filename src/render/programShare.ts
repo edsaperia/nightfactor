@@ -23,6 +23,23 @@
  * the programs compiled ahead are the ones drawn. Pure enough to test without a browser (test/programShare.test.ts).
  */
 import * as THREE from 'three';
+import { addRemap } from './remap';
+import { switches } from '../urlParams';
+
+/**
+ * Candidates that merge more programs (Ed, 2026-12-20; behind `?progmerge=`, a list, off by default; scripts/switch-diff.cjs
+ * measures how each looks, the program count at load what each saves):
+ * - `remap`: an unlit material with no hook of its own is drawn through the identity colour remap (remap.ts), so it
+ *   shares the program of the materials that follow the palette's drift. The identity leaves every colour as it is.
+ * - `single`: a see-through two-sided unlit material that blends normally is drawn in one pass, both faces at once,
+ *   instead of three.js's two (back faces, then front faces, each its own program): a program fewer at load and a draw
+ *   fewer each, but where one mesh's faces overlap themselves they blend in another order.
+ */
+export const PROG_MERGE: ReadonlySet<string> = new Set(
+  typeof location !== 'undefined' ? (switches(location.search).get('progmerge') ?? '').split(',').filter(Boolean) : [],
+);
+/** the identity remap for `remap` */
+const IDENTITY_REMAP = { value: new THREE.Matrix3() };
 
 /** The white texture an unlit material without one is given. */
 export const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
@@ -49,9 +66,24 @@ export function shareMaterial(m: THREE.Material): void {
     m.forceSinglePass = true;
     m.needsUpdate = true;
   }
+  if (PROG_MERGE.size) mergeMore(m);
   if (!unlit(m) || m.map || (m as THREE.MeshBasicMaterial).envMap || ownMapBranch(m)) return;
   m.map = WHITE;
   m.needsUpdate = true;
+}
+
+/** The `?progmerge=` candidates (see PROG_MERGE); `which` for the tests. */
+export function mergeMore(m: THREE.Material, which: ReadonlySet<string> = PROG_MERGE): void {
+  if (!unlit(m) || (m as THREE.MeshBasicMaterial).envMap) return;
+  const ownHook = Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile');
+  if (which.has('single') && m.transparent && m.side === THREE.DoubleSide && m.blending === THREE.NormalBlending && !m.forceSinglePass) {
+    m.forceSinglePass = true;
+    m.needsUpdate = true;
+  }
+  if (which.has('remap') && !ownHook) {
+    addRemap(m, IDENTITY_REMAP);
+    m.needsUpdate = true;
+  }
 }
 
 /** Even out one object's materials, and its shape's normals where only unlit materials draw it. */
