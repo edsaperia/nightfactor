@@ -18,6 +18,7 @@
  * obstacle). Low in triangles: boxes, and few spheres.
  */
 import * as THREE from 'three';
+import { quietly } from './colors';
 import type { Market, Obstacle } from '../sim/sim';
 import { rand } from '../sim/rng';
 import { variantModel, type Variant } from './obstacleCatalogue';
@@ -393,7 +394,8 @@ export class MarketScenery {
   }
 
   private build(m: Market, laneWidth: number): void {
-    const geo = sceneryKit(m, laneWidth).build();
+    // (made quietly, as every obstacle model is: no Math.random drawn for its geometries' ids)
+    const geo = quietly(() => sceneryKit(m, laneWidth).build());
     const group = new THREE.Group();
     for (const slot of SLOTS) {
       const g = geo.geos[slot];
