@@ -294,6 +294,11 @@ export interface Slot {
   /** a lone jumper's trick (null: a plain jump), where it is now, and seconds since touching down (-1: not landing) */
   trick?: Trick | null;
   trickNow?: TrickFrame;
+  /**
+   * The trick's own share of the root's turn and place this frame (`on` false: none), taken back out where the
+   * tail-light streak is laid (src/render/tailLightAt.ts): a flip, barrel roll or spin leaves the streak where it was.
+   */
+  untrick?: { on: boolean; flip: number; spin: number; roll: number; x: number; y: number; z: number };
   touchT?: number;
   power: number;
   /** the pack's front bike (lights and trail are taken from it) */
