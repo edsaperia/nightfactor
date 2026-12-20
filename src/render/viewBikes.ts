@@ -15,7 +15,7 @@ import { eraAhead, nextEra, type Era } from './bikeLadder';
 import { figureGlitter, figureTilt } from './lightFigure';
 import { packColumns, packPlace } from './reach';
 import { budgetNow, perfEnd, perfStart } from '../perf';
-import { MORPH_TIME, STREAM_TIME, TILT_EASE, PREBUILD_MOST, AHEAD_MOST, POOL_EACH, POOL_KEYS, ERA_RIPPLE, type Slot, type Rider, REST, FIGURE_LEAN, AHEAD_SLICE } from './viewParts';
+import { MORPH_TIME, STREAM_TIME, TILT_EASE, PREBUILD_MOST, AHEAD_MOST, POOL_EACH, POOL_KEYS, ERA_RIPPLE, type Slot, type Rider, REST, FIGURE_LEAN, AHEAD_SLICE, FORMATION_BUILD_MS } from './viewParts';
 import { bikeKey, bikeForPrime, bikeForPrimeSteps, recolourBike } from './bikeBuild';
 import type { View } from './view';
 
@@ -66,7 +66,12 @@ export function getBike(v: View, prime: number, head: 'random' | 'defer', era: E
       }
     });
   }
-  const bike = pooled ?? bikeForPrime(prime, era, true, head === 'defer' ? null : undefined);
+  let bike = pooled;
+  if (!bike) {
+    const t0 = budgetNow();
+    bike = bikeForPrime(prime, era, true, head === 'defer' ? null : undefined);
+    v.bikeBuildSpent += budgetNow() - t0;
+  }
   v.primeOfBike.set(bike, prime);
   recolourBike(bike, prime);
   // A bike from the pool was out of the scene, so the number cache may have freed its jacket's texture: put it on again.
@@ -159,21 +164,21 @@ export function makeRider(v: View, slot: { root: THREE.Group }, prime: number, k
  */
 export function setPack(v: View, slot: Slot, prime: number, n: number, hit: boolean, state: SimState): void {
   const staying = slot.pack.filter((r) => r.leave < 0);
+  // (what this pack was still waiting for from an earlier change stays if it is for this prime and count; else dropped)
+  v.deferredBikes = v.deferredBikes.filter((d) => d.slot !== slot || (d.prime === prime && d.n === n));
+  const waiting = (k: number) => v.deferredBikes.some((d) => d.slot === slot && d.rider === null && d.k === k);
   if (prime !== slot.prime) {
-    for (const r of staying.slice(0, n)) {
-      if (r.old) v.putBike(r.old);
-      r.old = r.bike;
-      r.old.setAssembly(1);
-      r.morph = 0;
-      r.bike = v.getBike(prime, 'defer');
-      r.jacket = String(prime);
-      r.bike.setHead(r.head);
-      r.bike.setAssembly(0);
-      slot.root.add(r.bike.group);
-      r.trail.setColor(livePrime(prime).color.getHex());
-    }
+    // (the front rider at once; the others as the frame's budget allows, the rest in the frames after: deferBike)
+    staying.slice(0, n).forEach((r, i) => {
+      if (i > 0 && !v.mayGetBike(prime)) v.deferredBikes.push({ slot, prime, rider: r, k: i, n });
+      else changeMachine(v, slot, r, prime);
+    });
   }
-  for (let k = staying.length; k < n; k++) slot.pack.push(v.makeRider(slot, prime, k, n, 0));
+  for (let k = staying.length; k < n; k++) {
+    if (waiting(k)) continue;
+    if (k > 0 && !v.mayGetBike(prime)) v.deferredBikes.push({ slot, prime, rider: null, k, n });
+    else slot.pack.push(v.makeRider(slot, prime, k, n, 0));
+  }
   for (let k = staying.length - 1; k >= n; k--) {
     const r = staying[k];
     if (hit) {
@@ -184,6 +189,54 @@ export function setPack(v: View, slot: Slot, prime: number, n: number, hit: bool
   slot.prime = prime;
   slot.power = n;
   slot.bike = slot.pack.find((r) => r.leave < 0)!.bike;
+}
+
+/** A rider changes into the machine of `prime` where it rides, the old one flying apart as the new one flies together. */
+function changeMachine(v: View, slot: Slot, r: Rider, prime: number): void {
+  if (r.old) v.putBike(r.old);
+  r.old = r.bike;
+  r.old.setAssembly(1);
+  r.morph = 0;
+  r.bike = v.getBike(prime, 'defer');
+  r.jacket = String(prime);
+  r.bike.setHead(r.head);
+  r.bike.setAssembly(0);
+  slot.root.add(r.bike.group);
+  r.trail.setColor(livePrime(prime).color.getHex());
+}
+
+/**
+ * Whether a bike for `prime` (in the formation's era) may be had this frame: one waits in the pool or is being built
+ * ahead, or the frame has spent less than FORMATION_BUILD_MS building bikes whole (question 701: Ed's iPhone built 18
+ * at one change, 94 ms in one frame). Always behind the loading screen (the rehearsal) and on a fresh formation.
+ */
+export function mayGetBike(v: View, prime: number): boolean {
+  if (v.obstacles.unbudgeted || v.bikeBuildSpent < FORMATION_BUILD_MS) return true;
+  const key = bikeKey(prime, v.era);
+  return !!v.bikePool.get(key)?.length || v.aheadJob?.key === key;
+}
+
+/**
+ * The formation's bikes left from earlier frames (setPack), in the order they were left, as many as this frame may have:
+ * a rider changes machine (the change ripples on along the pack) or rides up into its place. One no longer wanted (its
+ * pack gone, changed again, the rider leaving) is dropped. Called each frame before the formation is matched to the
+ * number; the frame's spending starts again here.
+ */
+export function catchUpBikes(v: View): void {
+  v.bikeBuildSpent = 0;
+  if (!v.deferredBikes.length) return;
+  const left: typeof v.deferredBikes = [];
+  for (const d of v.deferredBikes) {
+    const live = v.slots.includes(d.slot) && d.slot.prime === d.prime && d.slot.power === d.n;
+    if (!live || (d.rider && (d.rider.leave >= 0 || !d.slot.pack.includes(d.rider)))) continue;
+    if (left.length || !v.mayGetBike(d.prime)) {
+      left.push(d);
+      continue;
+    }
+    if (d.rider) changeMachine(v, d.slot, d.rider, d.prime);
+    else d.slot.pack.push(v.makeRider(d.slot, d.prime, d.k, d.n, 0));
+  }
+  v.deferredBikes = left;
 }
 
 /**
