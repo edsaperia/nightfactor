@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
  * The models' census (scripts/modelCensus.ts): node scripts/model-census.cjs [--json] [--digests FILE] [--only id,id] [--limit N] [--repeat N]
+ *        node scripts/model-census.cjs --showroom [--digests FILE] [--compare FILE]: the showroom's new models beside their families'
  * Prints a table of every catalogue model's cost and one digest of all their bytes; `--digests FILE` writes every
  * model's own digest, to compare two builds (`--compare FILE`: lists the models whose bytes differ).
  * Loaded through Vite so the TypeScript runs as it is.
@@ -26,6 +27,24 @@ const arg = (name, def) => {
       else for (const r of out) {
         console.log(`== ${r.score}: ${r.builds.toFixed(1)} models built a minute`);
         for (const [k, v] of Object.entries(r.perMinute).sort((x, y) => y[1].pieces * y[1].tris - x[1].pieces * x[1].tris).slice(0, 12)) console.log(`${v.pieces.toFixed(1).padStart(7)}/min ${String(v.tris).padStart(7)} tris ${String(v.draws).padStart(2)} draws  ${k}`);
+      }
+      return;
+    }
+    if (process.argv.includes('--showroom')) {
+      // the showroom's new models beside their families' (modelCensus.ts showroom): --showroom [--digests FILE] [--compare FILE]
+      const out = await m.showroom({ limit: Number(arg('--limit', 6)) });
+      if (process.argv.includes('--json')) console.log(JSON.stringify(out));
+      else {
+        console.log('family'.padEnd(9), 'id'.padEnd(26), 'class'.padEnd(9), 'builds'.padStart(6), 'tris'.padStart(8), 'draws'.padStart(5), 'KB'.padStart(7), 'ms'.padStart(7));
+        for (const r of out.rows) console.log(r.fam.padEnd(9), ((r.fresh ? '* ' : '  ') + r.id).padEnd(26), r.cls.padEnd(9), String(r.builds).padStart(6), r.tris.toFixed(0).padStart(8), r.draws.toFixed(1).padStart(5), r.kb.toFixed(0).padStart(7), r.ms.toFixed(1).padStart(7));
+        console.log(`showroom models ${Object.keys(out.digests).length}, digest ${out.digest} (* new)`);
+      }
+      if (arg('--digests')) fs.writeFileSync(arg('--digests'), JSON.stringify(out.digests));
+      if (arg('--compare')) {
+        const before = JSON.parse(fs.readFileSync(arg('--compare'), 'utf8'));
+        const diff = Object.keys(before).filter((k) => k in out.digests && before[k] !== out.digests[k]);
+        console.log(diff.length ? `DIFFER ${diff.length}: ${diff.slice(0, 20).join(' ')}` : `same: all ${Object.keys(before).length} models byte-identical`);
+        if (diff.length) process.exitCode = 1;
       }
       return;
     }
