@@ -105,7 +105,16 @@ const SHADER_CALLS = ['getShaderParameter', 'getShaderInfoLog', 'deleteShader', 
 interface Held {
   program: WebGLProgram;
   shaders: WebGLShader[];
+  /** its shaders' source is long (HEAVY_SOURCE): a lit program, whose link alone holds Firefox's graphics process 1 s and more */
+  heavy: boolean;
 }
+
+/**
+ * Characters of source (vertex and fragment together) from which a program is heavy. The game's programs fall in two
+ * groups: the lit ones (MeshStandard with the city's point lights) of 100,000 to 142,000 characters, and the rest under
+ * 56,000 (measured 2026-12-20). On the laptop's Firefox the slowest link was 1.2 to 1.5 s, always a MeshStandard.
+ */
+export const HEAVY_SOURCE = 80000;
 
 /**
  * Stand in front of `gl`'s compile and link calls. `max`: programs at work at once. `timer`: calls back soon, for the
@@ -146,6 +155,7 @@ export function throttleCompiles(
   const held = new Map<WebGLProgram, Held>();
   const shaderOf = new Map<WebGLShader, Held>();
   const flying = new Set<WebGLProgram>();
+  const sourceLength = new WeakMap<WebGLShader, number>();
   const compileShader = orig<(s: WebGLShader) => void>('compileShader');
   const attachShader = orig<(p: WebGLProgram, s: WebGLShader) => void>('attachShader');
   const linkProgram = orig<(p: WebGLProgram) => void>('linkProgram');
@@ -202,6 +212,8 @@ export function throttleCompiles(
   /** programs let through since the timer last came round */
   let spent = 0;
   /** One go: those waiting, while fewer than `max` are at work and this go has let through fewer than `perTick`. */
+  /** whether the last program let through was heavy (with `now`: none goes with it in its go) */
+  let lastHeavy = false;
   const go = () => {
     if (!parallel) askDue();
     if (!queue.length) {
@@ -213,6 +225,11 @@ export function throttleCompiles(
     let n = 0;
     // (where there is no asking whether one has finished, `flying` is those let through and not yet asked: askDue)
     while (queue.length && (flying.size < max || pace === 'now') && spent < perTick) {
+      // (`now`, where each go is waited for as one: a heavy program goes alone, never two links of a second or more
+      // handed to the graphics process together. With it, the laptop's Firefox curve stalled 1.9 to 2.4 s in the
+      // ahead-compile against 1.4 to 1.5 s with `full`, its slowest link 1.2 to 1.5 s: REPORT 15, issue #494)
+      if (!parallel && pace === 'now' && n > 0 && (lastHeavy || queue[0].heavy)) break;
+      lastHeavy = queue[0].heavy;
       release(queue[0], false);
       spent++;
       n++;
@@ -277,14 +294,16 @@ export function throttleCompiles(
     return attachShader(p as WebGLProgram, s as WebGLShader);
   };
   g.linkProgram = (p) => {
-    const shaders = (attached.get(p as WebGLProgram) ?? []).filter((s) => uncompiled.has(s));
+    const all = attached.get(p as WebGLProgram) ?? [];
+    const heavy = all.reduce<number>((n, s) => n + (sourceLength.get(s) ?? 0), 0) >= HEAVY_SOURCE;
+    const shaders = all.filter((s) => uncompiled.has(s));
     attached.delete(p as WebGLProgram);
     if (!on) {
       for (const s of shaders) compileNow(s);
       return linkProgram(p as WebGLProgram);
     }
     need(p); // (linked a second time: the first goes through first)
-    const h = { program: p as WebGLProgram, shaders };
+    const h = { program: p as WebGLProgram, shaders, heavy };
     held.set(h.program, h);
     for (const s of shaders) shaderOf.set(s, h);
     queue.push(h);
@@ -320,6 +339,17 @@ export function throttleCompiles(
   for (const name of SHADER_CALLS) {
     const real = g[name];
     if (typeof real !== 'function') continue;
+    // (each shader's length of source, for telling a heavy program: HEAVY_SOURCE)
+    if (name === 'shaderSource') {
+      g.shaderSource = (sh, source) => {
+        if (sh) {
+          needShader(sh);
+          if (typeof source === 'string') sourceLength.set(sh as WebGLShader, source.length);
+        }
+        return real.call(gl, sh, source);
+      };
+      continue;
+    }
     g[name] = (...a) => {
       if (a[0]) needShader(a[0]);
       return real.apply(gl, a);

@@ -102,6 +102,10 @@ const newSeed = () => Math.floor(Math.random() * 100000);
 declare const __QUERY__: string;
 // (names in any case: ?cruiseloop is ?cruiseLoop; question 694, src/urlParams.ts)
 const params = switches(typeof __QUERY__ === 'string' ? __QUERY__ : location.search);
+// ?noveilblur: the title card's veil darkens without blurring the game behind it (index.html, html.nf-noveilblur), to
+// time: a backdrop blur over the live game is the compositor's work each frame, and the first second after Play waited on
+// the graphics side in both browsers while the card faded (the laptop's REPORT 15, issue #494). Players keep the blur.
+if (params.has('noveilblur') && typeof document !== 'undefined') document.documentElement.classList.add('nf-noveilblur');
 // The effects' takes (smashes, walls, footfalls, fights, pole crashes) are rendered into buffers, so a smash in play plays
 // one node rather than building about 150 (src/audio/sfx.ts; Ed, 2026-12-07). Behind the loading screen, from the start of
 // the load, alongside the rest of it, and waited for in its 'sound' phase (Ed, 2026-12-17, after question 693: "it is
