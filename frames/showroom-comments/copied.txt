@@ -1,0 +1,14 @@
+Night Factor showroom comments: 4 comments, game build eca50ad, 2026-12-20
+
+== Smash walls (family=walls) ==
+The family as a whole:
+   Walls are good; the new ones should be louder.
+- concrete and razor wire (NOW, wall:concrete)
+   Keep this one.
+- burning tyre line (NOW, wall:tyres)
+   Too busy.
+   Fewer signs.
+
+== Riders: today (family=riders-today) ==
+- today's bikes, cruiser (17) (NOW)
+   This hood reads well.
