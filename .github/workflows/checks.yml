@@ -55,4 +55,4 @@ jobs:
         # (Chromium's own log too, so a page held up in the browser shows why)
         env:
           DEBUG: pw:browser
-        run: npm run soak-guard -- --minutes 4
+        run: npm run soak-guard -- --minutes 5
