@@ -19,6 +19,7 @@
     "mem": "node scripts/mem-check.cjs",
     "soak-guard": "node scripts/soak-guard.cjs",
     "replay:deep": "node scripts/replay-deep.cjs",
+    "playtest": "node scripts/playtest.cjs",
     "zfight": "node scripts/zfight-sweep.cjs",
     "sight": "node scripts/sight-check.cjs"
   },

@@ -20,6 +20,7 @@
  * the rest); stepping and glitching only swap which texture the back shows and nudge it, never redraw.
  */
 import * as THREE from 'three';
+import { quietly } from './colors';
 import { numberFont, onNumberFontReady } from './font';
 import { TextureCache } from './textureCache';
 
@@ -209,6 +210,31 @@ export function jacketFrameAt(t: number, pages: number, seed: number): { page: n
 }
 
 /**
+ * The number's plate, see-through and seen from both sides, as two meshes (question 706): `make` is given the side
+ * each material is for. three.js draws a see-through two-sided material twice, its back faces then its front faces,
+ * switching the material's side between the two and so making three.js look up its program again for each (its
+ * parameters worked out and its cache key joined): four lookups a rider a frame, garbage too, eighty a frame for the
+ * 2^20 convoy. Here the back faces are the plate itself and the front faces a child of it on the same shape, with
+ * nothing between them (the child's place is the plate's: its own is none), so three.js draws them in the same order
+ * (see-through things at the same depth in the order they were made) with the same two programs, and nothing on the
+ * screen changes. The child is marked like the plate (`userData.detail`), so whatever lays a new shape on the plate
+ * (riderBody.ts) lays it on both.
+ */
+export function jacketPlate(geometry: THREE.BufferGeometry, make: (side: THREE.Side) => THREE.MeshBasicMaterial): { plate: THREE.Mesh; materials: THREE.MeshBasicMaterial[] } {
+  // (the front's material and mesh made quietly: three.js gives each a random id, and a seeded run must draw on
+  // Math.random as it did when the plate was one mesh)
+  const back = make(THREE.BackSide);
+  const frontMat = quietly(() => make(THREE.FrontSide));
+  const materials = [back, frontMat];
+  const plate = new THREE.Mesh(geometry, back);
+  const front = quietly(() => new THREE.Mesh(geometry, frontMat));
+  plate.add(front);
+  plate.userData.detail = front.userData.detail = 'number';
+  plate.renderOrder = front.renderOrder = 2;
+  return { plate, materials };
+}
+
+/**
  * Shows a jacket number on a back, and for an overloaded one (ten digits and up) steps through its pages,
  * glitching as it goes: a texture swap and a nudge each frame, nothing redrawn. Its clock runs from `tick`.
  */
@@ -221,8 +247,12 @@ export class JacketShow {
   private rest: THREE.Vector3;
   private seed = 0;
 
-  constructor(private readonly mesh: THREE.Mesh, private readonly material: THREE.MeshBasicMaterial, private readonly stroke = 1) {
+  private readonly materials: readonly THREE.MeshBasicMaterial[];
+
+  /** `material`: the plate's material, or its two (`jacketPlate`), which show the same texture at the same opacity */
+  constructor(private readonly mesh: THREE.Mesh, material: THREE.MeshBasicMaterial | readonly THREE.MeshBasicMaterial[], private readonly stroke = 1) {
     this.rest = mesh.position.clone();
+    this.materials = Array.isArray(material) ? material : [material as THREE.MeshBasicMaterial];
   }
 
   /** Put a number on the back (and start an overloaded one at its first page). */
@@ -249,12 +279,15 @@ export class JacketShow {
     const key = `${page}|${frame}`;
     if (key !== this.shown) {
       this.shown = key;
-      const had = !!this.material.map;
-      this.material.map = jacketBackTexture(this.text, this.color, this.stroke, page, frame);
-      // (only the first texture changes which shader the material needs; a swap is just a uniform)
-      if (!had) this.material.needsUpdate = true;
+      const map = jacketBackTexture(this.text, this.color, this.stroke, page, frame);
+      for (const m of this.materials) {
+        const had = !!m.map;
+        m.map = map;
+        // (only the first texture changes which shader the material needs; a swap is just a uniform)
+        if (!had) m.needsUpdate = true;
+      }
     }
-    this.material.opacity = opacity;
+    for (const m of this.materials) m.opacity = opacity;
     this.mesh.position.set(this.rest.x + jitter, this.rest.y, this.rest.z + jitter * 0.5);
   }
 }
