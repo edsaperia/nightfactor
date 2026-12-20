@@ -1,0 +1,67 @@
+{
+ "large": [
+  {
+   "name": "bus, faded red",
+   "fresh": false,
+   "tris": 1036,
+   "draws": 3,
+   "moves": false
+  },
+  {
+   "name": "box truck",
+   "fresh": false,
+   "tris": 1498,
+   "draws": 4,
+   "moves": false
+  },
+  {
+   "name": "refuse truck",
+   "fresh": false,
+   "tris": 1392,
+   "draws": 3,
+   "moves": false
+  },
+  {
+   "name": "articulated lorry",
+   "fresh": false,
+   "tris": 1978,
+   "draws": 4,
+   "moves": false
+  },
+  {
+   "name": "tanker",
+   "fresh": false,
+   "tris": 1740,
+   "draws": 4,
+   "moves": false
+  },
+  {
+   "name": "car transporter",
+   "fresh": false,
+   "tris": 7796,
+   "draws": 3,
+   "moves": false
+  },
+  {
+   "name": "cement mixer, drum turning",
+   "fresh": true,
+   "tris": 1812,
+   "draws": 3,
+   "moves": true
+  },
+  {
+   "name": "logging lorry, loaded",
+   "fresh": true,
+   "tris": 2396,
+   "draws": 3,
+   "moves": false
+  },
+  {
+   "name": "mobile crane",
+   "fresh": true,
+   "tris": 2128,
+   "draws": 3,
+   "moves": false
+  }
+ ]
+}
