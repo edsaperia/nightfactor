@@ -182,6 +182,35 @@ const WHITE = new THREE.Color(1, 1, 1);
 const UV_DENSITY = 0.2;
 
 /** Collects the parts of one model, then merges them by material. */
+/**
+ * A shape's triangles laid out one by one, as `toNonIndexed` lays them, for a part to start from: the arrays worked out
+ * once for a shape put more than once (the unit box, cylinders and sphere every model is made of) and copied for each
+ * part. It makes one geometry, as `toNonIndexed` does (three.js draws Math.random for each geometry's id, and the
+ * harness's sparks are seeded from it), and leaves out only the shape's groups, which every part clears.
+ */
+const unrolls = new WeakMap<THREE.BufferGeometry, { name: string; array: Float32Array; itemSize: number; normalized: boolean }[] | true>();
+function unrolled(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const seen = unrolls.get(geo);
+  const g = new THREE.BufferGeometry();
+  if (seen && seen !== true) {
+    for (const a of seen) g.setAttribute(a.name, new THREE.BufferAttribute(a.array.slice(), a.itemSize, a.normalized));
+    return g;
+  }
+  const index = geo.index!.array;
+  const kept: { name: string; array: Float32Array; itemSize: number; normalized: boolean }[] = [];
+  for (const name of Object.keys(geo.attributes)) {
+    const a = geo.attributes[name] as THREE.BufferAttribute;
+    const src = a.array as Float32Array;
+    const size = a.itemSize;
+    const out = new (src.constructor as Float32ArrayConstructor)(index.length * size);
+    for (let i = 0, j = 0; i < index.length; i++) for (let c = 0, from = index[i] * size; c < size; c++) out[j++] = src[from + c];
+    g.setAttribute(name, new THREE.BufferAttribute(out, size, a.normalized));
+    if (seen) kept.push({ name, array: out.slice(), itemSize: size, normalized: a.normalized });
+  }
+  unrolls.set(geo, seen ? kept : true);
+  return g;
+}
+
 export class Kit {
   private parts: Record<Slot, THREE.BufferGeometry[]> = { paint: [], metal: [], glow: [], accent: [], sign: [], decal: [] };
   readonly seeds: Rng;
@@ -323,7 +352,7 @@ export class Kit {
   }
 
   private putMatrix(slot: Slot, colour: Colour, geo: THREE.BufferGeometry, m: THREE.Matrix4, blink = 0): this {
-    let g = geo.index ? geo.toNonIndexed() : geo.clone();
+    let g = geo.index ? unrolled(geo) : geo.clone();
     g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(this.frames[this.frames.length - 1], m));
     const n = g.attributes.position.count;
     let col = colour instanceof THREE.Color ? colour : new THREE.Color(colour);
@@ -762,11 +791,10 @@ export class Kit {
  */
 function outerFrame(box: THREE.Box3): (p: THREE.Vector3, q: THREE.Vector3) => boolean {
   const size = box.getSize(new THREE.Vector3());
-  const near = (v: THREE.Vector3, axis: 'x' | 'y' | 'z') => {
-    const tol = Math.max(0.12, size[axis] * 0.12);
-    return v[axis] - box.min[axis] < tol || box.max[axis] - v[axis] < tol;
-  };
-  const faces = (v: THREE.Vector3) => (near(v, 'x') ? 1 : 0) + (near(v, 'y') ? 1 : 0) + (near(v, 'z') ? 1 : 0);
+  // (each axis's tolerance worked out once, not at every corner asked about)
+  const tx = Math.max(0.12, size.x * 0.12), ty = Math.max(0.12, size.y * 0.12), tz = Math.max(0.12, size.z * 0.12);
+  const x0 = box.min.x, y0 = box.min.y, z0 = box.min.z, x1 = box.max.x, y1 = box.max.y, z1 = box.max.z;
+  const faces = (v: THREE.Vector3) => (v.x - x0 < tx || x1 - v.x < tx ? 1 : 0) + (v.y - y0 < ty || y1 - v.y < ty ? 1 : 0) + (v.z - z0 < tz || z1 - v.z < tz ? 1 : 0);
   return (p, q) => faces(p) >= 2 && faces(q) >= 2;
 }
 
@@ -775,21 +803,21 @@ function boxMapUV(g: THREE.BufferGeometry): void {
   const p = g.attributes.position;
   const n = p.count;
   const uv = new Float32Array(n * 2);
-  const a = new THREE.Vector3();
-  const b = new THREE.Vector3();
-  const c = new THREE.Vector3();
+  // (read straight from the array, as fromBufferAttribute reads it: the same numbers, without a vector a corner)
+  const arr = p.array as ArrayLike<number>;
   for (let i = 0; i + 2 < n; i += 3) {
-    a.fromBufferAttribute(p, i);
-    b.fromBufferAttribute(p, i + 1);
-    c.fromBufferAttribute(p, i + 2);
-    const nx = Math.abs((b.y - a.y) * (c.z - a.z) - (b.z - a.z) * (c.y - a.y));
-    const ny = Math.abs((b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z));
-    const nz = Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+    const o = i * 3;
+    const ax = arr[o], ay = arr[o + 1], az = arr[o + 2];
+    const bx = arr[o + 3], by = arr[o + 4], bz = arr[o + 5];
+    const cx = arr[o + 6], cy = arr[o + 7], cz = arr[o + 8];
+    const nx = Math.abs((by - ay) * (cz - az) - (bz - az) * (cy - ay));
+    const ny = Math.abs((bz - az) * (cx - ax) - (bx - ax) * (cz - az));
+    const nz = Math.abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax));
+    const face = nx >= ny && nx >= nz ? 0 : ny >= nz ? 1 : 2;
     for (let k = 0; k < 3; k++) {
-      const v = k === 0 ? a : k === 1 ? b : c;
-      const [u, w] = nx >= ny && nx >= nz ? [v.y, v.z] : ny >= nz ? [v.x, v.z] : [v.y, v.x];
-      uv[(i + k) * 2] = u * UV_DENSITY;
-      uv[(i + k) * 2 + 1] = w * UV_DENSITY;
+      const x = arr[o + k * 3], y = arr[o + k * 3 + 1], z = arr[o + k * 3 + 2];
+      uv[(i + k) * 2] = (face === 2 ? y : face === 1 ? x : y) * UV_DENSITY;
+      uv[(i + k) * 2 + 1] = (face === 2 ? x : z) * UV_DENSITY;
     }
   }
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
