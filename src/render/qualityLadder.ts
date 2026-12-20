@@ -25,6 +25,8 @@
  *                                  browser, sharpened as it is drawn (look.upscaleSharpen, a CAS in the output pass); the
  *                                  HUD and the dial are the page's own, so they stay sharp. Only a device that cannot hold
  *                                  the frame at 1x gets there: a softer picture, not a slower one.
+ * On iPhones, iPads and Safari every step has the full bloom and the light-bloom steps are gone (Ed, 2026-12-20, question 710:
+ * "Drop them now": there 1.5x with light bloom measured 33 ms a frame against 19 with full bloom; `?applebloom=lite`).
  * A screen with fewer pixels to the inch than a level asks for (a desktop at 1x) has that level capped,
  * and levels that come out the same are dropped.
  *
@@ -69,11 +71,15 @@ export const BELOW_1X_FROM_PIXELS = 1.5e6;
 
 /**
  * The ladder for a screen of this device pixel ratio, in a window of `pixels1x` CSS pixels (the picture's size at 1x): no
- * level sharper than the screen, none twice, and none below 1x unless 1x is a large picture.
+ * level sharper than the screen, none twice, and none below 1x unless 1x is a large picture. `liteBloom` false: every
+ * step with the full bloom (iPhones, iPads and Safari: Ed, 2026-12-20, question 710, "Drop them now").
  */
-export function ladderFor(dpr: number, pixels1x = Infinity): Level[] {
+export function ladderFor(dpr: number, pixels1x = Infinity, liteBloom = true): Level[] {
   const out: Level[] = [];
-  for (const l of LADDER) {
+  // (without light bloom, Apple's WebKit, question 710: each step drawn with the full bloom, so 1.5x everything with light
+  // bloom comes out as 1.5x everything and is dropped as a repeat)
+  for (const step of LADDER) {
+    const l: Level = liteBloom || !step.liteBloom ? step : { ratio: step.ratio, quality: step.quality };
     if (l.ratio < 1 && pixels1x <= BELOW_1X_FROM_PIXELS) continue;
     const ratio = Math.min(l.ratio, Math.max(1, dpr));
     // Quality 0 and 1 differ only in the ratio, so at the same ratio they are the same level.

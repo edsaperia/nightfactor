@@ -12,6 +12,7 @@
  */
 import * as THREE from 'three';
 import { perfEnd, perfStart } from '../perf';
+import { quietly } from './colors';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { obstacleHeight, OBSTACLE_SHAPE, stackHeight, type LadderKind } from '../sim/sim';
 import { makeRng, pick, range, type Rng } from '../sim/rng';
@@ -211,6 +212,30 @@ function unrolled(geo: THREE.BufferGeometry): THREE.BufferGeometry {
   return g;
 }
 
+/**
+ * The extruded profiles (`Kit.side`, `section`, `roundSide`) made once each and kept, the latest EXTRUDED_KEPT of them:
+ * most come back (a car's body, a cab, a barrier: 4,876 made in the census's 649 models, 630 of them different), and
+ * each part is a copy anyway. The same shape from the same points, so the same bytes.
+ */
+const EXTRUDED_KEPT = 512;
+const extrusions = new Map<string, THREE.BufferGeometry>();
+function extruded(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
+  let g = extrusions.get(key);
+  if (g) {
+    extrusions.delete(key);
+    extrusions.set(key, g);
+    return g;
+  }
+  g = make();
+  extrusions.set(key, g);
+  if (extrusions.size > EXTRUDED_KEPT) {
+    const [oldest, old] = extrusions.entries().next().value!;
+    extrusions.delete(oldest);
+    old.dispose();
+  }
+  return g;
+}
+
 export class Kit {
   private parts: Record<Slot, THREE.BufferGeometry[]> = { paint: [], metal: [], glow: [], accent: [], sign: [], decal: [] };
   readonly seeds: Rng;
@@ -352,7 +377,8 @@ export class Kit {
   }
 
   private putMatrix(slot: Slot, colour: Colour, geo: THREE.BufferGeometry, m: THREE.Matrix4, blink = 0): this {
-    let g = geo.index ? unrolled(geo) : geo.clone();
+    // (a plain copy: `clone` first builds a default shape of the same kind, an extrusion's whole default shape)
+    let g = geo.index ? unrolled(geo) : new THREE.BufferGeometry().copy(geo);
     g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(this.frames[this.frames.length - 1], m));
     const n = g.attributes.position.count;
     let col = colour instanceof THREE.Color ? colour : new THREE.Color(colour);
@@ -643,21 +669,20 @@ export class Kit {
 
   /** A side profile, points (z, y), extruded across the road to a width. */
   side(slot: Slot, colour: Colour, profile: [number, number][], width: number, x = 0): this {
-    const shape = new THREE.Shape(profile.map(([z, y]) => new THREE.Vector2(-z, y)));
-    const g = new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false, curveSegments: 1 });
-    g.rotateY(Math.PI / 2);
-    this.put(slot, colour, g, [x - width / 2, 0, 0], [width, 1, 1]);
-    g.dispose();
-    return this;
+    const g = extruded(`s${profile.join(';')}`, () => {
+      const shape = new THREE.Shape(profile.map(([z, y]) => new THREE.Vector2(-z, y)));
+      return new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false, curveSegments: 1 }).rotateY(Math.PI / 2);
+    });
+    return this.put(slot, colour, g, [x - width / 2, 0, 0], [width, 1, 1]);
   }
 
   /** A cross-section, points (x, y), extruded along the road between two distances. */
   section(slot: Slot, colour: Colour, profile: [number, number][], z0: number, z1: number): this {
-    const shape = new THREE.Shape(profile.map(([x, y]) => new THREE.Vector2(x, y)));
-    const g = new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false, curveSegments: 1 });
-    this.put(slot, colour, g, [0, 0, Math.min(z0, z1)], [1, 1, Math.abs(z1 - z0)]);
-    g.dispose();
-    return this;
+    const g = extruded(`x${profile.join(';')}`, () => {
+      const shape = new THREE.Shape(profile.map(([x, y]) => new THREE.Vector2(x, y)));
+      return new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false, curveSegments: 1 });
+    });
+    return this.put(slot, colour, g, [0, 0, Math.min(z0, z1)], [1, 1, Math.abs(z1 - z0)]);
   }
 
   /**
@@ -665,16 +690,15 @@ export class Kit {
    * (radius `r`): a car's body, soft rather than boxy. The outline stays where the profile puts it.
    */
   roundSide(slot: Slot, colour: Colour, profile: [number, number][], width: number, r: number, x = 0): this {
-    const shape = new THREE.Shape(profile.map(([z, y]) => new THREE.Vector2(-z, y)));
     const depth = Math.max(0.01, width - 2 * r);
-    const g = new THREE.ExtrudeGeometry(shape, {
-      depth, bevelEnabled: true, bevelThickness: r, bevelSize: r, bevelOffset: -r, bevelSegments: 3, curveSegments: 1,
+    const g = extruded(`r${profile.join(';')}|${depth}|${r}|${x}`, () => {
+      const shape = new THREE.Shape(profile.map(([z, y]) => new THREE.Vector2(-z, y)));
+      const e = new THREE.ExtrudeGeometry(shape, {
+        depth, bevelEnabled: true, bevelThickness: r, bevelSize: r, bevelOffset: -r, bevelSegments: 3, curveSegments: 1,
+      });
+      return e.rotateY(Math.PI / 2).translate(x - depth / 2, 0, 0);
     });
-    g.rotateY(Math.PI / 2);
-    g.translate(x - depth / 2, 0, 0);
-    this.put(slot, colour, g, [0, 0, 0]);
-    g.dispose();
-    return this;
+    return this.put(slot, colour, g, [0, 0, 0]);
   }
 
   /** Build some parts under any transform (a matrix of the model's own units). */
@@ -731,6 +755,23 @@ export class Kit {
       }
     }
     return this;
+  }
+
+  /**
+   * What the paint and metal made so far reach (their box) and their triangles (each part's corners, three by three, in
+   * the order they were made): what `build` would merge them into, without merging them or laying their edge strips.
+   */
+  measure(): { box: THREE.Box3; tris: Float32Array[] } {
+    const box = new THREE.Box3();
+    const tris: Float32Array[] = [];
+    for (const slot of ['paint', 'metal'] as const) {
+      for (const p of this.parts[slot]) {
+        p.computeBoundingBox();
+        box.union(p.boundingBox!);
+        tris.push(p.attributes.position.array as Float32Array);
+      }
+    }
+    return { box, tris };
   }
 
   build(): Pick<Model, 'geos' | 'flames' | 'moves' | 'fight' | 'beacons'> {
@@ -1516,6 +1557,10 @@ const models = new Map<string, Model>();
 
 /** The model for a prime, built once and shared. */
 export function modelFor(kind: LadderKind, level: number): Model {
+  return quietly(() => makeModelFor(kind, level));
+}
+
+function makeModelFor(kind: LadderKind, level: number): Model {
   const key = kind === 'stack' ? `stack${stackHeight(level)}` : kind === 'spire' ? `spire${level}` : kind;
   let model = models.get(key);
   if (model) return model;

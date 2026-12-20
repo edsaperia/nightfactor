@@ -40,11 +40,14 @@ export function trackRenderer(renderer: THREE.WebGLRenderer): void {
   const render = renderer.render.bind(renderer);
   renderer.render = (scene, camera) => {
     const was = rendering;
+    const wasSyncing = syncing;
     rendering = ++renders;
+    syncing = scene === hiddenRoot;
     try {
       render(scene, camera);
     } finally {
       rendering = was;
+      syncing = wasSyncing;
     }
   };
 }
@@ -76,6 +79,19 @@ export function uploadOnce(u: { value: unknown }, idle: () => boolean = () => fa
  * first hidden one of each hidden branch). One shown again is walked whole that frame, before it is drawn. Nothing drawn
  * changes: a hidden object is not drawn. Call each frame before rendering.
  */
+/**
+ * `skipHidden` done inside the render's own walk (question 706: a walk of every visible object a frame saved, 0.5 to
+ * 0.7 ms with a big pack): from now on, whenever a tracked renderer renders `root`, each object under it is told
+ * whether to be walked (its `matrixWorldAutoUpdate`, as `skipHidden` sets it) as the walk reaches it, before the walk
+ * decides whether to go into it. Call once with the scene.
+ */
+export function skipHiddenInWalk(root: THREE.Object3D): void {
+  hiddenRoot = root;
+}
+/** the scene whose walk does `skipHidden`'s work (skipHiddenInWalk), and whether the render now is of it */
+let hiddenRoot: THREE.Object3D | null = null;
+let syncing = false;
+
 export function skipHidden(root: THREE.Object3D): void {
   const kids = root.children;
   for (let i = 0; i < kids.length; i++) {
@@ -154,6 +170,11 @@ function installMatrixSkips(): void {
     const children = this.children;
     for (let i = 0, l = children.length; i < l; i++) {
       const child = children[i];
+      // (in the scene skipHiddenInWalk names: told here whether to be walked, as skipHidden would before the render)
+      if (syncing && child.visible !== child.matrixWorldAutoUpdate) {
+        child.matrixWorldAutoUpdate = child.visible;
+        if (child.visible) child.matrixWorldNeedsUpdate = true;
+      }
       // (a hidden branch, while a tracked renderer renders: not walked; skipHidden marks it walked whole when shown)
       if (rendering && child.matrixWorldAutoUpdate === false) continue;
       child.updateMatrixWorld(force);
