@@ -49,6 +49,10 @@ jobs:
       - name: Install Chromium
         run: npm install --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
       - name: Build
-        run: npm run build
+        # (with source maps, so a page stuck while loading is reported at its source lines; checks type-checks)
+        run: npx vite build --sourcemap
       - name: Soak guard
-        run: npm run soak-guard -- --minutes 4
+        # (Chromium's own log too, so a page held up in the browser shows why)
+        env:
+          DEBUG: pw:browser
+        run: npm run soak-guard -- --minutes 5

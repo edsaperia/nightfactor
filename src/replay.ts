@@ -600,13 +600,29 @@ export class Replayer {
   /** Run steps (quietly, no drawing) until `upTo` steps have run. */
   advance(upTo: number): SimState {
     while (this.done < upTo) this.stepOnce();
+    this.arrive();
     return this.state;
   }
+
+  /**
+   * At the pause, once every step has run: a run paused on the very step play began (`steps === holdSteps`: Play, then
+   * Esc before the next frame, or the code taken where a handed-over run's replay arrives) began play there, after its
+   * last step, which `take()` would only do before the next one (#558, 'play-0'). The game calls it when the replay
+   * arrives, before its check; `advance` and `stepOnce` call it themselves. Once only.
+   */
+  arrive(): void {
+    const r = this.replay;
+    if (this.arrived || !this.finished || !r.title || this.done !== r.holdSteps) return;
+    this.arrived = true;
+    startPlay(this.state, this.tuning);
+  }
+  private arrived = false;
 
   /** Run the next step as the game loop did: the title card's hold, the start of play, the inputs. */
   stepOnce(): { intents: Intent[]; events: SimEvent[] } {
     const intents = this.take();
     const events = step(this.state, intents, this.tuning);
+    this.arrive();
     return { intents, events };
   }
 
