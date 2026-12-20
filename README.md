@@ -35,7 +35,7 @@ npm install
 npm run dev        # then open the address it prints (also works from a phone on the same wifi)
 npm test           # rules tests, no browser needed
 npm run typecheck  # type check (vitest does not type-check)
-npm run build      # site in dist/ (game, garage, workshop and /cruise)
+npm run build      # site in dist/ (game, garage, workshop, showroom and /cruise)
 npm run build:single   # one self-contained file: dist-single/index.html
 node scripts/bench.cjs # performance benchmark (see docs/PERFORMANCE.md)
 node scripts/soak.cjs  # an hour of riding on the benchmark's harness, charted (see docs/PERFORMANCE.md)
