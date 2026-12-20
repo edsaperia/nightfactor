@@ -15,43 +15,42 @@
  */
 import * as THREE from 'three';
 import { calmShare, HAZARD_CALM } from './hazardCalm';
-import { footDistance, OBSTACLE_SCALE, OBSTACLE_SHAPE, trioParts, type LadderKind, type Obstacle, type ObstacleKind, type Wall } from '../sim/sim';
+import { OBSTACLE_SCALE, OBSTACLE_SHAPE, trioParts, type Obstacle, type ObstacleKind, type Wall } from '../sim/sim';
 import { tuning } from '../sim/tuning';
-import { columnModel, dressFor, dressReady, stageDress } from './obstacleCatalogue';
+import { columnModel } from './obstacleCatalogue';
 import { ConeColumns } from './coneColumns';
 import { MarketScenery } from './market';
-import { budgetNow, perfEnd, perfNote, perfStart } from '../perf';
-import { bikeDetail, bikeEnvironment, generateBike, generateBikeSteps, wornTexture, type Bike, type Era } from './bike';
-import { hazardHolo, live, liveColorVersion, livePrime, primeTier, colourKey } from './colors';
-import { fadeNearCamera, markHoles, markNearFade, nearFade, withBend } from './bend';
+import { bikeDetail, bikeEnvironment, generateBike, wornTexture, type Bike, type Era } from './bike';
+import { hazardHolo, live, livePrime, primeTier } from './colors';
+import { fadeNearCamera, markHoles, markNearFade, withBend } from './bend';
 import { addRemap } from './remap';
-import { easeLit, LIT_FLOOR, litOf, makeLabel, setHologram, setHologramLit } from './labels';
-import { drawnTop, NUMBER_ABOVE, NUMBER_LIFT, NUMBER_SCALE, NUMBER_SIZE, TALL_TOP } from './numberPlace';
-import { BUILDERS, modelFor, SLOTS, type Model, type Slot } from './obstacleModels';
-import { graffitiAtlas, graffitiShader, updateGraffitiInks } from './graffiti';
+import { easeLit, LIT_FLOOR, litOf, setHologram, setHologramLit } from './labels';
+import { drawnTop } from './numberPlace';
+import { SLOTS, type Model, type Slot } from './obstacleModels';
+import { graffitiAtlas, graffitiShader } from './graffiti';
 import { addMotion } from './motion';
 import { Duels, type Fighter, type Pose } from './duels';
 import type { Fight } from './obstacleModels';
-import { makeGroundGlow } from './world';
-import { REAL_LIGHTS, NO_SHAPE, SPARE_RIDER_BIKES, trimSpares, BUILD_BUDGET, ACCENT, flameVertex, flameFragment, Visual, Footfall, BurnCut, Burnt, WHITE_LIGHT, OBSTACLE_LIGHT_DEFAULTS, OBSTACLE_WHITE_CAP, CAR_LOOK, carPose, BEACON_LIGHT, makeArrowTexture, makeSignTexture, decay, HazardUniforms, HAZARD, recolourRider, enemyPaintOf, paintRider, NO_PARTNERS, SceneryHolder, placeOwnLight, RIDER_SLICE, REHEARSAL_ROOM } from './obstacleParts';
+import { REAL_LIGHTS, BUILD_BUDGET, Visual, Footfall, BurnCut, Burnt, WHITE_LIGHT, OBSTACLE_LIGHT_DEFAULTS, OBSTACLE_WHITE_CAP, BEACON_LIGHT, makeArrowTexture, makeSignTexture, decay, HazardUniforms, HAZARD, recolourRider, paintRider, NO_PARTNERS, SceneryHolder, placeOwnLight, REHEARSAL_ROOM } from './obstacleParts';
 import * as fallParts from './obstacleFalls';
+import * as dressParts from './obstacleDress';
 export { trimSpares, obstacleName, obstacleDebris, type Footfall, type BurnCut, OBSTACLE_LIGHT_DEFAULTS, OBSTACLE_WHITE_CAP, OBSTACLE_LIGHT, CAR_LOOK, carPose, BEACON_LIGHT, HAZARD, enemyPaintOf, enemyPaintUnder, type SceneryHolder, placeOwnLight, struckLanes } from './obstacleParts';
 
 export class Obstacles {
   readonly group = new THREE.Group();
-  private spare = new Map<ObstacleKind, Visual[]>();
-  private spareBikes = new Map<string, Bike[]>();
+  spare = new Map<ObstacleKind, Visual[]>();
+  spareBikes = new Map<string, Bike[]>();
   /** the era enemy riders are built in: the formation's (View.followEra), so they ride the same machines as you */
   era: Era = 'today';
-  private bikeKey = (prime: number) => `${prime}/${this.era}`;
+  bikeKey = (prime: number) => `${prime}/${this.era}`;
   live = new Map<number, Visual>();
   private lights: THREE.PointLight[] = [];
   time = { value: 0 };
-  private arrowTex = makeArrowTexture();
+  arrowTex = makeArrowTexture();
   /** hazard lamps: two sets that flash in turn */
   private blink = { a: { value: 1 }, b: { value: 1 } };
   /** the hazard look (\`look.hazard\`, which the view copies in) and the palette's hazard colour */
-  private hz: HazardUniforms = {
+  hz: HazardUniforms = {
     uHazard: { value: 1 }, uHazardColor: { value: live.hazard.color }, uStripeYellow: { value: 0 },
     uHzMix: { value: new THREE.Vector4() }, uHzMix2: { value: new THREE.Vector4() },
     uLightLook: { value: new THREE.Vector4(OBSTACLE_LIGHT_DEFAULTS.highlight, OBSTACLE_LIGHT_DEFAULTS.wash, OBSTACLE_LIGHT_DEFAULTS.rim, OBSTACLE_LIGHT_DEFAULTS.fill) }, uWash: { value: new THREE.Vector4(0, 1.5, 0, 0) },
@@ -98,7 +97,7 @@ export class Obstacles {
     this.hz.uStripeYellow.value = on ? 1 : 0;
   }
   /** the live colours this was last painted in (see liveColorVersion) */
-  private painted = -1;
+  painted = -1;
 
   /** How much of the hazard look to draw: 0 is the look before it, 1 is all of it. */
   set hazard(amount: number) {
@@ -109,12 +108,12 @@ export class Obstacles {
   }
 
   // Shared materials, one per slot; the accents one per prime.
-  private materials: Record<Exclude<Slot, 'accent'>, THREE.Material>;
+  materials: Record<Exclude<Slot, 'accent'>, THREE.Material>;
   /**
    * The moving copies of the paint, metal and lights (idle motion, motion.ts): the same materials with the turns in
    * their vertex shader, for models with moving parts. A model wears one set or the other, so no draw call is added.
    */
-  private moving: Record<'paint' | 'metal' | 'glow', THREE.Material>;
+  moving: Record<'paint' | 'metal' | 'glow', THREE.Material>;
   /** how much the heavy mechs move (\`look.mechMotion\`, which the view copies in; 0 still) */
   readonly mechMotion = { value: 1 };
   /** how much the heavy mechs' torsos turn toward the riders, sweep or spin (\`look.mechTrack\`; 0 the idle twist alone) */
@@ -138,9 +137,9 @@ export class Obstacles {
    */
   readonly idleTime = { value: 0 };
   idleRate = 1;
-  private accents = new Map<number, THREE.MeshBasicMaterial>();
+  accents = new Map<number, THREE.MeshBasicMaterial>();
   /** the same, as a list (walked without allocating) */
-  private accentList: { level: number; m: THREE.MeshBasicMaterial }[] = [];
+  accentList: { level: number; m: THREE.MeshBasicMaterial }[] = [];
   private sign: THREE.MeshBasicMaterial;
   /** textures to put on the card in the warm-up, before play (the sign atlas: its canvas is freed once it is there) */
   warmUpTextures: () => THREE.Texture[] = () => [];
@@ -151,7 +150,7 @@ export class Obstacles {
    * flashing in turn, failing (stuttering, with bad spells), or dying (dark
    * with the odd sputter). Used by the lights, the accents and the signs.
    */
-  private lightsShader = (shader: THREE.WebGLProgramParametersWithUniforms): void => {
+  lightsShader = (shader: THREE.WebGLProgramParametersWithUniforms): void => {
     shader.uniforms.uBlinkA = this.blink.a;
     shader.uniforms.uBlinkB = this.blink.b;
     shader.uniforms.uTime = this.time;
@@ -199,7 +198,7 @@ if (uWhiteCap > 0.0) {
 }`);
   };
 
-  constructor(private glowTex: THREE.Texture) {
+  constructor(public glowTex: THREE.Texture) {
     // The calm hazard look unless told otherwise (look.hazardCalm).
     this.hazardCalm = 1;
     const worn = bikeDetail.texture ? wornTexture() : null;
@@ -285,92 +284,17 @@ if (uWhiteCap > 0.0) {
   };
 
   /** the warning beacons' beams and flares (beaconLight), and how many are in use this frame */
-  private beaconSprites: THREE.Sprite[] = [];
-  private beaconUsed = 0;
-  private beaconAt = new THREE.Vector3();
+  beaconSprites: THREE.Sprite[] = [];
+  beaconUsed = 0;
+  beaconAt = new THREE.Vector3();
 
-  /**
-   * A mech's rotating warning beacons (mechs.ts `warningBeacon`; Ed, 2026-12-10: "The hazard beacon is a solid yellow
-   * rotating bar instead of a light"): from each dome, a soft beam of yellow light turning about the upright, fading
-   * along its length and to its edges (the glow texture, stretched, added to what is behind it, hiding nothing), seen
-   * from the side as it crosses and shortening as it turns toward or away from you; and the dome's flare, a glow that
-   * flashes bright as the beam sweeps toward you and dims as it turns away, which is what catches the eye far off.
-   */
-  private beaconLight(v: Visual, o: Obstacle, dist: number): void {
-    const marks = v.model?.beacons;
-    if (!marks || !v.group.visible) return;
-    const ahead = o.d - dist;
-    if (ahead > BEACON_LIGHT.far || ahead < -30) return;
-    v.group.updateMatrix();
-    const walking = !!o.walk && ahead > footDistance(Math.max(this.mechSpeed.value, tuning.startSpeed));
-    const dim = walking ? BEACON_LIGHT.walkDim : 1;
-    const len = (v.model!.top || 8) * v.group.scale.y * BEACON_LIGHT.beam * dim;
-    for (const [i, b] of marks.entries()) {
-      if (this.beaconUsed + 2 > this.beaconSprites.length) return;
-      const p = this.beaconAt.set(b[0], b[1], b[2]).applyMatrix4(v.group.matrix);
-      // Its beam's heading (each beacon its own phase), and how squarely it points back up the road toward you.
-      const a = this.idleTime.value * BEACON_LIGHT.spin + (((v.oid * 0.618034 + i * 0.37) % 1) + 1) * Math.PI * 2;
-      const dx = Math.sin(a);
-      const dz = Math.cos(a);
-      const tx = -p.x;
-      const tz = -p.z + 6;
-      const tn = Math.hypot(tx, tz) || 1;
-      const toward = Math.max(0, (dx * tx + dz * tz) / tn);
-      const flare = toward ** 6;
-      const beam = this.beaconSprites[this.beaconUsed++];
-      const glow = this.beaconSprites[this.beaconUsed++];
-      // The beam: across the screen as much as it points sideways, a third of it behind the dome's middle so its
-      // brightest part is near the dome and it fades out along its length.
-      beam.position.copy(p);
-      beam.center.set(0.3, 0.5);
-      beam.material.rotation = dx >= 0 ? 0 : Math.PI;
-      beam.scale.set(Math.max(0.12, Math.abs(dx)) * len, len * BEACON_LIGHT.width, 1);
-      beam.material.color.copy(BEACON_LIGHT.color).multiplyScalar(BEACON_LIGHT.beamBright * dim * (0.35 + 0.65 * Math.abs(dx)));
-      beam.visible = true;
-      // The dome's glow, flaring as the beam comes round toward you.
-      glow.position.copy(p);
-      glow.center.set(0.5, 0.5);
-      glow.material.rotation = 0;
-      // (len is already dimmed: the dome's glow kept its size, the flare dimmed)
-      glow.scale.setScalar((len / dim) * (BEACON_LIGHT.glow + BEACON_LIGHT.flareSize * flare * dim));
-      glow.material.color.copy(BEACON_LIGHT.color).multiplyScalar(BEACON_LIGHT.glowBright + BEACON_LIGHT.flareBright * flare * dim);
-      glow.visible = true;
-    }
-  }
+  private beaconLight(v: Visual, o: Obstacle, dist: number): void { return dressParts.beaconLight(this, v, o, dist); }
 
-  /** The glowing accent for a prime: its palette colour, bright enough to bloom. */
-  private accent(prime: number): THREE.MeshBasicMaterial {
-    // One material per live colour: huge primes share a few (colourKey), so nothing grows with the number.
-    const key = colourKey(prime);
-    let m = this.accents.get(key);
-    if (!m) {
-      m = this.makeAccent(prime);
-      this.accents.set(key, m);
-      this.accentList.push({ level: prime, m });
-    }
-    return m;
-  }
+  accent(prime: number): THREE.MeshBasicMaterial { return dressParts.accent(this, prime); }
 
-  private makeAccent(level: number): THREE.MeshBasicMaterial {
-    const m = new THREE.MeshBasicMaterial({ color: livePrime(level).color.clone().multiplyScalar(ACCENT) });
-    m.onBeforeCompile = withBend(this.lightsShader);
-    markNearFade(m);
-    markHoles(m);
-    return m;
-  }
+  makeAccent(level: number): THREE.MeshBasicMaterial { return dressParts.makeAccent(this, level); }
 
-  /** The fire on a burning model (its own seed, so no two burn alike). */
-  private flameMaterial(light: THREE.Color): THREE.ShaderMaterial {
-    return new THREE.ShaderMaterial({
-      vertexShader: flameVertex,
-      fragmentShader: flameFragment,
-      uniforms: { uTime: this.time, uSeed: { value: Math.random() * 50 }, uColor: { value: light.clone() }, uNearFade: nearFade },
-      transparent: true,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-  }
+  flameMaterial(light: THREE.Color): THREE.ShaderMaterial { return dressParts.flameMaterial(this, light); }
 
   /**
    * Things made only once they are first needed, made now and handed back (not kept), so the shaders they
@@ -414,55 +338,7 @@ if (uWhiteCap > 0.0) {
     return out;
   }
 
-  private make(kind: ObstacleKind): Visual {
-    const group = new THREE.Group();
-    const glow = new THREE.Sprite(
-      new THREE.SpriteMaterial({ map: this.glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }),
-    );
-    const pool = makeGroundGlow(this.glowTex, 0xffffff, 8, 8, 1, 4);
-    const label = makeLabel(1.9);
-    // (No extra Object3D here: each takes random numbers for its id, which would change what the
-    // seeded runs draw, and \`look.hazard\` 0 must match the look before it exactly.)
-    const v: Visual = {
-      kind, group, stretch: new THREE.Vector2(1, 1), label, glow, pool, parts: {}, flame: null, model: null, phase: Math.random() * 10, level: 0, oid: -1, bareTop: 0, pairHere: false, small: false, spanIndex: -1, spanLong: false,
-      danger: null, bike: null, bikeHolder: null, arrow: null, gaitTau: NaN, lastLane: 0, lean: 0, lamps: null, lastV: 0, braking: 0,
-    };
-    if (kind === 'rider') {
-      v.bikeHolder = new THREE.Group();
-      group.add(v.bikeHolder);
-      v.arrow = new THREE.Sprite(
-        new THREE.SpriteMaterial({ map: this.arrowTex, transparent: true, depthWrite: false, fog: false, color: new THREE.Color(1.5, 1.5, 0.6) }),
-      );
-      v.arrow.scale.setScalar(1.3);
-      v.arrow.visible = false;
-      v.arrow.renderOrder = 6;
-      group.add(v.arrow);
-      glow.visible = pool.visible = false;
-    } else {
-      for (const slot of SLOTS) {
-        const mesh = new THREE.Mesh(undefined, slot === 'accent' ? undefined : this.materials[slot]);
-        mesh.visible = false;
-        v.parts[slot] = mesh;
-        group.add(mesh);
-      }
-      if (kind === 'traffic') {
-        // A running car's lamps: glows like the one over every obstacle (the same program), shown only while lit.
-        const lamp = (mat: THREE.SpriteMaterial) => {
-          const s = new THREE.Sprite(mat);
-          s.visible = false;
-          s.renderOrder = 3;
-          group.add(s);
-          return s;
-        };
-        v.lamps = { turn: lamp(this.lampMaterial('turn')), brakes: [lamp(this.lampMaterial('brake')), lamp(this.lampMaterial('brake'))] };
-      }
-    }
-    group.add(glow, pool, label);
-    // Dissolves where it comes close to the camera, which rides behind and above the bikes (see bend.ts).
-    fadeNearCamera(group);
-    this.group.add(group);
-    return v;
-  }
+  private make(kind: ObstacleKind): Visual { return dressParts.make(this, kind); }
 
   /**
    * Scenery mechs beside the road (roadside.ts; Ed, 2026-12-10, question 571: "mechs can also be placed off to the side
@@ -510,210 +386,33 @@ if (uWhiteCap > 0.0) {
 
   unpose(): void { return fallParts.unpose(this); }
 
-  makeSceneryHolder(): SceneryHolder {
-    const group = new THREE.Group();
-    const parts: Partial<Record<Slot, THREE.Mesh>> = {};
-    for (const slot of ['paint', 'metal', 'glow', 'decal'] as const) {
-      const mesh = new THREE.Mesh(undefined, this.materials[slot]);
-      mesh.visible = false;
-      parts[slot] = mesh;
-      group.add(mesh);
-    }
-    group.visible = false;
-    fadeNearCamera(group);
-    this.scenery.add(group);
-    const h: SceneryHolder = { group, parts, model: null };
-    this.holders.push(h);
-    return h;
-  }
-  /** Dress a scenery holder in `model` (its paint, metal, lights and graffiti; no number, accent, glow or fire), or null to hide it. */
-  dressScenery(h: SceneryHolder, model: Model | null): void {
-    if (h.model === model) return;
-    h.model = model;
-    for (const slot of ['paint', 'metal', 'glow', 'decal'] as const) {
-      const mesh = h.parts[slot]!;
-      const geo = model?.geos[slot];
-      mesh.visible = !!geo;
-      mesh.geometry = geo ?? NO_SHAPE;
-      if (slot !== 'decal') mesh.material = model?.moves ? this.moving[slot] : this.materials[slot];
-    }
-    if (!model) h.group.visible = false;
-  }
+  makeSceneryHolder(): SceneryHolder { return dressParts.makeSceneryHolder(this); }
+  dressScenery(h: SceneryHolder, model: Model | null): void { return dressParts.dressScenery(this, h, model); }
 
-  private lampMaterials: Partial<Record<'turn' | 'brake', THREE.SpriteMaterial>> = {};
-  /** A running car's lamp's glow: amber for the indicators, red for the brake lights; shared by every running car. */
-  private lampMaterial(which: 'turn' | 'brake'): THREE.SpriteMaterial {
-    return (this.lampMaterials[which] ??= new THREE.SpriteMaterial({
-      map: this.glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true,
-      color: which === 'turn' ? new THREE.Color(1, 0.5, 0.08).multiplyScalar(2.4) : new THREE.Color(1, 0.06, 0.04).multiplyScalar(2.2),
-    }));
-  }
+  lampMaterials: Partial<Record<'turn' | 'brake', THREE.SpriteMaterial>> = {};
+  lampMaterial(which: 'turn' | 'brake'): THREE.SpriteMaterial { return dressParts.lampMaterial(this, which); }
 
-  /**
-   * A running car this frame (tuning.carTraffic): its body yawed into a lane change and rolled away from it (never
-   * moved off where the rules have it), its indicator flashing on the side it is moving to while it indicates and
-   * crosses, its brake lights while it slows hard or stands.
-   */
-  private driveCar(v: Visual, o: Obstacle, dt: number, t: number): void {
-    const lateral = dt > 0 ? (o.lane - v.lastLane) / dt : 0;
-    v.lastLane = o.lane;
-    v.lean += (lateral - v.lean) * Math.min(1, dt * CAR_LOOK.follow);
-    const pose = carPose(v.lean);
-    v.group.rotation.set(0, pose.yaw, pose.roll);
-    if (dt > 0) {
-      const decel = (v.lastV - o.v) / dt;
-      v.braking = decel > CAR_LOOK.brakeDecel || o.v < 0.3 ? CAR_LOOK.brakeHold : Math.max(0, v.braking - dt);
-    }
-    v.lastV = o.v;
-    const lamps = v.lamps;
-    if (!lamps) return;
-    const s = v.group.scale;
-    const dir = Math.sign(o.targetLane - o.lane);
-    const lit = dir !== 0 && ((t * CAR_LOOK.blinkRate + v.phase) % 1) < CAR_LOOK.blinkOn;
-    lamps.turn.visible = lit && v.group.visible;
-    if (lit) {
-      lamps.turn.position.set(dir * CAR_LOOK.turnX, CAR_LOOK.lampY, CAR_LOOK.lampZ);
-      lamps.turn.scale.set(CAR_LOOK.turnSize / s.x, CAR_LOOK.turnSize / s.y, 1);
-    }
-    const braking = v.braking > 0 && v.group.visible && !!v.model;
-    for (let i = 0; i < 2; i++) {
-      const b = lamps.brakes[i];
-      b.visible = braking;
-      if (braking) {
-        b.position.set((i ? 1 : -1) * CAR_LOOK.brakeX, CAR_LOOK.lampY, CAR_LOOK.lampZ);
-        b.scale.set(CAR_LOOK.brakeSize / s.x, (CAR_LOOK.brakeSize * 0.7) / s.y, 1);
-      }
-    }
-  }
+  private driveCar(v: Visual, o: Obstacle, dt: number, t: number): void { return dressParts.driveCar(this, v, o, dt, t); }
 
-  /** Dress a visual in the model for its number. */
-  private wear(v: Visual, model: Model, level: number): void {
-    v.glow.visible = v.pool.visible = true;
-    v.bareTop = 0;
-    if (v.model !== model) {
-      v.model = model;
-      for (const slot of SLOTS) {
-        const mesh = v.parts[slot]!;
-        const geo = model.geos[slot];
-        mesh.visible = !!geo;
-        if (geo) mesh.geometry = geo;
-        if (slot === 'paint' || slot === 'metal' || slot === 'glow') mesh.material = model.moves ? this.moving[slot] : this.materials[slot];
-      }
-      if (model.flames) {
-        if (!v.flame) {
-          v.flame = new THREE.Mesh(model.flames, this.flameMaterial(model.light));
-          v.flame.renderOrder = 2;
-          v.group.add(v.flame);
-        }
-        v.flame.geometry = model.flames;
-        (v.flame.material as THREE.ShaderMaterial).uniforms.uColor.value.copy(model.light);
-      }
-      if (v.flame) v.flame.visible = !!model.flames;
-      const light = model.light;
-      v.glow.position.y = Math.min(model.top, 2.2) * 0.7;
-      v.glow.material.color.copy(light).multiplyScalar(0.16);
-      (v.pool.material as THREE.MeshBasicMaterial).color.copy(light).multiplyScalar(0.28);
-      v.footGlow = undefined;
-    }
-    v.parts.accent!.material = this.accent(level);
-  }
+  wear(v: Visual, model: Model, level: number): void { return dressParts.wear(this, v, model, level); }
 
-  /**
-   * Float the number above something `top` model units tall, centred over it: tall machines too, so it never
-   * covers them (Ed, 2026-12-10, question 583; src/render/numberPlace.ts). Tall things' numbers are drawn larger.
-   */
-  private placeLabel(v: Visual, top: number): void {
-    const size = top > TALL_TOP ? 'tall' : 'small';
-    // The group may be stretched by the hazard look: the number rides on the stretched top, keeping its own size
-    // and its height above the top.
-    const { x: sx, y: sy } = v.stretch;
-    // Over a piece of two or three lanes (big machines), every second lane's number floats higher, and long
-    // numbers are drawn smaller still, so neighbours one lane apart never overlap.
-    const lift = v.spanIndex % 2 === 1 ? NUMBER_LIFT[size] : 0;
-    v.label.position.set(0, top + (NUMBER_ABOVE[size] + lift) / sy, 0);
-    // Every number 10% smaller than it was before the lanes widened (Ed, 2026-12-07): with the wider lanes
-    // that clears most of the overlap between neighbouring lanes' numbers.
-    const k = NUMBER_SCALE * (v.small ? 0.68 : 1) * (v.spanIndex >= 0 && v.spanLong ? 0.7 : 1);
-    const [w, h] = NUMBER_SIZE[size];
-    v.label.scale.set((w * k) / sx, (h * k) / sy, 1);
-  }
+  placeLabel(v: Visual, top: number): void { return dressParts.placeLabel(this, v, top); }
 
-  /** An enemy rider's bike under way for `prime`, a slice of it: true once it is among the spares. */
-  private stepRiderBike(prime: number, t0: number): boolean {
-    const key = this.bikeKey(prime);
-    let job = this.riderJobs.get(key);
-    if (!job) {
-      job = generateBikeSteps(prime, { tier: primeTier(prime), era: this.era, neonColor: livePrime(prime).baseColor.getHex(), hostile: true, share: true });
-      this.riderJobs.set(key, job);
-      // (jobs for riders that left before their bikes were done are few: the oldest is let go)
-      if (this.riderJobs.size > 4) this.riderJobs.delete(this.riderJobs.keys().next().value!);
-    }
-    const p0 = perfStart();
-    for (;;) {
-      const step = job.next();
-      if (step.done) {
-        this.riderJobs.delete(key);
-        const spare = this.spareBikes.get(key) ?? [];
-        spare.push(step.value);
-        this.spareBikes.set(key, spare);
-        perfEnd(p0, 'enemy bike ahead');
-        return true;
-      }
-      if (budgetNow() - t0 >= RIDER_SLICE) {
-        perfEnd(p0, 'enemy bike ahead');
-        return false;
-      }
-    }
-  }
-  private riderJobs = new Map<string, Generator<void, Bike>>();
+  stepRiderBike(prime: number, t0: number): boolean { return dressParts.stepRiderBike(this, prime, t0); }
+  riderJobs = new Map<string, Generator<void, Bike>>();
 
-  private takeBike(prime: number): Bike {
-    const spare = this.spareBikes.get(this.bikeKey(prime));
-    if (spare?.length) return spare.pop()!;
-    // The same machine you would ride for this prime, blacked out.
-    // Built in its prime's colour in the page's first palette, and recoloured to the live one (see repaint).
-    return generateBike(prime, { tier: primeTier(prime), era: this.era, neonColor: livePrime(prime).baseColor.getHex(), hostile: true, share: true });
-  }
+  takeBike(prime: number): Bike { return dressParts.takeBike(this, prime); }
 
-  private recolourVisual = (vis: Visual): void => {
+  recolourVisual = (vis: Visual): void => {
     if (vis.bike) {
       recolourRider(vis.bike, vis.level);
       paintRider(vis.bike, vis.paint ?? 0);
     }
   };
 
-  /** Follow the live palette: the accents in their primes' colours, and the enemy riders' bikes. */
-  private repaint(): void {
-    const v = liveColorVersion();
-    if (v === this.painted) return;
-    this.painted = v;
-    // The graffiti's inks (graffiti.ts), shared with the city's walls, barriers and piers.
-    updateGraffitiInks();
-    for (let i = 0; i < this.accentList.length; i++) {
-      const a = this.accentList[i];
-      a.m.color.copy(livePrime(a.level).color).multiplyScalar(ACCENT);
-    }
-    this.live.forEach(this.recolourVisual);
-  }
+  private repaint(): void { return dressParts.repaint(this); }
 
-  /**
-   * Take a visual's model off: its parts hidden and holding no model's shape, so the model cache
-   * (src/render/obstacleCatalogue.ts) can let the model go once nothing on the road wears it. A spare left
-   * dressed kept its last model for good (the crash of 2026-12-09: 88 models held against a cap of 48).
-   */
-  private undress(v: Visual): void {
-    v.model = null;
-    for (const slot of SLOTS) {
-      const mesh = v.parts[slot];
-      if (!mesh) continue;
-      mesh.visible = false;
-      mesh.geometry = NO_SHAPE;
-    }
-    if (v.flame) {
-      v.flame.visible = false;
-      v.flame.geometry = NO_SHAPE;
-    }
-  }
+  undress(v: Visual): void { return dressParts.undress(this, v); }
 
   /** Enemy riders' bikes kept for the next, and visuals kept for the next obstacle (the crash report). */
   get spares(): { bikes: number; visuals: number } {
@@ -724,40 +423,7 @@ if (uWhiteCap > 0.0) {
     return { bikes, visuals };
   }
 
-  release(v: Visual): void {
-    v.group.visible = false;
-    v.group.rotation.set(0, 0, 0);
-    if (v.lamps) {
-      v.lamps.turn.visible = false;
-      for (const b of v.lamps.brakes) b.visible = false;
-    }
-    if (v.kind !== 'rider') this.undress(v);
-    if (v.bike && v.bikeHolder) {
-      v.bikeHolder.remove(v.bike.group);
-      const key = `${v.level}/${v.bike.spec.era}`;
-      // (most recently put back last, so the oldest key is the first let go)
-      const list = this.spareBikes.get(key) ?? [];
-      this.spareBikes.delete(key);
-      list.push(v.bike);
-      this.spareBikes.set(key, list);
-      v.bike = null;
-      // Keep the spares few: at huge numbers nearly every rider carries a prime never seen before, so a spare is
-      // seldom used again, and each holds a whole bike on the graphics card (Ed's iPhone crash of 2026-12-09: 26
-      // kept, with 31 of your own, about 2,000 of the 3,700 shapes).
-      trimSpares(this.spareBikes, SPARE_RIDER_BIKES, (b) => b.dispose());
-    }
-    v.level = 0;
-    v.oid = -1;
-    v.pairHere = false;
-    v.small = false;
-    // (its number, glow and pool were hidden if it was burnt: shown again for whatever wears it next, or that obstacle
-    // would carry no number; Ed, 2026-12-14: "I see some obstacles without numbers above")
-    v.label.visible = true;
-    v.spanIndex = -1;
-    const list = this.spare.get(v.kind) ?? [];
-    list.push(v);
-    this.spare.set(v.kind, list);
-  }
+  release(v: Visual): void { return dressParts.release(this, v); }
 
   /**
    * Which model each obstacle wears, if not the ladder's for its kind and number (the catalogue's,
@@ -779,7 +445,7 @@ if (uWhiteCap > 0.0) {
   onRoad = new Map<number, Obstacle>();
   /** Last frame's `onRoad`, swapped with it each frame (a lane of a piece struck between the two: `strikeLanes`). */
   private onRoadSpare = new Map<number, Obstacle>();
-  private peer = (id: number): Obstacle | undefined => this.onRoad.get(id);
+  peer = (id: number): Obstacle | undefined => this.onRoad.get(id);
   /** the lit things nearest the bikes this frame (reused) */
   private nearest: Visual[] = [];
 
@@ -793,7 +459,7 @@ if (uWhiteCap > 0.0) {
    * builds one (the first), so nothing waits long. Timed on `performance.now`, which the bench's harness
    * holds still within a frame: there every model is built when it always was, so the frames are as before.
    */
-  private buildSpent = 0;
+  buildSpent = 0;
 
   /** What is left of this frame's build budget (ms), for building in the background (the pause screen's riders). */
   buildRoom(): number {
@@ -811,115 +477,17 @@ if (uWhiteCap > 0.0) {
     this.built(t0);
   }
 
-  /** Whether this frame may build another model. */
-  private canBuild(): boolean {
-    return this.unbudgeted || this.buildSpent < BUILD_BUDGET;
-  }
+  canBuild(): boolean { return dressParts.canBuild(this); }
 
-  /** Count what building took (since `t0`) against this frame's budget. */
-  private built(t0: number): void {
-    this.buildSpent += budgetNow() - t0;
-  }
+  built(t0: number): void { return dressParts.built(this, t0); }
 
-  /** Set an obstacle's number, and anything about it that depends on the number. */
-  private setLevel(v: Visual, o: Obstacle): void {
-    const level = o.level;
-    if (v.level === level && ((!this.models && !this.variety) || v.oid === o.id)) return;
-    if (v.kind === 'rider' ? v.bikeHolder && !this.spareBikes.get(this.bikeKey(level))?.length : !this.models && (this.variety || !(v.kind in BUILDERS))) {
-      const wall = o.wall === undefined ? undefined : this.walls.find((w) => w.id === o.wall);
-      const ready = v.kind === 'rider' ? false : dressReady(o, v.pairHere, wall, this.peer);
-      if (!ready) {
-        if (!this.canBuild()) {
-          // Over this frame's budget: next frame, and only its number until then.
-          perfNote('obstacle model waits a frame');
-          if (v.kind !== 'rider' && (v.model || v.oid !== -2)) {
-            this.unclothe(v, level, OBSTACLE_SHAPE[v.kind].height);
-            v.oid = -2;
-          }
-          return;
-        }
-        const t0 = budgetNow();
-        // An enemy rider's bike a few milliseconds a frame (bike.ts, buildBikeSteps): built whole it was 10 to 20 ms of
-        // the frame the rider joined the road, far off, where it shows only its number until its bike is ready (issue
-        // #494). (In the rehearsal behind the loading screen, at once.)
-        if (v.kind === 'rider' && !this.unbudgeted && !this.stepRiderBike(level, t0)) {
-          this.built(t0);
-          return;
-        }
-        // A variant's model in two frames, its parts and then their merging (obstacleCatalogue.ts, stageDress): it wears
-        // only its number meanwhile, far off in the haze where it joined the road. (A rider's bike, and everything in the
-        // rehearsal behind the loading screen, at once.)
-        if (v.kind !== 'rider' && !this.unbudgeted && !stageDress(o, v.pairHere, wall, this.peer)) {
-          this.built(t0);
-          if (v.model || v.oid !== -2) {
-            this.unclothe(v, level, OBSTACLE_SHAPE[v.kind].height);
-            v.oid = -2;
-          }
-          return;
-        }
-        this.dress(v, o, level);
-        this.built(t0);
-        return;
-      }
-    }
-    this.dress(v, o, level);
-  }
+  private setLevel(v: Visual, o: Obstacle): void { return dressParts.setLevel(this, v, o); }
 
-  private dress(v: Visual, o: Obstacle, level: number): void {
-    v.level = level;
-    v.oid = o.id;
-    v.danger = null;
-    v.lit = undefined;
-    if (v.kind === 'rider') {
-      if (!v.bikeHolder) return;
-      v.bike = this.takeBike(level);
-      // Enemy riders wear their number as well as showing it overhead.
-      v.bike.setJacket(String(level), livePrime(level).baseColor);
-      recolourRider(v.bike, level);
-      v.paint = enemyPaintOf(o.id);
-      paintRider(v.bike, v.paint);
-      v.bikeHolder.add(v.bike.group);
-      this.placeLabel(v, v.bike.height);
-    } else if (this.models) {
-      const model = this.models(o);
-      if (this.bare(o)) this.unclothe(v, level, drawnTop(model));
-      else this.wear(v, model, level);
-    } else if (this.variety || !(v.kind in BUILDERS)) {
-      const wall = o.wall === undefined ? undefined : this.walls.find((w) => w.id === o.wall);
-      const dress = dressFor(o, v.pairHere, wall, this.peer);
-      v.small = dress.block;
-      // Its place across a piece drawn whole (two-lane pieces of three-digit numbers, and three-lane titans).
-      const whole = v.pairHere && (o.trio || o.pair !== undefined);
-      v.spanIndex = !whole ? -1 : o.trio ? o.trio.indexOf(o.id) : o.pairLane! > o.lane ? 0 : 1;
-      v.spanLong = whole && o.level >= 100;
-      // Two-lane pieces of shorter numbers keep their numbers as they were.
-      if (!o.trio && !v.spanLong) v.spanIndex = -1;
-      if (dress.bare) this.unclothe(v, level, drawnTop(dress.model));
-      else this.wear(v, dress.model, level);
-    } else this.wear(v, modelFor(v.kind as LadderKind, level), level);
-  }
+  dress(v: Visual, o: Obstacle, level: number): void { return dressParts.dress(this, v, o, level); }
 
-  /** No model, only the number (over the second column of a two-lane obstacle). */
-  private unclothe(v: Visual, level: number, top: number): void {
-    this.undress(v);
-    v.bareTop = top;
-    v.glow.visible = false;
-    v.pool.visible = false;
-    v.parts.accent!.material = this.accent(level);
-  }
+  unclothe(v: Visual, level: number, top: number): void { return dressParts.unclothe(this, v, level, top); }
 
-  /**
-   * Hand over an enemy rider's bike, for a wipeout. Returns the model and
-   * where it is, or null if that obstacle is not a rider on screen.
-   */
-  surrenderRider(id: number): { bike: Bike; x: number; y: number } | null {
-    const v = this.live.get(id);
-    if (!v || !v.bike || !v.bikeHolder) return null;
-    const bike = v.bike;
-    v.bikeHolder.remove(bike.group);
-    v.bike = null;
-    return { bike, x: v.group.position.x, y: v.group.position.y };
-  }
+  surrenderRider(id: number): { bike: Bike; x: number; y: number } | null { return dressParts.surrenderRider(this, id); }
 
   /** models burnt through, kept where they stood until they pass behind the camera (burn) */
   burnt: Burnt[] = [];
@@ -979,72 +547,15 @@ if (uWhiteCap > 0.0) {
 
   clearBurnt(): void { return fallParts.clearBurnt(this); }
 
-  /**
-   * Match the drawn obstacles to the ones the simulation currently has.
-   * @param place where an obstacle sits: across the road, and how high (side roads climb), or hidden (on a road that has gone out of sight)
-   */
-  /**
-   * A mech's foot about to move in its lane (tuning.mechStomp, mechLift; Ed, 2026-12-10, question 564): for about a
-   * second before its last move, the lane under it glows in the hazard colour, pulsing; brighter for a stomp (the lane is
-   * about to close) than for a lift (about to open). (The arrows and the cross over it, #324 and #325, gave way to the
-   * mech's own warning beacons: Ed, 2026-12-10, "instead of up and down UI arrows, stomping and lifting machines just
-   * have in-character warning lights"; mechs.ts `warningBeacon`.)
-   */
-  private footWarning(v: Visual, o: Obstacle, dist: number, t: number): void {
-    const f = o.foot;
-    let k = 0;
-    if (f && f.lane === o.lane && !f.done) {
-      const speed = Math.max(this.mechSpeed.value, tuning.startSpeed);
-      const lead = speed * 1.0;
-      const u = (footDistance(speed) + lead - (o.d - dist)) / lead;
-      if (u > 0) k = Math.min(1, u) * (0.65 + 0.35 * Math.sin(t * 16)) * (f.kind === 'stomp' ? 1 : 0.45);
-    }
-    const mat = v.pool.material as THREE.MeshBasicMaterial;
-    if (k > 0) {
-      v.footGlow ??= { visible: v.pool.visible, color: mat.color.clone() };
-      v.pool.visible = true;
-      mat.color.copy(this.hz.uHazardColor.value).multiplyScalar(0.9 * k);
-      v.pool.scale.set(0.75 / v.stretch.x, 1, 1.8);
-    } else if (v.footGlow) {
-      v.pool.visible = v.footGlow.visible;
-      mat.color.copy(v.footGlow.color);
-      v.footGlow = undefined;
-    }
-  }
+  private footWarning(v: Visual, o: Obstacle, dist: number, t: number): void { return dressParts.footWarning(this, v, o, dist, t); }
 
-  /** metres past the bikes a lit number still counts as ahead in its lane (it is being ridden into) */
-  private static readonly LIT_BEHIND = 1;
   /** each numbered obstacle that would harm you (`danger`) now, and its place among its lane's lit numbers ahead, nearest 0 */
-  private readonly threats = new Set<number>();
-  private readonly litRank = new Map<number, number>();
-  private readonly litAhead: Obstacle[] = [];
-  private readonly laneCount = new Map<number, number>();
+  readonly threats = new Set<number>();
+  readonly litRank = new Map<number, number>();
+  readonly litAhead: Obstacle[] = [];
+  readonly laneCount = new Map<number, number>();
 
-  /**
-   * Lit numbers fade along a lane (Ed, 2026-12-10: "When there are multiple obstacles in a lane and their numbers are lit,
-   * their brightness fades to unlit over five obstacles"): rank the lit numbers still ahead of the bikes lane by lane,
-   * nearest first. Every cone of a column carries its number, so each takes its place.
-   */
-  private rankLit(obstacles: readonly Obstacle[], dist: number, danger: (o: Obstacle) => boolean): void {
-    this.threats.clear();
-    this.litRank.clear();
-    this.laneCount.clear();
-    const ahead = this.litAhead;
-    ahead.length = 0;
-    for (const o of obstacles) {
-      if (!danger(o)) continue;
-      this.threats.add(o.id);
-      // (one ridden past is out of the count, keeping its full strength as it goes)
-      if (o.d >= dist - Obstacles.LIT_BEHIND) ahead.push(o);
-    }
-    ahead.sort((a, b) => a.d - b.d);
-    for (const o of ahead) {
-      const lane = Math.round(o.lane);
-      const n = this.laneCount.get(lane) ?? 0;
-      this.laneCount.set(lane, n + 1);
-      this.litRank.set(o.id, n);
-    }
-  }
+  private rankLit(obstacles: readonly Obstacle[], dist: number, danger: (o: Obstacle) => boolean): void { return dressParts.rankLit(this, obstacles, dist, danger); }
 
   private seenObstacles: readonly Obstacle[] = [];
   private seenDist = 0;
