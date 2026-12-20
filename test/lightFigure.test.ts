@@ -71,7 +71,9 @@ describe('the riders in hyperspace: figures of light (Ed, 2026-12-08, question 4
       meshes++;
       tris += (m.geometry.index ? m.geometry.index.count : m.geometry.getAttribute('position').count) / 3;
     });
-    expect(meshes).toBeLessThanOrEqual(3);
+    // (the number's plate is two meshes, its back faces and its front faces: jacketPlate; three.js drew it as two
+    // draws before as well)
+    expect(meshes).toBeLessThanOrEqual(4);
     expect(tris).toBeLessThan(5000);
     fig.setTilt!(figureTilt(MAX_SCORE));
     fig.setGlitter!(1);

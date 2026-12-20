@@ -139,6 +139,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?flock=0` | the packs and lane changes before the flock | `main.ts` | [below](#useful-addresses) |
 | `?duel=often` | every pair that can fight fights; `=0` none; a share | `main.ts` | [below](#useful-addresses) |
 | `?crossfire=often` | every pair of armed machines that can trade shots does; `=0` none; a share | `main.ts` | [LOOK](LOOK.md#crossfire) |
+| `?fightvar=tell,far` | the fights review's proposals, look only, each off unless named: `tell` (an aim line and a glint before a shot), `far` (far fights drawn bigger), `scar` (a machine hit keeps smoke and a dim fire), `calm` (no camera punch while something stands within 1.2 s ahead); none, the game as before | `main.ts`, `duels.ts`, `viewEvents.ts` | [FIGHTS-REVIEW](FIGHTS-REVIEW.md#proposals), `/fightvars.html` |
 | `?fights=0.5` | how big the fights are (flash, fireball, recoil, impact, shake, shot speed): 1 by default (made big, 2026-12-15), `=0.5` the pronounced look of 2026-12-14, `=0` the look before either, up to 2; the Look folder's *fights*; the fight sounds read it too | `main.ts` | [LOOK](LOOK.md#fights-made-big) |
 | `?roadside=0` | no mechs beside the road; `=often` more | `main.ts` | [below](#useful-addresses) |
 | `?roadscene=pair` | every roadside scene that kind | `render/roadside.ts` | [below](#useful-addresses) |
@@ -238,9 +239,26 @@ The debug panel itself opens with `/#debug` (a hash, not a switch).
 | `&v=7` | that roll of its dice (its variation, 0 to 127) | `workshop.ts` | [The workshop](#the-workshop) |
 | `&palette=steel` | another palette | `workshop.ts` | [The workshop](#the-workshop) |
 
+### The showroom (`/showroom.html`)
+
+| Switch | What it does | Read in | Described in |
+| --- | --- | --- | --- |
+| `?family=walls` | that family's tab (`walls`, `mechs`, `tanks`, `crawlers`, `tiny`, `small`, `cars`, `large`) | `showroom.ts` | [The showroom](#the-showroom) |
+| `&new` | the new variations only | `showroom.ts` | [The showroom](#the-showroom) |
+| `&build=1`, `&dice=7` | every model's build, and the roll of its dice (0 to 127) | `showroom.ts` | [The showroom](#the-showroom) |
+| `&focus=4` | that cell alone, large, with a line on what it is | `showroom.ts` | [The showroom](#the-showroom) |
+| `&still`, `&yaw=0.6`, `&pitch=0.3` | held still at that angle (for pictures) | `showroom.ts` | [The showroom](#the-showroom) |
+| `&palette=steel` | another palette | `showroom.ts` | [The showroom](#the-showroom) |
+
 ### The fight sounds lab (`/fights.html`)
 
 Ed, 2026-12-14, question 644: "Fights need to be much more pronounced; ... heavier impact, deeper and more intense sound". The lab plays each weapon's exchange (tank shells, each shell sound alone, a laser duel, a rocket salvo, a bolt burst and one three times longer, blows and a block), near (30 m), mid (110 m) or far (250 m), in each style (`FIGHT_STYLES`: *As before (#447)*, *Heavy*, *Heaviest*, *Very big*, and *Weapons of war*, the game's since 2026-12-15, question 660) and at half, as made or one and a half strength (`?fights=` in the game), over the city's music or none, which dips under a big near hit as in the game (with *Weapons of war*, the whole world drops and dulls, and a very near blast rings). A pick is one line: `FIGHT_STYLE`. `npm run build:fightlab` makes it one self-contained file (`dist-fightlab/fights.html`).
+
+### The fight proposals page (`/fightvars.html`)
+
+The fights review's look proposals (2026-12-20, [FIGHTS-REVIEW](FIGHTS-REVIEW.md)), each a card: frames of the same moment now and with it (from the `frames-store` branch, `frames/fights-review/`), and the game at a fight-rich address (163, seed 11, every pair that can fight fighting, `autopilot`) without it and with it (`?fightvar=`). A static page, no game code.
+
+`node scripts/fight-review.cjs census|film|cost` measured them: a census of every fighting pair seen with the number held (how long it fights in view, what it fires, where its hits land, the camera's punch and what stood in your lane then), frames before or after the moment a shot is fired or lands (`--on fire|hit|near`, `--at -14,-5,3`), and draw calls with and without the fights. `node scripts/fight-census.cjs [seconds] [seeds] [scores] ['{"duelDown":0.65}']` counts the rules' fighting pairs by where they stand, the moving feet and the giants, the rules alone, on the tuning given.
 
 ### The loss lab (`/losses.html`)
 
@@ -465,6 +483,16 @@ Useful addresses while developing:
 - A comment box under each build, saved on the device (localStorage, `nightfactor.workshop.comments.v1`). *Copy all comments* copies one plain-text block (each commented model's name, key, id, build and comment, and the game's build hash) and shows it to copy by hand where the clipboard is refused; *Clear all* clears them.
 - `node scripts/workshop-frames.cjs` checks it at phone size (touch: a drag, a pinch, a swipe) and on a desktop, with two comments and the copied text (`frames/workshop`).
 
+### The showroom
+
+`/showroom.html` (Ed, 2026-12-20, question 706: new variations of the models, for him to pick which join the game) shows new models beside their family's models already in the game, a tab a family: the smash walls, the mechs over two lanes, the heavy tanks, the crawlers, the tiny things, the small, cars and vans, the large. The families are those a long run meets most often (`node scripts/repeat-census.cjs`, below). Nothing on it is registered in play: the new models are `src/render/showroomModels.ts`'s own variants and barricades, built with the catalogue's kit and drawn by the obstacles' own materials, so no shader program is added. Joining the game is Ed's choice, a family at a time: a variant joins by being added to `CATALOGUE` with a weight, a barricade by joining `BARRICADES`.
+
+- Every cell is one model with its number over it, marked NOW (in the game) or NEW, and its cost: triangles, draw calls (a kind of part each: paint, metal, lights, accents, signs, graffiti, flames) and *moving* where it takes the moving materials (idle motion). `test/showroom.test.ts` holds every new one to no more than one and a half times the triangles, and one draw call more, than its family's dearest model in the game, and checks none is registered in play.
+- Drag turns every model together, the wheel or a pinch zooms, *Turn* turns them slowly; tap a model to see it alone, large, with a line on what it is, and tap again for the family. *Build* steps every model to its next build (another pose, burning, facing you), *Dice* rolls its dice again (paint, faction, details), *New only* hides the models in the game. The palette is picked at the top (the page reloads in it).
+- Lit as the workshop and the garage's catalogue light the models: the palette's sky and ground light, a plain key light, a rim in the palette's neon.
+- `node scripts/showroom-frames.cjs [--only walls,mechs] [--size desktop,phone] [--query "palette=jade"] [--no-focus]` shoots every family's sheet on a desktop and a phone, and each new model alone, into `frames/showroom`, with every cell's cost in `costs.json`.
+- `node scripts/repeat-census.cjs [seconds=120] [seeds=1-10] [scores=13,30,53,113,400,5000,1000000]` (`scripts/repeatCensus.ts`, the rules only, no browser) counts, at each held number, the pieces a ride meets a minute by what they wear (a catalogue variant, a rider, a smash wall, a column) and how many seconds pass between two of the same; `--json` for all of it.
+
 ## The graffiti atlas
 
 `node scripts/graffiti-atlas.cjs --palette ink,jade` saves the graffiti atlas (`src/render/graffiti.ts`, [LOOK](LOOK.md#graffiti)) as sprayed, in each palette's inks: every piece in one colouring (`atlas-ink-0.png`) and in another (`atlas-ink-5.png`), on a dark wall, in `frames/graffiti` (`--out`). In the console, `battlebike.graffiti(shift)` gives the same picture as a PNG data URL, in the live palette. To see it in play: `node scripts/scene.cjs --scene city,fork --size desktop` (the near towers' walls, the barriers), and the workshop for the obstacles.
@@ -560,6 +588,8 @@ It builds the checkout (under a second; `--dist DIR` uses a build you made), sta
 `node scripts/picture-check.cjs` draws six fixed scenes on the scene harness (the city, a smash wall about to be hit, a river crossing, hyperspace with its poles on a phone and on a desktop, the pause screen) and compares each with its reference picture, fetched from the `frames-store` branch (`frames/picture-check/`; never on `main`). A pixel differs when a channel differs by more than 40 of 255 (`--tol`); a scene fails when more than 0.5% of its pixels differ (`--max`). It takes about a minute here. A failure leaves the new picture and `<name>-diff.png` (the differing pixels in red over the darkened reference) in `frames/picture-check/`, with `report.json`. The same build draws the same pixels every run (checked: 0 pixels differ), and a deliberate regression is caught (the city hidden: 16% of the city's pixels differ, 4.6% of the pause screen's).
 
 When a change to the look is meant, the check fails on the scenes it touches: look at the differences, then `node scripts/picture-check.cjs --update` draws new references and pushes them to `frames-store` (with `scripts/push-frames.sh`), and say so in the PR. `--only city,wall` runs some of the checks; `--refs DIR` compares with a folder of references instead (`--update --no-push` makes one in `frames/picture-check/ref`). GitHub's raw URLs are cached for up to five minutes, so straight after an `--update` the check still fetches the old references: compare with `--refs frames/picture-check/ref` or wait. The references record the Chromium that drew them; a different Chromium may draw a few pixels differently.
+
+**A change meant to leave the picture as it is** (question 706: optimising the models): `node scripts/same-frames.cjs --before DIR --after DIR` (each a build: `npx vite build --outDir DIR` on each checkout) draws fifteen shots on the scene harness (the city, a wall, a river, a fork, traffic, hyperspace, the pause screen, cars at 19, machines at 89, mechs at 163, colossi at 1000003) and seventeen garage pages (the catalogue's, the ladder, the eras, the obstacles) from both builds, on the bench's fixed clock with `Math.random` seeded, and compares the PNGs byte for byte (`--only city,garage-mechs` for some; `--out`, frames/same by default). Two runs of one build give the same bytes. It takes about twenty minutes. For the obstacle models alone, `node scripts/model-census.cjs --digests before.json` on one checkout and `--compare before.json` on the other say in ten seconds whether any model's bytes changed (*Models, 2026-12-20* in [PERFORMANCE](PERFORMANCE.md)).
 
 It is not in CI. Tried on a GitHub runner (PR #190), whose Playwright Chromium was 153 against 158 here, every scene differed from the references by 0.01% to 2.7% of its pixels, scattered over the whole picture; three of the six failed. A tolerance loose enough to pass there would come close to missing a real regression (the city hidden changes 4.6% of the pause screen). Run it locally, on the machine and Chromium that drew the references; running it in CI would need references drawn by the runner itself.
 

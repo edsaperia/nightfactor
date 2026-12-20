@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Fight proposals</title>
+<meta name="claude:search" content="Night Factor's fights review (2026-12-20): each look proposal for the fights between machines (who shoots whom, far fights drawn bigger, hits that leave marks, no camera punch while you read the road) as frames against the game now, and links to play the game with and without it.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600;800&family=Red+Hat+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE a review bench: one proposal a card, the picture first, then two buttons, now and with it
+   COLOUR the sound lab's night navy, amber for what is proposed
+   TYPE Red Hat Display 800 + Red Hat Text
+   LAYOUT title, how to read it, one card a proposal, the questions at the end */
+:root{color-scheme:dark;--bg:#0b1020;--panel:#121a33;--edge:#24305a;--ink:#e8ecf8;--dim:#9aa6c8;--sig:#4fe0d0;--warn:#f2b13c}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(16px,3vw,32px) max(4vw,16px);max-width:1100px;margin:0 auto}
+h1{font:800 clamp(30px,4.4vw,46px)/1.05 "Red Hat Display",sans-serif;letter-spacing:-.02em;margin:0}
+h1 small{display:block;font:500 15px/1.4 "Red Hat Text",sans-serif;letter-spacing:0;color:var(--dim);margin-top:6px}
+h2{font:600 21px "Red Hat Display",sans-serif;margin:0 0 6px}
+h2 code{color:var(--warn);font-size:18px}
+p,li{color:var(--dim);font-size:15px}
+p{margin:0 0 10px}
+.card{margin-top:18px;border:1px solid var(--edge);border-radius:12px;background:var(--panel);padding:14px}
+.card img{display:block;width:100%;height:auto;border-radius:6px;margin:10px 0;background:#000}
+.cap{font-size:13px;color:var(--dim);margin:-4px 0 10px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+a.b{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--edge);color:var(--ink);text-decoration:none;font-weight:500}
+a.b:hover,a.b:focus-visible{border-color:var(--sig);outline:none}
+a.b.on{border-color:var(--warn);color:var(--warn)}
+details{margin-top:8px}
+summary{cursor:pointer;color:var(--ink)}
+</style>
+</head>
+<body>
+<main class="band">
+<h1>Fight proposals<small>The fights review, 2026-12-20 (<a href="https://github.com/edsaperia/nightfactor/blob/main/docs/FIGHTS-REVIEW.md" style="color:var(--sig)">docs/FIGHTS-REVIEW.md</a>, PR #568). Look only, each off unless switched on with <code>?fightvar=</code>; the game is unchanged without it.</small></h1>
+<p style="margin-top:14px">Each card: frames of the same moment now (top row) and with the proposal (bottom row), then the game at a fight-rich address (fights made common, nothing hits the bikes) without it and with it. The frames are from the scene harness at phone size, cropped round the fight and enlarged; the moment and the ride are the same in both rows.</p>
+
+<section class="card" id="now">
+<h2>The fights now</h2>
+<p>A fifth of a second after a hit lands, at 71, 163, 20,000 and a million (phone, then desktop). The median hit lands 110 to 165 m ahead: at 20,000 and a million most are a few bright pixels near the horizon.</p>
+<img src="https://raw.githubusercontent.com/edsaperia/nightfactor/frames-store/frames/fights-review/now-phone.jpg" alt="Fourteen phone frames just after a hit lands, at four numbers" loading="lazy">
+<img src="https://raw.githubusercontent.com/edsaperia/nightfactor/frames-store/frames/fights-review/now-desktop.jpg" alt="Twelve desktop frames just after a hit lands" loading="lazy">
+<div class="row"><a class="b" data-q="">Play the fights now</a></div>
+</section>
+
+<section class="card" id="tell">
+<h2>Who shoots whom <code>tell</code></h2>
+<p>For 0.42 s before a gunner fires, a thin line from its muzzle to its target (amber from a tank, cyan from a mech), brightening, and a glint at the muzzle. The eye finds the shooter, then the flash.</p>
+<img src="https://raw.githubusercontent.com/edsaperia/nightfactor/frames-store/frames/fights-review/tell.jpg" alt="A laser shot at 163: now (top) and with the aim line (bottom), 0.23 s and 0.08 s before it fires and just after" loading="lazy">
+<p class="cap">163, a laser from a mech up the road: 0.23 s before, 0.08 s before, 0.05 s after.</p>
+<div class="row"><a class="b" data-q="">Now</a><a class="b on" data-q="tell">With tell</a></div>
+</section>
+
+<section class="card" id="far">
+<h2>Far fights read <code>far</code></h2>
+<p>A fight's flashes and streaks drawn bigger the further ahead: as now within 60 m, up to 1.8 times at 200 m.</p>
+<img src="https://raw.githubusercontent.com/edsaperia/nightfactor/frames-store/frames/fights-review/far.jpg" alt="A shell landing 164 m ahead at 163: now (top) and drawn bigger (bottom)" loading="lazy">
+<p class="cap">163, a shell landing 164 m ahead: just after, half a second, a second and a bit.</p>
+<img src="https://raw.githubusercontent.com/edsaperia/nightfactor/frames-store/frames/fights-review/far-71.jpg" alt="A rocket hit 73 m ahead at 71: nearly the same, as near fights are left" loading="lazy">
+<p class="cap">71, a rocket hitting 73 m ahead: hardly changed (near fights are left as they are).</p>
+<div class="row"><a class="b" data-q="">Now</a><a class="b on" data-q="far">With far</a></div>
+</section>
+
+<section class="card" id="scar">
+<h2>Hits leave marks <code>scar</code></h2>
+<p>A machine that has been hit keeps a column of smoke and a flickering dim fire where it was struck while it stays in view, bigger with each hit up to four. Subtle at phone size: it can be turned up.</p>
+<img src="https://raw.githubusercontent.com/edsaperia/nightfactor/frames-store/frames/fights-review/scar.jpg" alt="The same shell at 163: now (top) and with the smoke and fire left on the target (bottom)" loading="lazy">
+<div class="row"><a class="b" data-q="">Now</a><a class="b on" data-q="scar">With scar</a></div>
+</section>
+
+<section class="card" id="calm">
+<h2>No punch while you read the road <code>calm</code></h2>
+<p>A near heavy hit kicks the field of view out, flashes the screen and shakes the camera. With <code>calm</code> that is held to a quarter while anything stands within 1.2 s ahead of the pack. Measured at 113 (three seeds, fights made common, a minute each): the punch's total 42 → 23, the field of view's kick 1,260 → 682. The punch lasts under a tenth of a second, so stills show little: try it.</p>
+<img src="https://raw.githubusercontent.com/edsaperia/nightfactor/frames-store/frames/fights-review/calm.jpg" alt="A rocket hit 46 m ahead at 113: three frames now, three with calm" loading="lazy">
+<p class="cap">113, a rocket 46 m ahead: three frames now (left), three with calm (right).</p>
+<div class="row"><a class="b" data-q="">Now</a><a class="b on" data-q="calm">With calm</a></div>
+</section>
+
+<section class="card">
+<h2>All four</h2>
+<div class="row"><a class="b" data-q="">Now</a><a class="b on" data-q="tell,far,scar,calm">With all four</a></div>
+<details><summary>What the links load</summary><p>The game at 163 (seed 11) with every pair that can fight fighting (<code>duel=often&amp;crossfire=often&amp;roadside=often</code>) and nothing hitting the bikes (<code>autopilot</code>), with <code>fightvar=</code> the proposal. Change the number at the top of the address to see other eras.</p></details>
+</section>
+</main>
+<script>
+// The game's address beside this page (the site's root), at a fight-rich ride, with and without each proposal.
+const base = new URL('./', location.href);
+for (const a of document.querySelectorAll('a.b')) {
+  const u = new URL('index.html', base);
+  u.search = 'seed=11&score=163&duel=often&crossfire=often&roadside=often&autopilot' + (a.dataset.q ? '&fightvar=' + a.dataset.q : '');
+  a.href = u.toString();
+}
+</script>
+</body>
+</html>

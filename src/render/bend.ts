@@ -233,6 +233,9 @@ function applyVoid(shader: Shader, m: THREE.Material): void {
   shader.vertexShader = VOID_VERT_DECL + shader.vertexShader.replace(/\n\s*\{\s*\n\s*float bendDepth|gl_Position = projectionMatrix \* mvPosition;/, (hit) => `${VOID_VERT}${hit}`);
   shader.fragmentShader = VOID_FRAG_DECL + frag.replace(at, `${at}${soft && !own ? voidSoft(m.blending === THREE.AdditiveBlending) : VOID_STIPPLE}`);
   Object.assign(shader.uniforms, { uVoidZone: voidZone, uVoidFade: voidFade, uVoidCam: voidCam });
+  // (which way it goes wholly into the void: its fragments thrown away, or drawn with no alpha (or no colour, added);
+  // voidCull.ts leaves out of the frame what draws nothing there)
+  m.userData.voidWay = soft && !own ? (m.blending === THREE.AdditiveBlending ? 'added' : 'soft') : 'discard';
 }
 
 /** Mark every material under `root` to sink into the critical strip's void. Marking twice does nothing. */
