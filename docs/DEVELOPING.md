@@ -366,6 +366,7 @@ Useful addresses while developing:
 
   The debug panel's Look folder has *organic peel* (0 is the block peel before it, as `?peel=0`), *organic spread max*, *peel reflexes*, *peel eagerness*, *peel follow the rider ahead* and *peel lines*. `node scripts/peel-frames.cjs --only two,two-run,six,six-run,sixteen,sixteen-run [--query peel=0]` saves the comparison strips and prints when each rider set off.
 - `?idea=hailstone` turns on the hailstone, a prototype encounter ([IDEAS](IDEAS.md#1-the-hailstone-built); `src/ideas/hailstone.ts`): eight Collatz gates, the first about 250 m into the run, then one every 70 s of riding; `&hail=near` plans the first at once (reached about seven seconds on). It changes the number, so it is not for replay codes (they neither carry it nor change). For a look: `node scripts/scene.cjs --scene custom --query "seed=3&score=27&idea=hailstone&hail=near" --shots 300,455,1000,1150`.
+- `?idea=wave` turns on the wave, a prototype encounter ([IDEAS](IDEAS.md#2-the-wave-built); `src/ideas/wave.ts`): a wall of static chasing with a number of its own for 24 s, the first about 300 m into the run, then one every 60 s of riding; `&wave=near` brings the first at once. Not for replay codes. For a look: `node scripts/scene.cjs --scene custom --query "seed=3&score=30&idea=wave&wave=near" --shots 300,700,1000`.
 - **Lane changes with mass** (drawing only, Ed, 2026-12-06; `src/render/laneMass.ts`): on top of the peel the bikes are drawn as heavy things.
 
   The rules' 0.18 s lane change and the hit-boxes do not change.

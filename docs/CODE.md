@@ -358,6 +358,7 @@ Listed on 2026-12-19 from the bug review (issue #538), each in a line; fold them
 
 **Core**
 - `src/ideas/`: prototypes behind `?idea=` for Ed to try, outside the rules and the drawing: `hailstone.ts`, the hailstone encounter (`?idea=hailstone`; [IDEAS](IDEAS.md)). Loaded only when its switch is given.
+  `wave.ts` is the wave (`?idea=wave`), another such encounter.
 - `src/replay.ts`: replay codes: the Recorder, the code's encoding, the Replayer, and the older rules a code can be played on (`RULES`).
 - `src/tutorial.ts`: the tutorial: its cards, what it watches for, `holdRoad`, and the hand-over to a run.
 - `src/input/input.ts`: keys, swipes and taps turned into intents; the rules never see a key or a finger.
