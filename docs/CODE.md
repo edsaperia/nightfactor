@@ -166,6 +166,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   bursts.ts      flashes, shockwave rings, debris
   burnHoles.ts   burning through (phase bike on): the holes' shader code in every obstacle material, a burnt model's own copies with its holes, the rim's cooling, and who burns
   trail.ts       tail-light streaks
+  titleVeil.ts   the title card's veil blurred by the game itself, ?veil=gl|once (options for Ed, REPORT 16; tested)
   tailLightAt.ts where a rider's tail light is drawn in the world (its lane's roll and turn, its own lean and nose, its size; a trick taken back out): where its streak starts (tested)
   wrecks.ts      wipeouts: destroyed bikes going down and sliding
   bend.ts        curves the road in the distance (drawing only; the rules stay straight); and the other per-vertex marks every
