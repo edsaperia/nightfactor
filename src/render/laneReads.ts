@@ -25,20 +25,41 @@ export interface LaneRead {
 
 const STEP = 0.05;
 
-/** A model's triangles as flat arrays (x, y, z of each corner), gathered once (laneReads). */
+/**
+ * A model's triangles as flat arrays (x, y, z of each corner), gathered once (laneReads). A part already laid out
+ * triangle by triangle in a plain array of floats (every obstacle model's) is copied whole, and a model of one such
+ * part is read as it is: the same numbers as reading it corner by corner.
+ */
 function triangles(m: Model): Float32Array {
-  const out: number[] = [];
+  const parts: Float32Array[] = [];
+  let length = 0;
   for (const g of Object.values(m.geos)) {
     if (!g) continue;
     const p = g.attributes.position;
     const idx = g.index;
-    const n = idx ? idx.count : p.count;
-    for (let i = 0; i < n; i++) {
-      const j = idx ? idx.getX(i) : i;
-      out.push(p.getX(j), p.getY(j), p.getZ(j));
+    const flat = !idx && !(p as { isInterleavedBufferAttribute?: boolean }).isInterleavedBufferAttribute && !p.normalized && p.itemSize === 3 && p.array instanceof Float32Array;
+    if (flat) {
+      const a = p.array as Float32Array;
+      parts.push(a.length === p.count * 3 ? a : a.subarray(0, p.count * 3));
+    } else {
+      const out: number[] = [];
+      const n = idx ? idx.count : p.count;
+      for (let i = 0; i < n; i++) {
+        const j = idx ? idx.getX(i) : i;
+        out.push(p.getX(j), p.getY(j), p.getZ(j));
+      }
+      parts.push(new Float32Array(out));
     }
+    length += parts[parts.length - 1].length;
   }
-  return new Float32Array(out);
+  if (parts.length === 1) return parts[0];
+  const all = new Float32Array(length);
+  let o = 0;
+  for (const a of parts) {
+    all.set(a, o);
+    o += a.length;
+  }
+  return all;
 }
 
 /**
