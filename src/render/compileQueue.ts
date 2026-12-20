@@ -296,6 +296,15 @@ export function throttleCompiles(
   for (const name of PROGRAM_CALLS) {
     const real = g[name];
     if (typeof real !== 'function') continue;
+    // (useProgram, hundreds of times a frame, with no array of its arguments made each time: question 706)
+    if (name === 'useProgram') {
+      const use = real as (p: WebGLProgram | null) => void;
+      g.useProgram = (p: unknown) => {
+        if (p) need(p);
+        return use.call(gl, p as WebGLProgram | null);
+      };
+      continue;
+    }
     g[name] = (...a) => {
       if (a[0]) need(a[0]);
       return real.apply(gl, a);
