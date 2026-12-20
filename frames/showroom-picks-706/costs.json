@@ -1,0 +1,190 @@
+{
+ "walls": [
+  {
+   "name": "police roadblock, a gate of two lanes",
+   "fresh": false,
+   "tris": 8028,
+   "draws": 17,
+   "moves": false
+  },
+  {
+   "name": "concrete and razor wire, a gate of two lanes",
+   "fresh": false,
+   "tris": 5704,
+   "draws": 22,
+   "moves": false
+  },
+  {
+   "name": "container wall, a gate of two lanes",
+   "fresh": false,
+   "tris": 2528,
+   "draws": 16,
+   "moves": false
+  },
+  {
+   "name": "burning tyre line, a gate of two lanes",
+   "fresh": false,
+   "tris": 10960,
+   "draws": 18,
+   "moves": false
+  },
+  {
+   "name": "scrap barricade, a gate of two lanes",
+   "fresh": false,
+   "tris": 11088,
+   "draws": 18,
+   "moves": false
+  },
+  {
+   "name": "riot-shield line, a gate of two lanes",
+   "fresh": false,
+   "tris": 6704,
+   "draws": 18,
+   "moves": false
+  },
+  {
+   "name": "water-barrier line, a gate of two lanes",
+   "fresh": true,
+   "tris": 3964,
+   "draws": 16,
+   "moves": false
+  },
+  {
+   "name": "wall of crushed cars, a gate of two lanes",
+   "fresh": true,
+   "tris": 8000,
+   "draws": 20,
+   "moves": false
+  },
+  {
+   "name": "pallet and crate barricade, a gate of two lanes",
+   "fresh": true,
+   "tris": 5496,
+   "draws": 12,
+   "moves": false
+  },
+  {
+   "name": "concrete pipe barricade, lying across, a gate of two lanes",
+   "fresh": true,
+   "tris": 4092,
+   "draws": 18,
+   "moves": false
+  },
+  {
+   "name": "concrete pipe barricade, end-on, a gate of two lanes",
+   "fresh": true,
+   "tris": 6248,
+   "draws": 18,
+   "moves": false
+  }
+ ],
+ "mechs": [
+  {
+   "name": "siege mech over two lanes, as found",
+   "fresh": false,
+   "tris": 3288,
+   "draws": 3,
+   "moves": true
+  },
+  {
+   "name": "walker with flank shields, as found",
+   "fresh": true,
+   "tris": 4216,
+   "draws": 3,
+   "moves": true
+  },
+  {
+   "name": "walker with a reactor pack, as found",
+   "fresh": true,
+   "tris": 4328,
+   "draws": 3,
+   "moves": true
+  },
+  {
+   "name": "walker with war banners, as found",
+   "fresh": true,
+   "tris": 3648,
+   "draws": 3,
+   "moves": true
+  }
+ ],
+ "large": [
+  {
+   "name": "bus, faded red",
+   "fresh": false,
+   "tris": 1036,
+   "draws": 3,
+   "moves": false
+  },
+  {
+   "name": "box truck",
+   "fresh": false,
+   "tris": 1498,
+   "draws": 4,
+   "moves": false
+  },
+  {
+   "name": "refuse truck",
+   "fresh": false,
+   "tris": 1392,
+   "draws": 3,
+   "moves": false
+  },
+  {
+   "name": "articulated lorry",
+   "fresh": false,
+   "tris": 1978,
+   "draws": 4,
+   "moves": false
+  },
+  {
+   "name": "tanker",
+   "fresh": false,
+   "tris": 1740,
+   "draws": 4,
+   "moves": false
+  },
+  {
+   "name": "car transporter",
+   "fresh": false,
+   "tris": 7796,
+   "draws": 3,
+   "moves": false
+  },
+  {
+   "name": "cement mixer, drum turning",
+   "fresh": true,
+   "tris": 1812,
+   "draws": 3,
+   "moves": true
+  },
+  {
+   "name": "lorry of birch logs, loaded",
+   "fresh": true,
+   "tris": 2960,
+   "draws": 3,
+   "moves": false
+  },
+  {
+   "name": "lorry of plastic pipes, loaded",
+   "fresh": true,
+   "tris": 3212,
+   "draws": 3,
+   "moves": false
+  },
+  {
+   "name": "lorry of red girders, loaded",
+   "fresh": true,
+   "tris": 2036,
+   "draws": 3,
+   "moves": false
+  },
+  {
+   "name": "mobile crane",
+   "fresh": true,
+   "tris": 2176,
+   "draws": 3,
+   "moves": false
+  }
+ ]
+}
