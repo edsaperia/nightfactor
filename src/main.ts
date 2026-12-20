@@ -758,12 +758,14 @@ if (lightsPanel) void openLightsPanel(mainContext());
 // Where the browser cannot compile aside (Firefox), behind the loading screen the same holding back, each handful
 // waited for in turn, so the page never stands still for the whole ten seconds of it. Not on iPhones, iPads and Safari,
 // which are left as they were (untried there, and short of memory). There ?serialpace=full|learnt|now chooses when each
-// is asked whether its link is done, and ?serialpeak=N how many are out at once (compileQueue.ts, SerialPace).
+// is asked whether its link is done, and ?serialpeak=N how many are out at once (compileQueue.ts, SerialPace). `now` is
+// the default (Ed, 2026-12-20, question 713: "after laptop confirms"; the laptop's REPORT 16, issue #494: 27.2 s against
+// 28.2 s with `full`, winning all three pairs, its longest gaps in the curve the same); ?serialpace=full is the way before.
 const serialPace = params.get('serialpace');
 const compileQueue = throttleCompiles(
   view.renderer.getContext(), params.has('compilebatch') ? Number(params.get('compilebatch')) || 0 : undefined, undefined, undefined,
   loadingShowing() && !appleWebKit(navigator.userAgent, navigator.maxTouchPoints) && !params.has('noserial'), undefined,
-  serialPace === 'learnt' || serialPace === 'now' ? serialPace : 'full',
+  serialPace === 'learnt' || serialPace === 'full' ? serialPace : 'now',
   params.has('serialpeak') ? Math.max(1, Number(params.get('serialpeak')) || 1) : undefined,
 );
 view.compilesSettled = () => compileQueue.settled();
