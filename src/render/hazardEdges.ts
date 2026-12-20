@@ -64,38 +64,48 @@ export function edgeDistances(g: THREE.BufferGeometry, { crease = 35, minLength 
     normals[t * 3 + 1] = ny / l;
     normals[t * 3 + 2] = nz / l;
   }
-  // Which triangles touch each edge (by its two welded corner ids).
-  const edgeKey = (a: number, b: number) => (a < b ? a * n + b : b * n + a);
-  // Chain triangle sides by edge instead of allocating an array per edge.
-  const byEdge = new Map<number, number>();
+  // Which triangles touch each edge (by its two welded corner ids): each side's edge found once in a table of typed
+  // arrays (a Map keyed by number was most of the time here), the sides along one edge chained from its slot.
+  const emask = 2 ** Math.ceil(Math.log2(Math.max(1, count * 2))) - 1;
+  const edgeA = new Int32Array(emask + 1).fill(-1);
+  const edgeB = new Int32Array(emask + 1);
+  const head = new Int32Array(emask + 1);
+  const sideSlot = new Int32Array(count);
   const nextSide = new Int32Array(count);
   for (let t = 0; t < tris; t++) {
     for (let k = 0; k < 3; k++) {
-      const e = edgeKey(ids[t * 3 + ((k + 1) % 3)], ids[t * 3 + ((k + 2) % 3)]);
+      const i0 = ids[t * 3 + ((k + 1) % 3)], i1 = ids[t * 3 + ((k + 2) % 3)];
+      const lo = i0 < i1 ? i0 : i1, hi = i0 < i1 ? i1 : i0;
+      let slot = (Math.imul(lo, 73856093) ^ Math.imul(hi, 19349663)) & emask;
+      while (edgeA[slot] !== -1 && (edgeA[slot] !== lo || edgeB[slot] !== hi)) slot = (slot + 1) & emask;
       const side = t * 3 + k;
-      nextSide[side] = byEdge.get(e) ?? -1;
-      byEdge.set(e, side);
+      if (edgeA[slot] === -1) {
+        edgeA[slot] = lo;
+        edgeB[slot] = hi;
+        nextSide[side] = -1;
+      } else nextSide[side] = head[slot];
+      head[slot] = side;
+      sideSlot[side] = slot;
     }
   }
   const cosCrease = Math.cos((crease * Math.PI) / 180);
   const out = new Float32Array(count * 3);
   const p = new THREE.Vector3();
   const q = new THREE.Vector3();
-  const c = new THREE.Vector3();
-  const a = new THREE.Vector3();
-  const b = new THREE.Vector3();
   for (let t = 0; t < tris; t++) {
     for (let k = 0; k < 3; k++) {
       // Edge k is the one opposite corner k.
-      const ip = t * 3 + ((k + 1) % 3);
-      const iq = t * 3 + ((k + 2) % 3);
-      p.fromArray(pos as number[], ip * 3);
-      q.fromArray(pos as number[], iq * 3);
-      c.fromArray(pos as number[], (t * 3 + k) * 3);
-      const len = p.distanceTo(q);
+      const ip = (t * 3 + ((k + 1) % 3)) * 3;
+      const iq = (t * 3 + ((k + 2) % 3)) * 3;
+      const ic = (t * 3 + k) * 3;
+      const px = pos[ip], py = pos[ip + 1], pz = pos[ip + 2];
+      const qx = pos[iq], qy = pos[iq + 1], qz = pos[iq + 2];
+      // (as Vector3's distanceTo, subVectors, cross and length do it, step for step, so every float is the same)
+      const dx = px - qx, dy = py - qy, dz = pz - qz;
+      const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
       let real = len >= minLength && len > 1e-6;
       if (real) {
-        for (let side = byEdge.get(edgeKey(ids[ip], ids[iq]))!; side !== -1; side = nextSide[side]) {
+        for (let side = head[sideSlot[t * 3 + k]]; side !== -1; side = nextSide[side]) {
           const o = Math.floor(side / 3);
           if (o === t) continue;
           const dot = normals[o * 3] * normals[t * 3] + normals[o * 3 + 1] * normals[t * 3 + 1] + normals[o * 3 + 2] * normals[t * 3 + 2];
@@ -105,9 +115,15 @@ export function edgeDistances(g: THREE.BufferGeometry, { crease = 35, minLength 
           }
         }
       }
-      if (real && keep) real = keep(p, q);
+      if (real && keep) real = keep(p.set(px, py, pz), q.set(qx, qy, qz));
       // The height of the triangle above edge k, at corner k; zero at the edge's own two corners.
-      const height = len > 1e-6 ? a.subVectors(c, p).cross(b.subVectors(q, p)).length() / len : 0;
+      let height = 0;
+      if (len > 1e-6) {
+        const ax = pos[ic] - px, ay = pos[ic + 1] - py, az = pos[ic + 2] - pz;
+        const bx = qx - px, by = qy - py, bz = qz - pz;
+        const cx = ay * bz - az * by, cy = az * bx - ax * bz, cz = ax * by - ay * bx;
+        height = Math.sqrt(cx * cx + cy * cy + cz * cz) / len;
+      }
       for (let i = 0; i < 3; i++) out[(t * 3 + i) * 3 + k] = (i === k ? height : 0) + (real ? 0 : EDGE_NONE);
     }
   }
