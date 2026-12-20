@@ -39,7 +39,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
-const { serve } = require('./bench.cjs');
+const { serve, loadMap, sourceLineAt } = require('./bench.cjs');
 
 /**
  * How much each count may grow from the first third of the run to the last (after the settle). Set from runs of main
@@ -74,7 +74,7 @@ const ERAS = [46, 2150, 1e5, 4.64e6, 2.15e8, 1e10];
 
 function args() {
   const a = process.argv.slice(2);
-  const o = { minutes: 4, dist: 'dist', size: '360x640@1', as: 'phone', strict: false, out: null, settle: 60, loadLimit: 300, deadline: 0, query: 'seed=3&score=44&nowarm' };
+  const o = { minutes: 4, dist: 'dist', size: '360x640@1', as: 'phone', strict: false, out: null, settle: 60, answer: 20, loadLimit: 300, deadline: 0, query: 'seed=3&score=44&nowarm' };
   for (let i = 0; i < a.length; i++) {
     const k = a[i];
     const v = () => a[++i];
@@ -86,6 +86,7 @@ function args() {
     else if (k === '--out') o.out = v();
     else if (k === '--settle') o.settle = Number(v());
     else if (k === '--load-limit') o.loadLimit = Number(v());
+    else if (k === '--answer') o.answer = Number(v());
     else if (k === '--deadline') o.deadline = Number(v());
     else if (k === '--query') o.query = v();
     else throw new Error(`unknown option ${k}`);
@@ -323,16 +324,48 @@ async function main() {
   const server = await serve(dist);
   step('launching Chromium');
   const browser = await chromium.launch({
-    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-dev-shm-usage',
+    args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist',
       '--enable-precise-memory-info', '--js-flags=--expose-gc', '--autoplay-policy=no-user-gesture-required'],
   });
-  browser.on('disconnected', () => say(`the browser went away (${phase})`));
+  let closing = false;
+  browser.on('disconnected', () => { if (!closing) say(`the browser went away (${phase})`); });
   const phone = o.as === 'phone';
   const context = await browser.newContext({
     viewport: { width: +m[1], height: +m[2] }, deviceScaleFactor: +(m[3] || 1), hasTouch: phone, isMobile: phone,
     ...(phone ? { userAgent: IPHONE } : {}),
   });
   page = await context.newPage();
+  // A page whose main thread is busy for long: the debugger stops it where it is and the stack is printed, mapped to the
+  // source where the build has source maps (`vite build --sourcemap`, as the soak job builds).
+  const maps = new Map();
+  const placeOf = (url, line, col) => {
+    const file = url && /\/assets\/[^/?]+\.js/.exec(url) ? path.join(dist, 'assets', url.split('/assets/')[1].split('?')[0]) : null;
+    if (file && fs.existsSync(`${file}.map`)) {
+      if (!maps.has(file)) maps.set(file, loadMap(`${file}.map`));
+      const at = sourceLineAt(maps.get(file), line, col);
+      if (at) return at;
+    }
+    return `${(url || '?').replace(/^.*\//, '')}:${line + 1}:${col + 1}`;
+  };
+  const stackNow = async (why) => {
+    try {
+      const cdp = await context.newCDPSession(page);
+      // (a frame names its script by id; the scripts' addresses come as the debugger starts)
+      const scripts = new Map();
+      cdp.on('Debugger.scriptParsed', (e) => scripts.set(e.scriptId, e.url));
+      await cdp.send('Debugger.enable');
+      const paused = new Promise((ok) => cdp.once('Debugger.paused', ok));
+      await cdp.send('Debugger.pause');
+      const ev = await limit(paused, 15000);
+      say(`${why}: the page is busy in`);
+      for (const f of ev.callFrames.slice(0, 14)) console.log(`    ${f.functionName || '(anonymous)'}  ${placeOf(f.url || scripts.get(f.location.scriptId), f.location.lineNumber, f.location.columnNumber || 0)}`);
+      await cdp.send('Debugger.resume').catch(() => {});
+      await cdp.send('Debugger.disable').catch(() => {});
+      await cdp.detach().catch(() => {});
+    } catch (e) {
+      say(`${why}: no stack (${e.message})`);
+    }
+  };
   page.on('pageerror', (e) => { problems.push(String(e)); say(`page error: ${String(e).slice(0, 300)}`); });
   page.on('crash', () => say(`the page crashed (${phase})`));
   // (errors, and warnings once each: three and ANGLE repeat theirs)
@@ -348,6 +381,7 @@ async function main() {
   step(`opening ${o.query} as ${o.as} at ${o.size}`);
   await page.goto(`http://127.0.0.1:${server.address().port}/index.html?${o.query}`);
   step('loading');
+  let busyLooks = 0;
   // (what the page is doing while it loads, every 10 s; a page busy in one long piece of work says so)
   for (;;) {
     const waited = (Date.now() - t0) / 1000;
@@ -355,8 +389,10 @@ async function main() {
       started: !!(window.battlebike && window.battlebike.state),
       loading: !!(window.nfLoad && window.nfLoad.showing()),
       loader: (document.querySelector('#loader')?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 120),
-    }), undefined, 20000).catch((e) => ({ busy: e.message }));
+    }), undefined, o.answer * 1000).catch((e) => ({ busy: e.message }));
     if (where.started && !where.loading) break;
+    // (a page that does not answer: where it is, now and then)
+    if (where.busy && (busyLooks++ % 3 === 0)) await stackNow(`loading, ${waited.toFixed(0)} s`);
     if (waited >= o.loadLimit) {
       say(`FAIL: the game did not load in ${o.loadLimit} s: ${JSON.stringify(where)}`);
       say(`page errors: ${problems.slice(0, 5).join(' | ') || 'none'}`);
@@ -415,6 +451,7 @@ async function main() {
     const show = (k) => (s[k] === undefined ? '-' : s[k]);
     console.log(`${String(s.t).padStart(6)} s  on ${s.score}${s.alive ? '' : ' (wipeout)'}  pauses ${pauses}  eras changed ${eraChanges}  respawns ${s.respawns - respawns0}  | game tex ${show('game GL textures')} fb ${show('game GL framebuffers')} ${show('game GL MB')} MB  | pause tex ${show('pause GL textures')} fb ${show('pause GL framebuffers')} ${show('pause GL MB')} MB three ${show('pause three textures')}  | audio live ${s['audio nodes (live)']} offline ${s['audio nodes (offline)']} ctx ${s['offline audio contexts']}  | heap ${s['heap MB']} MB`);
   }
+  closing = true;
   await browser.close();
   server.close();
 
