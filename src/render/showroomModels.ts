@@ -240,9 +240,9 @@ function cementMixer(k: Kit, box: Box, paint: number, drumPaint: number, burnt: 
   truckCab(k, -hl, 1.9, w, Math.min(H, 1.8), burnt ? 0x2a2420 : paint, { lights: burnt ? 'dead' : 'failing', hazards: !burnt && k.roll(0.5) });
   const z0 = -hl + 2.0;
   k.box('paint', C.graphite, [0, 0.42, (z0 + hl) / 2], [w * 0.7, 0.22, hl - z0]);
-  const dr = Math.min(hw * 0.82, (H - 0.7) / 2);
+  const dr = Math.min(hw * 0.72, (H - 0.8) / 2);
   const dz = (z0 + hl) / 2 + 0.2;
-  const tilt = 0.24;
+  const tilt = -0.22;
   const drumLen = (hl - z0) * 0.74;
   const body = burnt ? 0x2a2420 : drumPaint;
   k.box('metal', C.gunmetal, [0, 0.65, dz - drumLen * 0.4], [w * 0.5, 0.5, 0.25]);
@@ -266,7 +266,7 @@ function cementMixer(k: Kit, box: Box, paint: number, drumPaint: number, burnt: 
   for (let i = 0; i < 5; i++) k.box('metal', C.steel, [hw * 0.7, 0.4 + i * 0.3, hl - 0.05], [0.3, 0.03, 0.03]);
   axles(k, hw, [-hl + 0.9, hl - 1.9, hl - 1.0], 0.42);
   rearEnd(k, hl, hw, 0.85);
-  k.box('glow', LX.reflect, [0, 0.55, 0], [w + 0.03, 0.05, len * 0.85]);
+  for (const sx of [-1, 1]) k.box('glow', LX.reflect, [sx * (hw * 0.7 + 0.02), 0.5, (z0 + hl) / 2], [0.01, 0.05, (hl - z0) * 0.9]);
   if (burnt) {
     fire(k, [0, 1.3, -hl + 1.0], 0.8);
     fire(k, [0.2, 0.65 + dr * 2, dz], 0.7);
