@@ -12,7 +12,8 @@
  * - Web Audio: nodes alive on the live audio context and on offline ones, and OfflineAudioContexts alive (counted with
  *   a FinalizationRegistry, so a node the browser has let go of is not counted);
  * - the JavaScript heap.
- * The first `--settle` seconds (60) are left out (the first pause builds its riders; caches fill). Then
+ * The first `--settle` seconds (120) are left out (the first pause builds its riders; the game's textures fill for
+ * about the first 3 to 4 minutes of riding, then hold, as measured over 10 minutes on 2026-12-20). Then
  * each count's lowest over the last third of the cycles is compared with its highest over the first third: more than
  * its bound (GROWTH below), having risen at a quarter of the pauses or more (RISES), is a leak. A cache that fills
  * and stays full passes, even in one big step (a new high score's riders built for the pause screen); something that
@@ -46,10 +47,11 @@ const { serve, loadMap, sourceLineAt } = require('./bench.cjs');
  * (2026-12-19), with room for caches that fill and are pruned.
  */
 const GROWTH = {
-  // (the game's buffers and geometries rise and are pruned by the hundred as caches fill: wide bounds; programs
+  // (the game's buffers and geometries swing with how many bikes are ridden, by about 1,000 and 300 between a small
+  // number and 45, and rise and are pruned as caches fill: wide bounds; programs
   // the warm-up missed are compiled as things are first seen)
-  'game GL textures': 20, 'game GL framebuffers': 6, 'game GL renderbuffers': 6, 'game GL buffers': 600, 'game GL programs': 40, 'game GL MB': 24,
-  'game three geometries': 150, 'game three textures': 20,
+  'game GL textures': 20, 'game GL framebuffers': 6, 'game GL renderbuffers': 6, 'game GL buffers': 1000, 'game GL programs': 40, 'game GL MB': 24,
+  'game three geometries': 250, 'game three textures': 20,
   // (the pause screen poses your high score's formation: a new peak builds its riders, up to the few kept (pauseScene.ts),
   // about 400 buffers, 80 geometries and 9 MB a formation at 360x640; its textures, framebuffers and programs stay put)
   'pause GL textures': 6, 'pause GL framebuffers': 4, 'pause GL renderbuffers': 4, 'pause GL buffers': 2000, 'pause GL programs': 4, 'pause GL MB': 48,
@@ -74,7 +76,7 @@ const ERAS = [46, 2150, 1e5, 4.64e6, 2.15e8, 1e10];
 
 function args() {
   const a = process.argv.slice(2);
-  const o = { minutes: 4, dist: 'dist', size: '360x640@1', as: 'phone', strict: false, out: null, settle: 60, answer: 20, loadLimit: 300, deadline: 0, query: 'seed=3&score=44&nowarm' };
+  const o = { minutes: 4, dist: 'dist', size: '360x640@1', as: 'phone', strict: false, out: null, settle: 120, answer: 20, loadLimit: 300, deadline: 0, query: 'seed=3&score=44&nowarm' };
   for (let i = 0; i < a.length; i++) {
     const k = a[i];
     const v = () => a[++i];
