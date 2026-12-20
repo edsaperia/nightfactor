@@ -80,6 +80,11 @@ export function shareUnder(root: THREE.Object3D): void {
 }
 
 let installed = false;
+/** what an object was last evened out with (installProgramShare) */
+interface Shared {
+  __nfShareM?: unknown;
+  __nfShareG?: unknown;
+}
 /**
  * From now on every mesh and sprite is evened out just before it is first drawn (three.js calls onBeforeRender
  * before it picks the program). Objects with an onBeforeRender of their own (the sky) are left as they are.
@@ -89,8 +94,15 @@ export function installProgramShare(): void {
   installed = true;
   for (const proto of [THREE.Mesh.prototype, THREE.Sprite.prototype] as THREE.Object3D[]) {
     const before = proto.onBeforeRender;
-    proto.onBeforeRender = function (this: THREE.Object3D, ...args: Parameters<THREE.Object3D['onBeforeRender']>) {
-      shareObject(this);
+    proto.onBeforeRender = function (this: THREE.Object3D & Shared, ...args: Parameters<THREE.Object3D['onBeforeRender']>) {
+      // (evened out again only when its material or shape is another than last time: the WeakSet lookups at every
+      // draw cost a few tenths of a millisecond a frame with many riders; question 706)
+      const mesh = this as THREE.Object3D & Shared & { material?: unknown; geometry?: unknown };
+      if (mesh.__nfShareM !== mesh.material || mesh.__nfShareG !== mesh.geometry) {
+        shareObject(this);
+        mesh.__nfShareM = mesh.material;
+        mesh.__nfShareG = mesh.geometry;
+      }
       before.apply(this, args);
     };
   }
