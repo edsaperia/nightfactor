@@ -24,6 +24,20 @@ describe('the quality level a device last held, remembered', () => {
     expect(rememberedStart(levels, { ratio: 0.5, quality: 0, liteBloom: true }, usual)).toBe(usual);
   });
 
+  it('maps a light-bloom level remembered on an iPhone to the same level with the full bloom (question 710)', () => {
+    const apple = ladderFor(3, 402 * 874, false);
+    const start = startLevel(apple, 1.5, 3);
+    expect(apple[start]).toEqual({ ratio: 1.5, quality: 3 });
+    const at = (l: { ratio: number; quality: number; liteBloom?: boolean }) => apple[rememberedStart(apple, l, start)];
+    expect(at({ ratio: 1.5, quality: 3, liteBloom: true })).toEqual({ ratio: 1.5, quality: 3 });
+    expect(at({ ratio: 1.5, quality: 2, liteBloom: true })).toEqual({ ratio: 1.5, quality: 2 });
+    expect(at({ ratio: 1.5, quality: 1, liteBloom: true })).toEqual({ ratio: 1.5, quality: 1 });
+    expect(at({ ratio: 1, quality: 0, liteBloom: true })).toEqual({ ratio: 1, quality: 0 });
+    // (a full-bloom level as before; and elsewhere a light-bloom level is still its own)
+    expect(at({ ratio: 1.5, quality: 2 })).toEqual({ ratio: 1.5, quality: 2 });
+    expect(levels[rememberedStart(levels, { ratio: 1.5, quality: 3, liteBloom: true }, usual)]).toEqual({ ratio: 1.5, quality: 3, liteBloom: true });
+  });
+
   it('keys it by the renderer and the screen, so another GPU or monitor starts afresh', () => {
     const intel = qualityKey('ANGLE (Intel, Intel(R) UHD Graphics)', 2560, 1440, 1.5);
     expect(qualityKey('ANGLE (Intel, Intel(R) UHD Graphics)', 2560, 1440, 1.5)).toBe(intel);
