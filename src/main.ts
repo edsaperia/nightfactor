@@ -561,6 +561,8 @@ if (params.has('duel')) look.duels = params.get('duel') === 'often' ? 1 : Math.m
 if (params.has('fights')) look.fights = Math.max(0, Math.min(2, Number(params.get('fights')) || 0));
 // ?crossfire=often makes every neighbouring pair of armed machines that can trade shots do so (look.crossfire); ?crossfire=0 none.
 if (params.has('crossfire')) look.crossfire = params.get('crossfire') === 'often' ? 1 : Math.max(0, Math.min(1, Number(params.get('crossfire')) || 0));
+// ?fightvar=tell,scar,far,calm: the fights review's proposals (look.fightVar; docs/FIGHTS-REVIEW.md), each off by default.
+if (params.has('fightvar')) look.fightVar = (params.get('fightvar') ?? '').toLowerCase();
 // ?obstaclemotion=0 stands the obstacles' idle motion still (src/render/motion.ts); 0.3 to 0.4 is about the slow motions' rates before 2026-12-09.
 if (params.has('obstaclemotion')) look.obstacleMotion = Number(params.get('obstaclemotion')) || 0;
 if (params.has('leanmodel')) look.laneLeanModel = Number(params.get('leanmodel')) || 0;
@@ -1291,7 +1293,11 @@ function frame(now: number): void {
     requestAnimationFrame(frame);
     return;
   }
-  const dt = Math.min(0.1, (now - last) / 1000);
+  // Never backwards: a frame's timestamp can be older than `last` (performance.now() at a resume, or before a long
+  // block of work at the load: the cruise bot playing ahead, a long replay's catch-up), and a negative time flung the
+  // bikes' drawn places to NaN, the view grey and, in hyperspace, the frame loop into an exception (the playtest bot,
+  // 2026-12-20: -47 s at the first frame after `?cruise=max` played ahead on a slow load).
+  const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   // (the quality ladder judges frames by this, the display's refresh, not by when the frame's work ends: question 686)
   view.frameStamp = now;
   // (a hit-stop and slow motion last their real length, however slow the frames: qualityHold.ts, question 657)
@@ -1308,6 +1314,10 @@ function frame(now: number): void {
   }
   gameDt *= timeScale;
   acc += gameDt;
+  // A replay that has arrived holds still behind the loading screen until it has gone, and pauses then (below): paused,
+  // no frame is drawn, and the loading screen, which lifts once frames come smoothly, would stay up for ever (the
+  // playtest bot, 2026-12-20: on a slow load the last 2 s of a replay are played before the loading screen has gone).
+  if (replayArrived) acc = 0;
   let pt = perfStart();
   while (acc >= STEP) {
     if (mode !== 'play') holdRoad(state, tuning);
@@ -1513,7 +1523,7 @@ function frame(now: number): void {
   hud.updateDial(state, view.equalsAnchor);
   view.equationRoom = hud.equationRoom;
   frames.note(now);
-  if (replayArrived) {
+  if (replayArrived && !loadingShowing()) {
     replayArrived = false;
     pause();
   }

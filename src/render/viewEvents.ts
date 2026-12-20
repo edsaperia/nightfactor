@@ -362,7 +362,9 @@ export function fightJolt(v: View, e: FightEvent): void {
  * whole camera shakes a little, the field of view kicks out with the lens's edge streak (a brief radial blur) and
  * the frame flashes, white for a heavy one going orange: each by how hard, `?shake=` turning the shake down.
  */
-export function punchesNow(v: View, dt: number): void {
+export function punchesNow(v: View, dt: number, state?: SimState): void {
+  // (the fights review's `calm`, look.fightVar: held back while something stands in the riders' way within 1.2 s)
+  const hold = state && v.punches.length > 0 && look.fightVar.includes('calm') ? calmPunch(state) : 1;
   for (let i = v.punches.length - 1; i >= 0; i--) {
     const p = v.punches[i];
     p.in -= dt;
@@ -374,7 +376,7 @@ export function punchesNow(v: View, dt: number): void {
       v.joltT = 0;
     }
     if (p.b <= 0) continue;
-    const h = Math.min(1, p.hard) * p.b;
+    const h = Math.min(1, p.hard) * p.b * hold;
     v.shake = Math.max(v.shake, 0.55 * h * look.footShake);
     v.fovKick = Math.max(v.fovKick, WEAPONS.kick * h);
     if (h > v.punch) {
@@ -383,6 +385,23 @@ export function punchesNow(v: View, dt: number): void {
     }
   }
   v.punch = Math.max(0, v.punch - dt / WEAPONS.flashFor);
+}
+
+/**
+ * The fights review's `calm` (docs/FIGHTS-REVIEW.md; `?fightvar=calm`): how much of a near hit's camera punch (the
+ * field of view's kick, the screen flash, the shake) to keep now: a quarter while something stands within 1.2 s ahead
+ * within a lane and a half of the lead bike or the pack beside it (the moment the player is reading the road), else all
+ * of it. The footfall-sized jolt is left as it is.
+ */
+export function calmPunch(state: SimState): number {
+  const reach = Math.max(10, state.speed * 1.2);
+  const lo = Math.min(state.leadX, state.leadX + state.facing * (state.factors.length - 1)) - 1.5;
+  const hi = Math.max(state.leadX, state.leadX + state.facing * (state.factors.length - 1)) + 1.5;
+  for (const o of state.obstacles) {
+    const ahead = o.d - state.dist;
+    if (ahead > 0 && ahead < reach && o.lane >= lo && o.lane <= hi) return 0.25;
+  }
+  return 1;
 }
 
 export function footfalls(v: View): void {

@@ -806,6 +806,33 @@ And the number caches are smaller: jackets 20 (was 32), numbers 40 (was 64), the
 
 **Then the music live on iPhone** (Ed, 2026-12-10, after a fourth crash at 08:21, up 245 s, 188 contexts, ~100 MB of graphics memory): his four deaths that day came after 183, 171, 157 and 188 bars drawn ahead, at 277, 428, 229 and 245 s up, at numbers from 27 to 3^20 and graphics memory from 81 to 100 MB; the bars, not the drawing, are what they share. On iPhones, iPads and Safari the music now plays live (`musicDrawnAhead`, `src/deviceInfo.ts`): no OfflineAudioContexts but the 43 sound-effect takes made once (`hyper-mem.cjs --query "…&ahead=0"`: 0 bar contexts, 14 MB of audio made in all, against 417 MB in 4 minutes drawn ahead).
 
+## Models, 2026-12-20
+
+Every 3D model the game builds, audited for what it costs and how often it appears (Ed, question 706: optimise every model with no visible change; anything that shows goes to a "for Ed" PR with before and after). Made with `node scripts/model-census.cjs` (every catalogue model built in Node: triangles, vertices, draws, vertex data, build time, and a digest of its bytes; `--met` counts how often each is met per minute ridden), `node scripts/bench.cjs --breakdown` (draws and, since this audit, triangles per owner and pass in one frame, desktop, quality 3) and `garage.html?eras&measure` (each bike's build, draws and triangles). Times are this 4-core cloud container's (Node for the obstacles, Chromium under SwiftShader for the bikes); a phone is several times slower, so the ranking matters more than the numbers.
+
+**Ranked by cost × how often it appears:**
+
+| # | Model | Appears | Draws | Triangles | Build | Memory | Notes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | **Your bikes** (bike.ts, riderBody, heads) | always: one per rider, drawn twice (the scene and the wet road's reflection) | 41–46 a bike a pass: 258 of a frame's ~800 at 30 (three bikes) | 12–17k a bike a pass | 10–25 ms here (32 ms on Ed's iPhone); about one per change of number, each rider's | per bike: its own geometries and materials (shapes shared between riders: geometryShare.ts) | 12–28 of a bike's draws are its wheels' parts (spokes, rings, caps), left unmerged on purpose (batch.ts: merged, thin spokes land a pixel differently); about 9 are multi-material parts. Over half a bike's build was `Batch` merging, most of that `geometry.clone()` building a throwaway default shape (fixed: #570) |
+| 2 | **Obstacles on the road** (obstacleCatalogue, obstacleKit, obstacleModels, walkers, mechs, tanks) | 49–67 new models built a minute ridden (one a second); 32–77 draws and 10–29k triangles on the road a pass | 2–6 a model (one per material: paint, metal, lights, accents, signs, graffiti, flames) | 300–10,000 a model (median 1,600) | 1–75 ms a model (median 3.8): the mechs, transporters and felled titans 10–75 | 70 KB to 2.4 MB of vertex data a model (median 320 KB), capped at 48 models or 12 MB (`KEEP`, `KEEP_MB`) | every model non-indexed, 17 floats a vertex (21 to 25 when it moves): position, normal, uv, colour, blink, tint, trim, edge distances. Build cuts in the "for Ed" PR below |
+| 3 | **The city's towers** (city.ts) | always, twice | 19 a pass (merged by layer) | 24k a pass | at load | | already merged; nothing found to cut without a change in the picture |
+| 4 | **The road, its barriers and light strips** (world.ts strips) | always | 22 + 8 transparent in the scene, 6 in the reflection | 20k + 2k + 6k | at load and a strip at a time | | |
+| 5 | **Street lamps** (world.ts) | always | 32 transparent in the scene, 16 in the reflection (halos, pools), the posts and heads instanced (2 each) | a few hundred | at load | | instanced since question 676 |
+| 6 | **Footbridges, gantries** (world.ts) | most of a ride | 5–10 and 2–4 a pass | 0.5–1k | | | |
+| 7 | **The most-met obstacle models** (`--met`) | at 30: cone clusters 6.5 a minute, vans 4.5, traffic cones 5.5, tyre stacks 5; at 163: siege tanks 5.5, hover tanks 5.5, hunchback mechs over two lanes 3.5 (8,200 triangles); at a million: siege mechs over two lanes 18.5 a minute (4,000), spires 10 | | 2–6 | 300–9,000 | | | the costliest by triangles × count: the two-lane siege and hunchback mechs from 163 up, then the land fortresses and heavy tanks |
+
+**What was cut, with nothing on the screen changed** (each PR's frames compared byte for byte with `scripts/same-frames.cjs`, every model's bytes with the census):
+
+- **#570: a bike's merging.** `Batch` copied each part with `geometry.clone()`, which for a cylinder, sphere, torus or box first builds a default one through the shape's constructor and then copies over it: about 2 of the 2.5 s the bikes measured spent merging. A plain copy gives the same arrays: merging 2.6 s → 1.0 s, a bike's build about a sixth faster. 33 of 33 shots byte-identical.
+- **A "for Ed" PR: the obstacles' building** (byte-identical models; only the harness's random sparks move, once). Every obstacle model is now made inside `quietly()`. three.js draws `Math.random` for each geometry's id, so until now *how* a model was made (how many shapes along the way) moved a seeded run's sparks and flames; afterwards build cuts leave them be. The cuts: the unit shapes unrolled once (`toNonIndexed` on the shared box, cylinder and sphere for every part), extruded profiles kept by their points, a part copied with only the attributes it keeps, the probes that measure a vehicle on a diagonal or a felled walker read from its parts instead of a whole merged model with edge strips, the edge strips' table typed, `boxMapUV` without vectors, and a felled walker's sinking reading its triangles as laid. All 649 catalogue models in 4.7 s → 3.4 s (the mechs and transporters 25–55% faster; a felled titan 74 → 48 ms).
+
+**Left, and why:**
+
+- **A bike's wheels** (12–28 draws a bike, twice a frame): merging each wheel's spokes, rings and caps by material would save 10–25 draws a bike a pass, but merged corners are placed by the CPU instead of the GPU and thin spokes land a pixel differently (batch.ts). That shows, so it would be a "for Ed" PR.
+- **The obstacles' vertex layout**: 68 bytes a vertex (100 when it moves), with blink, tint and trim the same over whole parts. Packing them (colours as bytes, the constants as uniforms) would roughly halve the models' memory but changes what the shader reads by rounding: a "for Ed" PR, and close to the performance push's shaders.
+- **Indexing the obstacles**: each corner carries its own triangle's edge distances, so almost no corners are shared; nothing to gain.
+
 ## What features cost
 
 ### Crystal trees with arches (2026-12-13)
