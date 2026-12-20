@@ -60,6 +60,6 @@ export default defineConfig(({ mode }) => ({
     chunkSizeWarningLimit: 1500,
     // The single-file build is just the game; the site also gets the garage and the workshop (workshop/index.html, served at
     // /workshop: Ed, 2026-12-11, question 602), and /cruise, the cruise bot's cycle (cruise/index.html; Ed, 2026-12-17).
-    rollupOptions: mode === 'single' ? {} : mode === 'lab' ? { input: 'music.html' } : mode === 'whisperlab' ? { input: 'whisper.html' } : mode === 'leadlab' ? { input: 'lead.html' } : mode === 'repriselab' ? { input: 'reprise.html' } : mode === 'losslab' ? { input: 'losses.html' } : mode === 'fightlab' ? { input: 'fights.html' } : { input: ['index.html', 'garage.html', 'rhythm.html', 'crystals.html', 'whisper.html', 'lead.html', 'reprise.html', 'losses.html', 'fights.html', 'sounds.html', 'showroom.html', 'workshop/index.html', 'cruise/index.html'] },
+    rollupOptions: mode === 'single' ? {} : mode === 'lab' ? { input: 'music.html' } : mode === 'whisperlab' ? { input: 'whisper.html' } : mode === 'leadlab' ? { input: 'lead.html' } : mode === 'repriselab' ? { input: 'reprise.html' } : mode === 'losslab' ? { input: 'losses.html' } : mode === 'fightlab' ? { input: 'fights.html' } : { input: ['index.html', 'garage.html', 'rhythm.html', 'crystals.html', 'whisper.html', 'lead.html', 'reprise.html', 'losses.html', 'fights.html', 'sounds.html', 'showroom.html', 'fightvars.html', 'workshop/index.html', 'cruise/index.html'] },
   },
 }));

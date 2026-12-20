@@ -139,6 +139,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?flock=0` | the packs and lane changes before the flock | `main.ts` | [below](#useful-addresses) |
 | `?duel=often` | every pair that can fight fights; `=0` none; a share | `main.ts` | [below](#useful-addresses) |
 | `?crossfire=often` | every pair of armed machines that can trade shots does; `=0` none; a share | `main.ts` | [LOOK](LOOK.md#crossfire) |
+| `?fightvar=tell,far` | the fights review's proposals, look only, each off unless named: `tell` (an aim line and a glint before a shot), `far` (far fights drawn bigger), `scar` (a machine hit keeps smoke and a dim fire), `calm` (no camera punch while something stands within 1.2 s ahead); none, the game as before | `main.ts`, `duels.ts`, `viewEvents.ts` | [FIGHTS-REVIEW](FIGHTS-REVIEW.md#proposals), `/fightvars.html` |
 | `?fights=0.5` | how big the fights are (flash, fireball, recoil, impact, shake, shot speed): 1 by default (made big, 2026-12-15), `=0.5` the pronounced look of 2026-12-14, `=0` the look before either, up to 2; the Look folder's *fights*; the fight sounds read it too | `main.ts` | [LOOK](LOOK.md#fights-made-big) |
 | `?roadside=0` | no mechs beside the road; `=often` more | `main.ts` | [below](#useful-addresses) |
 | `?roadscene=pair` | every roadside scene that kind | `render/roadside.ts` | [below](#useful-addresses) |
@@ -252,6 +253,12 @@ The debug panel itself opens with `/#debug` (a hash, not a switch).
 ### The fight sounds lab (`/fights.html`)
 
 Ed, 2026-12-14, question 644: "Fights need to be much more pronounced; ... heavier impact, deeper and more intense sound". The lab plays each weapon's exchange (tank shells, each shell sound alone, a laser duel, a rocket salvo, a bolt burst and one three times longer, blows and a block), near (30 m), mid (110 m) or far (250 m), in each style (`FIGHT_STYLES`: *As before (#447)*, *Heavy*, *Heaviest*, *Very big*, and *Weapons of war*, the game's since 2026-12-15, question 660) and at half, as made or one and a half strength (`?fights=` in the game), over the city's music or none, which dips under a big near hit as in the game (with *Weapons of war*, the whole world drops and dulls, and a very near blast rings). A pick is one line: `FIGHT_STYLE`. `npm run build:fightlab` makes it one self-contained file (`dist-fightlab/fights.html`).
+
+### The fight proposals page (`/fightvars.html`)
+
+The fights review's look proposals (2026-12-20, [FIGHTS-REVIEW](FIGHTS-REVIEW.md)), each a card: frames of the same moment now and with it (from the `frames-store` branch, `frames/fights-review/`), and the game at a fight-rich address (163, seed 11, every pair that can fight fighting, `autopilot`) without it and with it (`?fightvar=`). A static page, no game code.
+
+`node scripts/fight-review.cjs census|film|cost` measured them: a census of every fighting pair seen with the number held (how long it fights in view, what it fires, where its hits land, the camera's punch and what stood in your lane then), frames before or after the moment a shot is fired or lands (`--on fire|hit|near`, `--at -14,-5,3`), and draw calls with and without the fights. `node scripts/fight-census.cjs [seconds] [seeds] [scores] ['{"duelDown":0.65}']` counts the rules' fighting pairs by where they stand, the moving feet and the giants, the rules alone, on the tuning given.
 
 ### The loss lab (`/losses.html`)
 
