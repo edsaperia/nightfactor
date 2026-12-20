@@ -34,6 +34,7 @@ import { tuning } from './sim/tuning';
 import { makeBikeEnvironment, setBikeEnvironment, type Bike } from './render/bike';
 import { recolourBike } from './render/bikeBuild';
 import { ERA_NAMES, riderCells } from './render/showroomRiders';
+import { commentsText, countNotes, loadNotes, noteKey, saveNotes, setNote, type ShowroomNotes } from './showroomComments';
 
 /** The riders' tabs, an era each (the showroom's riders and bikes: `showroomRiders.ts`). */
 type RiderEra = 'today' | 'exo' | 'hover' | 'phase' | 'light' | 'star';
@@ -90,6 +91,9 @@ interface Piece {
 }
 interface Cell {
   name: string;
+  /** a stable id on its tab and the name its comment goes under (the same over every build and roll of the dice) */
+  id: string;
+  label: string;
   fresh: boolean;
   note: string;
   pieces: Piece[];
@@ -119,7 +123,7 @@ function variantCell(v: Variant, fresh: boolean, note: string, build: number, di
   const b = build % v.builds;
   const model = variantModel(v, b, cls, dice, cls === 'colossus' ? colossusTier(PRIME.colossus) : 0);
   const pieces = primesFor(cls, v.lanes).map((level, lane) => ({ model, level, x: lane * W, bare: lane > 0 }));
-  return { name: model.name ?? v.name, fresh, note, pieces, builds: v.builds };
+  return { name: model.name ?? v.name, id: v.id, label: v.name, fresh, note, pieces, builds: v.builds };
 }
 
 const BLOCK_PRIME: Record<Barricade, number[]> = { police: [17, 19], concrete: [11, 13], containers: [37, 41], tyres: [7], scrap: [17, 19], shields: [23, 29] };
@@ -135,7 +139,7 @@ function wallCell(design: Barricade | NewBarricade, fresh: boolean, build: numbe
     return { model, level: p === 'block' ? blocks[lane % blocks.length] : two ? 2 : 3, x: (lane - 2.5) * W };
   });
   const name = fresh ? NEW_BARRICADE_NAMES[design as NewBarricade] : BARRICADE_NAMES[design as Barricade];
-  return { name: `${name}, a gate of ${two ? 'two lanes' : 'one lane'}`, fresh, note: fresh ? NEW_BARRICADE_NOTES[design as NewBarricade] : 'in the game', pieces, builds: 2 };
+  return { name: `${name}, a gate of ${two ? 'two lanes' : 'one lane'}`, id: `wall:${design}`, label: name, fresh, note: fresh ? NEW_BARRICADE_NOTES[design as NewBarricade] : 'in the game', pieces, builds: 2 };
 }
 
 const FAMILIES: Tab[] = ['walls', ...RIDER_ERAS.map((e) => `riders-${e}` as const), 'mechs', 'tanks', 'crawlers', 'tiny', 'small', 'cars', 'large'];
@@ -151,7 +155,7 @@ function cellsFor(family: Tab, build: number, dice: number, newOnly: boolean): C
     return riderCells(family.slice(7) as RiderEra, dice, newOnly).map((c) => {
       recolourBike(c.bike, c.prime);
       const note = c.fresh ? `${c.note} (adds ${c.added.draws} draw${c.added.draws === 1 ? '' : 's'}, ${c.added.tris.toLocaleString('en')} tris)` : c.note;
-      return { name: c.name, fresh: c.fresh, note, pieces: [], builds: 1, bike: c.bike, cost: c.cost };
+      return { name: c.name, id: c.name, label: c.name, fresh: c.fresh, note, pieces: [], builds: 1, bike: c.bike, cost: c.cost };
     });
   }
   if (family === 'walls') {
@@ -187,7 +191,8 @@ let build = Number(params.get('build')) || 0;
 let dice = Number(params.get('dice')) || 0;
 let newOnly = params.has('new');
 let focus = params.has('focus') ? Number(params.get('focus')) : -1;
-let turning = !params.has('still');
+const STILL = params.has('still');
+let turning = !STILL;
 let yaw = params.has('yaw') ? Number(params.get('yaw')) : 0.55;
 let pitch = params.has('pitch') ? Number(params.get('pitch')) : 0.32;
 let zoom = 1;
@@ -247,6 +252,7 @@ function show(): void {
   $('newOnly').setAttribute('aria-pressed', String(newOnly));
   $('turn').setAttribute('aria-pressed', String(turning));
   captions();
+  renderNotes();
   (window as unknown as Record<string, unknown>).showroom = { cells: cells.map((c) => ({ name: c.name, fresh: c.fresh, ...costOf(c) })) };
 }
 
@@ -305,6 +311,7 @@ function captions(): void {
     c.innerHTML = `${tag}<span class="name"></span><div class="cost">${cost.tris.toLocaleString('en')} tris · ${cost.draws} draws${cost.moves ? ' · moving' : ''}</div><div class="note"></div>`;
     (c.querySelector('.name') as HTMLElement).textContent = cell.name;
     (c.querySelector('.note') as HTMLElement).textContent = cell.note;
+    if (!STILL && notes[noteKey(family, cell.id)]) c.insertAdjacentHTML('afterbegin', '<span class="noted" title="has a comment">✎</span>');
     box.appendChild(c);
     capH[i] = c.offsetHeight;
   });
@@ -382,14 +389,19 @@ renderer.setAnimationLoop(() => {
 
 // --- Controls ----------------------------------------------------------------------------------------------------
 
+/** A tab's name as its button shows it. */
+function tabName(f: Tab): string {
+  const era = f.startsWith('riders-') ? (f.slice(7) as RiderEra) : null;
+  return era ? `Riders: ${{ today: 'today', exo: 'exo', hover: 'hover', phase: 'phase', light: 'light', star: 'starship' }[era]}` : { walls: 'Smash walls', mechs: 'Mechs', tanks: 'Heavy tanks', crawlers: 'Crawlers', tiny: 'Tiny', small: 'Small', cars: 'Cars & vans', large: 'Large' }[f as Family | 'walls'];
+}
+
 const tabs = $('tabs');
 for (const f of FAMILIES) {
   const b = document.createElement('button');
   b.dataset.family = f;
   const era = f.startsWith('riders-') ? (f.slice(7) as RiderEra) : null;
   const n = era ? 11 : f === 'walls' ? NEW_BARRICADES.length : SHOWROOM.filter((v) => v.fam === f).length;
-  const label = era ? `Riders: ${{ today: 'today', exo: 'exo', hover: 'hover', phase: 'phase', light: 'light', star: 'starship' }[era]}` : { walls: 'Smash walls', mechs: 'Mechs', tanks: 'Heavy tanks', crawlers: 'Crawlers', tiny: 'Tiny', small: 'Small', cars: 'Cars & vans', large: 'Large' }[f as Family | 'walls'];
-  b.innerHTML = `${label}<span class="count">+${n}</span>`;
+  b.innerHTML = `${tabName(f)}<span class="count">+${n}</span>`;
   b.onclick = () => {
     family = f;
     focus = -1;
@@ -476,6 +488,7 @@ const up = (e: PointerEvent) => {
   }
   zoom = 1;
   captions();
+  if (focus >= 0) showNote(cells[focus]?.id ?? '');
 };
 canvas.addEventListener('pointerup', up);
 canvas.addEventListener('pointercancel', (e) => pointers.delete(e.pointerId));
@@ -484,5 +497,152 @@ canvas.addEventListener('wheel', (e) => {
   zoom = Math.min(4, Math.max(0.4, zoom * Math.exp(-e.deltaY * 0.001)));
 }, { passive: false });
 new ResizeObserver(() => captions()).observe($('stage'));
+
+// --- Comments ----------------------------------------------------------------------------------------------------
+// (Ed, 2026-12-20: a comment on each family and each model, kept on the device, copied out as one block to paste to
+// the coordinator; `showroomComments.ts`. Hidden with `&still`, the pictures' switch, so the showroom's frames are as
+// they were.)
+
+declare const __BUILD__: string;
+const BUILD = typeof __BUILD__ === 'string' ? __BUILD__ : 'dev';
+const store = (() => {
+  try {
+    return window.localStorage;
+  } catch {
+    return undefined;
+  }
+})();
+let notes: ShowroomNotes = loadNotes(store);
+let saveFailed = false;
+
+function esc(s: string): string {
+  return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+}
+
+function updateCount(): void {
+  const n = countNotes(notes);
+  $('notesCount').textContent = String(n);
+  $('notesCount').classList.toggle('zero', n === 0);
+}
+
+/** The panel's boxes for this tab: the family as a whole, then each model in the tab's order. */
+function renderNotes(): void {
+  if (STILL) return;
+  updateCount();
+  $('notesTitle').textContent = tabName(family);
+  const rows = [{ id: '', label: `${tabName(family)}: the family as a whole`, fresh: false, family: true }, ...cells.map((c) => ({ id: c.id, label: c.label, fresh: c.fresh, family: false }))];
+  $('notesList').innerHTML = rows
+    .map((r, i) => {
+      const tag = r.family ? '' : r.fresh ? '<span class="tag new">new</span>' : '<span class="tag now">now</span>';
+      return `<div class="item${r.family ? ' fam' : ''}" data-cell="${esc(r.id)}"><label for="note${i}">${tag}${esc(r.label)}</label><textarea id="note${i}" rows="2" placeholder="${r.family ? 'A comment on the whole family' : 'Your comment on this one'}"></textarea></div>`;
+    })
+    .join('');
+  rows.forEach((r, i) => {
+    const area = $<HTMLTextAreaElement>(`note${i}`);
+    area.value = notes[noteKey(family, r.id)]?.text ?? '';
+    area.addEventListener('input', () => {
+      const changed = setNote(notes, { text: area.value, tab: family, tabName: tabName(family), cell: r.id, name: r.family ? '' : r.label, fresh: r.fresh, order: i });
+      if (!changed) return;
+      saveFailed = !saveNotes(store, notes);
+      $('notesSaved').textContent = saveFailed ? 'Could not save on this device (private browsing?): copy your comments before leaving.' : 'Saved on this device.';
+      updateCount();
+      area.closest('.item')!.classList.toggle('has', !!area.value.trim());
+    });
+    area.addEventListener('blur', () => captions());
+    area.closest('.item')!.classList.toggle('has', !!area.value.trim());
+  });
+}
+
+/** On a desktop the panel is a column at the right, under the header (so its buttons stay in reach); on a phone, the whole screen. */
+function placeNotes(): void {
+  $('notes').style.top = window.innerWidth >= 900 ? `${document.querySelector('header')!.getBoundingClientRect().bottom}px` : '';
+}
+
+function openNotes(open: boolean): void {
+  placeNotes();
+  $('notes').classList.toggle('open', open);
+  $('notesBtn').setAttribute('aria-pressed', String(open));
+  if (!open) captions();
+}
+
+/** Open the panel at a model's box (a tap on a model while the panel is open, or *Comments* while one is alone). */
+function showNote(id: string): void {
+  if (!$('notes').classList.contains('open')) return;
+  const item = [...document.querySelectorAll<HTMLElement>('#notesList .item')].find((e) => e.dataset.cell === id);
+  if (!item) return;
+  item.scrollIntoView({ block: 'nearest' });
+  item.classList.add('flash');
+  setTimeout(() => item.classList.remove('flash'), 900);
+}
+
+function toast(msg: string): void {
+  const t = $('toast');
+  t.textContent = msg;
+  t.style.display = 'block';
+  setTimeout(() => (t.style.display = 'none'), 2200);
+}
+
+async function copyNotes(): Promise<void> {
+  const text = commentsText(notes, FAMILIES, BUILD);
+  (window as unknown as { __showroomCopied: string }).__showroomCopied = text;
+  if (!countNotes(notes)) return toast('No comments yet: write one first');
+  let copied = false;
+  try {
+    await navigator.clipboard.writeText(text);
+    copied = true;
+  } catch {
+    const area = $<HTMLTextAreaElement>('sheetText');
+    area.value = text;
+    area.removeAttribute('readonly');
+    area.select();
+    try {
+      copied = document.execCommand('copy');
+    } catch {
+      copied = false;
+    }
+    area.setAttribute('readonly', '');
+  }
+  if (copied) {
+    toast(`Copied ${countNotes(notes)} comment${countNotes(notes) === 1 ? '' : 's'}. Paste it to the coordinator.`);
+    return;
+  }
+  // The clipboard was refused (iOS, sometimes): the text to select and copy by hand.
+  $<HTMLTextAreaElement>('sheetText').value = text;
+  $('sheet').classList.add('open');
+  const area = $<HTMLTextAreaElement>('sheetText');
+  area.focus();
+  area.setSelectionRange(0, text.length);
+}
+
+if (STILL) document.body.classList.add('still');
+else {
+  $('notesBtn').onclick = () => {
+    const open = !$('notes').classList.contains('open');
+    openNotes(open);
+    if (open && focus >= 0) showNote(cells[focus]?.id ?? '');
+  };
+  $('notesClose').onclick = () => openNotes(false);
+  window.addEventListener('resize', placeNotes);
+  for (const id of ['copyBtn', 'notesCopy']) $(id).onclick = () => void copyNotes();
+  $('notesClear').onclick = () => {
+    const count = countNotes(notes);
+    if (!count) return toast('No comments to clear');
+    if (!confirm(`Clear all ${count} comment${count === 1 ? '' : 's'} on this device, on every tab? Copy them first if you need them.`)) return;
+    notes = {};
+    saveNotes(store, notes);
+    renderNotes();
+    captions();
+    $('notesSaved').textContent = '';
+    toast('Comments cleared');
+  };
+  $('sheetSelect').onclick = () => {
+    const area = $<HTMLTextAreaElement>('sheetText');
+    area.focus();
+    area.setSelectionRange(0, area.value.length);
+  };
+  $('sheetClose').onclick = () => $('sheet').classList.remove('open');
+  if (params.has('comments')) openNotes(true);
+}
+(window as unknown as Record<string, unknown>).__showroomComments = { text: () => commentsText(notes, FAMILIES, BUILD), count: () => countNotes(notes) };
 
 show();

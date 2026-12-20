@@ -182,6 +182,8 @@ export function battlebikeApi(m: MainContext) {
     /** where roadside things come out of the mist, metres from the camera: x wholly out, y gone (render/bend.ts) */
     farMist: farMist.value,
     input: m.input,
+    /** ?lockstep: the compare page's hold on this copy (src/lockstep.ts), or null */
+    lockstep: m.lockstep,
     measureMusic,
     renderEffect,
     /** the soundtrack's tempo, gear and main-thread cost since the last call */

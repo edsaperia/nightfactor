@@ -25,24 +25,24 @@ export class IntentQueue {
  * Q and E: score up, lining the bikes up to the left or right.
  * Z and C: score down, lining the bikes up to the left or right.
  */
+export const KEY_INTENTS: Record<string, Intent> = {
+  arrowleft: { type: 'lane', dir: -1 },
+  a: { type: 'lane', dir: -1 },
+  arrowright: { type: 'lane', dir: 1 },
+  d: { type: 'lane', dir: 1 },
+  arrowup: { type: 'shift', delta: 1, side: 0 },
+  w: { type: 'shift', delta: 1, side: 0 },
+  arrowdown: { type: 'shift', delta: -1, side: 0 },
+  s: { type: 'shift', delta: -1, side: 0 },
+  q: { type: 'shift', delta: 1, side: -1 },
+  e: { type: 'shift', delta: 1, side: 1 },
+  z: { type: 'shift', delta: -1, side: -1 },
+  c: { type: 'shift', delta: -1, side: 1 },
+};
 export function attachKeyboard(q: IntentQueue): void {
-  const keys: Record<string, Intent> = {
-    arrowleft: { type: 'lane', dir: -1 },
-    a: { type: 'lane', dir: -1 },
-    arrowright: { type: 'lane', dir: 1 },
-    d: { type: 'lane', dir: 1 },
-    arrowup: { type: 'shift', delta: 1, side: 0 },
-    w: { type: 'shift', delta: 1, side: 0 },
-    arrowdown: { type: 'shift', delta: -1, side: 0 },
-    s: { type: 'shift', delta: -1, side: 0 },
-    q: { type: 'shift', delta: 1, side: -1 },
-    e: { type: 'shift', delta: 1, side: 1 },
-    z: { type: 'shift', delta: -1, side: -1 },
-    c: { type: 'shift', delta: -1, side: 1 },
-  };
   window.addEventListener('keydown', (e) => {
     if (e.repeat) return;
-    const intent = keys[e.key.toLowerCase()];
+    const intent = KEY_INTENTS[e.key.toLowerCase()];
     if (intent) {
       q.push(intent);
       e.preventDefault();

@@ -435,11 +435,13 @@ export class GameAudio {
     else void this.ctx.resume().catch(() => {});
   }
 
-  setMuted(muted: boolean): void {
+  /** `save` false: not kept for the next visit (the compare page's two copies, src/lockstep.ts) */
+  setMuted(muted: boolean, save = true): void {
     this.muted = muted;
     if (this.master && this.ctx) this.master.gain.setTargetAtTime(muted ? 0 : 1, this.ctx.currentTime, 0.03);
     this.whisper?.setMuted(muted);
     this.endingVoice?.setMuted(muted);
+    if (!save) return;
     try {
       localStorage.setItem('battlebike.muted', muted ? '1' : '0');
     } catch {
