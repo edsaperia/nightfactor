@@ -795,6 +795,16 @@ let hailstone: { rules: import('./ideas/hailstone').Hailstone; view: import('./i
 if (params.get('idea')?.toLowerCase() === 'hailstone') {
   void import('./ideas/hailstone').then((m) => (hailstone = { rules: new m.Hailstone(params.get('hail') === 'near'), view: new m.HailstoneView(view.scene) }));
 }
+// ?idea=wave (docs/IDEAS.md): another prototype encounter, the same way.
+let wave: { rules: import('./ideas/wave').Wave; view: import('./ideas/wave').WaveView } | null = null;
+if (params.get('idea')?.toLowerCase() === 'wave') {
+  void import('./ideas/wave').then((m) => (wave = { rules: new m.Wave(params.get('wave') === 'near'), view: new m.WaveView(view.scene) }));
+}
+// ?idea=funnel (docs/IDEAS.md): another prototype encounter, the same way.
+let funnel: { rules: import('./ideas/funnel').Funnel; view: import('./ideas/funnel').FunnelView } | null = null;
+if (params.get('idea')?.toLowerCase() === 'funnel') {
+  void import('./ideas/funnel').then((m) => (funnel = { rules: new m.Funnel(params.get('funnel') === 'near'), view: new m.FunnelView(view.scene) }));
+}
 // Each mech footfall in its walking gait (Ed, 2026-12-13; render/obstacles.ts `Footfall`): its sound, as big as the mech, as near as the foot.
 view.onFootfall = (f) => audio.footfall(mechSize(f.obstacle), f.distance);
 // The soundtrack (Ed, 2026-12-06): the tempo follows the speed, and above the number 100 the Liquid drum &
@@ -1288,6 +1298,8 @@ function frame(now: number): void {
   if (paused) {
     // The pause screen: the posed riders over the frozen game (or the last picture, dimmed by the card).
     hailstone?.view?.hide();
+    wave?.view.hide();
+    funnel?.view.hide();
     // (Its riders have their own lighting: the game's headlights are left off them.)
     if (posedPause && pauseScene) {
       const posed = pauseScene;
@@ -1350,6 +1362,8 @@ function frame(now: number): void {
     if (endingArmed) state.obstacles = state.obstacles.filter((o) => o.d - state.dist > 40);
     const events = step(state, intents, tuning);
     if (hailstone && mode === 'play') hailstone.rules.step(state, tuning, events);
+    if (wave && mode === 'play') wave.rules.step(state, tuning, events, STEP);
+    if (funnel && mode === 'play') funnel.rules.step(state, tuning, events);
     if (lightsPanel) showcase();
     // The tutorial's last card has already put the number back to the start, nothing banked (src/tutorial.ts).
     const over = tutorial ? tutorial.update(state, events) : false;
@@ -1501,6 +1515,11 @@ function frame(now: number): void {
   }
   const waitingAhead = ahead === 'going';
   if (!firstFrame && !waitingAhead) doing('first frame drawn');
+  wave?.view.update(wave.rules, state, view.laneToX, view.lane, now);
+  if (funnel) {
+    funnel.view.update(funnel.rules, state);
+    funnel.view.draw(funnel.rules, state.prevDist + (state.dist - state.prevDist) * (acc / STEP), view.laneToX, view.lane, view.lift);
+  }
   if (hailstone?.view) {
     const drawDist = state.prevDist + (state.dist - state.prevDist) * (acc / STEP);
     hailstone.view.update(hailstone.rules, state, drawDist, view.laneToX, view.lane, view.lift, now);
