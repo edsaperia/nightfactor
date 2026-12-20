@@ -186,3 +186,71 @@ export function met(scores: number[], seeds: number[], seconds: number): { score
   }
   return out;
 }
+
+/**
+ * The showroom's models (src/render/showroomModels.ts; question 706, 2026-12-20) beside their families' models in the
+ * game: each built as `run` builds the catalogue's (every build, every class but huge, up to `limit` a class), with its
+ * cost and digest; and each smash wall as the showroom lays one (six lanes, a gate of two lanes then of one), its cost
+ * the sum of its distinct lane models. `fresh` marks the showroom's own.
+ */
+export async function showroom(opts: { limit?: number; variation?: number } = {}): Promise<{ rows: (Row & { fam: string; fresh: boolean })[]; digest: string; digests: Record<string, number> }> {
+  const sr = await import('../src/render/showroomModels');
+  const rows: (Row & { fam: string; fresh: boolean })[] = [];
+  const digests: Record<string, number> = {};
+  let all = 2166136261;
+  const find = (id: string): Variant => ALL.find((v) => v.id === id)!;
+  const fams = Object.keys(sr.FAMILY_NOW) as (keyof typeof sr.FAMILY_NOW)[];
+  const list: { fam: string; fresh: boolean; v: Variant }[] = [];
+  for (const fam of fams) {
+    for (const id of sr.FAMILY_NOW[fam]) list.push({ fam, fresh: false, v: find(id) });
+    for (const v of sr.SHOWROOM.filter((s) => s.fam === fam)) list.push({ fam, fresh: true, v });
+  }
+  for (const { fam, fresh, v } of list) {
+    for (const cls of v.classes) {
+      if (cls === 'huge') continue;
+      const n = Math.min(v.builds * (v.angles ?? 1), opts.limit ?? 6);
+      const sum = { tris: 0, verts: 0, draws: 0, bytes: 0, ms: 0 };
+      for (let b = 0; b < n; b++) {
+        let r = (b * 7919 + 13) >>> 0;
+        Math.random = () => ((r = Math.imul(r ^ (r >>> 15), 2246822519) + 0x6d2b79f5 >>> 0) / 4294967296);
+        const t0 = performance.now();
+        const m = variantModel(v, b, cls, opts.variation ?? 0, cls === 'colossus' ? 1 : 0);
+        const ms = performance.now() - t0;
+        const c = cost(m);
+        sum.tris += c.tris; sum.verts += c.verts; sum.draws += c.draws; sum.bytes += c.bytes; sum.ms += ms;
+        const d = modelDigest(m);
+        digests[`${v.id}:${cls}:${b}`] = d;
+        all = Math.imul(all ^ d, 16777619) >>> 0;
+      }
+      rows.push({ fam, fresh, id: v.id, name: v.name, cls, builds: v.builds * (v.angles ?? 1), tris: sum.tris / n, verts: sum.verts / n, draws: sum.draws / n, kb: sum.bytes / n / 1024, ms: sum.ms / n });
+    }
+  }
+  // The smash walls: as the showroom's wallCell lays them, both builds.
+  const walls: [string, boolean, (lane: number, part: 'one' | 'left' | 'right' | 'block') => Model][] = [
+    ...BARRICADES.map((d): [string, boolean, (lane: number, part: 'one' | 'left' | 'right' | 'block') => Model] => [d, false, (lane, part) => barricadeModel(d, lane, part)]),
+    ...sr.NEW_BARRICADES.map((d): [string, boolean, (lane: number, part: 'one' | 'left' | 'right' | 'block') => Model] => [d, true, (lane, part) => sr.newBarricadeModel(d, lane, part)]),
+  ];
+  for (const [design, fresh, make] of walls) {
+    for (const two of [true, false]) {
+      const part = (lane: number) => (two ? (lane === 2 ? 'left' : lane === 3 ? 'right' : 'block') : lane === 4 ? 'one' : 'block') as 'one' | 'left' | 'right' | 'block';
+      let r = 99991;
+      Math.random = () => ((r = Math.imul(r ^ (r >>> 15), 2246822519) + 0x6d2b79f5 >>> 0) / 4294967296);
+      const seen = new Set<Model>();
+      const sum = { tris: 0, verts: 0, draws: 0, bytes: 0, ms: 0 };
+      for (let lane = 0; lane < 6; lane++) {
+        const t0 = performance.now();
+        const m = make(lane, part(lane));
+        sum.ms += performance.now() - t0;
+        if (seen.has(m)) continue;
+        seen.add(m);
+        const c = cost(m);
+        sum.tris += c.tris; sum.verts += c.verts; sum.draws += c.draws; sum.bytes += c.bytes;
+        const d = modelDigest(m);
+        digests[`wall-${design}:${lane}:${part(lane)}`] = d;
+        all = Math.imul(all ^ d, 16777619) >>> 0;
+      }
+      rows.push({ fam: 'walls', fresh, id: `wall-${design}`, name: `${design}, gate of ${two ? 2 : 1}`, cls: 'cone', builds: 6, ...sum, kb: sum.bytes / 1024 });
+    }
+  }
+  return { rows, digest: all.toString(16).padStart(8, '0'), digests };
+}
