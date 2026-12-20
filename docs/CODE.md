@@ -120,6 +120,8 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   billboardBrands.ts the billboards' made-up brands from "The Riemann Hypothesis for humans" and three more warnings, each a painter for its face
   signPaint.ts    painting helpers for the signs' atlas (neon tubes, printed text, peeling paper, hazard stripes, text fitted to a width)
   obstacleCatalogue.ts  every variant of every size class, one-lane, two-lane and three-lane, and the running cars (`RUNNING_CARS`); which one an obstacle wears (from its id),
+  catalogueBase.ts the catalogue's groundwork: a class's box (`boxOf`), a variant and what it builds, ladders, cars' specs, a big machine as a variant (`machine`)
+  catalogueMechs.ts the catalogue's mechs: which design, faction and concept stands for an obstacle (and the ?mech, ?faction, ?concept, ?walker previews), scouts and sieges, giants, walkers, felled mechs, `MECH_VARIANTS`, the line, camo and roadside previews (obstacleCatalogue.ts re-exports them)
                      built once per build and cached (the long unused let go); what a wall's lane or a two-lane column wears; long vehicles on a diagonal across two to four lanes at full size (`layDiagonal`, tested)
   graffiti.ts    the graffiti (Ed's question 606): the atlas of Ed's words painted by code at load in inks (hand tags, throw-ups, stencils, stickers, symbols, murals), the pieces, the colour combinations and the live inks, the shader pieces every graffiti shader shares, a piece for a place (`pickPiece`), and the atlas as sprayed for looking at (`graffitiPreview`, `battlebike.graffiti()`); worn by `Kit.tag`, the near towers (city.ts), the barriers (world.ts) and the piers (deck.ts)
   obstacleModels.ts  the obstacle ladder's models (holo-cone to mega-spire; the spire is no longer on the road, kept for `hugeVehicles` below 1), each merged by material and shared; rust, graffiti (graffiti.ts) and failing lights are in the shared materials
@@ -296,7 +298,10 @@ src/whisperLab.ts, whisper.html  The whisper lab: a slider for every knob on the
 src/workshop.ts, workshop/index.html  The workshop at /workshop (Ed, question 602; see [DEVELOPING](DEVELOPING.md#the-workshop)): one model at a time with touch orbit
                (three's OrbitControls), the build stepper and dice, the picker, the comments (localStorage) and "Copy all comments".
 src/showroom.ts, showroom.html  The showroom at /showroom.html (Ed, question 706; see [DEVELOPING](DEVELOPING.md#the-showroom)): new variations beside
-               their family's models in the game, a tab a family, turnable together, each with its cost. Changes nothing in play.
+               their family's models in the game, a tab a family, turnable together, each with its cost, and the comments panel.
+               Changes nothing in play.
+src/showroomComments.ts  The showroom's comments: kept on the device (localStorage) and copied out as plain text grouped by family
+               (`commentsText`; tested in test/showroomComments.test.ts).
 src/render/showroomRiders.ts  The showroom's rider and bike kits: machine kits for each era and rider kits, laid on an enemy bike in its own
                materials (`addMachineKit`, `addRiderKit`, `riderCells`); not used in play (tested in test/showroomRiders.test.ts).
 src/render/showroomModels.ts  The showroom's new models: variants (`SHOWROOM`) and smash-wall barricades (`NEW_BARRICADES`) built with
@@ -328,7 +333,7 @@ scripts/       outside-perf.cjs, a performance report from someone else's comput
                duel-frames.cjs, mechs and tanks fighting, held ahead and ridden past, desktop and phone; duel-rate.cjs, fights per minute ridden; duel-census.cjs, fights, flashes and tracer time per minute ridden at held numbers; mech-share.cjs (mechShare.ts), the share of pieces drawn as mechs and over how many lanes, rules 21 against 22; mech-census.cjs (mechCensus.ts), mechs by lane span and feet moved per minute at held numbers, on any rules; model-census.cjs (modelCensus.ts), every catalogue model built in Node with its triangles, vertices, draws, vertex data, build time and a digest of its bytes, to show a builder change leaves every model byte-identical (`--showroom`: the showroom's models beside their families'; docs/PERFORMANCE.md, *Models, 2026-12-20*); same-frames.cjs, the harness's scenes, the garage's pages and the showroom's sheets drawn from two builds and compared byte for byte; repeat-census.cjs (repeatCensus.ts), which models a ride meets most and how often the same comes back, at held numbers; fight-review.cjs, the fights review's census (every pair seen, its shots, hits and the camera's punch), frames around a shot and the draw calls (docs/FIGHTS-REVIEW.md); fight-census.cjs (fightCensus.ts), the rules' fighting pairs by where they stand, the feet and the giants, on any tuning;
                crystals-frames.cjs, the crystal trees' test page: one tree growing and the ride at three speeds, phone and desktop;
                workshop-frames.cjs, the workshop at phone size (touch) and on a desktop, with comments and the copied text;
-               showroom-frames.cjs, the showroom's families on a desktop and a phone and each new model alone, with their costs;
+               showroom-frames.cjs, the showroom's families on a desktop and a phone and each new model alone, with their costs; showroom-comments-frames.cjs, the showroom's comments on a phone and a desktop (typed, copied, kept, cleared);
                graffiti-atlas.cjs, the graffiti atlas as sprayed in a palette's inks (graffiti.ts);
                machine-frames.cjs, the big machines in play (each tier, and the formation riding past a three-lane titan);
                solid-frames.cjs, the machines closed at ride height, a titan arch ridden through, the colossi and the huge band's mix at 10^4, 10^6 and 10^9;

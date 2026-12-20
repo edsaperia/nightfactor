@@ -33,6 +33,44 @@
       .frame.new { border-color: rgba(123, 224, 166, 0.45); }
       #title { color: var(--dim); font-size: 12px; flex: 1 1 200px; min-width: 0; }
       @media (max-width: 600px) { #hint { display: none; } .cap .cost { font-size: 10px; } }
+      /* the comments (hidden with &still, the pictures' switch) */
+      .cm { min-height: 40px; }
+      .still .cm, .still #notes { display: none !important; }
+      #copyBtn { background: #1d3a2a; border-color: var(--new); font-weight: 600; }
+      .badge { display: inline-block; min-width: 20px; margin-left: 6px; padding: 0 6px; border-radius: 10px; background: var(--new); color: #0b0812; font-size: 12px; line-height: 20px; text-align: center; font-weight: 600; }
+      .badge.zero { background: var(--line); color: var(--dim); }
+      .cap .noted { float: right; color: var(--new); font-size: 13px; margin-left: 4px; }
+      #notes { position: fixed; z-index: 20; inset: 0; display: none; flex-direction: column; background: var(--bg); }
+      #notes.open { display: flex; }
+      #notesHead { display: flex; gap: 8px; align-items: center; padding: calc(8px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 8px calc(10px + env(safe-area-inset-left)); border-bottom: 1px solid var(--line); }
+      #notesHead .t { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      #notesHead .t small { display: block; font-weight: 400; color: var(--dim); font-size: 12px; }
+      #notes button { min-height: 44px; min-width: 44px; padding: 0 14px; border-radius: 10px; font-size: 15px; }
+      #notesCopy { background: #1d3a2a; border-color: var(--new); font-weight: 600; }
+      #notesBody { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 6px calc(12px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); }
+      #notesList .item { padding: 10px 0; border-bottom: 1px solid var(--line); }
+      #notesList .item label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 6px; overflow-wrap: anywhere; }
+      #notesList .item.fam label { color: var(--new); }
+      #notesList .tag { display: inline-block; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; padding: 0 5px; border-radius: 4px; margin-right: 6px; border: 1px solid; vertical-align: 1px; }
+      #notesList .tag.new { color: var(--new); }
+      #notesList .tag.now { color: var(--now); }
+      #notes textarea, #sheet textarea { display: block; width: 100%; min-height: 64px; font: 16px/1.4 system-ui, -apple-system, sans-serif; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px; resize: vertical; }
+      #notesList .item.has textarea { border-color: rgba(123, 224, 166, 0.6); }
+      #notesList .item.flash textarea { border-color: var(--new); box-shadow: 0 0 0 2px rgba(123, 224, 166, 0.5); }
+      #notesSaved { font-size: 12px; color: var(--new); min-height: 18px; margin-top: 10px; }
+      #notesFoot { display: flex; gap: 8px; margin-top: 6px; }
+      #notesFoot button { flex: 1; }
+      #notesFoot p { flex: 2; margin: 0; color: var(--dim); font-size: 12px; align-self: center; }
+      #sheet { position: fixed; inset: 0; z-index: 30; background: rgba(0, 0, 0, 0.7); display: none; align-items: flex-end; justify-content: center; }
+      #sheet.open { display: flex; }
+      #sheet .box { width: 100%; max-width: 720px; max-height: 85svh; background: var(--bg); border: 1px solid var(--line); border-radius: 14px 14px 0 0; padding: 12px calc(12px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+      #sheet textarea { flex: 1; min-height: 40svh; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; }
+      #sheet .row { display: flex; gap: 8px; }
+      #sheet .row button { flex: 1; min-height: 44px; }
+      #toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 40; background: #1f3a2a; border: 1px solid var(--new); border-radius: 10px; padding: 10px 14px; display: none; max-width: calc(100vw - 32px); }
+      @media (min-width: 900px) {
+        #notes { left: auto; width: 460px; border-left: 1px solid var(--line); box-shadow: -8px 0 24px rgba(0, 0, 0, 0.5); }
+      }
       #hint { position: absolute; right: 10px; bottom: 8px; font-size: 11px; color: var(--dim); pointer-events: none; text-shadow: 0 1px 2px #000; }
     </style>
   </head>
@@ -46,6 +84,8 @@
         <button id="dice" title="Roll each model's dice again (paint, faction, details)">Dice</button>
         <button id="newOnly" aria-pressed="false" title="Show only the new variations">New only</button>
         <select id="palette" title="Palette"></select>
+        <button id="notesBtn" class="cm" aria-pressed="false" title="Write a comment on this family and each model">Comments<span class="badge zero" id="notesCount">0</span></button>
+        <button id="copyBtn" class="cm" title="Copy every comment, on every tab, as plain text">Copy comments</button>
       </header>
       <nav id="tabs"></nav>
       <div id="stage">
@@ -54,6 +94,29 @@
         <div id="hint">drag to turn all · wheel or pinch to zoom · tap a model to see it alone</div>
       </div>
     </div>
+    <aside id="notes" aria-label="Comments">
+      <div id="notesHead">
+        <div class="t">Comments<small id="notesTitle"></small></div>
+        <button id="notesCopy" title="Copy every comment, on every tab">Copy comments</button>
+        <button id="notesClose" aria-label="Close comments">Done</button>
+      </div>
+      <div id="notesBody">
+        <div id="notesList"></div>
+        <div id="notesSaved"></div>
+        <div id="notesFoot">
+          <p>Kept on this device. Each tab has its own; <b>Copy comments</b> copies every tab's.</p>
+          <button id="notesClear">Clear all</button>
+        </div>
+      </div>
+    </aside>
+    <div id="sheet" role="dialog" aria-label="All comments">
+      <div class="box">
+        <div>The clipboard was refused here: select all of this and copy it, then paste it to the coordinator.</div>
+        <textarea id="sheetText" readonly></textarea>
+        <div class="row"><button id="sheetSelect">Select all</button><button id="sheetClose">Done</button></div>
+      </div>
+    </div>
+    <div id="toast"></div>
     <script type="module" src="/src/showroom.ts"></script>
   </body>
 </html>
