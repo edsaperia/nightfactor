@@ -234,6 +234,9 @@ if (params.get('bloom') === 'lite' || params.get('bloom') === 'full') {
 // ?ladderjs=0: the quality ladder counts every frame over 20 ms as a missed refresh, as before question 705; otherwise a
 // frame made late by its own JavaScript (over LADDER_TIMING.cpuFrameMs) is not held against the level.
 if (params.get('ladderjs') === '0') LADDER_TIMING.cpuFrameMs = Infinity;
+// On iPhones, iPads and Safari the ladder has no light-bloom steps (Ed, 2026-12-20, question 710: "Drop them now": on his
+// iPhone 1.5x with light bloom measured 33 ms against 19 with full bloom); ?applebloom=lite keeps them there, as before.
+look.ladderLiteBloom = !appleWebKit(navigator.userAgent, navigator.maxTouchPoints) || params.get('applebloom') === 'lite';
 
 // The palette is always Ink and vermilion at first, and drifts slowly from one to the next for the whole
 // long run; it never jumps (Ed, 2026-12-06), not even at a wipeout. ?palette=steel (or the debug panel) pins one.

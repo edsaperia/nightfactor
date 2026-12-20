@@ -468,7 +468,8 @@ export class View {
     this.renderer.setPixelRatio(startRatio);
     // The ladder it steps down and back up (2x only after a long smooth stretch on a phone).
     // (the levels below 1x only where 1x is a large picture: question 686)
-    const levels = ladderFor(window.devicePixelRatio || 1, window.innerWidth * window.innerHeight);
+    // (no light-bloom steps on iPhones, iPads and Safari: look.ladderLiteBloom, question 710)
+    const levels = ladderFor(window.devicePixelRatio || 1, window.innerWidth * window.innerHeight, look.ladderLiteBloom);
     this.touch = touch;
     // (from the level this device last held, if lower: on Intel graphics every visit used to start at the top and
     // take half a minute to come down; keyed by the renderer and the screen: qualityMemory.ts)
