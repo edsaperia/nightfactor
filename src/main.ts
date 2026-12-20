@@ -2,6 +2,7 @@
  * Wires the pieces together: input -> intents -> simulation -> events -> view.
  * The simulation runs on a fixed 60 Hz step; drawing runs as fast as the screen.
  */
+import { LADDER_TIMING } from './render/qualityLadder';
 import { beatElapsed } from './render/qualityHold';
 import type { FightEvent } from './render/duels';
 import { gpuMemoryText } from './render/gpuMemory';
@@ -228,6 +229,9 @@ if (params.get('bloom') === 'lite' || params.get('bloom') === 'full') {
   if (look.autoQuality) look.quality = 3;
   look.autoQuality = false;
 }
+// ?ladderjs=0: the quality ladder counts every frame over 20 ms as a missed refresh, as before question 705; otherwise a
+// frame made late by its own JavaScript (over LADDER_TIMING.cpuFrameMs) is not held against the level.
+if (params.get('ladderjs') === '0') LADDER_TIMING.cpuFrameMs = Infinity;
 
 // The palette is always Ink and vermilion at first, and drifts slowly from one to the next for the whole
 // long run; it never jumps (Ed, 2026-12-06), not even at a wipeout. ?palette=steel (or the debug panel) pins one.
@@ -880,7 +884,11 @@ function beginRun(): void {
  */
 function handOver(): void {
   const from = handOverOf(state);
-  Object.assign(state, handOverState(state.seed, tuning, from));
+  const fresh = handOverState(state.seed, tuning, from);
+  // (the optional fields the tutorial set and a fresh run lacks go too, as the replay starts without them: the hyperspace
+  // poles' wave, `snake` and `plantings`, from a tutorial ridden in hyperspace; #558, 'leftovers')
+  for (const k of Object.keys(state)) if (!(k in fresh)) delete (state as unknown as Record<string, unknown>)[k];
+  Object.assign(state, fresh);
   const spoilt = recorder.spoilt;
   recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount, mixNow);
   recorder.from = from;
@@ -1254,6 +1262,7 @@ function slow(seconds: number, floor: number): void {
 }
 function frame(now: number): void {
   perfFrameStart();
+  frameBegan = performance.now();
   hud.setPausable(canPause());
   if (graphicsLost) {
     // Nothing can be drawn: the game holds still (no time passes, as when paused) until the graphics come back.
@@ -1382,7 +1391,8 @@ function frame(now: number): void {
     }
     acc -= STEP;
     if (replaying?.finished) {
-      // The replay has reached the step it was paused on: pause there, as it was.
+      // The replay has reached the step it was paused on: pause there, as it was (and play begins there if it began on it).
+      replaying.arrive();
       replayCheck = stateCheck(state) === replaying.replay.check;
       // A run handed over from the tutorial and paused before play began: the replay held the road to here, and the game
       // carries on in play, so play begins now, in the rules and in the code recorded from here (issue #538, finding 3).
@@ -1560,9 +1570,12 @@ function frame(now: number): void {
       }),
     );
   }
+  view.lastFrameJs = performance.now() - frameBegan;
   perfFrameEnd();
   requestAnimationFrame(frame);
 }
+/** when this frame's callback began (performance.now): its JavaScript's length goes to the quality ladder (question 705) */
+let frameBegan = 0;
 let firstFrame = false;
 /** how long the load waits for the warm-up when its draw is behind the loading screen (ms): a safety net, not a budget */
 const WARM_DRAW_PATIENCE_MS = 45000;
