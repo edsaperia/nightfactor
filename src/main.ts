@@ -2,6 +2,7 @@
  * Wires the pieces together: input -> intents -> simulation -> events -> view.
  * The simulation runs on a fixed 60 Hz step; drawing runs as fast as the screen.
  */
+import { LADDER_TIMING } from './render/qualityLadder';
 import { beatElapsed } from './render/qualityHold';
 import type { FightEvent } from './render/duels';
 import { gpuMemoryText } from './render/gpuMemory';
@@ -228,6 +229,9 @@ if (params.get('bloom') === 'lite' || params.get('bloom') === 'full') {
   if (look.autoQuality) look.quality = 3;
   look.autoQuality = false;
 }
+// ?ladderjs=0: the quality ladder counts every frame over 20 ms as a missed refresh, as before question 705; otherwise a
+// frame made late by its own JavaScript (over LADDER_TIMING.cpuFrameMs) is not held against the level.
+if (params.get('ladderjs') === '0') LADDER_TIMING.cpuFrameMs = Infinity;
 
 // The palette is always Ink and vermilion at first, and drifts slowly from one to the next for the whole
 // long run; it never jumps (Ed, 2026-12-06), not even at a wipeout. ?palette=steel (or the debug panel) pins one.
@@ -778,6 +782,11 @@ perfSetUp({
   }
 });
 const audio = new GameAudio();
+// ?idea=hailstone (docs/IDEAS.md): a prototype encounter, loaded only when asked for, so the game without it is untouched.
+let hailstone: { rules: import('./ideas/hailstone').Hailstone; view: import('./ideas/hailstone').HailstoneView | null } | null = null;
+if (params.get('idea')?.toLowerCase() === 'hailstone') {
+  void import('./ideas/hailstone').then((m) => (hailstone = { rules: new m.Hailstone(params.get('hail') === 'near'), view: new m.HailstoneView(view.scene) }));
+}
 // Each mech footfall in its walking gait (Ed, 2026-12-13; render/obstacles.ts `Footfall`): its sound, as big as the mech, as near as the foot.
 view.onFootfall = (f) => audio.footfall(mechSize(f.obstacle), f.distance);
 // The soundtrack (Ed, 2026-12-06): the tempo follows the speed, and above the number 100 the Liquid drum &
@@ -1256,6 +1265,7 @@ function slow(seconds: number, floor: number): void {
 }
 function frame(now: number): void {
   perfFrameStart();
+  frameBegan = performance.now();
   hud.setPausable(canPause());
   if (graphicsLost) {
     // Nothing can be drawn: the game holds still (no time passes, as when paused) until the graphics come back.
@@ -1267,6 +1277,7 @@ function frame(now: number): void {
   }
   if (paused) {
     // The pause screen: the posed riders over the frozen game (or the last picture, dimmed by the card).
+    hailstone?.view?.hide();
     // (Its riders have their own lighting: the game's headlights are left off them.)
     if (posedPause && pauseScene) {
       const posed = pauseScene;
@@ -1320,6 +1331,7 @@ function frame(now: number): void {
     // ?ending=now rides in untouched: nothing stays on the road within 40 m of the bikes until the ending is set off.
     if (endingArmed) state.obstacles = state.obstacles.filter((o) => o.d - state.dist > 40);
     const events = step(state, intents, tuning);
+    if (hailstone && mode === 'play') hailstone.rules.step(state, tuning, events);
     if (lightsPanel) showcase();
     // The tutorial's last card has already put the number back to the start, nothing banked (src/tutorial.ts).
     const over = tutorial ? tutorial.update(state, events) : false;
@@ -1471,6 +1483,10 @@ function frame(now: number): void {
   }
   const waitingAhead = ahead === 'going';
   if (!firstFrame && !waitingAhead) doing('first frame drawn');
+  if (hailstone?.view) {
+    const drawDist = state.prevDist + (state.dist - state.prevDist) * (acc / STEP);
+    hailstone.view.update(hailstone.rules, state, drawDist, view.laneToX, view.lane, view.lift, now);
+  }
   if (!waitingAhead && (!firstFrame || loadReadyCalled || !loadingShowing())) view.render(state, acc / STEP, gameDt, holdingTitle);
   if (loadReadyCalled && !loadFinished && !loadingShowing()) finishLoad();
   if (revealBikes) {
@@ -1563,9 +1579,12 @@ function frame(now: number): void {
       }),
     );
   }
+  view.lastFrameJs = performance.now() - frameBegan;
   perfFrameEnd();
   requestAnimationFrame(frame);
 }
+/** when this frame's callback began (performance.now): its JavaScript's length goes to the quality ladder (question 705) */
+let frameBegan = 0;
 let firstFrame = false;
 /** how long the load waits for the warm-up when its draw is behind the loading screen (ms): a safety net, not a budget */
 const WARM_DRAW_PATIENCE_MS = 45000;
