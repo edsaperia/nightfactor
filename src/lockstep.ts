@@ -77,7 +77,8 @@ export class Lockstep {
 
   /** After the steps: time not stepped for want of the lead (or before the go) is not banked. */
   settle(acc: number, step: number): number {
-    return this.may() ? acc : Math.min(acc, step * 0.999);
+    if (this.may()) return acc;
+    return this.role === 'lead' ? 0 : Math.min(acc, step * 0.999);
   }
 }
 

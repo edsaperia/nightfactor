@@ -2,7 +2,7 @@
 
 A lane-runner where you ride a whole number and your bikes are its prime factors. Your score is the highest number you reach. It is one long run: a wipeout does not end the game, a new 2 rides in and you carry on, your score kept. The run ends only at the top: reach 2⁵³ − 1, the largest number the game holds, and the Riemann hypothesis is proved (the ending: everything fades into the vortex's white, and a fresh run begins).
 
-Play it at <https://nightf.actor/> (the old address, edsaperia.github.io/nightfactor, redirects there). Look at each model in the game, and comment on it, in the workshop: <https://nightf.actor/workshop> ([DEVELOPING](docs/DEVELOPING.md#the-workshop)). Watch the cruise bot ride from 2 up to near the top and back, for ever: <https://nightf.actor/cruise> ([DEVELOPING](docs/DEVELOPING.md#the-cycle-nightfactorcruise)).
+Play it at <https://nightf.actor/> (the old address, edsaperia.github.io/nightfactor, redirects there). Look at each model in the game, and comment on it, in the workshop: <https://nightf.actor/workshop> ([DEVELOPING](docs/DEVELOPING.md#the-workshop)). Play two copies side by side on the same run, the default against a change, and answer OK or NO: <https://nightf.actor/compare.html> ([DEVELOPING](docs/DEVELOPING.md#the-compare-page-comparehtml)). Watch the cruise bot ride from 2 up to near the top and back, for ever: <https://nightf.actor/cruise> ([DEVELOPING](docs/DEVELOPING.md#the-cycle-nightfactorcruise)).
 
 ## How to play
 
@@ -35,7 +35,7 @@ npm install
 npm run dev        # then open the address it prints (also works from a phone on the same wifi)
 npm test           # rules tests, no browser needed
 npm run typecheck  # type check (vitest does not type-check)
-npm run build      # site in dist/ (game, garage, workshop, showroom and /cruise)
+npm run build      # site in dist/ (game, garage, workshop, showroom, compare page and /cruise)
 npm run build:single   # one self-contained file: dist-single/index.html
 node scripts/bench.cjs # performance benchmark (see docs/PERFORMANCE.md)
 node scripts/soak.cjs  # an hour of riding on the benchmark's harness, charted (see docs/PERFORMANCE.md)
