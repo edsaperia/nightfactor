@@ -9,7 +9,7 @@ An **encounter** here is a set piece on the road that the player sees coming and
 | | Encounter | In a line | Cost |
 | --- | --- | --- | --- |
 | 1 | **The hailstone** (built: `?idea=hailstone`) | eight Collatz gates: odd ×3+1, even ÷2; choose the number you enter on, swipe off at the top | small: one file, no change to the rules' code |
-| 2 | The wave | a wall of light chases you; only a big enough number outruns it | medium |
+| 2 | **The wave** (built: `?idea=wave`) | a wall of static chases you with a number of its own; only climbing outruns it | small: one file, no change to the rules' code |
 | 3 | **The funnel** (built: `?idea=funnel`) | barriers close the road lane by lane to one; ride through as one bike, a prime or a prime's power | small: one file, no change to the rules' code |
 | 4 | The sieve | Eratosthenes' gantries, 2 then 3 then 5 then 7, each burning its own prime's bike | medium |
 | 5 | The neighbour | a rival formation rides n + 1 beside you, sharing no prime with you, ever | medium to large |
@@ -34,9 +34,15 @@ An **encounter** here is a set piece on the road that the player sees coming and
 - *Readability at speed.* At a million the gates come 1.2 s apart at about 96 m/s; the chart and the gate colours carry it, but a phone at high numbers is untested.
 - *Not in hyperspace yet.* It waits for a straight city road: no fork, river, market or hyperspace near it. In the strip it would need its own look (rings of light, perhaps, as ramps became rings).
 
-## 2. The wave
+## 2. The wave (built)
 
-A wall of white static rises far behind the formation and starts gaining. The speed follows the number, so the only way to outrun it is to climb: swipe up, faster, while the road keeps throwing obstacles that punish big formations. If it catches you it divides your number by the lead bike's prime, as a hit does. It turns the game's own mechanic (bigger is faster) into a chase, and gives "Riemann's Revenge" a literal pursuer: the wave can be drawn as the zeta function's heat, the hyperspace ribbon's colours, breaking into the city. Cost: medium (a pursuer in the rules, a look, a camera that glances back). Risk: it pushes every player the same way (up), so it is a pressure, not a decision; it must not come at the bottom, where climbing is slow.
+**What the player meets.** Static starts to rise from the foot of the screen, and a banner says *THE WAVE · 50 m BEHIND · 24 s / RIDE ABOVE 24*. Behind the bikes a wall of white static has risen on the road, and it carries a number of its own: a little below yours when it rises, climbing two a second (as fast as you can swipe). Every number it is ahead of you it gains 0.35 m/s on you; every number you are ahead of it, it falls back as much. The static on the screen climbs as it nears. So you climb: swipe after swipe, while the road throws its usual obstacles at you, and a hit that knocks your number down lets it surge. The banner turns green while you are above it (*47 OUTRUNS ITS 44*). If it reaches you it takes your lead bike's prime out of your number (never below 2), as a hit does, flashes the screen, and drops back 40 m to come again. After 24 seconds it sinks away: *OUTRAN THE WAVE*, or *THE WAVE CAUGHT YOU TWICE*.
+
+**Why it fits.** It is a chase, which the game does not have, and it uses its one law of motion (the number is the throttle) to make *climbing* the defence. Every other encounter asks you to be the right number; this one asks you to keep becoming a bigger one, and to keep your formation alive while it widens (30 → 31 → 32 → 33 changes the bikes every half second). It gives "Riemann's Revenge" something that is literally after you.
+
+**What it cost.** One file, `src/ideas/wave.ts`, and a few lines in `main.ts`; no change to `src/sim/`, no random number drawn from the run's generators. The wave's number and its gap are its own; a catch changes the number between steps as a hit would.
+
+**What it risks, and a choice made plainly.** The first try raced the wave's *speed* against yours, the city's own speed (which follows the number). That made no chase at all above a hundred or so: speed follows the log of the number, so a swipe barely moves it up there, and holding still was never caught. The wave now races *numbers*, the same at any size of number (tested at 30 and at a million). The price is that the wave on the road is a picture of a race between numbers, not of speeds: the bikes are not visibly slower than the wave when it closes. Riding it, a hit or two inside a wave is usually enough to be caught once; whether that is fun or just punishing is the question for a ride. Not in hyperspace yet (it ends if the strip comes near).
 
 ## 3. The funnel (built)
 
