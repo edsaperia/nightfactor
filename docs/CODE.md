@@ -207,6 +207,13 @@ src/audio/     Sound, driven by the same events.
                  integrated) and the limiter's gain reduction; pure, for the sound lab
   (src/soundLab.ts, sounds.html: the sound lab, every sound and state of the music rendered through the game's chain,
                  measured and played, and the sound review's proposals before and after; scripts/sound-review.cjs prints it)
+  musicVar.ts    the music's variations, off unless ?musicvar= names them (the improvement loop's proposals, question 706),
+                 and the trace the music lab writes while it renders (each bar's chords, each melodic note; null in play)
+  musicMeasure.ts  the music lab's measures: band balance, each bar's print and how often bars repeat, clashes of the
+                 melody with its chord and of two layers' chords, level steps, loudness range; pure
+  (src/musicVarLab.ts, music-lab.html: the music lab for the improvement loop, every state of the music rendered offline,
+                 seeded, measured, as it is and with each variation; src/musicLabRun.ts the cruise bot's run it plays,
+                 src/musicLabResults.json the loop's measures it shows; scripts/music-loop.cjs runs it headless)
   (fightvars.html: the fights review's look proposals, frames now and with each, and the game with and without
                  `?fightvar=`; a static page, docs/FIGHTS-REVIEW.md)
   masterLimiter.ts  the limiter before the speakers (audio.ts), on its own so the music lab can mix the whisper as in play
@@ -277,6 +284,8 @@ src/workshop.ts, workshop/index.html  The workshop at /workshop (Ed, question 60
                (three's OrbitControls), the build stepper and dice, the picker, the comments (localStorage) and "Copy all comments".
 src/showroom.ts, showroom.html  The showroom at /showroom.html (Ed, question 706; see [DEVELOPING](DEVELOPING.md#the-showroom)): new variations beside
                their family's models in the game, a tab a family, turnable together, each with its cost. Changes nothing in play.
+src/render/showroomRiders.ts  The showroom's rider and bike kits: machine kits for each era and rider kits, laid on an enemy bike in its own
+               materials (`addMachineKit`, `addRiderKit`, `riderCells`); not used in play (tested in test/showroomRiders.test.ts).
 src/render/showroomModels.ts  The showroom's new models: variants (`SHOWROOM`) and smash-wall barricades (`NEW_BARRICADES`) built with
                the catalogue's kit, not registered in play (tested in test/showroom.test.ts).
 src/workshopEntries.ts  The workshop's list of models and how and where each appears, derived from the catalogue, the tuning, the stages'

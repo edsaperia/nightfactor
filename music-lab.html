@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Music lab</title>
+<meta name="claude:search" content="Night Factor's music lab for the improvement loop: every state of the music rendered offline and measured (loudness, repetition, melody, clashes, cost), each heard as it is now and with each proposed variation (?musicvar=).">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@600;800&family=Red+Hat+Text:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* the sound lab's bench (sounds.html): one listener comparing versions of the music, measures beside each */
+:root{color-scheme:dark;--bg:#0b1020;--panel:#121a33;--edge:#24305a;--ink:#e8ecf8;--dim:#9aa6c8;--sig:#4fe0d0;--warn:#f2b13c}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(16px,3vw,32px);padding-left:max(4vw,16px);padding-right:max(4vw,16px);max-width:1280px;margin:0 auto}
+h1{font:800 clamp(30px,4.4vw,46px)/1.05 "Red Hat Display",sans-serif;letter-spacing:-.02em;margin:0}
+h1 small{display:block;font:500 15px/1.4 "Red Hat Text",sans-serif;letter-spacing:0;color:var(--dim);margin-top:6px}
+h2{font:600 20px "Red Hat Display",sans-serif;margin:0 0 2px}
+p{margin:0 0 10px;color:var(--dim);font-size:15px}
+p.when{font-size:14px}
+button{font:500 15px "Red Hat Text",sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--edge);border-radius:8px;min-height:44px;padding:0 14px;cursor:pointer}
+button:hover{border-color:var(--sig)}
+button:focus-visible{outline:2px solid var(--sig);outline-offset:2px}
+input{font:500 15px "Red Hat Text",sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--edge);border-radius:8px;min-height:44px;padding:0 10px;width:6em}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.card{margin-top:16px;border:1px solid var(--edge);border-radius:12px;background:var(--panel);padding:14px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th{font:600 13px "Red Hat Text",sans-serif;color:var(--dim);text-align:right;padding:4px 8px;cursor:help;vertical-align:bottom}
+th:nth-child(2){text-align:left}
+td{padding:6px 8px;border-top:1px solid var(--edge);text-align:right;white-space:nowrap;font-size:15px}
+td:nth-child(2){text-align:left;white-space:normal;min-width:16em}
+td:first-child{width:52px}
+td b{font-weight:600;display:block}
+td small{color:var(--dim);font-size:13px}
+tr.var small{color:var(--sig)}
+button.play{min-width:44px;padding:0}
+.legend{font-size:14px}
+.legend b{color:var(--ink);font-weight:600}
+</style>
+</head>
+<body>
+<div class="band">
+  <h1>Music lab<small>Every state of the music, rendered offline the same way each time and measured, as it is now and with each proposed variation. Press ▶ to hear one (the measures appear as it renders; long states take a few seconds). Nothing in the game changes until Ed picks: in the game, <code>?musicvar=name</code> turns a variation on.</small></h1>
+  <div class="row"><label for="from">Play from (s)</label><input id="from" type="number" min="0" value="0"></div>
+  <p class="legend" style="margin-top:12px"><b>Bars heard before</b>: how much of the music is a bar already heard, as exactly as the drum &amp; bass repeats itself. <b>Longest with nothing new</b>: the longest stretch of bars all heard before. <b>How new each bar is</b>: each bar’s distance from the nearest bar before it, on average (more is more varied). <b>With a melody</b>: the share of bars with the hook or the starfield’s lead. <b>Melody clashing</b>: seconds a minute of melody a semitone above a note of the chord under it. <b>Layers clashing</b>: seconds a minute the city’s chord and hyperspace’s are unrelated chords heard at once, at a crossing. The findings, ranked, are in docs/SOUND-REVIEW.md, <i>Music</i>.</p>
+  <div id="ranked"></div>
+  <div id="states"></div>
+</div>
+<script type="module" src="/src/musicVarLab.ts"></script>
+</body>
+</html>
