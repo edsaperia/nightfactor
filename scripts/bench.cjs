@@ -392,6 +392,7 @@ function breakdown() {
   const r = view.renderer;
   const orig = r.renderBufferDirect;
   const rows = {};
+  const tris = {};
   r.renderBufferDirect = function (camera, scene, geometry, material, object, group) {
     const rt = r.getRenderTarget();
     const pass = rt === view.mirrorTarget ? 'reflection' : scene && scene.isScene && scene === view.scene ? 'scene' : 'post';
@@ -400,10 +401,15 @@ function breakdown() {
     while (o && !(t = o.userData.benchTag)) o = o.parent;
     const key = `${pass} | ${t || object.type}${material.transparent ? ' (transparent)' : ''}`;
     rows[key] = (rows[key] || 0) + 1;
+    // (its triangles: the draw range's, times its instances; question 706's census of the models)
+    const n = Math.min(geometry.drawRange.count, geometry.index ? geometry.index.count : geometry.attributes.position.count);
+    const count = group ? Math.min(group.count, n) : n;
+    tris[key] = (tris[key] || 0) + Math.floor(count / 3) * (object.isInstancedMesh ? object.count : 1);
     return orig.call(this, camera, scene, geometry, material, object, group);
   };
   H.step(1);
   r.renderBufferDirect = orig;
+  window.__breakdownTris = tris;
   return Object.fromEntries(Object.entries(rows).sort((a, b) => b[1] - a[1]));
 }
 
@@ -711,8 +717,10 @@ async function main() {
   if (o.breakdown) {
     const b = await page.evaluate(breakdown);
     fs.writeFileSync(path.join(o.out, `${o.label ? `${o.label}-` : ''}${size.name}-breakdown.json`), JSON.stringify(b, null, 1));
-    console.log('draw calls by pass and owner (one frame):');
-    for (const [k, v] of Object.entries(b)) console.log(`${String(v).padStart(5)}  ${k}`);
+    const t = await page.evaluate(() => window.__breakdownTris);
+    fs.writeFileSync(path.join(o.out, `${o.label ? `${o.label}-` : ''}${size.name}-breakdown-tris.json`), JSON.stringify(t, null, 1));
+    console.log('draw calls and triangles by pass and owner (one frame):');
+    for (const [k, v] of Object.entries(b)) console.log(`${String(v).padStart(5)} ${String(t[k]).padStart(8)}  ${k}`);
   }
 
   let restart = null;
@@ -925,5 +933,5 @@ async function ready(page) {
   throw new Error('the game did not start');
 }
 
-module.exports = { sizeOf, build, serve, harness, ready, instrument, breakdown, attribute, loadMap };
+module.exports = { sizeOf, build, serve, harness, ready, instrument, breakdown, attribute, loadMap, sourceLineAt };
 if (require.main === module) main().catch((e) => { console.error(e); process.exit(1); });
