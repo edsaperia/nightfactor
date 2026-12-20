@@ -657,6 +657,14 @@ Also since REPORT 11:
 
 **Not measured:** any of them on the laptop; and the page's own blur cannot be filmed here (headless Chromium and Playwright's Firefox both leave `backdrop-filter` out of their screenshots), so the comparison with the look as it is, is for Ed's eye, live.
 
+#### The first half-second after Play (REPORT 16)
+
+**What is left** (REPORT 16, issue #494): without the veil's blur, Firefox's first half-second of play still ran at about 65 ms a frame (62 to 75 ms, four or five frames, 2 to 8 ms of JavaScript, nothing noted), and Chrome had one frame of 105 to 119 ms just after Play, with or without the blur.
+
+**What the game does there:** nothing new on its graphics side. Checked here (Chromium, 1344x707 at 1.25, `?perf`): from the title card to 1.5 s after Play the canvas's size, its pixel ratio, the quality level (1x, no lens or reflection, light bloom), the programs (118) and the textures (83) stay as they were; no first draw is noted. What changes at Play is the page: the title card fades over 0.55 s and grows 6% (its logo carries `drop-shadow` filters of up to 16 px), and the dial (a canvas with a `drop-shadow`), the score (a canvas with a chain of `drop-shadow`s and a `brightness`), the readouts and the pause button fade in over 0.3 to 0.6 s. A compositor draws filtered layers again when their scale or opacity changes, on the graphics chip the game draws with; the frames last about as long as those fades.
+
+**To time it** (each switch debug only; nothing changes without it): `?titlegrow=0` (the card fades without growing), `?hudfade=0` (the HUD appears at once), with `?noveilblur` beside them. **Not measured here:** the compositor's cost (llvmpipe here draws the game itself in 85 to 120 ms a frame).
+
 #### Firefox: the first second after Play, and the ahead-compile's long frame (REPORT 15)
 
 **What the laptop saw** (REPORT 15, issue #494, Firefox 162 and Chrome 159 on Intel UHD, deploy 8f22663):
