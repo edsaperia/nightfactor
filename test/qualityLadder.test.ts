@@ -290,6 +290,44 @@ describe('frames that miss a clean 60 (Ed, 2026-12-16, question 685: "All, ladde
     expect(changes).toHaveLength(0);
   });
 
+  // Question 705 (Ed, 2026-12-19: "1"): a frame made late by its own JavaScript is not a missed refresh.
+  function cpuLate(l: QualityLadder, seconds: number, share: number, jsMs: number) {
+    const changes = [];
+    let now = 0;
+    let acc = 0;
+    while (now < seconds * 1000) {
+      acc += share;
+      const late = acc >= 1;
+      if (late) acc -= 1;
+      const ms = late ? 30 : 1000 / 60;
+      now += ms;
+      const c = l.sample(now, ms, late ? jsMs : 4);
+      if (c) changes.push(c);
+    }
+    return changes;
+  }
+
+  it('does not step down for frames late from their own JavaScript (30% at 30 ms, each with 25 ms of it)', () => {
+    const levels = ladderFor(3);
+    expect(cpuLate(new QualityLadder(levels, 6), 30, 0.3, 25)).toHaveLength(0);
+  });
+
+  it('still steps down for the same frames when their JavaScript was short: the graphics card made them late', () => {
+    const levels = ladderFor(3);
+    const changes = cpuLate(new QualityLadder(levels, 6), 30, 0.3, 6);
+    expect(changes[0]).toMatchObject({ from: 6, to: 5 });
+    expect(changes[0].why).toMatch(/% of frames over 20 ms/);
+  });
+
+  it('climbs past frames late from their JavaScript, and ?ladderjs=0 (cpuFrameMs Infinity) counts them as before', () => {
+    const levels = ladderFor(3);
+    expect(cpuLate(new QualityLadder(levels, 4), 30, 0.12, 25).some((c) => c.to > c.from)).toBe(true);
+    const before = { ...T, cpuFrameMs: Infinity };
+    expect(cpuLate(new QualityLadder(levels, 6, before), 30, 0.3, 25)[0]).toMatchObject({ from: 6, to: 5 });
+    expect(cpuLate(new QualityLadder(levels, 4, before), 30, 0.12, 25).some((c) => c.to > c.from)).toBe(false);
+    expect(T.cpuFrameMs).toBe(16);
+  });
+
   it('counts only missed refreshes: frames over 50 ms are the CPU\'s hitches, left to #490\'s rule', () => {
     expect(T.missedMs).toBe(20);
     expect(T.hitchMs).toBe(50);

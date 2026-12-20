@@ -138,6 +138,12 @@ export const LADDER_TIMING = {
   missedMs: 20,
   /** frames over this are the CPU's hitches, not a missed refresh: left to `smoothLongShare`, as #490 decided */
   hitchMs: 50,
+  /**
+   * a frame whose own JavaScript (the frame callback before it, start to end) took over this (ms) is not a missed refresh
+   * either: it was late for the CPU's work (bikes built at a number change, rider bodies, sounds), which says nothing of
+   * the level's pixels (Ed, 2026-12-19, question 705: "1"). Infinity: the rule before, every frame counted (`?ladderjs=0`).
+   */
+  cpuFrameMs: 16,
   /** more than this share of the last `missedWindow` frames missed (`missedTrialWindow` just after stepping up) steps down */
   missedDown: 0.2,
   missedWindow: 300,
@@ -194,6 +200,8 @@ export class QualityLadder {
   private missed: number[] = [];
   /** the frames of the last `smoothFor` ms (for stepping up) */
   private recent: number[] = [];
+  /** for each of `recent`: whether it missed a clean 60 (1) or not (0), its JavaScript left out (cpuFrameMs) */
+  private recentMissed: number[] = [];
   private recentMs = 0;
   /** judged time at this level since it was reached */
   private here = 0;
@@ -239,16 +247,22 @@ export class QualityLadder {
   }
 
   /**
-   * One judged frame: `ms` long, ending at `now` (ms). Returns the change to make, if any (already applied
-   * to `level`).
+   * One judged frame: `ms` long, ending at `now` (ms), its own JavaScript `jsMs` (the frame callback that began it; 0 if
+   * not known). Returns the change to make, if any (already applied to `level`).
    */
-  sample(now: number, ms: number): Change | null {
+  sample(now: number, ms: number, jsMs = 0): Change | null {
     const t = this.t;
     if (this.forced || now < this.settleUntil) return null;
+    // Missed a clean 60 for the graphics: over `missedMs`, not a hitch, and not late for its JavaScript (question 705).
+    const miss = ms > t.missedMs && ms <= t.hitchMs && !(jsMs > t.cpuFrameMs) ? 1 : 0;
     this.block.push(ms);
     this.recent.push(ms);
+    this.recentMissed.push(miss);
     this.recentMs += ms;
-    while (this.recent.length > 1 && this.recentMs - this.recent[0] >= t.smoothFor) this.recentMs -= this.recent.shift()!;
+    while (this.recent.length > 1 && this.recentMs - this.recent[0] >= t.smoothFor) {
+      this.recentMs -= this.recent.shift()!;
+      this.recentMissed.shift();
+    }
     this.here += ms;
     if (this.here >= t.heldFor && this.level > this.highestHeld) this.highestHeld = this.level;
 
@@ -265,7 +279,6 @@ export class QualityLadder {
     // the bottom on Ed's RTX 4060, its frames 16 ms with 100 ms spikes; a steadily slow GPU raises the median: question 657)
     if (heavy.length >= t.heavyBlock && median(heavy) > t.heavyMs) return this.down(now, 'far too slow', heavy);
     // Too many frames missing a clean 60 (question 685): a share of a window, so one hitch is nothing (1 of 300).
-    const miss = ms > t.missedMs && ms <= t.hitchMs ? 1 : 0;
     this.missed.push(miss);
     if (this.missed.length > t.missedWindow) this.missed.shift();
     const window = now < this.trialUntil ? t.missedTrialWindow : t.missedWindow;
@@ -286,7 +299,7 @@ export class QualityLadder {
       this.lastUpCheck = now;
       const r = this.recent;
       const long = r.filter((x) => x > 50).length / r.length;
-      const missedShare = r.filter((x) => x > t.missedMs && x <= t.hitchMs).length / r.length;
+      const missedShare = this.recentMissed.reduce((a, b) => a + b, 0) / r.length;
       // (the median and the third quartile, not the mean and the 95th percentile: hitches of the CPU do not hold a fast GPU
       // down; a level that proves too much is caught by the shorter blocks just after stepping up)
       if (median(r) <= t.smoothMeanMs && quantile(r, 0.75) <= t.smoothP95Ms && long <= t.smoothLongShare && missedShare <= t.missedUp && now >= this.retryAt[this.level + 1]) {
@@ -320,6 +333,7 @@ export class QualityLadder {
     this.block = [];
     this.missed = [];
     this.recent = [];
+    this.recentMissed = [];
     this.recentMs = 0;
     this.here = 0;
     this.trialUntil = -Infinity;
@@ -358,6 +372,7 @@ export class QualityLadder {
     this.block = [];
     this.missed = [];
     this.recent = [];
+    this.recentMissed = [];
     this.recentMs = 0;
     this.here = 0;
     this.settleUntil = now + this.t.settleMs;
