@@ -143,6 +143,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   skirtShape.ts  the poles' skirts' shape and shader piece, shared by the ribbon, the lane dots and the rings
   hyperspace.ts  hyperspace drawn: the critical strip as a ribbon of light per road, the poles, the gates, the vortex and its stars, the edges ([HYPERSPACE](HYPERSPACE.md))
   hyperspaceShaders.ts hyperspace's shaders: the ribbon, the critical line, zeros and dots, the poles, the gates, the vortex's stars, the edge curtains
+  hyperspaceRibbon.ts hyperspace's ribbon: its mesh and material, its shape, and its geometry along the road (the bow, its edges as lanes come and go, the camera's roll on it)
   hyperspaceParts.ts hyperspace's numbers and pure parts: the cooled colours, the lead-in, the poles' skirts, sinking and rising, the gates' flashes, the void along the road (hyperspace.ts re-exports what others import)
   ribbonWidth.ts the wider ribbon: the drawn lane's width in hyperspace, eased with the void (drawing only; view.ts `lane`)
   qualityHold.ts  which frames the quality ladder judges: a beat's hold lets go after 4 s on end, beats count down in real time, a long gap left out only after a pause (question 657; pure, test/qualityHold.test.ts)
@@ -366,7 +367,8 @@ Adding a mechanic usually means: a new intent in `src/input`, a rule and an even
 Listed on 2026-12-19 from the bug review (issue #538), each in a line; fold them into the tree when a file's part of it changes.
 
 **Core**
-- `src/ideas/`: prototypes behind `?idea=` for Ed to try, outside the rules and the drawing: `hailstone.ts`, the hailstone encounter (`?idea=hailstone`; [IDEAS](IDEAS.md)). Loaded only when its switch is given.
+- `src/ideas/`: prototypes behind `?idea=` for Ed to try, outside the rules and the drawing: `hailstone.ts`, the hailstone encounter (`?idea=hailstone`; [IDEAS](IDEAS.md)); `funnel.ts`, the funnel (`?idea=funnel`). Loaded only when its switch is given.
+  `wave.ts` is the wave (`?idea=wave`), another such encounter.
 - `src/replay.ts`: replay codes: the Recorder, the code's encoding, the Replayer, and the older rules a code can be played on (`RULES`).
 - `src/tutorial.ts`: the tutorial: its cards, what it watches for, `holdRoad`, and the hand-over to a run.
 - `src/input/input.ts`: keys, swipes and taps turned into intents; the rules never see a key or a finger.
