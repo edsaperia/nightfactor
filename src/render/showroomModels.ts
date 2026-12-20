@@ -25,6 +25,7 @@ import { FACTIONS, FACTION_IDS, outer, type Faction, type Frame } from './mechs'
 import { walkerMech, WALKER_HEIGHT, type WalkerDesign } from './walkers';
 import { missileLook, ownColours } from './missiles';
 import { hashId } from './obstacleCatalogue';
+import { packLivery } from './camo';
 import type { Box, Variant } from './obstacleCatalogue';
 
 const NEUTRAL = new THREE.Color(1.0, 0.84, 0.66);
@@ -243,7 +244,9 @@ function cementMixer(k: Kit, box: Box, paint: number, drumPaint: number, burnt: 
   k.box('paint', C.graphite, [0, 0.42, (z0 + hl) / 2], [w * 0.7, 0.22, hl - z0]);
   const dr = Math.min(hw * 0.72, (H - 0.8) / 2);
   const dz = (z0 + hl) / 2 + 0.2;
-  const tilt = -0.22;
+  // (level: idle motion turns a part about a level axis only, motion.ts, so the drum lies along the one it turns about;
+  // Ed, 2026-12-20: "the drum axis must line up with the axis it turns about")
+  const tilt = 0;
   const drumLen = (hl - z0) * 0.74;
   const body = burnt ? 0x2a2420 : drumPaint;
   k.box('metal', C.gunmetal, [0, 0.65, dz - drumLen * 0.4], [w * 0.5, 0.5, 0.25]);
@@ -276,8 +279,12 @@ function cementMixer(k: Kit, box: Box, paint: number, drumPaint: number, burnt: 
   return 0.65 + dr * 2 + 0.1;
 }
 
-/** A logging truck: cab, a long bed with stakes, a load of logs chained down, a red flag on the longest. */
-function logTruck(k: Kit, box: Box, paint: number, spilled: boolean): number {
+/** What a long lorry carries on its bed (Ed, 2026-12-20: "make the logs something more colourful; show three versions"). */
+export type Load = 'birch' | 'pipes' | 'girders';
+const LOAD_PAINTS = { birch: 0xd8d4c8, pipes: [0xff8f1f, 0x3a9ad8, 0x1e9a3a, 0xffd21a, 0xe0368a], girders: 0xc8161c };
+
+/** A long lorry: cab, a long bed with stakes, its load chained down (birch logs, plastic pipes or red girders), a red flag on the longest. */
+function logTruck(k: Kit, box: Box, paint: number, spilled: boolean, load: Load): number {
   const len = box.L * 2 * 0.95;
   const w = box.W * 2 * 0.95;
   const hl = len / 2;
@@ -287,23 +294,62 @@ function logTruck(k: Kit, box: Box, paint: number, spilled: boolean): number {
   const z0 = -hl + 2.1;
   k.box('metal', C.gunmetal, [0, 0.6, (z0 + hl) / 2], [w * 0.9, 0.12, hl - z0]);
   for (let i = 0; i < 5; i++) for (const sx of [-1, 1]) k.box('metal', C.dark, [sx * (hw - 0.06), 0.6 + box.H * 0.33, z0 + 0.3 + i * (hl - z0 - 0.6) / 4], [0.1, box.H * 0.62, 0.1], [0, 0, sx * 0.06]);
-  const logLen = hl - z0 + 1.0;
-  const rows = [[-0.6, -0.2, 0.2, 0.6], [-0.4, 0, 0.4], [-0.2, 0.2]];
+  const longest = hl - z0 + 1.0;
   let top = 0;
-  rows.forEach((row, j) => row.forEach((x, i) => {
-    const r = range(k.seeds, 0.18, 0.24);
-    const y = 0.72 + r + j * 0.38;
-    const off = spilled && j === 2 ? 0.8 : 0;
-    const z = (z0 + hl) / 2 + 0.5 + range(k.seeds, -0.3, 0.3) + off;
-    k.cyl('paint', dim(0x5a3e26, range(k.seeds, 0.85, 1.15)), [x * w * 0.8, y, z], r, logLen * range(k.seeds, 0.85, 1.05), 'z', 9);
-    k.cyl('paint', 0xb08a5a, [x * w * 0.8, y, z + logLen * 0.5], r * 0.9, 0.02, 'z', 9);
-    top = Math.max(top, y + r);
-    if (j === 2 && i === 0) {
-      k.box('glow', LX.reflectRed, [x * w * 0.8, y, z + logLen * 0.55], [0.3, 0.25, 0.01]);
-    }
-  }));
+  const flag = (x: number, y: number, z: number) => k.box('glow', LX.reflectRed, [x, y, z], [0.3, 0.25, 0.01]);
+  if (load === 'birch') {
+    // Birch logs: white bark with dark marks, pale cut ends.
+    const rows = [[-0.6, -0.2, 0.2, 0.6], [-0.4, 0, 0.4], [-0.2, 0.2]];
+    rows.forEach((row, j) => row.forEach((x, i) => {
+      const r = range(k.seeds, 0.18, 0.24);
+      const y = 0.72 + r + j * 0.38;
+      const z = (z0 + hl) / 2 + 0.5 + range(k.seeds, -0.3, 0.3) + (spilled && j === 2 ? 0.8 : 0);
+      const l = longest * range(k.seeds, 0.85, 1.05);
+      k.cyl('paint', dim(LOAD_PAINTS.birch, range(k.seeds, 0.92, 1.05)), [x * w * 0.8, y, z], r, l, 'z', 9);
+      k.cyl('paint', 0xc8a878, [x * w * 0.8, y, z + l * 0.5], r * 0.9, 0.02, 'z', 9);
+      for (let m = 0; m < 5; m++) {
+        const a = range(k.seeds, 0, Math.PI * 2);
+        k.box('paint', 0x1a1816, [x * w * 0.8 + Math.cos(a) * r, y + Math.sin(a) * r, z + range(k.seeds, -l * 0.45, l * 0.45)], [0.05, 0.05, range(k.seeds, 0.12, 0.3)], [0, 0, a]);
+      }
+      top = Math.max(top, y + r);
+      if (j === 2 && i === 0) flag(x * w * 0.8, y, z + l * 0.55);
+    }));
+  } else if (load === 'pipes') {
+    // Plastic pipes in bright colours, their bores dark at the ends, a bundle of them.
+    const rows = [[-0.66, -0.33, 0, 0.33, 0.66], [-0.5, -0.17, 0.17, 0.5], [-0.33, 0, 0.33]];
+    rows.forEach((row, j) => row.forEach((x, i) => {
+      const r = 0.15;
+      const y = 0.72 + r + j * 0.27;
+      const z = (z0 + hl) / 2 + 0.5 + range(k.seeds, -0.25, 0.25) + (spilled && j === 2 ? 0.8 : 0);
+      const l = longest * range(k.seeds, 0.9, 1.05);
+      const c = LOAD_PAINTS.pipes[(i + j * 2) % LOAD_PAINTS.pipes.length];
+      k.cyl('paint', c, [x * w * 0.8, y, z], r, l, 'z', 10);
+      for (const e of [-1, 1]) k.cyl('paint', 0x111114, [x * w * 0.8, y, z + e * (l * 0.5 + 0.005)], r * 0.72, 0.01, 'z', 10);
+      top = Math.max(top, y + r);
+      if (j === 2 && i === 0) flag(x * w * 0.8, y, z + l * 0.55);
+    }));
+  } else {
+    // Red steel girders: I-beams, a web between two flanges, in two layers on timber bearers.
+    for (const z of [z0 + 0.6, (z0 + hl) / 2, hl - 0.6]) k.box('paint', TIMBER, [0, 0.72, z], [w * 0.9, 0.1, 0.18]);
+    const rows = [[-0.6, 0, 0.6], [-0.3, 0.3]];
+    rows.forEach((row, j) => row.forEach((x, i) => {
+      const h = 0.36;
+      const y = 0.77 + h / 2 + j * (h + 0.1);
+      const z = (z0 + hl) / 2 + 0.5 + range(k.seeds, -0.25, 0.25) + (spilled && j === 1 ? 0.8 : 0);
+      const l = longest * range(k.seeds, 0.92, 1.04);
+      const c = dim(LOAD_PAINTS.girders, range(k.seeds, 0.85, 1));
+      k.box('paint', c, [x * w * 0.8, y, z], [0.06, h - 0.08, l]);
+      for (const e of [-1, 1]) k.box('paint', c, [x * w * 0.8, y + e * (h / 2 - 0.03), z], [0.3, 0.06, l]);
+      if (j === 1) for (const zz of [z0 + 0.8, hl - 0.8]) k.box('paint', TIMBER, [x * w * 0.8, y - h / 2 - 0.05, zz], [0.4, 0.1, 0.18]);
+      top = Math.max(top, y + h / 2);
+      if (j === 1 && i === 0) flag(x * w * 0.8, y, z + l * 0.51);
+    }));
+  }
   for (const z of [z0 + 0.8, hl - 0.8]) k.cable([-hw, 0.7, z], [hw, 0.7, z], -1.0, 0.025, C.steel);
-  if (spilled) for (let i = 0; i < 3; i++) k.cyl('paint', 0x5a3e26, [range(k.seeds, -1.2, 1.2), 0.2, hl + 0.8 + i * 0.5], 0.2, 3.2, 'x', 8);
+  if (spilled) {
+    const c = load === 'birch' ? LOAD_PAINTS.birch : load === 'pipes' ? LOAD_PAINTS.pipes[0] : LOAD_PAINTS.girders;
+    for (let i = 0; i < 3; i++) k.cyl('paint', c, [range(k.seeds, -1.2, 1.2), 0.2, hl + 0.8 + i * 0.5], load === 'pipes' ? 0.15 : 0.2, 3.2, 'x', 8);
+  }
   axles(k, hw, [-hl + 0.9, hl - 2.6, hl - 1.8, hl - 1.0], 0.42);
   rearEnd(k, hl, hw, 0.65);
   k.trim = 1;
@@ -317,6 +363,10 @@ function craneTruck(k: Kit, box: Box, paint: number): number {
   const hl = len / 2;
   const hw = w / 2;
   k.trim = 0.5;
+  // Bright gloss, as the bright vehicles' (question 605; Ed, 2026-12-20: "brighter colours"): its paint a gloss, a
+  // white crane house, black and white chevrons on its boom's tip.
+  const idx = BRIGHT_PAINTS.indexOf(paint);
+  if (idx >= 0) k.liveryFrame(paint, packLivery('gloss', 0, 1, idx), hw, 2.3);
   truckCab(k, -hl, 1.6, w, 1.5, paint, { lights: 'failing', hazards: true });
   k.box('paint', paint, [0, 0.85, 0.8], [w, 0.7, len - 1.8]);
   k.box('paint', dim(paint, 0.75), [0, 0.5, 0.8], [w * 0.92, 0.15, len - 1.9]);
@@ -326,8 +376,10 @@ function craneTruck(k: Kit, box: Box, paint: number): number {
   k.cyl('metal', C.gunmetal, [0, 1.3, hl * 0.45], 0.9, 0.2, 'y', 14);
   k.box('paint', paint, [-hw * 0.55, 1.85, hl * 0.45], [0.8, 0.9, 1.3]);
   k.box('metal', C.glass, [-hw * 0.55, 1.95, hl * 0.45 - 0.66], [0.7, 0.5, 0.02]);
-  k.box('paint', dim(paint, 0.6), [0.2, 1.7, hl * 0.45 + 1.0], [1.4, 0.9, 1.0]);
   const boomY = 1.85;
+  const boomTipY = boomY;
+  k.box('paint', PLASTIC_WHITE, [0.2, 1.7, hl * 0.45 + 1.0], [1.4, 0.9, 1.0]);
+  for (let i = 0; i < 4; i++) k.box('paint', i % 2 ? 0x111114 : PLASTIC_WHITE, [0.35, boomTipY, -hl - 0.65 + i * 0.14], [0.72, 0.32, 0.14]);
   k.side('paint', paint, [[hl * 0.6, boomY - 0.3], [hl * 0.6, boomY + 0.4], [-hl - 0.8, boomY + 0.15], [-hl - 0.8, boomY - 0.15]], 0.7, 0.35);
   for (let i = 0; i < 4; i++) k.box('paint', dim(paint, 0.7), [0.35, boomY + 0.05, hl * 0.4 - i * (hl * 0.45)], [0.72, 0.5 - i * 0.06, 0.06]);
   k.box('glow', LX.reflect, [0.71, boomY, -hl * 0.2], [0.01, 0.06, len * 0.7]);
@@ -336,6 +388,7 @@ function craneTruck(k: Kit, box: Box, paint: number): number {
   beacons(k, [0, 1.62, -hl + 1.0], w * 0.6, 0.16);
   axles(k, hw, [-hl + 0.9, -hl + 2.4, hl - 2.6, hl - 1.6, hl - 0.6], 0.46);
   rearEnd(k, hl, hw, 0.85);
+  k.livery = null;
   k.trim = 1;
   return boomY + 0.45;
 }
@@ -539,9 +592,10 @@ function reactorCrawler(k: Kit, box: Box, b: number, rng: Rng): MachineBuilt {
 
 // --- Mechs over two lanes: kits on the walkers ---------------------------------------------------------------------
 
-export type MechKit = 'shield' | 'dish' | 'reactor' | 'banner';
+// (the sensor dish went: Ed, 2026-12-20, "no sensor dish")
+export type MechKit = 'shield' | 'reactor' | 'banner';
 const MECH_KIT_NAMES: Record<MechKit, string> = {
-  shield: 'walker with flank shields', dish: 'walker with a sensor dish', reactor: 'walker with a reactor pack', banner: 'walker with war banners',
+  shield: 'walker with flank shields', reactor: 'walker with a reactor pack', banner: 'walker with war banners',
 };
 
 /**
@@ -587,12 +641,6 @@ function kitWalker(k: Kit, rng: Rng, b: number, kit: MechKit): MachineBuilt {
           chevrons(k, -0.6 * s - 1.2 * s, -0.6 * s + 1.2 * s, th * 0.25 - 0.4 * s, 0, 0.3 * s, 4);
           k.tint = look.tint;
         }
-      } else if (kit === 'dish') {
-        // A mast up from the back deck with a sensor dish turned up and back, guy struts, red lamps.
-        k.cyl('metal', C.gunmetal, [0, roof + 1.2 * s, back * 0.5], 0.25 * s, 2.4 * s, 'y', 8);
-        k.frame([0, roof + 2.4 * s, back * 0.5], [0.9, 0, 0], 1, () => dish(k, 1.6 * s, FADED.offWhite));
-        for (const sx of [-1, 1]) k.beam('metal', C.steel, [sx * tw * 0.3, roof, back * 0.3], [0, roof + 1.8 * s, back * 0.5], 0.08 * s);
-        top = Math.max(top, waistY + roof + 2.4 * s + 2.6 * s);
       } else if (kit === 'reactor') {
         // A reactor pack across the back: its core glowing through a window, cooling fins, two exhaust stacks.
         k.box('paint', paint, [0, th * 0.75, back + 0.8 * s], [tw * 0.6, th * 0.9, 1.6 * s]);
@@ -938,21 +986,22 @@ export const SHOWROOM: ShowroomVariant[] = [
       return { top, debris: FADED.mustard, light: b ? FIRELIGHT.clone() : NEUTRAL.clone(), lightPower: 26 };
     },
   },
-  {
-    fam: 'large', id: 'sr-logger', name: 'logging lorry', classes: ['heavy'], lanes: 1, weight: 1, builds: 2,
-    note: 'a long lorry with a load of logs between its stakes; one load slipping off the back',
+  // The long lorry's load, three ways for Ed to pick from (2026-12-20: "make the logs something more colourful").
+  ...(['birch', 'pipes', 'girders'] as Load[]).map((load): ShowroomVariant => ({
+    fam: 'large', id: `sr-logger-${load}`, name: { birch: 'lorry of birch logs', pipes: 'lorry of plastic pipes', girders: 'lorry of red girders' }[load], classes: ['heavy'], lanes: 1, weight: 1, builds: 2,
+    note: { birch: 'the long lorry carrying birch logs, white with dark marks', pipes: 'the long lorry carrying a bundle of plastic pipes in bright colours', girders: 'the long lorry carrying red steel girders on timber bearers' }[load] + '; one load slipping off the back',
     buildName: TURN_NAMES(['loaded', 'load slipping']),
     build(k, box, b, rng) {
       const f = brightFinish([range(rng, 0, 1), 0, 0]);
-      const top = logTruck(k, box, f ? f.paint : FADED.sage, b === 1);
-      return { top, debris: 0x5a3e26, lightPower: 26 };
+      const top = logTruck(k, box, f ? f.paint : FADED.sage, b === 1, load);
+      return { top, debris: load === 'birch' ? LOAD_PAINTS.birch : load === 'pipes' ? LOAD_PAINTS.pipes[0] : LOAD_PAINTS.girders, lightPower: 26 };
     },
-  },
+  })),
   {
     fam: 'large', id: 'sr-crane-truck', name: 'mobile crane', classes: ['heavy'], lanes: 1, weight: 1, builds: 1,
     note: 'a five-axle crane lorry, its boom laid forward over the cab, hook swinging under the nose',
     build(k, box, _b, rng) {
-      const top = craneTruck(k, box, pick(rng, [0xe8a010, 0xffd21a, MACHINE.mineYellow, MACHINE.safety]));
+      const top = craneTruck(k, box, pick(rng, [0xe8a010, 0xffd21a, 0xf2c414, 0xff8f1f]));
       return { top, debris: MACHINE.mineYellow, lightPower: 26 };
     },
   },
@@ -1058,11 +1107,10 @@ export const SHOWROOM: ShowroomVariant[] = [
     build: (k, box, b, rng) => reactorCrawler(k, box, b, rng),
   },
   // Mechs over two lanes: kits on the walkers.
-  ...(['shield', 'dish', 'reactor', 'banner'] as MechKit[]).map((kit): ShowroomVariant => ({
+  ...(['shield', 'reactor', 'banner'] as MechKit[]).map((kit): ShowroomVariant => ({
     fam: 'mechs', id: `sr-walker-${kit}`, name: MECH_KIT_NAMES[kit], classes: ['titan'], lanes: 2, weight: 1, builds: 2, tallness: (10 / 7) * 1.4,
     note: {
       shield: 'the two-lane walker with a tall slab shield hung on each shoulder',
-      dish: 'the two-lane walker with a sensor dish on a mast over its back',
       reactor: 'the two-lane walker with a glowing reactor pack and two exhaust stacks on its back',
       banner: 'the two-lane walker flying two long war banners in its faction\'s colours',
     }[kit],
@@ -1073,30 +1121,27 @@ export const SHOWROOM: ShowroomVariant[] = [
 
 // --- Smash walls: five new barricades ------------------------------------------------------------------------------
 
-export type NewBarricade = 'sandbags' | 'water' | 'cars' | 'pallets' | 'pipes';
-export const NEW_BARRICADES: NewBarricade[] = ['sandbags', 'water', 'cars', 'pallets', 'pipes'];
+// (the sandbag emplacement went: Ed, 2026-12-20, "no sandbag emplacement"; the pipes end-on came to sit beside the pipes
+// lying across: "try the pipes end-on (pointing down the road, so you see their round ends)")
+export type NewBarricade = 'water' | 'cars' | 'pallets' | 'pipes' | 'pipes-end';
+export const NEW_BARRICADES: NewBarricade[] = ['water', 'cars', 'pallets', 'pipes', 'pipes-end'];
 export const NEW_BARRICADE_NAMES: Record<NewBarricade, string> = {
-  sandbags: 'sandbag emplacement', water: 'water-barrier line', cars: 'wall of crushed cars', pallets: 'pallet and crate barricade', pipes: 'concrete pipe barricade',
+  water: 'water-barrier line', cars: 'wall of crushed cars', pallets: 'pallet and crate barricade', pipes: 'concrete pipe barricade, lying across', 'pipes-end': 'concrete pipe barricade, end-on',
 };
 export const NEW_BARRICADE_NOTES: Record<NewBarricade, string> = {
-  sandbags: 'gate: a low sandbag wall with a lamp; blocks: a high sandbag wall with a hedgehog behind and a floodlamp',
   water: 'gate: red and white plastic water barriers; blocks: the barriers two high with anti-climb fence panels on top',
-  cars: 'gate: concrete planters and a chain; blocks: two scrapped cars a lane, one broadside on its wheels, one on its roof on top, a lamp on the pile',
+  cars: 'gate: concrete planters and a chain; blocks: two scrapped cars a lane, one broadside on its wheels, one crushed flat on its roof on top, a lamp on the pile',
   pallets: 'gate: pallet stacks; blocks: crates three high, tarped and strapped, festoon lights along the top',
   pipes: 'gate: a single pipe across the lane; blocks: pipes stacked two-and-one, hazard tape, a lamp on each',
+  'pipes-end': 'gate: two short pipes side by side, their round ends toward you; blocks: pipes stacked two-and-one pointing down the road, their bores dark, hazard bands round their mouths, a lamp on top',
 };
 /** What the big lanes of a mixed wall of each carry (as the garage's walls page). */
-export const NEW_BLOCK_PRIME: Record<NewBarricade, number[]> = { sandbags: [11, 13], water: [7], cars: [17, 19], pallets: [11, 13], pipes: [7, 11] };
+export const NEW_BLOCK_PRIME: Record<NewBarricade, number[]> = { water: [7], cars: [17, 19], pallets: [11, 13], pipes: [7, 11], 'pipes-end': [7, 11] };
 
 /** One lane of a new barricade's gate (the small-prime stretch). */
 function newSegment(k: Kit, design: NewBarricade, w: number, lane: number, gate: Gate): number {
   const odd = lane % 2 === 1;
   switch (design) {
-    case 'sandbags': {
-      for (let j = 0; j < 3; j++) for (let i = 0; i < 4; i++) sandbag(k, [-w / 2 + (i + 0.5 + (j % 2) * 0.5 - 0.25) * (w / 4), j * 0.16, range(k.seeds, -0.04, 0.04)], w / 4 * 1.05, range(k.seeds, -0.1, 0.1), pick(k.seeds, SAND));
-      k.lamp([odd ? w * 0.3 : -w * 0.3, 0.62, 0], odd ? 1 : 2, 0.14);
-      return 0.65;
-    }
     case 'water': {
       for (let i = 0; i < 2; i++) waterBarrier(k, [-w / 4 + i * (w / 2), 0, range(k.seeds, -0.05, 0.05)], w / 2 - 0.04, 0.85, (i + lane) % 2 ? PLASTIC_WHITE : PLASTIC_RED, range(k.seeds, -0.05, 0.05));
       if (gate !== 'right') k.lamp([0, 0.95, 0], odd ? 1 : 2, 0.14);
@@ -1125,27 +1170,30 @@ function newSegment(k: Kit, design: NewBarricade, w: number, lane: number, gate:
       k.lamp([odd ? w * 0.25 : -w * 0.25, 0.86, 0], odd ? 1 : 2, 0.13);
       return 0.85;
     }
+    case 'pipes-end': {
+      for (const x of [-w * 0.24, w * 0.24]) pipeEndOn(k, [x, 0, range(k.seeds, -0.08, 0.08)], 0.44, 1.1);
+      k.lamp([odd ? w * 0.24 : -w * 0.24, 0.98, 0], odd ? 1 : 2, 0.13);
+      return 0.95;
+    }
   }
+}
+
+/** A car crushed flat on its roof: its body's outline at half height, rounded, the windows a dark slit, its wheels up. */
+function crushedCar(k: Kit, at: V3, turn: number, len: number, width: number, paint: number): void {
+  const h = 0.4;
+  const hl = len / 2;
+  k.frame(at, [0, turn, 0], 1, () => {
+    k.roundSide('paint', paint, [[-hl, 0.02], [-hl + 0.1, h * 0.75], [-hl * 0.45, h], [hl * 0.55, h * 0.95], [hl, h * 0.6], [hl, 0.02]], width, 0.06);
+    k.side('metal', C.glass, [[-hl * 0.5, 0.06], [-hl * 0.45, 0.14], [hl * 0.4, 0.14], [hl * 0.45, 0.06]], width + 0.02);
+    k.box('paint', dim(paint, 0.7), [hl * 0.1, h * 0.5, width / 2 + 0.005], [len * 0.5, 0.05, 0.01], [0, 0, 0.1]);
+    for (const x of [-width / 2 + 0.1, width / 2 - 0.1]) for (const z of [-hl * 0.65, hl * 0.6]) k.cyl('paint', C.rubber, [x, h + 0.12, z], 0.26, 0.2, 'x', 10);
+  });
 }
 
 /** One lane of a new barricade's big part, either side of its gate. */
 function newBlock(k: Kit, design: NewBarricade, w: number, lane: number): number {
   const odd = lane % 2 === 1;
   switch (design) {
-    case 'sandbags': {
-      for (let j = 0; j < 9; j++) for (let i = 0; i < 4; i++) sandbag(k, [-w / 2 + (i + 0.5 + (j % 2) * 0.5 - 0.25) * (w / 4), j * 0.17, range(k.seeds, -0.04, 0.04) - j * 0.03], w / 4 * 1.05, range(k.seeds, -0.1, 0.1), pick(k.seeds, SAND));
-      // A firing slit's frame of timber, a hedgehog behind, a floodlamp on a pole.
-      k.box('paint', TIMBER, [0, 1.25, 0.0], [w * 0.5, 0.08, 0.3]);
-      k.box('paint', 0x050505, [0, 1.14, 0.02], [w * 0.4, 0.14, 0.02]);
-      for (let g = 0; g < 3; g++) {
-        const t = (g / 3) * Math.PI * 2;
-        k.beam('metal', 0x4a3a30, [Math.cos(t) * 0.55, 0.05, -0.8 + Math.sin(t) * 0.55], [-Math.cos(t) * 0.55, 1.0, -0.8 - Math.sin(t) * 0.55], 0.1);
-      }
-      post(k, 'metal', C.gunmetal, [odd ? w * 0.35 : -w * 0.35, 0.9, -0.3], 0.035, 1.8);
-      lamp(k, LX.flood, [odd ? w * 0.35 : -w * 0.35, 1.8, -0.22], [0.36, 0.24, 0.1], 0);
-      k.box('paint', C.dark, [odd ? w * 0.35 : -w * 0.35, 1.8, -0.29], [0.42, 0.3, 0.06]);
-      return 1.95;
-    }
     case 'water': {
       for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) waterBarrier(k, [-w / 4 + i * (w / 2) + (j ? 0.15 : 0), j * 0.85, 0], w / 2 - 0.04, 0.85, (i + j + lane) % 2 ? PLASTIC_WHITE : PLASTIC_RED);
       // Anti-climb fence panels on top: a frame, a mesh of thin bars.
@@ -1163,7 +1211,9 @@ function newBlock(k: Kit, design: NewBarricade, w: number, lane: number): number
       const car = (paint: number, body: 'saloon' | 'hatch' | 'estate'): CarSpec => ({ body, len: w * 1.02, width: 1.05, height: 0.82, wheel: 0.28, paint, lights: 'dead', damage: { dents: true, windows: k.roll(0.6) } });
       k.tint = 0.8;
       posed(k, car(pick(k.seeds, CAR_PAINTS), pick(k.seeds, ['saloon', 'hatch', 'estate'] as const)), 'forward', [0, 0, odd ? -0.15 : 0.15], Math.PI / 2 + (odd ? 0.08 : -0.08));
-      posed(k, car(pick(k.seeds, CAR_PAINTS), pick(k.seeds, ['saloon', 'hatch'] as const)), 'roof', [range(k.seeds, -0.2, 0.2), 0.78, 0], Math.PI / 2 + range(k.seeds, -0.2, 0.2));
+      // (crushed flat: a car body's outline at half height, its windows a slit, its wheels up; a fifth the triangles of a
+      // whole one, so the wall keeps within the walls' cost: Ed, 2026-12-20)
+      crushedCar(k, [range(k.seeds, -0.2, 0.2), 0.8, 0], Math.PI / 2 + range(k.seeds, -0.2, 0.2), w * 1.0, 1.05, pick(k.seeds, CAR_PAINTS));
       k.tint = 0;
       k.tag([0, 0.45, 0.56], w * 0.6, 0.5, 'z', (lane * 3) % 8);
       k.lamp([odd ? w * 0.3 : -w * 0.3, 1.75, 0], odd ? 1 : 2, 0.16);
@@ -1191,7 +1241,30 @@ function newBlock(k: Kit, design: NewBarricade, w: number, lane: number): number
       k.cable([-w / 2, r * 1.2, 1.0], [w / 2, r * 1.2, 1.0], 0.05, 0.015, 0x8a2a1a);
       return r * 3.8;
     }
+    case 'pipes-end': {
+      // Two pipes side by side, a third in the groove on top, all pointing down the road: their mouths toward you.
+      const r = 0.56;
+      for (const x of [-r * 1.02, r * 1.02]) pipeEndOn(k, [x, 0, range(k.seeds, -0.1, 0.1)], r, 2.0);
+      pipeEndOn(k, [odd ? 0.06 : -0.06, r * 1.72, range(k.seeds, -0.15, 0.15)], r, 1.9);
+      k.lamp([0, r * 3.72, 0], odd ? 1 : 2, 0.16);
+      return r * 3.75;
+    }
   }
+}
+
+/** A concrete drainage pipe pointing down the road (its mouths toward you and away), lying on the road at `at`. */
+function pipeEndOn(k: Kit, at: V3, r: number, len: number): void {
+  k.frame([at[0], at[1] + r, at[2]], [0, 0, 0], 1, () => {
+    const t = k.trim;
+    k.trim = 2;
+    k.cyl('paint', C.concrete, [0, 0, 0], r, len, 'z', 16);
+    k.trim = t;
+    // The collar at the near mouth, the dark bore at both ends, a hazard band round the near mouth.
+    k.cyl('paint', dim(C.concrete, 0.8), [0, 0, len / 2 - 0.09], r * 1.08, 0.18, 'z', 16);
+    for (const z of [-len / 2 - 0.005, len / 2 + 0.005]) k.cyl('paint', 0x070708, [0, 0, z], r * 0.8, 0.01, 'z', 16);
+    k.put('glow', LX.reflectRed, new THREE.TorusGeometry(r * 0.9, 0.025, 4, 16), [0, 0, len / 2 + 0.012], [1, 1, 1]);
+    k.tag([r + 0.01, 0, 0], len * 0.5, r * 0.9, 'x', Math.floor(range(k.seeds, 0, 8)));
+  });
 }
 
 const newSegments = new Map<string, Model>();
