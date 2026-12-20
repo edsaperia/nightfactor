@@ -15,7 +15,8 @@
  * - the void is whole (`voidFade` 1) and the mesh's bounds, in the world, lie a margin inside the void's zone, so every
  *   vertex is wholly in it (`vVoidK` exactly 1);
  * - it is a plain mesh with no children, no hooks of its own before or after it is drawn, not instanced, and culled by
- *   three.js by its bounds (`frustumCulled`): a mesh drawn whatever its bounds say may have a shape rewritten in place.
+ *   three.js by its bounds (`frustumCulled`): a mesh drawn whatever its bounds say may have a shape rewritten in place;
+ *   or it says itself where along the road it can be (`userData.voidSpan`: the city's towers, city.ts).
  * Its `visible` is set back straight after the pass, so nothing else (the reflection, the next frame) sees a change.
  * Nothing on the screen changes: what is left out drew nothing.
  */
@@ -25,6 +26,13 @@ import * as THREE from 'three';
 const MARGIN = 2;
 
 const sphere = new THREE.Sphere();
+const span = [0, 0];
+
+/**
+ * A mesh moved along the road by its own shader says where it can be: it puts the least and the most world z any of its
+ * vertices can have this frame (its matrixWorld current) into `out`, or returns false when it cannot tell.
+ */
+export type VoidSpan = (mesh: THREE.Mesh, out: number[]) => boolean;
 const meshProto = THREE.Mesh.prototype;
 const matProto = THREE.Material.prototype;
 
@@ -59,21 +67,27 @@ export function hideSunk(root: THREE.Object3D, zone: THREE.Vector4, fade: number
       return;
     }
     const mesh = o as THREE.Mesh;
-    // (only what three.js itself culls by its bounds: a shape rewritten in place, as the city's towers are when
-    // they are recycled, keeps bounds of long ago and is drawn whatever they say)
-    if (!mesh.isMesh || !mesh.frustumCulled || (mesh as THREE.InstancedMesh).isInstancedMesh || (mesh as THREE.SkinnedMesh).isSkinnedMesh) return;
+    // (only what three.js itself culls by its bounds, or what says where it is along the road (`userData.voidSpan`, the
+    // city's towers: their shader slides them along it): a shape rewritten in place keeps bounds of long ago)
+    const say = mesh.userData?.voidSpan as VoidSpan | undefined;
+    if (!mesh.isMesh || (!mesh.frustumCulled && !say) || (mesh as THREE.InstancedMesh).isInstancedMesh || (mesh as THREE.SkinnedMesh).isSkinnedMesh) return;
     if (mesh.onBeforeRender !== meshProto.onBeforeRender || mesh.onAfterRender !== meshProto.onAfterRender) return;
     const m = mesh.material;
     if (Array.isArray(m) || !m || !m.userData.voidSink || !goneInVoid(m)) return;
     if (m.onBeforeRender !== matProto.onBeforeRender) return;
-    const g = mesh.geometry;
-    if (!g.boundingSphere) g.computeBoundingSphere();
-    if (!g.boundingSphere) return;
     mesh.updateWorldMatrix(true, false);
-    sphere.copy(g.boundingSphere).applyMatrix4(mesh.matrixWorld);
-    const z = sphere.center.z, r = sphere.radius;
-    if (!Number.isFinite(z) || !Number.isFinite(r)) return;
-    if (!spanInVoid(z - r, z + r, zone, fade)) return;
+    if (say) {
+      if (!say(mesh, span)) return;
+    } else {
+      const g = mesh.geometry;
+      if (!g.boundingSphere) g.computeBoundingSphere();
+      if (!g.boundingSphere) return;
+      sphere.copy(g.boundingSphere).applyMatrix4(mesh.matrixWorld);
+      span[0] = sphere.center.z - sphere.radius;
+      span[1] = sphere.center.z + sphere.radius;
+    }
+    if (!Number.isFinite(span[0]) || !Number.isFinite(span[1])) return;
+    if (!spanInVoid(span[0], span[1], zone, fade)) return;
     mesh.visible = false;
     out.push(mesh);
   };
