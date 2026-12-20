@@ -18,6 +18,7 @@ import { DnbGear } from './dnb';
 import { HyperGear } from './hyper';
 import { STAR_TAKES, StarLead, starPlace, type StarTake } from './starLead';
 import { MusicAhead } from './ahead';
+import { MUSIC_TRACE, musicVar, traceNote } from './musicVar';
 import { Lookahead } from './scheduler';
 import { A, Am, B, type Chord, hz, type Section, SCALE } from './harmony';
 import {
@@ -83,6 +84,27 @@ function varyHook(h: Hook, rnd: () => number): Hook {
 const FORM: Section[] = [A, A, B, A, B, B];
 const INTRO_BARS = 4;
 
+/** The synthwave's chord in its bar `bar` (counting the intro). */
+export function synthChordAt(bar: number): Chord {
+  if (bar < INTRO_BARS) return Am;
+  const songBar = bar - INTRO_BARS;
+  return FORM[Math.floor(songBar / 8) % FORM.length].chords[songBar % 8];
+}
+
+/**
+ * ?musicvar=hookfit (question 706): a hook note a semitone above a note of the chord under it (in A minor's pentatonic,
+ * only C over Em and over G, a minor ninth over their B) moved to the next note of the scale that does not clash, a note
+ * of the chord first (C to D over G, its fifth; C to D over Em, its seventh).
+ */
+export function fitToChord(midi: number, chord: Chord): number {
+  const pcs = chord.tones.map((x) => (chord.root + x) % 12);
+  const clashes = (m: number) => pcs.some((c) => (((m % 12) - c + 12) % 12) === 1);
+  if (!clashes(midi)) return midi;
+  const i = SCALE.indexOf(midi);
+  const near = [SCALE[i + 1], SCALE[i - 1]].filter((m): m is number => m !== undefined && !clashes(m));
+  return near.find((m) => pcs.includes(m % 12)) ?? near[0] ?? midi;
+}
+
 /** Where the bass hits in a bar: [step, length in steps]. Long, then stabs. */
 const BASS_RHYTHM: BassNote[] = [[0, 6, 0], [6, 2, 0], [8, 5, 0], [14, 2, 0]];
 
@@ -111,6 +133,7 @@ export interface MusicSnapshot {
   starBar: number;
   drumBar: number;
   hyperDrumsNow: boolean;
+  dnbChordShift: number;
   hook: Hook | null;
   seed: number;
 }
@@ -574,6 +597,7 @@ export class Music {
       starBar: this.starBar,
       drumBar: this.drumBar,
       hyperDrumsNow: this.hyperDrumsNow,
+      dnbChordShift: this.dnbChordShift,
       hook: this.hook,
       seed: this.seed,
     };
@@ -595,6 +619,7 @@ export class Music {
     this.starBar = s.starBar;
     this.drumBar = s.drumBar;
     this.hyperDrumsNow = s.hyperDrumsNow;
+    this.dnbChordShift = s.dnbChordShift;
     this.hook = s.hook;
     this.seed = s.seed;
     this.laid = this.laid.filter((l) => l.plan.beats[0] < s.clock.time - 1e-6);
@@ -799,7 +824,8 @@ export class Music {
     if (liquidBoth && hp === 'in2') this.drumBar = this.dnbBar;
     if (liquidBoth && hp === 'out2') this.dnbBar += (((this.drumBar - this.dnbBar) % 8) + 8) % 8;
     if (hp !== 'off') {
-      if (hp === 'in1') this.hyperBar = 0;
+      if (hp === 'in1') this.hyperBar = musicVar('crossfit') ? this.hyperStartOnGround(st) : 0;
+      if (hp === 'out1' && musicVar('crossfit') && this.gear === 'dnb') this.groundOnHyper(st);
       if (hp === 'in2') this.hyper.arrive(t);
       if (hp === 'in1') this.hyper.lift(plan, this.tone);
       if (hp === 'out1') this.dnb.riser(plan, this.tone);
@@ -809,6 +835,15 @@ export class Music {
     const groundHeard = gFrom > 0 || gTo > 0;
     if (hp === 'out2' && this.gear === 'dnb') this.impactNext = true;
 
+    const trace = MUSIC_TRACE.log;
+    if (trace) {
+      const pcs = (c: Chord) => c.tones.map((x) => (c.root + x) % 12);
+      trace.bars.push({
+        t, end, bpm: plan.bpms[0], gear: this.gear, hyper: hp,
+        ground: !groundHeard ? null : pcs(synthFrom > 0 || synthTo > 0 ? synthChordAt(this.synthBar) : this.dnbChord(this.dnbBar)),
+        hyperChord: hp === 'off' ? null : pcs(this.hyper.chordFor(this.hyperBar - 1, st.hyperStyle, st.hyperMode)),
+      });
+    }
     if (groundHeard && (synthFrom > 0 || synthTo > 0)) this.synthBarAt(this.synthBar++);
     if (groundHeard && (synthFrom < 1 || synthTo < 1)) {
       if (this.impactNext) this.dnb.impact(t);
@@ -895,10 +930,50 @@ export class Music {
     else this.synthBar = Math.max(this.synthBar, INTRO_BARS);
   }
 
-  /** The drum & bass gear's chords: the song's two sections, two bars a chord. */
+  /** The drum & bass gear's chords: the song's two sections, two bars a chord (moved on by `dnbChordShift`: ?musicvar=crossfit). */
   private dnbChord(bar: number): Chord {
-    const part = [A, B][Math.floor(bar / 16) % 2];
-    return part.chords[Math.floor(bar / 2) % 8];
+    const b = bar + this.dnbChordShift;
+    const part = [A, B][Math.floor(b / 16) % 2];
+    return part.chords[Math.floor(b / 2) % 8];
+  }
+
+  /** bars the drum & bass's chords are moved on by (0 but with ?musicvar=crossfit, after a way out of hyperspace) */
+  private dnbChordShift = 0;
+
+  /** The ground's chord in its bar `ahead` bars from the one about to be laid. */
+  private groundChord(ahead: number): Chord {
+    return this.gear === 'dnb' ? this.dnbChord(this.dnbBar + ahead) : synthChordAt(this.synthBar + ahead);
+  }
+
+  /**
+   * ?musicvar=crossfit (question 706): where hyperspace's song starts, so that through its two bars in it plays the chord
+   * the city is playing (it starts on Am, wherever the city is: a crossing on Em under Am, or Dm, clashed).
+   */
+  private hyperStartOnGround(st: MusicSettings): number {
+    const same = (a: Chord, b: Chord) => a.root % 12 === b.root % 12 && a.tones[1] === b.tones[1];
+    let fallback = -1;
+    for (let h = 0; h < 64; h++) {
+      if (!same(this.hyper.chordFor(h, st.hyperStyle, st.hyperMode), this.groundChord(0))) continue;
+      if (same(this.hyper.chordFor(h + 1, st.hyperStyle, st.hyperMode), this.groundChord(1))) return h;
+      if (fallback < 0) fallback = h;
+    }
+    return Math.max(0, fallback);
+  }
+
+  /** ?musicvar=crossfit: the drum & bass's chords moved on so that, coming back, it plays hyperspace's chord (out1, out2). */
+  private groundOnHyper(st: MusicSettings): void {
+    const same = (a: Chord, b: Chord) => a.root % 12 === b.root % 12 && a.tones[1] === b.tones[1];
+    const h0 = this.hyper.chordFor(this.hyperBar, st.hyperStyle, st.hyperMode);
+    const h1 = this.hyper.chordFor(this.hyperBar + 1, st.hyperStyle, st.hyperMode);
+    const keep = this.dnbChordShift;
+    let fallback = -1;
+    for (let k = 0; k < 32; k++) {
+      this.dnbChordShift = (keep + k) % 32;
+      if (!same(this.dnbChord(this.dnbBar), h0)) continue;
+      if (same(this.dnbChord(this.dnbBar + 1), h1)) return;
+      if (fallback < 0) fallback = this.dnbChordShift;
+    }
+    this.dnbChordShift = fallback < 0 ? keep : fallback;
   }
 
   /** When a sixteenth of the bar being laid falls. */
@@ -912,9 +987,8 @@ export class Music {
     const t = at(0);
     const intro = bar < INTRO_BARS;
     const songBar = Math.max(0, bar - INTRO_BARS);
-    const part = FORM[Math.floor(songBar / 8) % FORM.length];
     const inSection = songBar % 8;
-    const chord = intro ? Am : part.chords[inSection];
+    const chord = synthChordAt(bar);
     const firstTime = songBar < 8;
 
     this.pad(chord, t, this.plan.end - t, intro ? 1.6 : 1);
@@ -1237,7 +1311,8 @@ export class Music {
       let degree = anchor + hook.shape[i];
       // The answering bar ends by coming home.
       if (mode === 'v' && last) degree = anchor;
-      const midi = SCALE[Math.max(0, Math.min(SCALE.length - 1, degree))];
+      let midi = SCALE[Math.max(0, Math.min(SCALE.length - 1, degree))];
+      if (musicVar('hookfit')) midi = fitToChord(midi, chord);
       const next = last ? step + 4 : hook.rhythm[i + 1];
       const k = half === null ? 1 : 2;
       const s0 = step * k - (half === 1 ? 16 : 0);
@@ -1252,6 +1327,7 @@ export class Music {
     const ctx = this.ctx;
     const length = seconds;
     const level = Math.max(0.002, (accent ? 0.15 : 0.11) * loudness * this.mix.lead);
+    traceNote('hook', midi, t, length);
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.Q.value = 5;

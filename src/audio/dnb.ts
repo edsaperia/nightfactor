@@ -11,7 +11,8 @@
  *
  * Every note is laid on a bar plan (src/audio/tempo.ts), so the tempo can change from beat to beat.
  */
-import { type Chord, hz, seventh, SCALE } from './harmony';
+import { type Chord, hz, modeExtensions, seventh, SCALE } from './harmony';
+import { musicVar } from './musicVar';
 import { type BarPlan, type DnbStyle, type MusicMix, stepTime } from './tempo';
 
 export interface Kit {
@@ -132,9 +133,14 @@ export class DnbGear {
         // The synthwave's slide down on every other bar, as it plays it.
         this.k.bass(chord, SYNTHWAVE_BASSLINE, bar % 2 === 1);
         this.keys(chord, p, bar);
-        this.pad(chord, at(0), p.end - at(0), 0.028, 900);
-        // The hook in half time, in the second half of every 32 bars.
-        if (bar % 32 >= 16) this.k.lead(Math.floor(bar / 2), chord, this.k.pumped, 0.8, (bar % 2) as 0 | 1);
+        // (?musicvar=liquidvary: the pad's filter breathing over 64 bars, from 720 to 1,080 Hz, about its 900)
+        this.pad(chord, at(0), p.end - at(0), 0.028, musicVar('liquidvary') ? 900 * (1 + 0.2 * Math.sin((bar / 64) * Math.PI * 2)) : 900);
+        // The hook in half time, in the second half of every 32 bars (?musicvar=hookfirst: the first half, so it comes in
+        // with the drop rather than 16 bars after it, and after every climb back past 100).
+        {
+          const hb = musicVar('hookfirst') ? bar + 16 : bar;
+          if (hb % 32 >= 16) this.k.lead(Math.floor(hb / 2), chord, this.k.pumped, 0.8, (hb % 2) as 0 | 1);
+        }
         break;
       case 'neuro':
         this.reese(chord, p, [[0, 4, 0], [4, 2, 0], [7, 3, 12], [10, 2, 0], [12, 4, -2]], energy);
@@ -539,8 +545,18 @@ export class DnbGear {
   /** Rhodes-like chords: sine and a soft octave, struck and fading, on the one and the "and" of three. */
   private keys(chord: Chord, p: BarPlan, bar: number): void {
     const ctx = this.k.ctx;
-    const notes = [chord.tones[1], chord.tones[2], seventh(chord), 12 + chord.tones[1]].map((x) => chord.root + 36 + x);
-    for (const [s, len, base] of [[0, 6, 0.05], [10, 4, 0.035]] as const) {
+    // (?musicvar=liquidvary: every 32 bars a new voicing, the chord turned up an inversion, then with its ninth, and
+    // every other 32 the stabs pushed: one on the one, one on the "a" of one, one on the "and" of three)
+    const vary = musicVar('liquidvary');
+    const block = Math.floor(bar / 32);
+    const voicing = !vary || block % 3 === 0
+      ? [chord.tones[1], chord.tones[2], seventh(chord), 12 + chord.tones[1]]
+      : block % 3 === 1
+        ? [chord.tones[2], seventh(chord), 12 + chord.tones[1], 12 + chord.tones[2]]
+        : [chord.tones[1], seventh(chord), modeExtensions(chord, 'minor').ninth, 12 + chord.tones[2]];
+    const notes = voicing.map((x) => chord.root + 36 + x);
+    const rhythm: (readonly [number, number, number])[] = vary && block % 2 === 1 ? [[0, 3, 0.05], [3, 4, 0.03], [10, 4, 0.035]] : [[0, 6, 0.05], [10, 4, 0.035]];
+    for (const [s, len, base] of rhythm) {
       if (s === 10 && bar % 2 === 1) continue;
       const level = Math.max(0.0002, base * this.m.chords);
       const t = stepTime(p, s);

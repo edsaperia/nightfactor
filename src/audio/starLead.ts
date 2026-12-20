@@ -19,6 +19,7 @@
  * Three takes to choose from (MusicSettings.starLead, ?starlead=): 'bright', 'harsh' and 'raw', from least to most
  * aggressive. One stack of oscillators a melody note: the gate is an envelope on it, not new notes.
  */
+import { traceNote } from './musicVar';
 import { type Chord, hz, MODE_PITCHES, MODE_SECTIONS, type Mode, modeScale } from './harmony';
 import type { Hook } from './music';
 import { type BarPlan, type MusicMix, type StarLeadSound, stepTime } from './tempo';
@@ -756,6 +757,7 @@ export class StarLead {
     const ctx = this.k.ctx;
     const f = hz(midi);
     const dur = Math.max(0.08, end - t);
+    traceNote('star', midi, t, dur);
     const level = take.level * lead;
     const release = 0.12;
 
