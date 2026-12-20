@@ -277,6 +277,8 @@ src/workshop.ts, workshop/index.html  The workshop at /workshop (Ed, question 60
                (three's OrbitControls), the build stepper and dice, the picker, the comments (localStorage) and "Copy all comments".
 src/showroom.ts, showroom.html  The showroom at /showroom.html (Ed, question 706; see [DEVELOPING](DEVELOPING.md#the-showroom)): new variations beside
                their family's models in the game, a tab a family, turnable together, each with its cost. Changes nothing in play.
+src/render/showroomRiders.ts  The showroom's rider and bike kits: machine kits for each era and rider kits, laid on an enemy bike in its own
+               materials (`addMachineKit`, `addRiderKit`, `riderCells`); not used in play (tested in test/showroomRiders.test.ts).
 src/render/showroomModels.ts  The showroom's new models: variants (`SHOWROOM`) and smash-wall barricades (`NEW_BARRICADES`) built with
                the catalogue's kit, not registered in play (tested in test/showroom.test.ts).
 src/workshopEntries.ts  The workshop's list of models and how and where each appears, derived from the catalogue, the tuning, the stages'
