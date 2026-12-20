@@ -12,7 +12,8 @@
  *   (not premultiplied: its colour then adds nothing, and its alpha is kept) and writes no depth;
  * - the void is whole (`voidFade` 1) and the mesh's bounds, in the world, lie a margin inside the void's zone, so every
  *   vertex is wholly in it (`vVoidK` exactly 1);
- * - it is a plain mesh with no children, no hooks of its own before or after it is drawn, not instanced.
+ * - it is a plain mesh with no children, no hooks of its own before or after it is drawn, not instanced, and culled by
+ *   three.js by its bounds (`frustumCulled`): a mesh drawn whatever its bounds say may have a shape rewritten in place.
  * Its `visible` is set back straight after the pass, so nothing else (the reflection, the next frame) sees a change.
  * Nothing on the screen changes: what is left out drew nothing.
  */
@@ -56,7 +57,9 @@ export function hideSunk(root: THREE.Object3D, zone: THREE.Vector4, fade: number
       return;
     }
     const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh || (mesh as THREE.InstancedMesh).isInstancedMesh || (mesh as THREE.SkinnedMesh).isSkinnedMesh) return;
+    // (only what three.js itself culls by its bounds: a shape rewritten in place, as the city's towers are when
+    // they are recycled, keeps bounds of long ago and is drawn whatever they say)
+    if (!mesh.isMesh || !mesh.frustumCulled || (mesh as THREE.InstancedMesh).isInstancedMesh || (mesh as THREE.SkinnedMesh).isSkinnedMesh) return;
     if (mesh.onBeforeRender !== meshProto.onBeforeRender || mesh.onAfterRender !== meshProto.onAfterRender) return;
     const m = mesh.material;
     if (Array.isArray(m) || !m || !m.userData.voidSink || !goneInVoid(m)) return;
