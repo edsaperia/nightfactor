@@ -5,10 +5,12 @@
  * model). Run with `node scripts/model-census.cjs [--json] [--digest] [--only id,id] [--limit N]`.
  */
 import * as THREE from 'three';
-import { barricadeModel, catalogueModel, CATALOGUE, MACHINES, TANKS, variantModel, type Variant } from '../src/render/obstacleCatalogue';
+import { barricadeModel, catalogueModel, catalogueStats, dressFor, CATALOGUE, MACHINES, TANKS, variantModel, type Variant } from '../src/render/obstacleCatalogue';
 import { BARRICADES } from '../src/render/obstacleKit';
 import { BUILDERS, modelFor } from '../src/render/obstacleModels';
-import type { LadderKind } from '../src/sim/sim';
+import { createState, step, STEP, type LadderKind } from '../src/sim/sim';
+import { factorise } from '../src/sim/primes';
+import { tuning } from '../src/sim/tuning';
 import type { SizeClass } from '../src/sim/sizeClasses';
 import type { Model } from '../src/render/obstacleModels';
 
@@ -134,4 +136,53 @@ export function run(opts: { only?: string[]; limit?: number; variation?: number 
     rows.push({ id, name: m.name ?? id, cls: 'huge', builds: 1, tris: c.tris, verts: c.verts, draws: c.draws, kb: c.bytes / 1024, ms });
   }
   return { rows, digest: all.toString(16).padStart(8, '0'), digests, totalMs };
+}
+
+/**
+ * How often each model is met: a ride of `seconds` at each held number (the rules as played, a lane change now and
+ * then), every obstacle dressed as the game dresses it (`dressFor`), counted once by its model's name (the variant, its
+ * build and turn left out) and by the number of new models it took (each a build in play). Per minute ridden.
+ */
+export function met(scores: number[], seeds: number[], seconds: number): { score: number; perMinute: Record<string, { pieces: number; tris: number; draws: number }>; builds: number }[] {
+  const out = [];
+  for (const score of scores) {
+    const per: Record<string, { pieces: number; tris: number; draws: number }> = {};
+    const before = catalogueStats().built;
+    for (const seed of seeds) {
+      const s = createState(seed, { ...tuning, startScore: score, hyperspace: false });
+      const seen = new Set<number>();
+      for (let i = 0; i < seconds / STEP; i++) {
+        s.alive = true;
+        if (s.score !== score) {
+          s.score = score;
+          s.factors = factorise(score);
+        }
+        step(s, i % 97 === 0 ? [{ type: 'lane', dir: i % 2 ? 1 : -1 }] : [], tuning);
+        for (const o of s.obstacles) {
+          if (seen.has(o.id)) continue;
+          seen.add(o.id);
+          const partner = (id: number) => s.obstacles.find((x) => x.id === id);
+          const here = o.pair !== undefined ? !!partner(o.pair) : o.trio ? o.trio.every((id) => !!partner(id)) : true;
+          const wall = o.wall !== undefined ? s.walls.find((w) => w.id === o.wall) : undefined;
+          let d;
+          try {
+            d = dressFor(o, here, wall, partner);
+          } catch {
+            continue;
+          }
+          if (d.bare) continue;
+          const name = (d.model.name ?? 'ladder').split(',')[0];
+          const c = cost(d.model);
+          const row = (per[name] ??= { pieces: 0, tris: 0, draws: 0 });
+          row.pieces++;
+          row.tris = c.tris;
+          row.draws = c.draws;
+        }
+      }
+    }
+    const minutes = (seconds * seeds.length) / 60;
+    for (const r of Object.values(per)) r.pieces /= minutes;
+    out.push({ score, perMinute: per, builds: (catalogueStats().built - before) / minutes });
+  }
+  return out;
 }

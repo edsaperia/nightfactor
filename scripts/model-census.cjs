@@ -17,6 +17,18 @@ const arg = (name, def) => {
   const server = await createServer({ root: path.resolve(__dirname, '..'), server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
   try {
     const m = await server.ssrLoadModule('/scripts/modelCensus.ts');
+    if (process.argv.includes('--met')) {
+      // how often each model is met per minute ridden (modelCensus.ts met): --met [--scores 30,163] [--seeds 1-3] [--seconds 120]
+      const [a, b] = arg('--seeds', '1-3').split('-').map(Number);
+      const seeds = Array.from({ length: (b ?? a) - a + 1 }, (_, i) => a + i);
+      const out = m.met(arg('--scores', '13,30,89,163,997,1000003,999999937').split(',').map(Number), seeds, Number(arg('--seconds', 120)));
+      if (process.argv.includes('--json')) console.log(JSON.stringify(out));
+      else for (const r of out) {
+        console.log(`== ${r.score}: ${r.builds.toFixed(1)} models built a minute`);
+        for (const [k, v] of Object.entries(r.perMinute).sort((x, y) => y[1].pieces * y[1].tris - x[1].pieces * x[1].tris).slice(0, 12)) console.log(`${v.pieces.toFixed(1).padStart(7)}/min ${String(v.tris).padStart(7)} tris ${String(v.draws).padStart(2)} draws  ${k}`);
+      }
+      return;
+    }
     const only = arg('--only') ? arg('--only').split(',') : undefined;
     const limit = Number(arg('--limit', 6));
     const repeat = Number(arg('--repeat', 1));
