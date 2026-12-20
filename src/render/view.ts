@@ -1889,11 +1889,20 @@ export class View {
         slot.root.position.set(slot.x, air, back + leapBack + (slot.drop ?? 0));
       }
       // A trick turns the bike about its middle, not about the road under its wheels.
+      const untrick = (slot.untrick ??= { on: false, flip: 0, spin: 0, roll: 0, x: 0, y: 0, z: 0 });
+      untrick.on = !!(trick.flip || trick.roll || trick.spin);
+      untrick.flip = trick.flip;
+      untrick.spin = trick.spin;
+      untrick.roll = trick.roll;
+      untrick.x = untrick.y = untrick.z = 0;
       if (trick.flip || trick.roll) {
         const off = trickPivot(trick, TRICK_PIVOT * slot.bike.spec.scale, this.pivotScratch);
         slot.root.position.x += off.x;
         slot.root.position.y += off.y;
         slot.root.position.z += off.z;
+        untrick.x = off.x;
+        untrick.y = off.y;
+        untrick.z = off.z;
       }
       slot.root.scale.set(1, squash, 1);
       // Nose up on a climb, down on a descent. The turn into a lane change is each rider's own (ridePack),
@@ -1933,6 +1942,7 @@ export class View {
       slot.ride = 0;
       slot.root.position.set(slot.x, 0, back);
       slot.root.rotation.set(0, 0, 0);
+      if (slot.untrick) slot.untrick.on = false;
       slot.convoy = false;
       slot.label.visible = false;
       slot.under.position.set(slot.x, SURFACES.glowPool.lift, back);
@@ -1959,6 +1969,7 @@ export class View {
       // Turned to follow the branch's bend (and leaning into it).
       const yaw = Math.atan2(ahead - away, 2);
       slot.root.rotation.set(0, -yaw, -yaw * 0.6);
+      if (slot.untrick) slot.untrick.on = false;
       slot.convoy = false;
       slot.label.visible = false;
       slot.under.visible = true;
