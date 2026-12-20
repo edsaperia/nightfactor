@@ -404,7 +404,7 @@ function build(): void {
       const tr = document.createElement('tr');
       tr.className = v ? 'var' : 'now';
       // (the loop's own measures, scripts/music-loop.cjs --write, until this page renders it again)
-      const kept = (RESULTS as Record<string, Measures>)[`${state.id}|${v ? v.name : ''}`];
+      const kept = (RESULTS as unknown as Record<string, Measures>)[`${state.id}|${v ? v.name : ''}`];
       tr.innerHTML = `<td><button class=play aria-label="Play">▶</button></td><td><b></b><small></small></td>${kept ? cellsOf(kept) : HEAD.map(() => '<td></td>').join('')}`;
       tr.querySelector('b')!.textContent = v ? v.title : 'Now';
       tr.querySelector('small')!.textContent = v ? `?musicvar=${v.name} · ${v.what}` : 'as the game plays it';

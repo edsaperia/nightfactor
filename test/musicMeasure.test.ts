@@ -98,3 +98,40 @@ describe('the music’s variations (?musicvar=)', () => {
     expect(musicVar(name)).toBe(false);
   });
 });
+
+describe('?musicvar=starfit: the starfield lead’s climbs off the minor ninths, within Ed’s rules', () => {
+  it('keeps every phrase’s rhythm and first note, its steps of one or two, its last on the chord and higher than the last phrase’s (the fourth’s resolve unchanged), and holds clashing notes no longer', async () => {
+    const { generatedPhrase } = await import('../src/audio/starLead');
+    const { MODE_PITCHES, MODE_SECTIONS } = await import('../src/audio/harmony');
+    const pcs = MODE_PITCHES.minor;
+    const clash = (section: number, slot: number, notes: [number, number, number][]) => {
+      const c = MODE_SECTIONS.minor[section].chords[slot * 2];
+      return notes.reduce((a, [, l, d], i) => a + (i > 0 && i < 3 && c.tones.some((t) => (((pcs[((d % 7) + 7) % 7] - (c.root + t)) % 12) + 12) % 12 === 1) ? l : 0), 0);
+    };
+    let before = 0, after = 0;
+    for (let seed = 1; seed <= 60; seed++) for (const section of [0, 1]) for (let slot = 0; slot < 4; slot++) {
+      setMusicVars(null);
+      const a = generatedPhrase(seed, seed % 7, section, slot, 0, 'minor') as [number, number, number][];
+      setMusicVars('starfit');
+      const b = generatedPhrase(seed, seed % 7, section, slot, 0, 'minor') as [number, number, number][];
+      setMusicVars(null);
+      expect(b.map((n) => n[0])).toEqual(a.map((n) => n[0]));
+      expect(b[0][2]).toBe(a[0][2]);
+      const c = MODE_SECTIONS.minor[section].chords[slot * 2];
+      expect(c.tones.map((t) => (c.root + t) % 12)).toContain(pcs[((b[3][2] % 7) + 7) % 7]);
+      if (slot === 3) expect(b[3][2]).toBe(a[3][2]);
+      if (slot > 0 && slot < 3) {
+        setMusicVars('starfit');
+        const prev = generatedPhrase(seed, seed % 7, section, slot - 1, 0, 'minor') as [number, number, number][];
+        setMusicVars(null);
+        expect(b[3][2]).toBeGreaterThan(prev[3][2]);
+      }
+      for (let i = 1; i < (slot === 3 ? 3 : 4); i++) expect([1, 2]).toContain(b[i][2] - b[i - 1][2]);
+      const ca = clash(section, slot, a), cb = clash(section, slot, b);
+      expect(cb).toBeLessThanOrEqual(ca);
+      before += ca;
+      after += cb;
+    }
+    expect(after).toBeLessThan(before);
+  });
+});

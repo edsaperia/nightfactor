@@ -287,23 +287,27 @@ export function generatedPhrase(seed: number, set: number, section: number, slot
   const fit = musicVar('starfit');
   const harsh = (k: number, deg: number) => chords[k].tones.some((t) => ((pcs[((deg % 7) + 7) % 7] - (chords[k].root + t)) % 12 + 12) % 12 === 1);
   const clashLength = (k: number, degs: number[]) => degs.reduce((a, d, i) => a + (i > 0 && i < 3 && harsh(k, d) ? rhythm[i][1] : 0), 0);
-  const climb = (from: number, total: number, k = 0): number[] => {
-    // three steps of 1 or 2 adding up to total (3 to 6), the 2s placed at random
+  const place = (from: number, total: number, order: number[]) => {
     const twos = Math.max(0, Math.min(3, total - 3));
-    const place = (order: number[]) => {
-      const steps = [1, 1, 1];
-      for (let i = 0; i < twos; i++) steps[order[i]] = 2;
-      const out = [from];
-      for (const st of steps) out.push(out[out.length - 1] + st);
-      return out;
-    };
-    const order = [0, 1, 2].sort(() => rnd() - 0.5);
-    let best = place(order);
-    if (fit) for (const o of [[0, 1, 2], [1, 0, 2], [2, 0, 1], [0, 2, 1], [1, 2, 0], [2, 1, 0]]) {
-      const c = place(o);
+    const steps = [1, 1, 1];
+    for (let i = 0; i < twos; i++) steps[order[i]] = 2;
+    const out = [from];
+    for (const st of steps) out.push(out[out.length - 1] + st);
+    return out;
+  };
+  /** the climb's notes with its 2s placed to hold a clashing note shortest, from `first` on a tie */
+  const fitted = (k: number, from: number, total: number, first: number[]) => {
+    let best = place(from, total, first);
+    for (const o of [[0, 1, 2], [1, 0, 2], [2, 0, 1], [0, 2, 1], [1, 2, 0], [2, 1, 0]]) {
+      const c = place(from, total, o);
       if (clashLength(k, c) < clashLength(k, best)) best = c;
     }
     return best;
+  };
+  const climb = (from: number, total: number, k = 0): number[] => {
+    // three steps of 1 or 2 adding up to total (3 to 6), the 2s placed at random
+    const order = [0, 1, 2].sort(() => rnd() - 0.5);
+    return fit ? fitted(k, from, total, order) : place(from, total, order);
   };
   const lastsFor = (k: number, ended: number) => tonesIn(k, Math.max(starts[k] + 3, ended + 1), Math.min(starts[k] + 6, 11));
   // (whether the phrases from k on can each still end higher, taking the lowest end each time)
@@ -323,10 +327,20 @@ export function generatedPhrase(seed: number, set: number, section: number, slot
     const lasts = all.filter((c) => room(k + 1, c));
     // (the nearest first, mostly: small climbs; leaving room for the phrases after it to end higher still)
     const last = lasts.length ? (rnd() < 0.7 ? lasts[0] : pick(lasts)) : all[0] ?? tonesIn(k, Math.max(s0 + 3, ended + 1), 14)[0] ?? s0 + 3;
-    const degs = climb(s0, Math.min(6, last - s0), k);
+    let degs = climb(s0, Math.min(6, last - s0), k);
     degs[3] = last;
+    // (?musicvar=starfit: when the climb still holds a clashing note, another of the phrase's allowed last notes, if one
+    // climbs clean: a note of the chord, three to six steps up, higher than the last phrase ended, room left after it)
+    if (fit && clashLength(k, degs) > 0) {
+      for (const other of lasts) {
+        const c = fitted(k, s0, Math.min(6, other - s0), [0, 1, 2]);
+        c[3] = other;
+        if (clashLength(k, c) < clashLength(k, degs)) degs = c;
+      }
+    }
+    const end = degs[3];
     made = rhythm.map(([s, l], i) => [s, l, degs[i]] as Note);
-    ended = last;
+    ended = end;
   }
   if (slot < 3) return made;
   // The fourth rises like the others for three notes, then its last note drops and resolves onto its chord's root,
