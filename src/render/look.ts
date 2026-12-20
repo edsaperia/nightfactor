@@ -421,6 +421,15 @@ export const look = {
    */
   crossfire: 0.7,
   /**
+   * The fights review's proposals (docs/FIGHTS-REVIEW.md; Ed, 2026-12-20), drawing only, each off unless named in
+   * `?fightvar=` (comma separated): `tell` a gunner's aim line and a glint at its muzzle just before it fires, so who is
+   * shooting whom reads; `scar` a machine that has been hit keeps smoking and glowing where it was struck while in view;
+   * `far` a fight's flashes and streaks drawn bigger the further ahead it is, so a hit 150 m off reads at phone size;
+   * `calm` a near hit's camera punch (the field of view's kick, the screen flash and the shake) held back while something
+   * stands in the riders' way within 1.2 s. Empty: everything exactly as before.
+   */
+  fightVar: '' as string,
+  /**
    * Mechs beside the road (src/render/roadside.ts; Ed, 2026-12-10, question 571: "mechs can also be placed off to the
    * side of the road, towering over it"), drawing only: how many scenes there are, as a share of the usual (1); 0 none
    * (`?roadside=0`), and the picture is then as before them; `?roadside=often` 2.5.
