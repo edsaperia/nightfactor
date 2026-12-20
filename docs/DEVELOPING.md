@@ -157,9 +157,10 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?faction=spire` | every mech in one livery; `=none` the old paints | `render/obstacleCatalogue.ts` | [below](#useful-addresses) |
 | `?camo=fleck` | that pattern on every mech | `render/mechs.ts` | [below](#useful-addresses) |
 | `?camoset=4` | that colour set on every mech | `render/mechs.ts` | [below](#useful-addresses) |
-| `?perf` | the performance overlay and the hitch log | `main.ts` | [PERFORMANCE](PERFORMANCE.md) |
+| `?perf` | the performance overlay and the hitch log. Its clock starts with the page, not with Play: each hitch line says where the game was (`[loading]`, `[title]`, `[tutorial]`, `[play]`, `[paused]`; behind the loading screen its distance is the rehearsal's), the report's first line when play first came, and the report ends with the longest hitches in play alone (2026-12-20: the laptop's REPORT 14 read the load's hitches as play's) | `main.ts`, `perf.ts` | [PERFORMANCE](PERFORMANCE.md#firefox-in-play-hitches-that-were-the-load-report-14) |
 | `?loadprofile` | logs the load's full breakdown | `main.ts` | [The load profile](#the-load-profile) |
 | `?noahead` | the first frame drawn straight away, its programs not compiled aside first | `main.ts` | [The load profile](#the-load-profile) |
+| `?aheadpatience=S` | how long the first frame waits for its programs compiled aside (seconds; default 10) before it is drawn with whatever is in: Firefox's took 11.5 to 12.2 s on the laptop and gave up every time (REPORT 14), so `20` lets it finish, to time | `main.ts` | [The load profile](#the-load-profile) |
 | `?nodrawahead` | the first frame's draws not done ahead, two a frame | `main.ts` | [The load profile](#the-load-profile) |
 | `?gltime` | with `?perf`: every WebGL call timed, and a hitch's line ends with the frame's time inside them and the slowest (`gl 96ms: bufferData 81ms ×4`); costs a millisecond or two a frame | `perf.ts`, `glTiming.ts` | [PERFORMANCE](PERFORMANCE.md#firefox-waits-inside-the-frame) |
 | `?noserial` | where the browser cannot compile shaders aside (Firefox): the load hands them all over at once, as before | `main.ts` | [PERFORMANCE](PERFORMANCE.md#firefox-waits-inside-the-frame) |

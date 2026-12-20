@@ -770,6 +770,8 @@ perfSetUp({
   level: () => `${look.quality}${look.bloomLite ? ' light bloom' : ''}`,
   qualityReport: () => view.qualityReport(),
   where: () => `${Math.floor(state.dist)} m on ${state.score}${state.alive ? '' : ' (wipeout)'}${cruise ? ` · ${cruise.status(state, tuning)}` : ''}`,
+  // (for the hitch log: its clock starts with the page, so a hitch behind the loading screen must say so; REPORT 14)
+  stage: () => (loadingShowing() ? 'loading' : paused ? 'paused' : mode),
   // The pause screen's debug text: where, what was around, and a replay code for the spot.
   near: () => whereText(),
   build: BUILD,
@@ -1306,6 +1308,10 @@ function frame(now: number): void {
   }
   gameDt *= timeScale;
   acc += gameDt;
+  // A replay that has arrived holds still behind the loading screen until it has gone, and pauses then (below): paused,
+  // no frame is drawn, and the loading screen, which lifts once frames come smoothly, would stay up for ever (the
+  // playtest bot, 2026-12-20: on a slow load the last 2 s of a replay are played before the loading screen has gone).
+  if (replayArrived) acc = 0;
   let pt = perfStart();
   while (acc >= STEP) {
     if (mode !== 'play') holdRoad(state, tuning);
@@ -1511,7 +1517,7 @@ function frame(now: number): void {
   hud.updateDial(state, view.equalsAnchor);
   view.equationRoom = hud.equationRoom;
   frames.note(now);
-  if (replayArrived) {
+  if (replayArrived && !loadingShowing()) {
     replayArrived = false;
     pause();
   }
@@ -1610,8 +1616,12 @@ async function loadSound(): Promise<void> {
 }
 /** the first frame's programs compiled aside before it is drawn (View.compileAhead): under way, or in */
 let ahead: '' | 'going' | 'done' = '';
-/** the first frame is drawn with whatever is compiled once this long has passed */
-const AHEAD_PATIENCE_MS = 10000;
+/**
+ * the first frame is drawn with whatever is compiled once this long has passed. `?aheadpatience=S` sets it in seconds, to
+ * time (Firefox's ahead-compile took 11.5 to 12.2 s on the laptop and gave up every time, then drew the first frame's
+ * pipelines at once: a 1.4 s gap in the curve; REPORT 14, issue #494)
+ */
+const AHEAD_PATIENCE_MS = params.has('aheadpatience') ? Math.max(0, Number(params.get('aheadpatience')) || 0) * 1000 || 10000 : 10000;
 /** the high score's riders get this long to be built behind the loading screen (ms); the rest are built in play, as before */
 const PAUSE_WARM_MS = 3000;
 let pauseWarmWanted = false;
