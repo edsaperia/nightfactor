@@ -127,7 +127,7 @@ function group(file) {
         });
         const alive = await s.page.evaluate(() => window.battlebike.view.renderer.info.programs.length);
         const info = await s.info();
-        const { cats, files } = attribute(profile, maps);
+        const { cats, files, fns } = attribute(profile, maps);
         const n = recs.length;
         const groups = {};
         for (const [f, ms] of Object.entries(files)) groups[group(f)] = (groups[group(f)] || 0) + ms;
@@ -144,6 +144,7 @@ function group(file) {
           whole: +med(recs.map((r) => r.whole)).toFixed(1),
           gc: +((cats['garbage collection'] || 0) / n).toFixed(2),
           topParts, passes,
+          topFunctions: Object.entries(fns).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, v]) => [k, +(v / n).toFixed(2)]),
           seconds: (Date.now() - t0) / 1000,
         };
         if (o.draws) {
