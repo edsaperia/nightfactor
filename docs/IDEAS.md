@@ -10,7 +10,7 @@ An **encounter** here is a set piece on the road that the player sees coming and
 | --- | --- | --- | --- |
 | 1 | **The hailstone** (built: `?idea=hailstone`) | eight Collatz gates: odd ×3+1, even ÷2; choose the number you enter on, swipe off at the top | small: one file, no change to the rules' code |
 | 2 | The wave | a wall of light chases you; only a big enough number outruns it | medium |
-| 3 | The funnel | the road narrows 5, 4, 3, 2, 1 lanes; ride out as a prime power | medium |
+| 3 | **The funnel** (built: `?idea=funnel`) | barriers close the road lane by lane to one; ride through as one bike, a prime or a prime's power | small: one file, no change to the rules' code |
 | 4 | The sieve | Eratosthenes' gantries, 2 then 3 then 5 then 7, each burning its own prime's bike | medium |
 | 5 | The neighbour | a rival formation rides n + 1 beside you, sharing no prime with you, ever | medium to large |
 | 6 | The Goldbach split | an even number meets a split and parts into two primes, one per branch | large |
@@ -38,9 +38,15 @@ An **encounter** here is a set piece on the road that the player sees coming and
 
 A wall of white static rises far behind the formation and starts gaining. The speed follows the number, so the only way to outrun it is to climb: swipe up, faster, while the road keeps throwing obstacles that punish big formations. If it catches you it divides your number by the lead bike's prime, as a hit does. It turns the game's own mechanic (bigger is faster) into a chase, and gives "Riemann's Revenge" a literal pursuer: the wave can be drawn as the zeta function's heat, the hyperspace ribbon's colours, breaking into the city. Cost: medium (a pursuer in the rules, a look, a camera that glances back). Risk: it pushes every player the same way (up), so it is a pressure, not a decision; it must not come at the bottom, where climbing is slow.
 
-## 3. The funnel
+## 3. The funnel (built)
 
-Barriers fold in from both kerbs and the road narrows lane by lane, 5, 4, 3, 2, down to a single lane for a few seconds before it opens again. A number with more primes than lanes is squeezed and loses bikes, as today; the way through whole is to become a prime power before it narrows: 32 rides it as one bike with five armour, 27 as a 3 with three. It is the one encounter that makes armour (a prime's power) the answer, which nothing else in the game does on purpose. Cost: medium (the road already narrows and squeezes; the funnel is a planned narrowing with its own look). Risk: at high numbers prime powers are far apart (the nearest to a million is 2^20 = 1,048,576), so it becomes a choice between shedding bikes and a long climb; it may need to scale its narrowest width with the number.
+**What the player meets.** About six seconds ahead the road empties, and a banner says *THE FUNNEL IN 5 s · DOWN TO ONE LANE*, with a hint under it: the nearest numbers to yours that ride as a single bike (*ONE BIKE: 29 ↓ · ↑ 31*; for a number whose nearest is a prime's power, *↑ 16 = 2⁴*). Then tall hazard-orange barriers close in from both kerbs, a row a second, each row one lane narrower, down to a single lane held for three rows, the open gap's edges drawn in cyan. A bike in a closed lane hits the barrier like anything too big: its prime is divided out of your number, one power at a time. So a 5-3-2 formation that does nothing comes out a lone 5; one that swipes to 31 first slips through whole; 32 goes through as one 2-bike with five armour. Once in, the banner counts the lanes open against your bikes (*3 LANES OPEN · 2 BIKES*), and at the end says how it went (*THROUGH THE FUNNEL WHOLE*, or *THE FUNNEL TOOK 2 HITS*).
+
+**Why it fits.** It is the one encounter where a prime number is the answer, because a prime is one bike, and where armour (a prime's power) is what you want. It plays on the road's width rule (more bikes than lanes is refused) from the other side: the road taking lanes away instead of you asking for too many. The decision is the same kind as the hailstone's: which number to be, before it arrives.
+
+**What it cost.** One file, `src/ideas/funnel.ts`, and a few lines in `main.ts`. The barriers in the rules are smash-wall pieces (`placeObstacle`, each row's closed lanes on either side a `Wall` of its own) of a prime above twice your number, so the rules' own collisions do the work: no change to `src/sim/`. The tall orange blocks and cyan edges are drawn over them by the funnel's own view. Its stretch is kept clear like the hailstone's.
+
+**What it risks.** At big numbers primes thin out (about one in 14 near a million, one in 23 near ten billion), so becoming one bike may take more swipes than the six seconds allow; the funnel may want a longer lead there, or to narrow only to two lanes past some number. The barriers' prime (above twice your number) floats above them as any obstacle's does, a large number that means nothing; a funnel of its own would hide it. It narrows towards the road's middle lane, always: it could wander.
 
 ## 4. The sieve
 
