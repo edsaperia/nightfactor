@@ -239,6 +239,17 @@ The debug panel itself opens with `/#debug` (a hash, not a switch).
 | `&v=7` | that roll of its dice (its variation, 0 to 127) | `workshop.ts` | [The workshop](#the-workshop) |
 | `&palette=steel` | another palette | `workshop.ts` | [The workshop](#the-workshop) |
 
+### The showroom (`/showroom.html`)
+
+| Switch | What it does | Read in | Described in |
+| --- | --- | --- | --- |
+| `?family=walls` | that family's tab (`walls`, `mechs`, `tanks`, `crawlers`, `tiny`, `small`, `cars`, `large`) | `showroom.ts` | [The showroom](#the-showroom) |
+| `&new` | the new variations only | `showroom.ts` | [The showroom](#the-showroom) |
+| `&build=1`, `&dice=7` | every model's build, and the roll of its dice (0 to 127) | `showroom.ts` | [The showroom](#the-showroom) |
+| `&focus=4` | that cell alone, large, with a line on what it is | `showroom.ts` | [The showroom](#the-showroom) |
+| `&still`, `&yaw=0.6`, `&pitch=0.3` | held still at that angle (for pictures) | `showroom.ts` | [The showroom](#the-showroom) |
+| `&palette=steel` | another palette | `showroom.ts` | [The showroom](#the-showroom) |
+
 ### The fight sounds lab (`/fights.html`)
 
 Ed, 2026-12-14, question 644: "Fights need to be much more pronounced; ... heavier impact, deeper and more intense sound". The lab plays each weapon's exchange (tank shells, each shell sound alone, a laser duel, a rocket salvo, a bolt burst and one three times longer, blows and a block), near (30 m), mid (110 m) or far (250 m), in each style (`FIGHT_STYLES`: *As before (#447)*, *Heavy*, *Heaviest*, *Very big*, and *Weapons of war*, the game's since 2026-12-15, question 660) and at half, as made or one and a half strength (`?fights=` in the game), over the city's music or none, which dips under a big near hit as in the game (with *Weapons of war*, the whole world drops and dulls, and a very near blast rings). A pick is one line: `FIGHT_STYLE`. `npm run build:fightlab` makes it one self-contained file (`dist-fightlab/fights.html`).
@@ -471,6 +482,16 @@ Useful addresses while developing:
 - Under the model: its name, id and key, and how and where it appears: its class and number range on Classic, the stages and tiers that draw it on the default mix (Spread), its share of its pool, the tuning that makes its shape (mechWalk, mechGiants, titanArches, diagonalPairs…), what it does (idle motion, burning, beacons, fighting, walking, a foot stomping or lifting), and the URL switches that show it in play. All of it is derived in `src/workshopEntries.ts` from the catalogue and the tuning (held to it by test/workshop.test.ts), so a build no longer in new runs (the standing mechs with a moving foot while `mechStandFoot` is 0, the spires, the huge ladder on Spread) says so in red.
 - A comment box under each build, saved on the device (localStorage, `nightfactor.workshop.comments.v1`). *Copy all comments* copies one plain-text block (each commented model's name, key, id, build and comment, and the game's build hash) and shows it to copy by hand where the clipboard is refused; *Clear all* clears them.
 - `node scripts/workshop-frames.cjs` checks it at phone size (touch: a drag, a pinch, a swipe) and on a desktop, with two comments and the copied text (`frames/workshop`).
+
+### The showroom
+
+`/showroom.html` (Ed, 2026-12-20, question 706: new variations of the models, for him to pick which join the game) shows new models beside their family's models already in the game, a tab a family: the smash walls, the mechs over two lanes, the heavy tanks, the crawlers, the tiny things, the small, cars and vans, the large. The families are those a long run meets most often (`node scripts/repeat-census.cjs`, below). Nothing on it is registered in play: the new models are `src/render/showroomModels.ts`'s own variants and barricades, built with the catalogue's kit and drawn by the obstacles' own materials, so no shader program is added. Joining the game is Ed's choice, a family at a time: a variant joins by being added to `CATALOGUE` with a weight, a barricade by joining `BARRICADES`.
+
+- Every cell is one model with its number over it, marked NOW (in the game) or NEW, and its cost: triangles, draw calls (a kind of part each: paint, metal, lights, accents, signs, graffiti, flames) and *moving* where it takes the moving materials (idle motion). `test/showroom.test.ts` holds every new one to no more than one and a half times the triangles, and one draw call more, than its family's dearest model in the game, and checks none is registered in play.
+- Drag turns every model together, the wheel or a pinch zooms, *Turn* turns them slowly; tap a model to see it alone, large, with a line on what it is, and tap again for the family. *Build* steps every model to its next build (another pose, burning, facing you), *Dice* rolls its dice again (paint, faction, details), *New only* hides the models in the game. The palette is picked at the top (the page reloads in it).
+- Lit as the workshop and the garage's catalogue light the models: the palette's sky and ground light, a plain key light, a rim in the palette's neon.
+- `node scripts/showroom-frames.cjs [--only walls,mechs] [--size desktop,phone] [--query "palette=jade"] [--no-focus]` shoots every family's sheet on a desktop and a phone, and each new model alone, into `frames/showroom`, with every cell's cost in `costs.json`.
+- `node scripts/repeat-census.cjs [seconds=120] [seeds=1-10] [scores=13,30,53,113,400,5000,1000000]` (`scripts/repeatCensus.ts`, the rules only, no browser) counts, at each held number, the pieces a ride meets a minute by what they wear (a catalogue variant, a rider, a smash wall, a column) and how many seconds pass between two of the same; `--json` for all of it.
 
 ## The graffiti atlas
 
