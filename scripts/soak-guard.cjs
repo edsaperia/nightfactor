@@ -20,8 +20,8 @@
  *
  *   npm run build && npm run soak-guard -- [--minutes 4] [--dist dist] [--size 360x640@1] [--as phone|desktop]  [--strict] [--settle 60] [--out DIR]
  *
- * The ride: `--query` (by default `seed=3&score=44&nowarm`: no warm-up behind the loading screen, which costs a software
- * renderer minutes and has nothing to do with leaks), ridden by installRider: the number swung across an era's first
+ * The ride: `--query` (by default `seed=3&score=44`; with the warm-up behind the loading screen, as a player loads: two
+ * runs with `&nowarm` on GitHub's runner never loaded), ridden by installRider: the number swung across an era's first
  * number and back, and wipeouts on purpose.
  *
  * It prints each phase as it goes, stamped with the seconds since the start. A page that does not answer in 30 s is
@@ -46,8 +46,8 @@ const { serve, loadMap, sourceLineAt } = require('./bench.cjs');
  * (2026-12-19), with room for caches that fill and are pruned.
  */
 const GROWTH = {
-  // (the game's buffers and geometries rise and are pruned by the hundred as caches fill: wide bounds; with ?nowarm its
-  // programs are compiled as things are first seen, up to the 117 or so the warm-up would have made)
+  // (the game's buffers and geometries rise and are pruned by the hundred as caches fill: wide bounds; programs
+  // the warm-up missed are compiled as things are first seen)
   'game GL textures': 20, 'game GL framebuffers': 6, 'game GL renderbuffers': 6, 'game GL buffers': 600, 'game GL programs': 40, 'game GL MB': 24,
   'game three geometries': 150, 'game three textures': 20,
   // (the pause screen poses your high score's formation: a new peak builds its riders, up to the few kept (pauseScene.ts),
@@ -74,7 +74,7 @@ const ERAS = [46, 2150, 1e5, 4.64e6, 2.15e8, 1e10];
 
 function args() {
   const a = process.argv.slice(2);
-  const o = { minutes: 4, dist: 'dist', size: '360x640@1', as: 'phone', strict: false, out: null, settle: 60, answer: 20, loadLimit: 300, deadline: 0, query: 'seed=3&score=44&nowarm' };
+  const o = { minutes: 4, dist: 'dist', size: '360x640@1', as: 'phone', strict: false, out: null, settle: 60, answer: 20, loadLimit: 300, deadline: 0, query: 'seed=3&score=44' };
   for (let i = 0; i < a.length; i++) {
     const k = a[i];
     const v = () => a[++i];
@@ -347,23 +347,23 @@ async function main() {
     }
     return `${(url || '?').replace(/^.*\//, '')}:${line + 1}:${col + 1}`;
   };
+  // (a session kept for it: one made while the page is stuck may itself wait on the page)
+  const debug = await context.newCDPSession(page);
+  const scripts = new Map();
+  debug.on('Debugger.scriptParsed', (e) => scripts.set(e.scriptId, e.url));
+  await debug.send('Debugger.enable');
   const stackNow = async (why) => {
     try {
-      const cdp = await context.newCDPSession(page);
-      // (a frame names its script by id; the scripts' addresses come as the debugger starts)
-      const scripts = new Map();
-      cdp.on('Debugger.scriptParsed', (e) => scripts.set(e.scriptId, e.url));
-      await cdp.send('Debugger.enable');
-      const paused = new Promise((ok) => cdp.once('Debugger.paused', ok));
-      await cdp.send('Debugger.pause');
+      const paused = new Promise((ok) => debug.once('Debugger.paused', ok));
+      await limit(debug.send('Debugger.pause'), 10000);
       const ev = await limit(paused, 15000);
       say(`${why}: the page is busy in`);
       for (const f of ev.callFrames.slice(0, 14)) console.log(`    ${f.functionName || '(anonymous)'}  ${placeOf(f.url || scripts.get(f.location.scriptId), f.location.lineNumber, f.location.columnNumber || 0)}`);
-      await cdp.send('Debugger.resume').catch(() => {});
-      await cdp.send('Debugger.disable').catch(() => {});
-      await cdp.detach().catch(() => {});
+      await limit(debug.send('Debugger.resume'), 10000).catch(() => {});
     } catch (e) {
-      say(`${why}: no stack (${e.message})`);
+      // (the debugger stops JavaScript; a main thread held in the browser's own code, waiting on the graphics process
+      // say, cannot be stopped, and does not answer)
+      say(`${why}: no stack: the page is not running JavaScript (held in the browser's own code?): ${e.message}`);
     }
   };
   page.on('pageerror', (e) => { problems.push(String(e)); say(`page error: ${String(e).slice(0, 300)}`); });
@@ -392,6 +392,11 @@ async function main() {
     }), undefined, o.answer * 1000).catch((e) => ({ busy: e.message }));
     if (where.started && !where.loading) break;
     // (a page that does not answer: where it is, now and then)
+    if (where.busy && busyLooks === 0) {
+      const info = await limit(browser.newBrowserCDPSession().then((b) => b.send('SystemInfo.getInfo')), 10000).catch((e) => ({ error: e.message }));
+      const gpu = info.gpu ? { devices: info.gpu.devices?.map((d) => `${d.vendorString} ${d.deviceString}`), status: info.gpu.featureStatus, driverBugs: info.gpu.driverBugWorkarounds?.length } : info;
+      say(`the browser's graphics: ${JSON.stringify(gpu).slice(0, 1500)}`);
+    }
     if (where.busy && (busyLooks++ % 3 === 0)) await stackNow(`loading, ${waited.toFixed(0)} s`);
     if (waited >= o.loadLimit) {
       say(`FAIL: the game did not load in ${o.loadLimit} s: ${JSON.stringify(where)}`);

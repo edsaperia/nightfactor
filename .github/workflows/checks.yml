@@ -52,4 +52,7 @@ jobs:
         # (with source maps, so a page stuck while loading is reported at its source lines; checks type-checks)
         run: npx vite build --sourcemap
       - name: Soak guard
+        # (Chromium's own log too, so a page held up in the browser shows why)
+        env:
+          DEBUG: pw:browser
         run: npm run soak-guard -- --minutes 4
