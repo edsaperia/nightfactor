@@ -578,7 +578,10 @@ if (params.has('autopilot')) tuning.noHits = params.get('autopilot') !== '0';
 // [ and ] divide and multiply the number by 10 in play ({ and } by 2), as does the debug panel's slider.
 const cruisePlan = replay ? null : parseCruise(params.get('cruise'), params.has('cruiseLoop') && params.get('cruiseLoop') !== '0');
 const cruise = cruisePlan ? new CruiseBot(cruisePlan, tuning) : null;
-if (tuning.noHits) recorder.spoil(cruise ? 'cruise' : 'autopilot');
+// A run with the cruise bot keeps no replay code (docs/DEVELOPING.md): it plays ahead before the first frame without
+// recording it, so a code would replay a different run (the playtest bot, 2026-12-20: real hits left it a code).
+if (cruise) recorder.spoil('cruise');
+else if (tuning.noHits) recorder.spoil('autopilot');
 // ?hyperlead=0 (or any strength) sets look.hyperLead, the lead-in to and out of hyperspace on the horizon.
 if (params.has('hyperlead')) look.hyperLead = Number(params.get('hyperlead')) || 0;
 // ?critline=0 draws hyperspace's critical line as the thin silvery line of before (look.critLine; 1 the pixel trace).
