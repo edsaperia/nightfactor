@@ -100,7 +100,7 @@ describe('the music’s variations (?musicvar=)', () => {
 });
 
 describe('?musicvar=starfit: the starfield lead’s climbs off the minor ninths, within Ed’s rules', () => {
-  it('keeps every phrase’s rhythm and first note, its steps of one or two, its last on the chord and higher than the last phrase’s (the fourth’s resolve unchanged), and holds clashing notes no longer', async () => {
+  it('keeps every phrase’s rhythm and first note, its steps of one or two, its last on the chord and higher than the last phrase’s (the fourth resolving down onto the root), and holds clashing notes no longer', async () => {
     const { generatedPhrase } = await import('../src/audio/starLead');
     const { MODE_PITCHES, MODE_SECTIONS } = await import('../src/audio/harmony');
     const pcs = MODE_PITCHES.minor;
@@ -119,7 +119,10 @@ describe('?musicvar=starfit: the starfield lead’s climbs off the minor ninths,
       expect(b[0][2]).toBe(a[0][2]);
       const c = MODE_SECTIONS.minor[section].chords[slot * 2];
       expect(c.tones.map((t) => (c.root + t) % 12)).toContain(pcs[((b[3][2] % 7) + 7) % 7]);
-      if (slot === 3) expect(b[3][2]).toBe(a[3][2]);
+      if (slot === 3) {
+        expect(pcs[((b[3][2] % 7) + 7) % 7]).toBe(c.root % 12);
+        expect(b[3][2]).toBeLessThan(b[2][2]);
+      }
       if (slot > 0 && slot < 3) {
         setMusicVars('starfit');
         const prev = generatedPhrase(seed, seed % 7, section, slot - 1, 0, 'minor') as [number, number, number][];

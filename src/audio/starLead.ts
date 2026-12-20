@@ -349,12 +349,11 @@ export function generatedPhrase(seed: number, set: number, section: number, slot
   const s3 = starts[3];
   const three = [s3, s3 + pick([1, 1, 2]), 0];
   three[2] = three[1] + pick([1, 1, 2]);
-  // (?musicvar=starfit: the two steps the other way round, or both of one, when that holds a clashing note shorter; the
-  // same climb of one or two scale notes a step)
+  // (?musicvar=starfit: whichever two steps of one or two hold a clashing note shortest, the drawn ones on a tie; its
+  // resolve then onto the root below the third note, as ever)
   if (fit) {
-    const total = three[2] - s3;
-    for (const a of total === 2 ? [1] : total === 3 ? [1, 2] : [2]) {
-      const c = [s3, s3 + a, s3 + total];
+    for (const [a, b] of [[1, 1], [1, 2], [2, 1], [2, 2]]) {
+      const c = [s3, s3 + a, s3 + a + b];
       if (clashLength(3, [...c, 0]) < clashLength(3, [...three, 0])) three.splice(0, 3, ...c);
     }
   }

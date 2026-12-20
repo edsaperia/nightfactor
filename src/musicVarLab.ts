@@ -379,7 +379,7 @@ const TIPS = [
   'share of bars with the hook or the starfield lead in them',
   'different bars of melody (notes and places) a minute',
   'seconds a minute of melody a semitone above a note of the chord under it',
-  'seconds a minute the city’s chord and hyperspace’s clash at a crossing',
+  'seconds a minute the city’s chord and hyperspace’s are unrelated chords heard at once, at a crossing',
   'Chromium’s offline render time for a second of music on this machine (a phone is several times slower)',
 ];
 
@@ -389,7 +389,50 @@ declare global {
   }
 }
 
+/**
+ * The variations ranked by how much they matter (docs/SOUND-REVIEW.md, *Music*): where to hear each against now, from
+ * where in the render, and what the loop measured.
+ */
+export const RANKED: { name: string; state: string; from: number; finding: string; measured: string }[] = [
+  { name: 'hookall', state: 'liquid', from: 0, finding: 'Liquid, most of a run, has a melody in a tenth of its bars', measured: 'a melody in 10% → 19% of bars; how new each bar is +12%; longest with nothing new 10 → 6 s' },
+  { name: 'hookfirst', state: 'gear', from: 18, finding: 'the smaller step: the hook with the drop, not 16 bars after it', measured: 'a melody in 12% → 18% of bars after the switch; 10% → 12% held' },
+  { name: 'starfit', state: 'star', from: 0, finding: 'the starfield lead holds a minor ninth over its chord (C over Em, F over Am)', measured: 'the lead’s clashes 1.4 → 0 s a minute; a little less varied (how new each bar is −2.5%)' },
+  { name: 'crossfit', state: 'hyperIn', from: 15, finding: 'into hyperspace, two unrelated chords at once for two bars', measured: 'two chords at once 1.4 → 0 s a minute' },
+  { name: 'seqvary', state: 'star', from: 0, finding: 'hyperspace and the starfield go round a short loop', measured: 'how new each bar is +9%; the starfield’s longest with nothing new 26 → 20 s' },
+  { name: 'liquidvary', state: 'liquid', from: 40, finding: 'Liquid over long runs (weakest)', measured: 'how new each bar is +4%; the rest unchanged' },
+];
+
+function buildRanked(): void {
+  const root = document.getElementById('ranked');
+  if (!root) return;
+  const sec = document.createElement('section');
+  sec.className = 'card';
+  sec.innerHTML = '<h2>The proposals, ranked</h2><p class=when>Each against the music now, on the state it matters most in. In the game: <code>?musicvar=name</code>.</p><div class=scroll><table><tbody></tbody></table></div>';
+  const body = sec.querySelector('tbody')!;
+  RANKED.forEach((r, i) => {
+    const v = MUSIC_VARIATIONS.find((x) => x.name === r.name);
+    const state = STATES.find((x) => x.id === r.state);
+    if (!v || !state) return;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${i + 1}</td><td><b></b><small></small></td><td><button data-v="">Now</button> <button data-v="1">Proposed</button></td>`;
+    tr.querySelector('b')!.textContent = `${v.title} (?musicvar=${v.name})`;
+    tr.querySelector('small')!.textContent = `${r.finding}. Measured: ${r.measured}. Heard on: ${state.label}, from ${r.from} s.`;
+    tr.querySelectorAll('button').forEach((b) => {
+      b.onclick = async () => {
+        const was = b.textContent;
+        b.textContent = '…';
+        const { buffer } = await render(state.id, b.dataset.v ? [v.name] : []);
+        hear(buffer, r.from);
+        b.textContent = was;
+      };
+    });
+    body.append(tr);
+  });
+  root.append(sec);
+}
+
 function build(): void {
+  buildRanked();
   const root = document.getElementById('states');
   if (!root) return;
   for (const state of STATES) {
