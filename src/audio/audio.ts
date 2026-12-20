@@ -851,6 +851,16 @@ export class GameAudio {
     return Math.max(0, ctx.currentTime - (ctx.baseLatency || 0) - (ctx.outputLatency || 0));
   }
 
+  /**
+   * For a prototype behind `?idea=` (src/ideas/): the live context, the music's level to play into (so it fades with
+   * the ending and mutes with the Sound switch), the clock as heard now and the beats laid lately; null until the
+   * music is running. Read-only: nothing is made here.
+   */
+  ideaTap(): { ctx: AudioContext; out: AudioNode; heard: number; beats: number[] } | null {
+    if (!this.ctx || this.ctx.state !== 'running' || !this.musicBus || !this.music) return null;
+    return { ctx: this.ctx, out: this.musicBus, heard: this.heardTime(), beats: this.music.recentBeats() };
+  }
+
   /** Where in its beat the music heard now is (0 on the beat, to 1), or -1 with no music running. */
   beatPhase(): number {
     const t = this.heardTime();

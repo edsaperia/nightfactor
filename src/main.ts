@@ -778,6 +778,9 @@ perfSetUp({
   }
 });
 const audio = new GameAudio();
+// ?idea=beat (docs/IDEAS.md): loaded only when asked for, so the game without it is untouched.
+let factorBeat: import('./ideas/factorBeat').FactorBeat | null = null;
+if (params.get('idea')?.toLowerCase() === 'beat') void import('./ideas/factorBeat').then((m) => (factorBeat = new m.FactorBeat()));
 // Each mech footfall in its walking gait (Ed, 2026-12-13; render/obstacles.ts `Footfall`): its sound, as big as the mech, as near as the foot.
 view.onFootfall = (f) => audio.footfall(mechSize(f.obstacle), f.distance);
 // The soundtrack (Ed, 2026-12-06): the tempo follows the speed, and above the number 100 the Liquid drum &
@@ -1402,6 +1405,8 @@ function frame(now: number): void {
   hud.voidK = view.hyperspace.here;
   hud.update(state, mode === 'play');
   audio.update(state, tuning);
+  // ?idea=beat: the factor beat, a prototype (src/ideas/factorBeat.ts, docs/IDEAS.md); nothing without it.
+  factorBeat?.update(state, audio.ideaTap(), mode === 'play' && !paused);
   // The hyperspace music (Ed's Berlin-school sequencer, PR #113): in as the city starts to sink ahead, out on riding back
   // into the city or at a wipeout; it goes over two bars at the same tempo.
   audio.setHyperspace(view.hyperspace.musicOn(state.dist));
