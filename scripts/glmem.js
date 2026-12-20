@@ -49,12 +49,12 @@
   for (const C of [window.WebGL2RenderingContext, window.WebGLRenderingContext]) if (C) wrap(C.prototype);
   for (const P of [HTMLCanvasElement.prototype, window.OffscreenCanvas && OffscreenCanvas.prototype]) {
     if (!P) continue; const g = P.getContext;
-    P.getContext = function (type) { const c = g.apply(this, arguments); if (c && type === '2d' && !c.__c2) { c.__c2 = 1; (G.c2 = G.c2 || []).push(this); } if (c && /webgl/.test(type) && !c.__counted) { c.__counted = true; G.contexts++; G.ctxList.push(c); c.__canvasSize = () => [this.width, this.height]; } return c; };
+    P.getContext = function (type) { const c = g.apply(this, arguments); if (c && type === '2d' && !c.__c2) { c.__c2 = 1; (G.c2 = G.c2 || []).push(typeof WeakRef === 'function' ? new WeakRef(this) : { deref: () => this }); } if (c && /webgl/.test(type) && !c.__counted) { c.__counted = true; G.contexts++; G.ctxList.push(c); c.__canvasSize = () => [this.width, this.height]; } return c; };
   }
   G.now = () => {
     let total = 0, buf = 0, tex = 0, rb = 0, canvas = 0;
     for (const c of G.ctxList) { const m = c.__m; if (!m) continue; total += m.total; for (const e of m.buf.values()) for (const v of e.values()) buf += v; for (const e of m.tex.values()) for (const v of e.values()) tex += v; for (const e of m.rb.values()) for (const v of e.values()) rb += v; const [w, h] = c.__canvasSize(); canvas += w * h * 4 * 2; }
-    let c2 = 0, c2n = 0, c2big = []; for (const cv of G.c2 || []) { c2 += cv.width * cv.height * 4; c2n++; if (cv.width * cv.height > 1e6) c2big.push(cv.width + 'x' + cv.height); } if (c2 > (G.peakC2 || 0)) G.peakC2 = c2;
+    let c2 = 0, c2n = 0, c2big = []; G.c2 = (G.c2 || []).filter((r) => r.deref()); for (const r of G.c2) { const cv = r.deref(); if (!cv) continue; c2 += cv.width * cv.height * 4; c2n++; if (cv.width * cv.height > 1e6) c2big.push(cv.width + 'x' + cv.height); } if (c2 > (G.peakC2 || 0)) G.peakC2 = c2;
     const heap = performance.memory ? performance.memory.usedJSHeapSize : 0; if (heap > G.peakHeap) G.peakHeap = heap;
     return { total, buf, tex, rb, canvas, heap, contexts: G.contexts, programs: G.programs || 0, c2, c2n, c2big: c2big.join(' ') };
   };
