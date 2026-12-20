@@ -246,6 +246,7 @@ async function start(o = {}) {
   const pages = [];
   return {
     dist,
+    port,
     browser,
     /** A page at this size, reused for every scene loaded in it. */
     async open(sizeName, opts = {}) {

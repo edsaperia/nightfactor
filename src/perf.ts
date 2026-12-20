@@ -39,6 +39,8 @@ interface Hitch {
   js: number;
   what: string;
   where: string;
+  /** where the game was: behind the loading screen, on the title card, in the tutorial, in play or paused (stage()) */
+  stage: string;
 }
 
 /** The real clock (the bench's harness stands `performance.now` still between its frames; it lends the real one). */
@@ -115,6 +117,12 @@ export interface PerfSource {
   qualityReport?: () => string[];
   /** where in the game we are, for the report and the hitch log (distance, number) */
   where: () => string;
+  /**
+   * what the game is showing: `loading` (behind the loading screen), `title`, `tutorial`, `play` or `paused`. The hitch
+   * log's clock starts with the page, so without it a hitch behind the loading screen read as one in play (the laptop's
+   * REPORT 14, issue #494: every "in play" hitch it listed was in its 28 s load, where the rehearsal's distance shows).
+   */
+  stage?: () => string;
   /** the pause screen's debug text: where, what is around, the machine, a replay code */
   near?: () => string;
   /** the build */
@@ -149,6 +157,10 @@ let lastShown = 0;
 const hitches: Hitch[] = [];
 /** the longest hitches since the overlay started, longest first */
 const longest: Hitch[] = [];
+/** the longest in play alone (the load's are the longest of all, and crowd play's out of `longest`) */
+const longestInPlay: Hitch[] = [];
+/** when play was first seen (the overlay's clock, ms), for the report's header */
+let playFrom = -1;
 let lastHeap = 0;
 let lastGeos = -1;
 let lastTex = -1;
@@ -381,18 +393,17 @@ export function perfFrameStart(): void {
     ringCount = Math.min(RING, ringCount + 1);
     // The usual frame: the median of the last 64, worked out every 16 frames (cheap enough to leave on).
     if (ringCount % 16 === 0 || usual === 0) usual = median(recentN(64));
+    // (what the game shows, asked every frame, so the report knows when play first came)
+    const stage = stageNow();
     // A gap of a second or more is a pause or a hidden tab, not a hitch. On a device too slow for 20 frames
     // a second every frame is over 50 ms: there a hitch is a frame more than twice as long as usual.
     if (ms > HITCH_MS && ms < 1000 && ms > 2 * usual) {
       const gl = glTiming?.line();
-      const h: Hitch = { at: (now - startedAt) / 1000, ms, js: lastJs, what: (describe() || 'nothing noted') + (gl ? ` | ${gl}` : ''), where: src.where() };
+      const h: Hitch = { at: (now - startedAt) / 1000, ms, js: lastJs, what: (describe() || 'nothing noted') + (gl ? ` | ${gl}` : ''), where: src.where(), stage };
       hitches.push(h);
       if (hitches.length > KEEP_HITCHES) hitches.shift();
-      if (longest.length < KEEP_LONGEST || ms > longest[longest.length - 1].ms) {
-        longest.push(h);
-        longest.sort((a, b) => b.ms - a.ms);
-        if (longest.length > KEEP_LONGEST) longest.pop();
-      }
+      keepLongest(longest, h);
+      if (h.stage === 'play') keepLongest(longestInPlay, h);
     }
   }
   lastStart = now;
@@ -565,12 +576,37 @@ function show(): void {
   ].join('\n');
 }
 
+/** What the game is showing now (PerfSource.stage), and when play was first seen. */
+function stageNow(): string {
+  let st = '';
+  try {
+    st = src?.stage?.() ?? '';
+  } catch {
+    st = '';
+  }
+  if (st === 'play' && playFrom < 0) playFrom = clock();
+  return st;
+}
+
+/** Keep `h` among the KEEP_LONGEST longest of `list`, longest first. */
+function keepLongest(list: Hitch[], h: Hitch): void {
+  if (list.length >= KEEP_LONGEST && h.ms <= list[list.length - 1].ms) return;
+  list.push(h);
+  list.sort((a, b) => b.ms - a.ms);
+  if (list.length > KEEP_LONGEST) list.pop();
+}
+
+/** One hitch's line: when (the overlay's clock), how long, its JavaScript, where the game was, and what happened. */
+export function hitchLine(h: Hitch): string {
+  return `  ${h.at.toFixed(1)}s ${h.ms.toFixed(0)}ms (js ${h.js.toFixed(0)})${h.stage ? ` [${h.stage}]` : ''} ${h.where} | ${h.what}`;
+}
+
 /** The compact text report: device, the frame rate, the counts, and the last hitches with what happened in them. */
 export function perfReport(): string {
   if (!src) return 'perf: not set up';
   const s = stats();
   const lines = [
-    `Night Factor perf report ${src.build ?? ''} at ${((clock() - startedAt) / 1000).toFixed(0)} s`,
+    `Night Factor perf report ${src.build ?? ''} at ${((clock() - startedAt) / 1000).toFixed(0)} s (the clock starts with the page${playFrom >= 0 ? `; play first at ${((playFrom - startedAt) / 1000).toFixed(1)} s` : ''})`,
     `device: ${gpuName} | ${navigator.userAgent}`,
     `screen ${screen.width}x${screen.height} dpr ${window.devicePixelRatio} canvas ${s.size} ratio ${s.ratio} quality ${s.quality}`,
     `fps ${s.fps.toFixed(1)} | median ${s.med.toFixed(1)} ms (3 s), its JavaScript ${s.js.toFixed(1)} ms | worst ${s.worst.toFixed(0)} ms (10 s) | over 33 ms ${s.over33}/${s.n10}, over 50 ms ${s.over50}/${s.n10} (10 s)`,
@@ -581,10 +617,14 @@ export function perfReport(): string {
   ];
   if (src.near) lines.push(`debug text:\n${src.near()}`);
   lines.push(`hitches (last ${KEEP_HITCHES}, frames over ${HITCH_MS} ms and twice the usual): ${hitches.length ? '' : 'none'}`);
-  for (const h of hitches) lines.push(`  ${h.at.toFixed(1)}s ${h.ms.toFixed(0)}ms (js ${h.js.toFixed(0)}) ${h.where} | ${h.what}`);
+  for (const h of hitches) lines.push(hitchLine(h));
   if (longest.length) {
     lines.push(`longest hitches since the start (${KEEP_LONGEST}, longest first):`);
-    for (const h of longest) lines.push(`  ${h.at.toFixed(1)}s ${h.ms.toFixed(0)}ms (js ${h.js.toFixed(0)}) ${h.where} | ${h.what}`);
+    for (const h of longest) lines.push(hitchLine(h));
+  }
+  if (src.stage) {
+    lines.push(`longest hitches in play (${KEEP_LONGEST}, longest first): ${longestInPlay.length ? '' : 'none'}`);
+    for (const h of longestInPlay) lines.push(hitchLine(h));
   }
   return lines.join('\n');
 }

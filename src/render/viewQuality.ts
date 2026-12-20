@@ -32,7 +32,8 @@ export function adaptQuality(v: View): void {
     if (gap > 50) perfNote(`after the quality change: a ${gap.toFixed(0)} ms frame`);
   }
   if (!look.autoQuality || now < v.judgeFrom || v.frameJudge.holding(v.qualityHold, v.warming, now)) return;
-  const change = v.ladder.sample(now, real);
+  // (the frame ending now was begun by the last callback: its JavaScript, a frame late for the CPU, is not the level's: question 705)
+  const change = v.ladder.sample(now, real, v.lastFrameJs);
   // (a level held is remembered for the next visit on this device: qualityMemory.ts)
   if (v.ladder.heldNow && v.rememberedLevel !== v.ladder.level) {
     v.rememberedLevel = v.ladder.level;
