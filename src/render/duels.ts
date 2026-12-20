@@ -219,6 +219,22 @@ export const RECOIL = {
  */
 export const FIGHT_FLASHES = 44;
 
+/**
+ * The fights review's proposals (docs/FIGHTS-REVIEW.md, Ed, 2026-12-20), each off unless named in `?fightvar=`
+ * (look.fightVar): `tell`, a gunner's thin aim line to its target and a glint at its muzzle for `lead` s before it fires;
+ * `scar`, a machine hit keeps a column of smoke and a dim burning glow where it was struck, renewed `every` s while in
+ * view, bigger with each hit up to `most`; `far`, a fight's flashes and streaks up to `more` bigger from `from` m ahead
+ * to `to` m.
+ */
+export const FIGHT_VARS = {
+  tell: { lead: 0.42, width: 0.55, glint: 4.5 },
+  scar: { every: 0.32, smoke: 3.6, grow: 1.1, most: 4, glow: 3.2, life: 1.5 },
+  far: { from: 60, to: 200, more: 0.8 },
+} as const;
+const AIM_WARM = new THREE.Color(1.5, 1.05, 0.5);
+const AIM_COOL = new THREE.Color(0.35, 1.25, 1.6);
+const GLINT = new THREE.Color(1.6, 1.5, 1.3);
+
 interface Pair {
   a: number;
   b: number;
@@ -596,6 +612,23 @@ export class Duels {
   private flashEnds: number[] = [];
   private now = 0;
   private tmp = new THREE.Color();
+  /** the fights review's switches on (look.fightVar: FIGHT_VARS), and the scars left on machines hit (`scar`) */
+  private vars = '';
+  private tell = false;
+  private scarOn = false;
+  private farOn = false;
+  private scars = new Map<number, { x: number; y: number; d: number; n: number; next: number }>();
+
+  /** The fights review's switches (look.fightVar, `?fightvar=tell,scar,far`): none by default. */
+  setVars(v: string): void {
+    if (v === this.vars) return;
+    this.vars = v;
+    const on = new Set(v.split(',').map((x) => x.trim()));
+    this.tell = on.has('tell');
+    this.scarOn = on.has('scar');
+    this.farOn = on.has('far');
+    if (!this.scarOn) this.scars.clear();
+  }
 
   /** The pairs fighting now, as [id, id] (for tests and the debug line). */
   get fighting(): [number, number][] {
@@ -610,6 +643,7 @@ export class Duels {
     this.shots.length = 0;
     this.shoves.clear();
     this.flashEnds.length = 0;
+    this.scars.clear();
     this.table.n.value = 0;
   }
 
@@ -761,6 +795,8 @@ export class Duels {
       const ground = (f.y + o.y) / 2;
       const target = fighterPoint(o, o.fight.chest);
       const far = this.table.b.value[i * 4 + 2] >= 2;
+      // (the fights review's `tell`: the gunner's aim line and a glint at its muzzle just before it fires)
+      if (this.tell && f.fight.gun && now < DUEL_FIRE && now >= DUEL_FIRE - FIGHT_VARS.tell.lead / (p.per / 2)) this.aimTell(f, target, ground, yaw, now, was, p, dist);
       if (f.fight.gun && was < DUEL_FIRE && now >= DUEL_FIRE) {
         const turn = f.fight.kind === 'tank' ? Math.min(DUEL_TANK_REACH, Math.max(-DUEL_TANK_REACH, yaw)) : yaw + duelTwist(now);
         this.fire(f, o, p, fighterPoint(f, f.fight.muzzle, turn), target, ground, t, dist);
@@ -866,12 +902,61 @@ export class Duels {
           if (o && lead && heavy >= 0.5) this.groundRing(o.x, hd, DUST, PRONOUNCED.ring * (0.6 + 0.4 * heavy) * Math.min(1.5, this.K), 0.6);
           this.shove(s.at, s.by, RECOIL.hit[s.kind], this.push, heavy >= 0.8);
         }
+        if (this.scarOn) {
+          const sc = this.scars.get(s.at);
+          if (sc) Object.assign(sc, { x: hx, y: hy, d: hd, n: sc.n + (lead ? 1 : 0) });
+          else this.scars.set(s.at, { x: hx, y: hy, d: hd, n: 1, next: t + 0.6 });
+        }
         this.emit(`${s.kind}Hit` as FightEvent['type'], s, [hx, hy, hd], dist, true, blast);
         this.emit('jolt', s, [hx, hy, hd], dist, true, blast);
       }
       if (s.landed && t > s.t1 + Math.max(SHOT.beam, s.hold)) this.shots.splice(i, 1);
     }
+    if (this.scarOn) this.scarsNow(t, dist);
     this.fx.end();
+  }
+
+  /**
+   * The fights review's `tell` (`?fightvar=tell`): for `FIGHT_VARS.tell.lead` s before a gunner fires, a thin line from
+   * its muzzle to its target (warm for a tank, cyan for a mech), brightening, and a glint at the muzzle as it starts, so
+   * the eye finds who is about to shoot whom before the flash. The line only 3 m or more over the road, as every streak.
+   */
+  private aimTell(f: Fighter, target: [number, number, number], ground: number, yaw: number, now: number, was: number, p: Pair, dist: number): void {
+    const w = FIGHT_VARS.tell.lead / (p.per / 2);
+    const turn = f.fight.kind === 'tank' ? Math.min(DUEL_TANK_REACH, Math.max(-DUEL_TANK_REACH, yaw)) : yaw + duelTwist(now);
+    const m = fighterPoint(f, f.fight.muzzle, turn);
+    const k = Math.max(0, Math.min(1, (now - (DUEL_FIRE - w)) / w));
+    this.clipped(m, target, ground, FIGHT_VARS.tell.width * (0.35 + 0.65 * k), f.fight.kind === 'tank' ? AIM_WARM : AIM_COOL);
+    if (was < DUEL_FIRE - w) this.glow(m[0], m[1] - ground, dist - m[2], GLINT, FIGHT_VARS.tell.glint * (f.fight.kind === 'tank' ? 0.8 : 1), FIGHT_VARS.tell.lead, 0, { core: 1.6, grow: FIGHT_VARS.tell.lead });
+  }
+
+  /**
+   * The fights review's `scar` (`?fightvar=scar`): each machine hit keeps, while it stands in view, a column of smoke and
+   * a dim burning glow where it was last struck, renewed every `FIGHT_VARS.scar.every` s, bigger with each hit (up to
+   * `most`): what just happened still reads after the flash, and a long fight leaves its marks.
+   */
+  private scarsNow(t: number, dist: number): void {
+    const V = FIGHT_VARS.scar;
+    for (const [id, sc] of this.scars) {
+      if (!this.byId.has(id) || sc.d - dist < 4) {
+        this.scars.delete(id);
+        continue;
+      }
+      if (t < sc.next) continue;
+      sc.next = t + V.every;
+      const n = Math.min(V.most, sc.n);
+      const y = Math.max(sc.y, TRACER_FLOOR) + 1;
+      this.glow(sc.x, y, sc.d, SMOKE, V.smoke * (1 + V.grow * (n - 1) / 2), V.life, 1, { core: 0, tall: 2.2 });
+      // (a flickering fire where it was struck: orange, dim, kept below white; red only in the dying embers)
+      this.glow(sc.x, Math.max(sc.y, TRACER_FLOOR), sc.d, FIRE_DARK, V.glow * (1 + 0.3 * (n - 1)) * (0.85 + 0.3 * pairHash(id, Math.floor(t / V.every), 21)), V.every * 2, 2, { core: 0.25 });
+    }
+  }
+
+  /** The fights review's `far` (`?fightvar=far`): how much bigger a fight's effect `ahead` m away is drawn (1 near). */
+  private farGrow(ahead: number): number {
+    if (!this.farOn) return 1;
+    const V = FIGHT_VARS.far;
+    return 1 + V.more * Math.min(1, Math.max(0, (ahead - V.from) / (V.to - V.from)));
   }
 
   /**
@@ -947,7 +1032,7 @@ export class Duels {
       if (ha < 0) a = c;
       else b = c;
     }
-    this.fx.streak(a, b, width * this.offRoad((a[0] + b[0]) / 2), color);
+    this.fx.streak(a, b, width * this.offRoad((a[0] + b[0]) / 2) * this.farGrow(-(a[2] + b[2]) / 2), color);
   }
 
   /**
@@ -997,7 +1082,7 @@ export class Duels {
     if (ends.length >= FIGHT_FLASHES - (rank === 2 ? 14 : rank === 1 ? 8 : 0)) return;
     ends.push(this.now + life);
     const dim = this.fade(x, d);
-    size *= this.offRoad(x);
+    size *= this.offRoad(x) * this.farGrow(d - this.lastDist);
     // (made big, a long-lived flash swells as fast as a short one did: within BIG.grow s, or its life if shorter)
     if (this.B > 0 && opts?.grow === undefined && life > BIG.grow) opts = { ...opts, grow: BIG.grow };
     if (dim >= 1) this.flash(x, y, d, color, size, life, opts);

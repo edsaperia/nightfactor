@@ -2,6 +2,8 @@
  * Wires the pieces together: input -> intents -> simulation -> events -> view.
  * The simulation runs on a fixed 60 Hz step; drawing runs as fast as the screen.
  */
+import { setMusicVars } from './audio/musicVar';
+import { LADDER_TIMING } from './render/qualityLadder';
 import { beatElapsed } from './render/qualityHold';
 import type { FightEvent } from './render/duels';
 import { gpuMemoryText } from './render/gpuMemory';
@@ -58,6 +60,7 @@ import { attachPuzzleSliders } from './puzzleSliders';
 import { archesOn, decodeReplay, encodeReplay, olderRules, olderRulesText, Recorder, replayFlags, Replayer, RULES, startPlay, stateCheck, type Replay } from './replay';
 import { openGrovePanel, openLightsPanel, openPanel } from './debugPanels';
 import { battlebikeApi } from './debugApi';
+import { guarded as guardedBy, type Faults } from './faults';
 
 // The load profile (src/loadProfile.ts): the page until now, then each phase of the load.
 scriptStarted();
@@ -228,6 +231,9 @@ if (params.get('bloom') === 'lite' || params.get('bloom') === 'full') {
   if (look.autoQuality) look.quality = 3;
   look.autoQuality = false;
 }
+// ?ladderjs=0: the quality ladder counts every frame over 20 ms as a missed refresh, as before question 705; otherwise a
+// frame made late by its own JavaScript (over LADDER_TIMING.cpuFrameMs) is not held against the level.
+if (params.get('ladderjs') === '0') LADDER_TIMING.cpuFrameMs = Infinity;
 
 // The palette is always Ink and vermilion at first, and drifts slowly from one to the next for the whole
 // long run; it never jumps (Ed, 2026-12-06), not even at a wipeout. ?palette=steel (or the debug panel) pins one.
@@ -557,6 +563,8 @@ if (params.has('duel')) look.duels = params.get('duel') === 'often' ? 1 : Math.m
 if (params.has('fights')) look.fights = Math.max(0, Math.min(2, Number(params.get('fights')) || 0));
 // ?crossfire=often makes every neighbouring pair of armed machines that can trade shots do so (look.crossfire); ?crossfire=0 none.
 if (params.has('crossfire')) look.crossfire = params.get('crossfire') === 'often' ? 1 : Math.max(0, Math.min(1, Number(params.get('crossfire')) || 0));
+// ?fightvar=tell,scar,far,calm: the fights review's proposals (look.fightVar; docs/FIGHTS-REVIEW.md), each off by default.
+if (params.has('fightvar')) look.fightVar = (params.get('fightvar') ?? '').toLowerCase();
 // ?obstaclemotion=0 stands the obstacles' idle motion still (src/render/motion.ts); 0.3 to 0.4 is about the slow motions' rates before 2026-12-09.
 if (params.has('obstaclemotion')) look.obstacleMotion = Number(params.get('obstaclemotion')) || 0;
 if (params.has('leanmodel')) look.laneLeanModel = Number(params.get('leanmodel')) || 0;
@@ -578,7 +586,10 @@ if (params.has('autopilot')) tuning.noHits = params.get('autopilot') !== '0';
 // [ and ] divide and multiply the number by 10 in play ({ and } by 2), as does the debug panel's slider.
 const cruisePlan = replay ? null : parseCruise(params.get('cruise'), params.has('cruiseLoop') && params.get('cruiseLoop') !== '0');
 const cruise = cruisePlan ? new CruiseBot(cruisePlan, tuning) : null;
-if (tuning.noHits) recorder.spoil(cruise ? 'cruise' : 'autopilot');
+// A run with the cruise bot keeps no replay code (docs/DEVELOPING.md): it plays ahead before the first frame without
+// recording it, so a code would replay a different run (the playtest bot, 2026-12-20: real hits left it a code).
+if (cruise) recorder.spoil('cruise');
+else if (tuning.noHits) recorder.spoil('autopilot');
 // ?hyperlead=0 (or any strength) sets look.hyperLead, the lead-in to and out of hyperspace on the horizon.
 if (params.has('hyperlead')) look.hyperLead = Number(params.get('hyperlead')) || 0;
 // ?critline=0 draws hyperspace's critical line as the thin silvery line of before (look.critLine; 1 the pixel trace).
@@ -766,6 +777,8 @@ perfSetUp({
   level: () => `${look.quality}${look.bloomLite ? ' light bloom' : ''}`,
   qualityReport: () => view.qualityReport(),
   where: () => `${Math.floor(state.dist)} m on ${state.score}${state.alive ? '' : ' (wipeout)'}${cruise ? ` · ${cruise.status(state, tuning)}` : ''}`,
+  // (for the hitch log: its clock starts with the page, so a hitch behind the loading screen must say so; REPORT 14)
+  stage: () => (loadingShowing() ? 'loading' : paused ? 'paused' : mode),
   // The pause screen's debug text: where, what was around, and a replay code for the spot.
   near: () => whereText(),
   build: BUILD,
@@ -778,14 +791,42 @@ perfSetUp({
   }
 });
 const audio = new GameAudio();
+// ?idea=hailstone (docs/IDEAS.md): a prototype encounter, loaded only when asked for, so the game without it is untouched.
+let hailstone: { rules: import('./ideas/hailstone').Hailstone; view: import('./ideas/hailstone').HailstoneView | null } | null = null;
+if (params.get('idea')?.toLowerCase() === 'hailstone') {
+  void import('./ideas/hailstone').then((m) => (hailstone = { rules: new m.Hailstone(params.get('hail') === 'near'), view: new m.HailstoneView(view.scene) }));
+}
+// ?idea=wave (docs/IDEAS.md): another prototype encounter, the same way.
+let wave: { rules: import('./ideas/wave').Wave; view: import('./ideas/wave').WaveView } | null = null;
+if (params.get('idea')?.toLowerCase() === 'wave') {
+  void import('./ideas/wave').then((m) => (wave = { rules: new m.Wave(params.get('wave') === 'near'), view: new m.WaveView(view.scene) }));
+}
+// ?idea=funnel (docs/IDEAS.md): another prototype encounter, the same way.
+let funnel: { rules: import('./ideas/funnel').Funnel; view: import('./ideas/funnel').FunnelView } | null = null;
+if (params.get('idea')?.toLowerCase() === 'funnel') {
+  void import('./ideas/funnel').then((m) => (funnel = { rules: new m.Funnel(params.get('funnel') === 'near'), view: new m.FunnelView(view.scene) }));
+}
 // Each mech footfall in its walking gait (Ed, 2026-12-13; render/obstacles.ts `Footfall`): its sound, as big as the mech, as near as the foot.
-view.onFootfall = (f) => audio.footfall(mechSize(f.obstacle), f.distance);
+// The view's event handlers, guarded: a throw in one is counted for the breadcrumb, not the end of the frame loop (#598,
+// finding 5; src/faults.ts).
+const handlerFaults: Faults = { count: 0, last: '' };
+const guarded = <A extends unknown[]>(name: string, f: (...a: A) => void) => guardedBy(handlerFaults, name, f);
+/** The faults for the breadcrumb, or undefined when there were none. */
+function faultsText(): string | undefined {
+  const parts: string[] = [];
+  if (handlerFaults.count) parts.push(`handlers threw ${handlerFaults.count} (last ${handlerFaults.last})`);
+  if (audio.unplayable.count) parts.push(`sounds given NaN ${audio.unplayable.count} (last ${audio.unplayable.last})`);
+  return parts.length ? parts.join('; ') : undefined;
+}
+view.onFootfall = guarded('onFootfall', (f) => audio.footfall(mechSize(f.obstacle), f.distance));
 // The soundtrack (Ed, 2026-12-06): the tempo follows the speed, and above the number 100 the Liquid drum &
 // bass gear takes over at the same tempo (Ed: "include the liquid gear"). ?music=synth keeps to the
 // synthwave alone; ?music=fixed is the old soundtrack (the synthwave at a fixed 108 beats a minute);
 // &musicset= takes the music lab's copied settings (JSON). ?music=dnb, from before, is the default now.
 // ?starlead=bright (or harsh, raw, off): the starfield lead's sound (src/audio/starLead.ts; Ed, 2026-12-12).
+// ?musicvar=name (or a,b): the music improvement loop's proposals (src/audio/musicVar.ts, /music-lab.html; question 706).
 {
+  setMusicVars(params.get('musicvar'));
   const m = params.get('music');
   let settings = params.has('musicset') ? parseMusicSettings(params.get('musicset')) : undefined;
   const lead = params.get('starlead');
@@ -809,18 +850,18 @@ if (params.has('whisperphone')) audio.setWhisperPhone(Math.max(0, Math.min(1, Nu
 if (params.has('whisperdistance')) audio.setWhisperDistance(Math.max(0, Math.min(1, Number(params.get('whisperdistance')) || 0)));
 // ?whisperpitch=300 sets how much higher the whisper plays, in cents (the debug panel's slider).
 if (params.has('whisperpitch')) audio.setWhisperPitch(Math.max(-1200, Math.min(1200, Number(params.get('whisperpitch')) || 0)));
-view.sky.onThunder = (level) => audio.thunder(level);
-view.onBridgeLeap = (phase) => audio.bridgeLeap(phase);
+view.sky.onThunder = guarded('onThunder', (level: number) => audio.thunder(level));
+view.onBridgeLeap = guarded('onBridgeLeap', (phase: 'off' | 'land') => audio.bridgeLeap(phase));
 // (the last few fight events, for automated checks: battlebike.fights)
 const fightLog: FightEvent[] = [];
 // ?fights= how strong the fights are (Ed, 2026-12-14, question 644; 0 their sound before, 1 as made, up to 1.5)
 if (params.has('fights')) audio.fightStrength = Math.max(0, Math.min(1.5, Number(params.get('fights')) || 0));
-view.onFight = (e) => {
+view.onFight = guarded('onFight', (e: FightEvent) => {
   audio.fight(e);
   fightLog.push(e);
   if (fightLog.length > 40) fightLog.shift();
-};
-view.onEntry = (phase) => audio.entryLeap(phase);
+});
+view.onEntry = guarded('onEntry', (phase: 'off' | 'land') => audio.entryLeap(phase));
 const hud = new Hud(
   audio.muted,
   (muted) => {
@@ -878,7 +919,11 @@ function beginRun(): void {
  */
 function handOver(): void {
   const from = handOverOf(state);
-  Object.assign(state, handOverState(state.seed, tuning, from));
+  const fresh = handOverState(state.seed, tuning, from);
+  // (the optional fields the tutorial set and a fresh run lacks go too, as the replay starts without them: the hyperspace
+  // poles' wave, `snake` and `plantings`, from a tutorial ridden in hyperspace; #558, 'leftovers')
+  for (const k of Object.keys(state)) if (!(k in fresh)) delete (state as unknown as Record<string, unknown>)[k];
+  Object.assign(state, fresh);
   const spoilt = recorder.spoilt;
   recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount, mixNow);
   recorder.from = from;
@@ -1252,6 +1297,7 @@ function slow(seconds: number, floor: number): void {
 }
 function frame(now: number): void {
   perfFrameStart();
+  frameBegan = performance.now();
   hud.setPausable(canPause());
   if (graphicsLost) {
     // Nothing can be drawn: the game holds still (no time passes, as when paused) until the graphics come back.
@@ -1263,6 +1309,9 @@ function frame(now: number): void {
   }
   if (paused) {
     // The pause screen: the posed riders over the frozen game (or the last picture, dimmed by the card).
+    hailstone?.view?.hide();
+    wave?.view.hide();
+    funnel?.view.hide();
     // (Its riders have their own lighting: the game's headlights are left off them.)
     if (posedPause && pauseScene) {
       const posed = pauseScene;
@@ -1274,7 +1323,11 @@ function frame(now: number): void {
     requestAnimationFrame(frame);
     return;
   }
-  const dt = Math.min(0.1, (now - last) / 1000);
+  // Never backwards: a frame's timestamp can be older than `last` (performance.now() at a resume, or before a long
+  // block of work at the load: the cruise bot playing ahead, a long replay's catch-up), and a negative time flung the
+  // bikes' drawn places to NaN, the view grey and, in hyperspace, the frame loop into an exception (the playtest bot,
+  // 2026-12-20: -47 s at the first frame after `?cruise=max` played ahead on a slow load).
+  const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   // (the quality ladder judges frames by this, the display's refresh, not by when the frame's work ends: question 686)
   view.frameStamp = now;
   // (a hit-stop and slow motion last their real length, however slow the frames: qualityHold.ts, question 657)
@@ -1291,6 +1344,10 @@ function frame(now: number): void {
   }
   gameDt *= timeScale;
   acc += gameDt;
+  // A replay that has arrived holds still behind the loading screen until it has gone, and pauses then (below): paused,
+  // no frame is drawn, and the loading screen, which lifts once frames come smoothly, would stay up for ever (the
+  // playtest bot, 2026-12-20: on a slow load the last 2 s of a replay are played before the loading screen has gone).
+  if (replayArrived) acc = 0;
   let pt = perfStart();
   while (acc >= STEP) {
     if (mode !== 'play') holdRoad(state, tuning);
@@ -1316,6 +1373,9 @@ function frame(now: number): void {
     // ?ending=now rides in untouched: nothing stays on the road within 40 m of the bikes until the ending is set off.
     if (endingArmed) state.obstacles = state.obstacles.filter((o) => o.d - state.dist > 40);
     const events = step(state, intents, tuning);
+    if (hailstone && mode === 'play') hailstone.rules.step(state, tuning, events);
+    if (wave && mode === 'play') wave.rules.step(state, tuning, events, STEP);
+    if (funnel && mode === 'play') funnel.rules.step(state, tuning, events);
     if (lightsPanel) showcase();
     // The tutorial's last card has already put the number back to the start, nothing banked (src/tutorial.ts).
     const over = tutorial ? tutorial.update(state, events) : false;
@@ -1380,7 +1440,8 @@ function frame(now: number): void {
     }
     acc -= STEP;
     if (replaying?.finished) {
-      // The replay has reached the step it was paused on: pause there, as it was.
+      // The replay has reached the step it was paused on: pause there, as it was (and play begins there if it began on it).
+      replaying.arrive();
       replayCheck = stateCheck(state) === replaying.replay.check;
       // A run handed over from the tutorial and paused before play began: the replay held the road to here, and the game
       // carries on in play, so play begins now, in the rules and in the code recorded from here (issue #538, finding 3).
@@ -1466,6 +1527,15 @@ function frame(now: number): void {
   }
   const waitingAhead = ahead === 'going';
   if (!firstFrame && !waitingAhead) doing('first frame drawn');
+  wave?.view.update(wave.rules, state, view.laneToX, view.lane, now);
+  if (funnel) {
+    funnel.view.update(funnel.rules, state);
+    funnel.view.draw(funnel.rules, state.prevDist + (state.dist - state.prevDist) * (acc / STEP), view.laneToX, view.lane, view.lift);
+  }
+  if (hailstone?.view) {
+    const drawDist = state.prevDist + (state.dist - state.prevDist) * (acc / STEP);
+    hailstone.view.update(hailstone.rules, state, drawDist, view.laneToX, view.lane, view.lift, now);
+  }
   if (!waitingAhead && (!firstFrame || loadReadyCalled || !loadingShowing())) view.render(state, acc / STEP, gameDt, holdingTitle);
   if (loadReadyCalled && !loadFinished && !loadingShowing()) finishLoad();
   if (revealBikes) {
@@ -1490,7 +1560,7 @@ function frame(now: number): void {
   hud.updateDial(state, view.equalsAnchor);
   view.equationRoom = hud.equationRoom;
   frames.note(now);
-  if (replayArrived) {
+  if (replayArrived && !loadingShowing()) {
     replayArrived = false;
     pause();
   }
@@ -1558,9 +1628,12 @@ function frame(now: number): void {
       }),
     );
   }
+  view.lastFrameJs = performance.now() - frameBegan;
   perfFrameEnd();
   requestAnimationFrame(frame);
 }
+/** when this frame's callback began (performance.now): its JavaScript's length goes to the quality ladder (question 705) */
+let frameBegan = 0;
 let firstFrame = false;
 /** how long the load waits for the warm-up when its draw is behind the loading screen (ms): a safety net, not a budget */
 const WARM_DRAW_PATIENCE_MS = 45000;
@@ -1586,8 +1659,12 @@ async function loadSound(): Promise<void> {
 }
 /** the first frame's programs compiled aside before it is drawn (View.compileAhead): under way, or in */
 let ahead: '' | 'going' | 'done' = '';
-/** the first frame is drawn with whatever is compiled once this long has passed */
-const AHEAD_PATIENCE_MS = 10000;
+/**
+ * the first frame is drawn with whatever is compiled once this long has passed. `?aheadpatience=S` sets it in seconds, to
+ * time (Firefox's ahead-compile took 11.5 to 12.2 s on the laptop and gave up every time, then drew the first frame's
+ * pipelines at once: a 1.4 s gap in the curve; REPORT 14, issue #494)
+ */
+const AHEAD_PATIENCE_MS = params.has('aheadpatience') ? Math.max(0, Number(params.get('aheadpatience')) || 0) * 1000 || 10000 : 10000;
 /** the high score's riders get this long to be built behind the loading screen (ms); the rest are built in play, as before */
 const PAUSE_WARM_MS = 3000;
 let pauseWarmWanted = false;
@@ -1906,6 +1983,7 @@ crashes = startCrashLog(
       // (and the pause screen's own context, which the game's does not count)
       gpu: gpuMemoryText(view.gpuMemory) + (pauseScene?.gpuMemory ? `; pause screen ${gpuMemoryText(pauseScene.gpuMemory)}` : ''),
       caches: cachesNow(),
+      faults: faultsText(),
       audio: held === null ? undefined : `bars held ${held}, ${aheadCountsText()}`,
     };
   },

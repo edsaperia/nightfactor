@@ -28,15 +28,13 @@ import { holdRoad, Tutorial, type TutorialHud } from '../src/tutorial';
  * fail"): take it out of this set, and both its own test and the random runs then hold it for good. (#538 findings 3,
  * 5 and 13 were held here until #551 fixed them, 2026-12-19; their tests below now hold them.)
  *
- *   'play-0': a pause on the very step Play was pressed (steps === holdSteps: Play then Esc before the next frame, or
- *   the code offered where a handed-over run's replay arrives, since #551 begins play there) replays without startPlay:
- *   the replay ends before the step at which it would begin play, so nextRowD, nextForkD and nextRampD differ. The
- *   state check does not cover them, so the game says the replay matched, and the run then differs as it carries on.
- *   'leftovers': main.ts handOver does Object.assign(state, handOverState(...)), which leaves on the state the optional
- *   fields the tutorial set and a fresh state lacks (`snake`, `plantings`: the hyperspace poles' wave); the replay starts
- *   without them, and draws them afresh. Only a tutorial ridden in hyperspace sets them (`?score=` high, then Tutorial).
+ * 'play-0' and 'leftovers', found by this guard, were held here until the follow-up to #558 fixed them, 2026-12-19:
+ *   'play-0': a pause on the very step Play was pressed (steps === holdSteps: Play then Esc before the next frame, or the
+ *   code offered where a handed-over run's replay arrives) replayed without startPlay (now `Replayer.arrive`).
+ *   'leftovers': main.ts handOver left on the state the optional fields a tutorial ridden in hyperspace set and a fresh
+ *   state lacks (`snake`, `plantings`); it now drops them.
  */
-const OPEN_FINDINGS = new Set<string>(['play-0', 'leftovers']);
+const OPEN_FINDINGS = new Set<string>([]);
 const whileOpen = (finding: string) => (OPEN_FINDINGS.has(finding) ? it.fails : it);
 
 /** Which open finding a pause falls under (its code does not replay today), or ''. */
@@ -136,6 +134,8 @@ class Game {
     const from = handOverOf(this.state);
     const fresh = handOverState(this.state.seed, this.t, from);
     this.leftovers = Object.keys(this.state).some((k) => !(k in fresh) && this.state[k as keyof SimState] !== undefined);
+    // (main.ts handOver drops them, since the follow-up to #558)
+    for (const k of Object.keys(this.state)) if (!(k in fresh)) delete (this.state as unknown as Record<string, unknown>)[k];
     Object.assign(this.state, fresh);
     const spoilt = this.recorder.spoilt;
     this.recorder = new Recorder(this.state.seed, this.t.startScore, this.t.laneCount, this.mix);
@@ -255,6 +255,8 @@ function arrive(code: string, lead: number): { game: Game; replay: Replay; arriv
     g.recorder.step(intents);
     step(g.state, intents, g.t);
   }
+  // (main.ts: play begins where a run paused on the step it began arrives; then the check)
+  replaying.arrive();
   // (the state the pause screen's check is made on, before anything below)
   const arrived = snapshot(g.state);
   // A run handed over from the tutorial and paused before play began: play begins at the arrival (#538 finding 3, #551).
@@ -488,6 +490,27 @@ describe('replay guard: the cases the bug review #538 found', () => {
     g.endTutorial();
     for (let i = 0; i < 60 * 60 && !(g.mode === 'play' && g.recorder.steps > g.recorder.holdSteps + 300); i++) g.frameStep([]);
     expect(g.mode).toBe('play');
+    expect(g.leftovers).toBe(true);
+    const res = checkPause(g, 120)!;
+    expect(res.problem).toBeNull();
+  });
+
+  // #598 finding 4 (the overnight playtest's s015): near the ceiling, the tutorial started again from the pause screen
+  // past ten billion, ridden in hyperspace and ended there, then played on and paused. Its codes did not replay on the
+  // build it ran on (6e25794, before #564 dropped the tutorial's hyperspace wave at the hand-over); on main they do.
+  it('#598 finding 4: the tutorial started again past ten billion, ended, played on and paused, replays', () => {
+    const g = new Game({ seed: 30498, title: true, startScore: 9007199254740984, laneCount: base.laneCount, puzzle: true, options: { ...DEFAULT_SET.options } });
+    for (let i = 0; i < 120; i++) g.frameStep([]);
+    g.leaveTitle(false);
+    const bot = makeRng(30597);
+    const press = () => (rand(bot) < 0.02 ? [ALL[Math.floor(rand(bot) * ALL.length)]] : []);
+    for (let i = 0; i < 60 * 30; i++) g.frameStep(press());
+    g.tutorialAgain(213487);
+    for (let i = 0; i < 60 * 50; i++) g.frameStep(g.tutorial ? g.pupil(i) : []);
+    expect(g.state.snake).toBeDefined();
+    g.endTutorial();
+    for (let i = 0; i < 60 * 120; i++) g.frameStep(press());
+    expect(g.recorder.from).toBeDefined();
     expect(g.leftovers).toBe(true);
     const res = checkPause(g, 120)!;
     expect(res.problem).toBeNull();

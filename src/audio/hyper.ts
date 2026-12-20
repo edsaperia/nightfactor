@@ -25,6 +25,7 @@
  * Every note is laid on a bar plan (src/audio/tempo.ts), like the other gears.
  */
 import type { Kit } from './dnb';
+import { musicVar, traceNote } from './musicVar';
 import { type Chord, hz, type Mode, MODE_SECTIONS, modeExtensions, modeScale, SCALE } from './harmony';
 import { type BarPlan, type HyperStyle, type MusicMix, stepTime } from './tempo';
 
@@ -171,7 +172,8 @@ export class HyperGear {
         // more IDM-y and funky, but maybe with a steady sub-kick"); it replaced the soft kick and open hat.
         this.k.liquidDrums(p, bar);
         this.seqBass(chord, p, bar);
-        if (bar % 2 === 1 || bar % 16 >= 8) this.arp(chord, p, bar, 3, 0.035);
+        // (?musicvar=seqvary: every other 32 bars the arpeggio in eighths rather than dotted eighths)
+        if (bar % 2 === 1 || bar % 16 >= 8) this.arp(chord, p, bar, musicVar('seqvary') && Math.floor(bar / 32) % 2 === 1 ? 2 : 3, 0.035);
         if (bar % 4 === 0) this.choir(chord, at(0), len * 4, 0.05);
         this.rollingSub(chord, p, [[0, 16, 0]], 0.16, false);
         break;
@@ -540,6 +542,7 @@ export class HyperGear {
     steps.forEach((s, i) => {
       const t = stepTime(p, s);
       const midi = this.scale[Math.min(this.scale.length - 1, start + shape[i % shape.length])];
+      traceNote('pluck', midi, t, 0.6);
       const osc = ctx.createOscillator();
       osc.type = 'triangle';
       osc.frequency.value = hz(midi);
@@ -570,9 +573,16 @@ export class HyperGear {
     const { seventh } = modeExtensions(chord, this.mode);
     const f = chord.tones[2];
     const t3 = chord.tones[1];
-    const seq = bar % 4 === 3
+    let seq = bar % 4 === 3
       ? [0, 12, f, 12, 0, 12, seventh, 12, 0, 12, f, t3 + 12, f + 12, 12, seventh, f]
       : [0, 12, f, 12, 0, 12, seventh, 12, 0, 12, f, t3 + 12, 0, 12, f, 12];
+    // (?musicvar=seqvary, question 706: every 16 bars the sequence takes another of three shapes on the same notes, the
+    // third and the seventh changing places, then the octave jumping on the offbeats, so a long stay is not one loop)
+    if (musicVar('seqvary')) {
+      const shape = Math.floor(bar / 16) % 3;
+      if (shape === 1) seq = seq.map((x) => (x === seventh ? t3 + 12 : x === t3 + 12 ? seventh : x));
+      if (shape === 2) seq = seq.map((x, i) => (i % 4 === 2 ? x + 12 : i % 4 === 1 ? 0 : x));
+    }
     const t0 = p.beats[0];
     const t1 = p.end;
     const lp = ctx.createBiquadFilter();
@@ -639,6 +649,7 @@ export class HyperGear {
     let i = 0;
     for (let s = 0; s < 16; s += every) {
       const t = stepTime(p, s);
+      traceNote('arp', chord.root + 48 + order[i % order.length], t, stepTime(p, s + every) - t);
       const fr = hz(chord.root + 48 + order[i++ % order.length]);
       osc.frequency.setValueAtTime(fr, t);
       sq.frequency.setValueAtTime(fr, t);

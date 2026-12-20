@@ -124,6 +124,14 @@ export function battlebikeApi(m: MainContext) {
       const r = m.replayCode();
       return r.code ? `${location.origin}${location.pathname}?replay=${r.code.replace(/ /g, '-')}` : (r as { off: string }).off;
     },
+    /**
+     * the replay code of the run so far in full, even past the ten minutes the pause screen shows (`code`), or why
+     * there is none (`off`), for the playtest bot (scripts/playtest.cjs), which replays long runs
+     */
+    get replayFull() {
+      const r = m.replayCode();
+      return { code: r.code ? r.code.replace(/ /g, '-') : null, off: 'off' in r ? r.off : null };
+    },
     /** the number caches and obstacle models kept, with their memory */
     get caches() {
       return m.cachesNow();

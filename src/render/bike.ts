@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { perfEnd, perfStart } from '../perf';
 import { chance, makeRng, pick, range } from '../sim/rng';
-import { JacketShow } from './jacket';
+import { JacketShow, jacketPlate } from './jacket';
 import { addRemap } from './remap';
 import { Batch, meshesUnder } from './batch';
 import { shareShapes } from './geometryShare';
@@ -1602,16 +1602,15 @@ export function* buildBikeSteps(spec: BikeSpec, headSeed?: number | null): Gener
   backGeo.setAttribute('position', new THREE.Float32BufferAttribute(backPos, 3));
   backGeo.setAttribute('uv', new THREE.Float32BufferAttribute(backUv, 2));
   backGeo.setIndex(backIdx);
-  const backMat = track(new THREE.MeshBasicMaterial({
-    transparent: true, side: THREE.DoubleSide, depthWrite: false, color: new THREE.Color(1.0, 1.0, 1.0),
-  }));
-  addRemap(backMat, jacketRemap);
-  const back = new THREE.Mesh(backGeo, backMat);
-  back.userData.detail = 'number';
+  // (its back faces and its front faces two meshes: jacketPlate)
+  const { plate: back, materials: backMats } = jacketPlate(backGeo, (side) => {
+    const m = track(new THREE.MeshBasicMaterial({ transparent: true, side, depthWrite: false, color: new THREE.Color(1.0, 1.0, 1.0) }));
+    addRemap(m, jacketRemap);
+    return m;
+  });
   back.visible = false;
-  back.renderOrder = 2;
   body_.add(back);
-  const jacketShow = new JacketShow(back, backMat);
+  const jacketShow = new JacketShow(back, backMats);
   const headAt = v(shoulder.x + headForward, shoulder.y + 0.17, 0);
   // The head turns on the neck.
   const neck = new THREE.Group();
@@ -2064,9 +2063,11 @@ export function* buildBikeSteps(spec: BikeSpec, headSeed?: number | null): Gener
   // --- Fewer draw calls (batch.ts) -------------------------------------------
   // Inside each armour layer, arm, the jacket and the head nothing moves: each is drawn as one mesh per
   // material. The frame's own parts fly about when the bike comes apart, so they are merged only while
-  // it is whole. The wheels are left as they are: their spokes and rings are hair-thin and spin, and
-  // merged, far-off bikes sparkle at different pixels.
+  // it is whole. Each wheel's spokes and rings turn with it and never move within it, so they are merged
+  // too, one mesh per material under the wheel, turning with it (question 706: about 14 fewer draw calls a
+  // bike in each pass; the harness's frames byte for byte the same, scripts/same-frames.cjs).
   const batches: Batch[] = [];
+  for (const wheel of [rearWheel, frontWheel]) batches.push(new Batch(wheel, meshesUnder(wheel)));
   for (const g of armour) batches.push(new Batch(g, meshesUnder(g)));
   batches.push(new Batch(body_, meshesUnder(body_, [back])));
   yield;

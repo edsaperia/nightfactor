@@ -123,6 +123,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?plain` | draws the bikes without their reflections and their surface texture (`bikeDetail` in `src/render/bike.ts`, the switches for a bike's costlier surface parts), to see what a struggling device gains | `main.ts` | here |
 | `?noenv` | the bikes without their reflections only (`bikeDetail.reflections`) | `main.ts` | here |
 | `?notex` | the bikes without their surface texture only (`bikeDetail.texture`) | `main.ts` | here |
+| `?ladderjs=0` | the quality ladder counts every frame over 20 ms as a missed refresh, frames made late by their own JavaScript included, as before question 705 | `main.ts` | [PERFORMANCE](PERFORMANCE.md#the-quality-ladder) |
 | `?levelcycle=10` | in play, every 10 s (5 to 120) the next quality level, from the top down and round again, the ladder judging nothing and nothing remembered: with `?perf`, the report's `frames by level` compares the levels in one ride | `main.ts` | [PERFORMANCE](PERFORMANCE.md#reading-the-perf-report) |
 | `?nohl` | no headlights in any shader | `render/headlights.ts` | [PERFORMANCE](PERFORMANCE.md) |
 | `?lightskip=0` | every lit pixel works out every point light, as before question 701 (the default skips a light where it has come to nothing: the same picture) | `render/lightSkip.ts` | [PERFORMANCE](PERFORMANCE.md#point-lights-skipped-where-they-cannot-reach-question-701) |
@@ -138,6 +139,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?flock=0` | the packs and lane changes before the flock | `main.ts` | [below](#useful-addresses) |
 | `?duel=often` | every pair that can fight fights; `=0` none; a share | `main.ts` | [below](#useful-addresses) |
 | `?crossfire=often` | every pair of armed machines that can trade shots does; `=0` none; a share | `main.ts` | [LOOK](LOOK.md#crossfire) |
+| `?fightvar=tell,far` | the fights review's proposals, look only, each off unless named: `tell` (an aim line and a glint before a shot), `far` (far fights drawn bigger), `scar` (a machine hit keeps smoke and a dim fire), `calm` (no camera punch while something stands within 1.2 s ahead); none, the game as before | `main.ts`, `duels.ts`, `viewEvents.ts` | [FIGHTS-REVIEW](FIGHTS-REVIEW.md#proposals), `/fightvars.html` |
 | `?fights=0.5` | how big the fights are (flash, fireball, recoil, impact, shake, shot speed): 1 by default (made big, 2026-12-15), `=0.5` the pronounced look of 2026-12-14, `=0` the look before either, up to 2; the Look folder's *fights*; the fight sounds read it too | `main.ts` | [LOOK](LOOK.md#fights-made-big) |
 | `?roadside=0` | no mechs beside the road; `=often` more | `main.ts` | [below](#useful-addresses) |
 | `?roadscene=pair` | every roadside scene that kind | `render/roadside.ts` | [below](#useful-addresses) |
@@ -156,9 +158,10 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?faction=spire` | every mech in one livery; `=none` the old paints | `render/obstacleCatalogue.ts` | [below](#useful-addresses) |
 | `?camo=fleck` | that pattern on every mech | `render/mechs.ts` | [below](#useful-addresses) |
 | `?camoset=4` | that colour set on every mech | `render/mechs.ts` | [below](#useful-addresses) |
-| `?perf` | the performance overlay and the hitch log | `main.ts` | [PERFORMANCE](PERFORMANCE.md) |
+| `?perf` | the performance overlay and the hitch log. Its clock starts with the page, not with Play: each hitch line says where the game was (`[loading]`, `[title]`, `[tutorial]`, `[play]`, `[paused]`; behind the loading screen its distance is the rehearsal's), the report's first line when play first came, and the report ends with the longest hitches in play alone (2026-12-20: the laptop's REPORT 14 read the load's hitches as play's) | `main.ts`, `perf.ts` | [PERFORMANCE](PERFORMANCE.md#firefox-in-play-hitches-that-were-the-load-report-14) |
 | `?loadprofile` | logs the load's full breakdown | `main.ts` | [The load profile](#the-load-profile) |
 | `?noahead` | the first frame drawn straight away, its programs not compiled aside first | `main.ts` | [The load profile](#the-load-profile) |
+| `?aheadpatience=S` | how long the first frame waits for its programs compiled aside (seconds; default 10) before it is drawn with whatever is in: Firefox's took 11.5 to 12.2 s on the laptop and gave up every time (REPORT 14), so `20` lets it finish, to time | `main.ts` | [The load profile](#the-load-profile) |
 | `?nodrawahead` | the first frame's draws not done ahead, two a frame | `main.ts` | [The load profile](#the-load-profile) |
 | `?gltime` | with `?perf`: every WebGL call timed, and a hitch's line ends with the frame's time inside them and the slowest (`gl 96ms: bufferData 81ms ×4`); costs a millisecond or two a frame | `perf.ts`, `glTiming.ts` | [PERFORMANCE](PERFORMANCE.md#firefox-waits-inside-the-frame) |
 | `?noserial` | where the browser cannot compile shaders aside (Firefox): the load hands them all over at once, as before | `main.ts` | [PERFORMANCE](PERFORMANCE.md#firefox-waits-inside-the-frame) |
@@ -184,6 +187,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?music=synth` | the synthwave alone; `=fixed` the old fixed-108 soundtrack | `main.ts` | [CODE](CODE.md) |
 | `&musicset=` | the music lab's copied settings | `main.ts` | [CODE](CODE.md) |
 | `?starlead=raw` | the starfield lead's take: `bright`, `harsh` (the default), `raw` or `off` | `main.ts` | [HYPERSPACE](HYPERSPACE.md#two-phases-mountains-and-starfield) |
+| `?musicvar=hookfirst` | the music improvement loop's proposals, one or several (`?musicvar=hookfirst,crossfit`, any case): off unless named, the music exactly as before; each is listed in `/music-lab.html` and `src/audio/musicVar.ts` | `main.ts`, `audio/musicVar.ts` | [SOUND-REVIEW](SOUND-REVIEW.md#music) |
 | `?ahead=0` | the music played live anywhere; `=1` drawn ahead anywhere | `main.ts` | [The audio check](#the-audio-check-and-the-whisper-lab) |
 | `?audiocheck` | the audio check panel | `main.ts` | [The audio check](#the-audio-check-and-the-whisper-lab) |
 | `?latency=` | the audio output buffer for one load | `audio/audio.ts` | [The audio check](#the-audio-check-and-the-whisper-lab) |
@@ -236,9 +240,26 @@ The debug panel itself opens with `/#debug` (a hash, not a switch).
 | `&v=7` | that roll of its dice (its variation, 0 to 127) | `workshop.ts` | [The workshop](#the-workshop) |
 | `&palette=steel` | another palette | `workshop.ts` | [The workshop](#the-workshop) |
 
+### The showroom (`/showroom.html`)
+
+| Switch | What it does | Read in | Described in |
+| --- | --- | --- | --- |
+| `?family=walls` | that family's tab (`walls`, `riders-today`, `riders-exo`, `riders-hover`, `riders-phase`, `riders-light`, `riders-star`, `mechs`, `tanks`, `crawlers`, `tiny`, `small`, `cars`, `large`) | `showroom.ts` | [The showroom](#the-showroom) |
+| `&new` | the new variations only | `showroom.ts` | [The showroom](#the-showroom) |
+| `&build=1`, `&dice=7` | every model's build, and the roll of its dice (0 to 127) | `showroom.ts` | [The showroom](#the-showroom) |
+| `&focus=4` | that cell alone, large, with a line on what it is | `showroom.ts` | [The showroom](#the-showroom) |
+| `&still`, `&yaw=0.6`, `&pitch=0.3` | held still at that angle (for pictures) | `showroom.ts` | [The showroom](#the-showroom) |
+| `&palette=steel` | another palette | `showroom.ts` | [The showroom](#the-showroom) |
+
 ### The fight sounds lab (`/fights.html`)
 
 Ed, 2026-12-14, question 644: "Fights need to be much more pronounced; ... heavier impact, deeper and more intense sound". The lab plays each weapon's exchange (tank shells, each shell sound alone, a laser duel, a rocket salvo, a bolt burst and one three times longer, blows and a block), near (30 m), mid (110 m) or far (250 m), in each style (`FIGHT_STYLES`: *As before (#447)*, *Heavy*, *Heaviest*, *Very big*, and *Weapons of war*, the game's since 2026-12-15, question 660) and at half, as made or one and a half strength (`?fights=` in the game), over the city's music or none, which dips under a big near hit as in the game (with *Weapons of war*, the whole world drops and dulls, and a very near blast rings). A pick is one line: `FIGHT_STYLE`. `npm run build:fightlab` makes it one self-contained file (`dist-fightlab/fights.html`).
+
+### The fight proposals page (`/fightvars.html`)
+
+The fights review's look proposals (2026-12-20, [FIGHTS-REVIEW](FIGHTS-REVIEW.md)), each a card: frames of the same moment now and with it (from the `frames-store` branch, `frames/fights-review/`), and the game at a fight-rich address (163, seed 11, every pair that can fight fighting, `autopilot`) without it and with it (`?fightvar=`). A static page, no game code.
+
+`node scripts/fight-review.cjs census|film|cost` measured them: a census of every fighting pair seen with the number held (how long it fights in view, what it fires, where its hits land, the camera's punch and what stood in your lane then), frames before or after the moment a shot is fired or lands (`--on fire|hit|near`, `--at -14,-5,3`), and draw calls with and without the fights. `node scripts/fight-census.cjs [seconds] [seeds] [scores] ['{"duelDown":0.65}']` counts the rules' fighting pairs by where they stand, the moving feet and the giants, the rules alone, on the tuning given.
 
 ### The loss lab (`/losses.html`)
 
@@ -255,6 +276,29 @@ city at 50, the city at a million, hyperspace), how far the sound stands over or
 that was measured. At the top, the review's proposals to sounds Ed has chosen, each as it is now and as proposed; nothing
 in the game changes until he picks. `node scripts/sound-review.cjs` (with `npx vite --port 5199` running, or `--dist`
 on a build) measures everything and prints the table (`--beds none,city,hyper`, `--out file.json`), about 4 minutes.
+
+### The music lab for the improvement loop (`/music-lab.html`)
+
+Ed, 2026-12-20, question 706 (a loop of render, measure, critique, vary, overnight; the findings are in
+[SOUND-REVIEW](SOUND-REVIEW.md#music)): every state of the music (the title card's city at 2, the city at 50, the switch
+to drum & bass, Liquid held, Liquid with three wipeouts and climbs back, into, through and out of hyperspace, the
+starfield, the ending, and a whole 15-minute run as the cruise bot rode it, `src/musicLabRun.ts`) rendered offline
+through the music's own graph and the master limiter, laid a second at a time as the game lays it, Math.random seeded so
+each render is the same. Measured: loudness, its range and the largest step from one second to the next; the bands; how
+much is a bar heard before and the longest stretch with nothing new (each bar's sixteenths' spectra and pitch classes,
+`src/audio/musicMeasure.ts`); how much has a melody and how many different bars of it; melody a semitone above its chord
+and the city's chord against hyperspace's at a crossing (from the music's trace, `MUSIC_TRACE`); and the render's cost.
+Each state plays as it is now and with each variation that touches it (`?musicvar=` in the game); the measures the loop
+took show at once (`src/musicLabResults.json`), and a play renders it again. `node scripts/music-loop.cjs` measures
+everything headless (`--states`, `--vars all|none|a,b`, `--jobs 3`, `--out`, `--write` to keep the measures for the page,
+`--effects` for the bands of a few small effects, `--wav state:var:from:secs:file`), on a build of its own, so the code can
+change while it runs; all states and variations take about 20 minutes.
+
+**The default unchanged, proved**: `--hash --out main.json` on main and on a branch, then `--compare main.json
+branch.json`, says for every state whether the music made exactly the same calls to lay it (every node, start, stop,
+automation and value set, with its numbers, hashed) and the largest difference in level of any 50 ms. The samples
+themselves are not compared bit for bit: two renders of the same build differ by about −125 dB (the browser's reverb runs
+on threads of its own).
 
 ### The city reprise lab (`/reprise.html`)
 
@@ -345,6 +389,9 @@ Useful addresses while developing:
   The rules, the 0.18 s lane change, the hit-boxes, the one-lane trail limit and the danger tighten are unchanged.
 
   The debug panel's Look folder has *organic peel* (0 is the block peel before it, as `?peel=0`), *organic spread max*, *peel reflexes*, *peel eagerness*, *peel follow the rider ahead* and *peel lines*. `node scripts/peel-frames.cjs --only two,two-run,six,six-run,sixteen,sixteen-run [--query peel=0]` saves the comparison strips and prints when each rider set off.
+- `?idea=funnel` turns on the funnel, a prototype encounter ([IDEAS](IDEAS.md#3-the-funnel-built); `src/ideas/funnel.ts`): barriers narrowing the road to one lane, the first about 250 m into the run, then one every 60 s of riding; `&funnel=near` plans the first at once (reached about six seconds on). Not for replay codes. For a look: `node scripts/scene.cjs --scene custom --query "seed=3&score=30&idea=funnel&funnel=near" --shots 330,420,520 --inputs 340:up`.
+- `?idea=hailstone` turns on the hailstone, a prototype encounter ([IDEAS](IDEAS.md#1-the-hailstone-built); `src/ideas/hailstone.ts`): eight Collatz gates, the first about 250 m into the run, then one every 70 s of riding; `&hail=near` plans the first at once (reached about seven seconds on). It changes the number, so it is not for replay codes (they neither carry it nor change). For a look: `node scripts/scene.cjs --scene custom --query "seed=3&score=27&idea=hailstone&hail=near" --shots 300,455,1000,1150`.
+- `?idea=wave` turns on the wave, a prototype encounter ([IDEAS](IDEAS.md#2-the-wave-built); `src/ideas/wave.ts`): a wall of static chasing with a number of its own for 24 s, the first about 300 m into the run, then one every 60 s of riding; `&wave=near` brings the first at once. Not for replay codes. For a look: `node scripts/scene.cjs --scene custom --query "seed=3&score=30&idea=wave&wave=near" --shots 300,700,1000`.
 - **Lane changes with mass** (drawing only, Ed, 2026-12-06; `src/render/laneMass.ts`): on top of the peel the bikes are drawn as heavy things.
 
   The rules' 0.18 s lane change and the hit-boxes do not change.
@@ -462,6 +509,17 @@ Useful addresses while developing:
 - A comment box under each build, saved on the device (localStorage, `nightfactor.workshop.comments.v1`). *Copy all comments* copies one plain-text block (each commented model's name, key, id, build and comment, and the game's build hash) and shows it to copy by hand where the clipboard is refused; *Clear all* clears them.
 - `node scripts/workshop-frames.cjs` checks it at phone size (touch: a drag, a pinch, a swipe) and on a desktop, with two comments and the copied text (`frames/workshop`).
 
+### The showroom
+
+`/showroom.html` (Ed, 2026-12-20, question 706: new variations of the models, for him to pick which join the game) shows new models beside their family's models already in the game, a tab a family: the smash walls, the mechs over two lanes, the heavy tanks, the crawlers, the tiny things, the small, cars and vans, the large. The families are those a long run meets most often (`node scripts/repeat-census.cjs`, below). Nothing on it is registered in play: the new models are `src/render/showroomModels.ts`'s own variants and barricades, built with the catalogue's kit and drawn by the obstacles' own materials, so no shader program is added. Joining the game is Ed's choice, a family at a time: a variant joins by being added to `CATALOGUE` with a weight, a barricade by joining `BARRICADES`.
+
+- Every cell is one model with its number over it, marked NOW (in the game) or NEW, and its cost: triangles, draw calls (a kind of part each: paint, metal, lights, accents, signs, graffiti, flames) and *moving* where it takes the moving materials (idle motion). `test/showroom.test.ts` holds every new one to no more than one and a half times the triangles, and one draw call more, than its family's dearest model in the game, and checks none is registered in play.
+- Drag turns every model together, the wheel or a pinch zooms, *Turn* turns them slowly; tap a model to see it alone, large, with a line on what it is, and tap again for the family. *Build* steps every model to its next build (another pose, burning, facing you), *Dice* rolls its dice again (paint, faction, details), *New only* hides the models in the game. The palette is picked at the top (the page reloads in it).
+- **Riders**, a tab an era (the coordinator's brief of 2026-12-20: an enemy rider is the most repeated thing in a ride, one every 3 s at any number, and every enemy of a prime in an era is the same machine, only its paint differing): the enemy riders of the five size families as play builds them (3, 7, 17, 29, 43), then the era's three machine kits on a street bike and a superbike, and the five rider kits on a street bike (`src/render/showroomRiders.ts`). A kit is laid on the bike as built, merged into one mesh per material in the bike's own materials, so it follows the palette and the enemy's paint and adds no material or shader program; each cell's line says what it adds. `test/showroomRiders.test.ts` lays every kit on every size in every era: no material added, at most 5 draw calls, at most 8% of the bike's triangles (or 600), and only the showroom imports it. *Dice* changes the paint and the head.
+- Lit as the workshop and the garage's catalogue light the models: the palette's sky and ground light, a plain key light, a rim in the palette's neon.
+- `node scripts/showroom-frames.cjs [--only walls,mechs] [--size desktop,phone] [--query "palette=jade"] [--no-focus]` shoots every family's sheet on a desktop and a phone, and each new model alone, into `frames/showroom`, with every cell's cost in `costs.json`.
+- `node scripts/repeat-census.cjs [seconds=120] [seeds=1-10] [scores=13,30,53,113,400,5000,1000000]` (`scripts/repeatCensus.ts`, the rules only, no browser) counts, at each held number, the pieces a ride meets a minute by what they wear (a catalogue variant, a rider, a smash wall, a column) and how many seconds pass between two of the same; `--json` for all of it.
+
 ## The graffiti atlas
 
 `node scripts/graffiti-atlas.cjs --palette ink,jade` saves the graffiti atlas (`src/render/graffiti.ts`, [LOOK](LOOK.md#graffiti)) as sprayed, in each palette's inks: every piece in one colouring (`atlas-ink-0.png`) and in another (`atlas-ink-5.png`), on a dark wall, in `frames/graffiti` (`--out`). In the console, `battlebike.graffiti(shift)` gives the same picture as a PNG data URL, in the live palette. To see it in play: `node scripts/scene.cjs --scene city,fork --size desktop` (the near towers' walls, the barriers), and the workshop for the obstacles.
@@ -558,6 +616,8 @@ It builds the checkout (under a second; `--dist DIR` uses a build you made), sta
 
 When a change to the look is meant, the check fails on the scenes it touches: look at the differences, then `node scripts/picture-check.cjs --update` draws new references and pushes them to `frames-store` (with `scripts/push-frames.sh`), and say so in the PR. `--only city,wall` runs some of the checks; `--refs DIR` compares with a folder of references instead (`--update --no-push` makes one in `frames/picture-check/ref`). GitHub's raw URLs are cached for up to five minutes, so straight after an `--update` the check still fetches the old references: compare with `--refs frames/picture-check/ref` or wait. The references record the Chromium that drew them; a different Chromium may draw a few pixels differently.
 
+**A change meant to leave the picture as it is** (question 706: optimising the models): `node scripts/same-frames.cjs --before DIR --after DIR` (each a build: `npx vite build --outDir DIR` on each checkout) draws fifteen shots on the scene harness (the city, a wall, a river, a fork, traffic, hyperspace, the pause screen, cars at 19, machines at 89, mechs at 163, colossi at 1000003) seventeen garage pages (the catalogue's, the ladder, the eras, the obstacles) and the showroom's eight sheets (held still) from both builds, on the bench's fixed clock with `Math.random` seeded, and compares the PNGs byte for byte (`--only city,garage-mechs,showroom-walls` for some; `--out`, frames/same by default). Two runs of one build give the same bytes. It takes about twenty minutes. For the obstacle models alone, `node scripts/model-census.cjs --digests before.json` on one checkout and `--compare before.json` on the other say in ten seconds whether any model's bytes changed (`--showroom` the same for the showroom's models and their families', with each one's cost) (*Models, 2026-12-20* in [PERFORMANCE](PERFORMANCE.md)).
+
 It is not in CI. Tried on a GitHub runner (PR #190), whose Playwright Chromium was 153 against 158 here, every scene differed from the references by 0.01% to 2.7% of its pixels, scattered over the whole picture; three of the six failed. A tolerance loose enough to pass there would come close to missing a real regression (the city hidden changes 4.6% of the pause screen). Run it locally, on the machine and Chromium that drew the references; running it in CI would need references drawn by the runner itself.
 
 The speed check, `node scripts/speed-check.cjs`, is described in [PERFORMANCE](PERFORMANCE.md).
@@ -599,7 +659,7 @@ What each phase is: [PERFORMANCE](PERFORMANCE.md) (the load profile).
 
 When iOS runs short of memory it kills the page and Safari loads it again, back to the loading screen, and the debug text copied after that says nothing of what came before (Ed, 2026-12-08, in hyperspace).
 
-So while playing or paused (not on the title card: paused too since 2026-12-19, issue #538, so a phone killed after many pauses leaves a breadcrumb from them), every 4 s the game saves a **breadcrumb** in localStorage (`nightfactor.session`): the time, the seconds since the page opened, the debug text's first three lines and its machine line (quality, pixel ratio, frame rate and the worst frame of the last few seconds (the last 240 frames; a gap of 5 s or more is taken for a hidden tab and left out, so a freeze of a few seconds still shows: Ed, 2026-12-19), so a page killed in a stalled frame can be told from one killed for memory), the replay code so far (6,000 characters at most), the JavaScript heap where the browser tells it (Chromium only, not Safari), the renderer's live geometries, textures and shader programs, the graphics memory held (an estimate from what was uploaded and freed: `graphics ~120 MB (buffers 40, textures 70, targets 10)`, `src/render/gpuMemory.ts`; Safari tells no heap; once the pause screen has been opened, its own context's estimate follows: `; pause screen ~20 MB (…)`), the number caches and obstacle models kept with their memory, your riders, the bikes and obstacle visuals pooled, the scene's shapes with their vertex data, the bike shapes shared and the copies that saved (`battlebike.caches`; [PERFORMANCE](PERFORMANCE.md)), and the music drawn ahead's bars held, the OfflineAudioContexts made for it since the page opened and how many are still alive (not yet collected), and the audio they rendered, made and still alive (`audio bars held 4, contexts made 157 (3 alive), audio 380 MB (9 MB alive)`; alive is counted with a FinalizationRegistry, so on a phone it says whether the browser lets the bars go).
+So while playing or paused (not on the title card: paused too since 2026-12-19, issue #538, so a phone killed after many pauses leaves a breadcrumb from them), every 4 s the game saves a **breadcrumb** in localStorage (`nightfactor.session`): the time, the seconds since the page opened, the debug text's first three lines and its machine line (quality, pixel ratio, frame rate and the worst frame of the last few seconds (the last 240 frames; a gap of 5 s or more is taken for a hidden tab and left out, so a freeze of a few seconds still shows: Ed, 2026-12-19), so a page killed in a stalled frame can be told from one killed for memory), the replay code so far (6,000 characters at most), the JavaScript heap where the browser tells it (Chromium only, not Safari), the renderer's live geometries, textures and shader programs, the graphics memory held (an estimate from what was uploaded and freed: `graphics ~120 MB (buffers 40, textures 70, targets 10)`, `src/render/gpuMemory.ts`; Safari tells no heap; once the pause screen has been opened, its own context's estimate follows: `; pause screen ~20 MB (…)`), the number caches and obstacle models kept with their memory, your riders, the bikes and obstacle visuals pooled, the scene's shapes with their vertex data, the bike shapes shared and the copies that saved (`battlebike.caches`; [PERFORMANCE](PERFORMANCE.md)), and the music drawn ahead's bars held, the OfflineAudioContexts made for it since the page opened and how many are still alive (not yet collected), and the audio they rendered, made and still alive (`audio bars held 4, contexts made 157 (3 alive), audio 380 MB (9 MB alive)`; alive is counted with a FinalizationRegistry, so on a phone it says whether the browser lets the bars go), and, when anything went wrong without stopping the game, `faults`: a view event handler that threw (a mech's footfall, a fight, thunder, a leap: guarded since #598, finding 5, `src/faults.ts`, so a throw there no longer ends the frame loop) and sounds the view asked for with a number that is not one, left unplayed (`GameAudio.unplayable`).
 
 The page marks a **clean exit** when it is hidden or closed (`pagehide`, or `visibilitychange` to hidden) and clears the mark when it is shown again.
 
@@ -647,9 +707,25 @@ npx vitest                                               # watch mode: reruns th
 
 **The model is a copy.** `Game` and `arrive` in the test do what main.ts does (beginRun, handOver, leaveTitle, tutorialAgain, the frame loop's step, the replay's arrival); a change to how main.ts records or plays back a run changes them too.
 
-**Open findings** (`OPEN_FINDINGS`): `play-0`, a pause on the very step Play was pressed (or the code offered where a handed-over run's replay arrives, where play now begins: #551) replays without `startPlay`, so `nextRowD`, `nextForkD` and `nextRampD` differ while the state check (which does not cover them) says it matched; and `leftovers`, main.ts's hand-over keeps fields the tutorial set in hyperspace (`snake`, `plantings`), which a replay draws afresh (only after a tutorial ridden from a `?score=` past ten billion). Each has a test of its own marked `it.fails`, and the random runs leave out the pauses that fall under it. When a fix lands its test goes red ("expected to fail"): take it out of the set, and from then on both its own test and the random runs hold it. #538 findings 3, 5 and 13 were held this way until #551 fixed them; their tests now hold them.
+**Open findings** (`OPEN_FINDINGS`): none open now. An open finding has a test of its own marked `it.fails`, and the random runs leave out the pauses that fall under it. When a fix lands its test goes red ("expected to fail"): take it out of the set, and from then on both its own test and the random runs hold it. #538 findings 3, 5 and 13 were held this way until #551 fixed them; `play-0` (a pause on the very step Play was pressed, or the code offered where a handed-over run's replay arrives, replayed without `startPlay`: now `Replayer.arrive`) and `leftovers` (main.ts's hand-over kept `snake` and `plantings` from a tutorial ridden in hyperspace: now dropped) until the follow-up to #558. Their tests now hold them.
 
 **Deep runs:** `npm run replay:deep -- --runs 2000` (`scripts/replay-deep.cjs`) plays many more from a random first case, over every core (1,200 runs of 3,600 steps, about 6,500 codes, in 41 s on 4 cores). A failure names its case, seed and code; `REPLAY_GUARD_SEED=<case> REPLAY_GUARD_RUNS=1 npx vitest run test/replayGuard.test.ts --reporter=verbose` repeats it (`REPLAY_GUARD_STEPS` sets the length).
+
+## The playtest bot
+
+**Hours of the real game played and watched** (Ed, question 706, 2026-12-20): `scripts/playtest.cjs` plays session after session in headless Chromium (SwiftShader), on several workers at once, and writes down everything that goes wrong; `scripts/playtest-report.cjs` ranks it.
+
+```
+npm run build
+npm run playtest -- --hours 4 --workers 3 --minutes 12 --seed 20261220 --out frames/playtest
+node scripts/playtest-report.cjs frames/playtest --frames-url https://raw.githubusercontent.com/edsaperia/nightfactor/frames-store/frames/<name> > report.md
+```
+
+- **The sessions** are drawn from `--seed` and their number (the same seed, the same night): a kind, a seed, a device (`phone`: an iPhone's user agent, touch, 390x844 at 1x; `desktop`: 1280x720) and a starting number. The kinds (`--kinds`, in turn): `rider` (from a number between 2 and 2^52, the bot's own rider plays through the keys' inputs, so the run keeps its replay code), `cruise` (the cruise bot with real hits, up and down between numbers to just below the ceiling, through hyperspace, or the cycle), `tutorial` (`?tutorial`, a pupil through the cards to the hand-over, then the rider), `title` (the address a player opens: the title card, Enter), `ending` (from a few below the ceiling the rider pushes up into the ending, or `?ending=now`; after it the title card, Enter, a fresh run), `often` (walls, ramps, cone columns, markets, titans across three lanes or long wrecks often) and `river` (`?rivers=5`, with a kind of bridge). Every 70 to 120 s of riding the bot rides recklessly into the biggest thing coming for 8 s (a wipeout). Every 15 to 70 s it pauses (Esc), copies the replay code (`battlebike.replayFull`: in full, past the ten minutes the pause screen shows) and a print of the state, looks at the pause screen, now and then ends the tutorial (T) or starts it again (T, Y), and resumes.
+- **What it watches**: page errors, console errors (each the first three times, then counted) and a crashed page; a hang (the page not answering for 30 s; the rules not moving on in play for 20 s); frames over 100 ms and three times the usual (the perf overlay is on, hidden, so its hitch log says what happened in them); shader programs linked in play; memory at each resume, after a forced garbage collection, counted and judged as the soak guard does (`scripts/soak-guard.cjs`: both WebGL contexts, three.js, Web Audio, the heap); NaN in the rules' numbers, the camera or the bikes drawn (with the bikes' slots, to trace it); a bike drawn far off its lane; obstacles off the corridor; and a frame every `--frame-every` seconds (20), checked for blank (the middle of the view one colour), mostly black, a frozen picture (the same after 50 m and more renders) or a frozen renderer (the rules moving on, nothing rendered). After each session it replays up to `--replays` (3) of the codes copied, each in a fresh page with a `replaylead` of 2 to 9 s, and compares the state arrived at, field by field, with the print taken at the pause; a replay still behind the loading screen 90 s after it arrived is a finding too.
+- **What it writes** (`--out`, under `frames/`, so never on `main`): `findings.jsonl` as they come, `sessions/<id>.json` (the session, its findings, samples, pauses with their codes, frames' figures, replays), `frames/<id>/` (a frame a minute as JPEG, every finding's as PNG), `playtest.log`. Push the frames folder with `scripts/push-frames.sh`, then make the report with its raw URL.
+- **What it cannot tell**: SwiftShader draws a frame in 80 to 250 ms, so long frames are only those three times the usual, and its timings are not a phone's; a phone is played at 1x, not its real pixel ratio. Z-fighting is left to `npm run zfight`. Sessions run in real time (load about 40 s, a replay check about a minute): a 12-minute session takes about 16.
+- `--sessions N` stops after N, `--first K` starts at session K (to run one again: `--first 7 --sessions 1`), `--kinds`, `--devices` narrow it.
 
 ## Screenshots
 
