@@ -102,7 +102,14 @@ export function syncFormation(v: View, state: SimState, leadX: number): boolean 
     } else {
       // An empty lane: a new bike rides up into it (the first bikes of a run are simply there).
       const parts = v.takeRoot();
-      const pack = Array.from({ length: f.e }, (_, k) => v.makeRider(parts, machine(f), k, f.e, 1));
+      // (the first bikes of a run all at once; later, the pack's front rider at once and the others as the frame's
+      // budget allows, riding up in the frames after: viewBikes.ts, question 701)
+      const later: number[] = [];
+      const pack: ReturnType<typeof v.makeRider>[] = [];
+      for (let k = 0; k < f.e; k++) {
+        if (k > 0 && !fresh && !v.mayGetBike(machine(f))) later.push(k);
+        else pack.push(v.makeRider(parts, machine(f), k, f.e, 1));
+      }
       slot = {
         prime: machine(f), number: f.p, jumped: false, shown: f.p, jumpT: -1, air: 0, power: f.e, bike: pack[0].bike, pack, color, settle: 0, pop: fresh ? 1 : 0, x: targets[i],
         phase: Math.random() * 100, drift: 0, calm: 0, lag: 0, lean: 0, ...parts,
@@ -111,6 +118,7 @@ export function syncFormation(v: View, state: SimState, leadX: number): boolean 
       // put it and the formation's ease across is taken up by its settle; birthLane.ts)
       slot.x = v.laneToX(birthLane(leadX + state.facing * i, state.roadLeft, state.roadRight));
       slot.settle = slot.x - targets[i];
+      for (const k of later) v.deferredBikes.push({ slot, prime: machine(f), rider: null, k, n: f.e });
     }
     v.beamColor((slot.under.material as THREE.MeshBasicMaterial).color, color).multiplyScalar(0.4);
     slot.number = f.p;
