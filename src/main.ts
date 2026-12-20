@@ -2,6 +2,7 @@
  * Wires the pieces together: input -> intents -> simulation -> events -> view.
  * The simulation runs on a fixed 60 Hz step; drawing runs as fast as the screen.
  */
+import { LADDER_TIMING } from './render/qualityLadder';
 import { beatElapsed } from './render/qualityHold';
 import type { FightEvent } from './render/duels';
 import { gpuMemoryText } from './render/gpuMemory';
@@ -228,6 +229,9 @@ if (params.get('bloom') === 'lite' || params.get('bloom') === 'full') {
   if (look.autoQuality) look.quality = 3;
   look.autoQuality = false;
 }
+// ?ladderjs=0: the quality ladder counts every frame over 20 ms as a missed refresh, as before question 705; otherwise a
+// frame made late by its own JavaScript (over LADDER_TIMING.cpuFrameMs) is not held against the level.
+if (params.get('ladderjs') === '0') LADDER_TIMING.cpuFrameMs = Infinity;
 
 // The palette is always Ink and vermilion at first, and drifts slowly from one to the next for the whole
 // long run; it never jumps (Ed, 2026-12-06), not even at a wipeout. ?palette=steel (or the debug panel) pins one.
@@ -1256,6 +1260,7 @@ function slow(seconds: number, floor: number): void {
 }
 function frame(now: number): void {
   perfFrameStart();
+  frameBegan = performance.now();
   hud.setPausable(canPause());
   if (graphicsLost) {
     // Nothing can be drawn: the game holds still (no time passes, as when paused) until the graphics come back.
@@ -1563,9 +1568,12 @@ function frame(now: number): void {
       }),
     );
   }
+  view.lastFrameJs = performance.now() - frameBegan;
   perfFrameEnd();
   requestAnimationFrame(frame);
 }
+/** when this frame's callback began (performance.now): its JavaScript's length goes to the quality ladder (question 705) */
+let frameBegan = 0;
 let firstFrame = false;
 /** how long the load waits for the warm-up when its draw is behind the loading screen (ms): a safety net, not a budget */
 const WARM_DRAW_PATIENCE_MS = 45000;

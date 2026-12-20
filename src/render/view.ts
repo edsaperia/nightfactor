@@ -420,6 +420,8 @@ export class View {
   /** the stretches of road where something tall stands, reused each frame (clearance.ts) */
   private tallBuf: TallSpan[] = [];
   lastFrameAt = 0;
+  /** the last frame callback's own JavaScript (ms), start to end: main sets it; the quality ladder leaves out the frames it made late (question 705) */
+  lastFrameJs = 0;
   /** which frames the ladder judges: the hold lets go if it never ends, and a long gap is left out only after a pause (qualityHold.ts) */
   frameJudge = new FrameJudge();
   /** Something stopped the game (a pause, a hidden tab, lost graphics): the next long gap says nothing of the device. */
