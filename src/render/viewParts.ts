@@ -192,6 +192,21 @@ export const TILT_EASE = 0.6;
 export const PREBUILD_MOST = 12;
 /** the most bikes built ahead for the number one swipe up (each one held is a whole bike in the pool) */
 export const AHEAD_MOST = 4;
+/**
+ * The most time (ms) a frame spends building the formation's bikes at a change of number (question 701): past it, a
+ * pack's other riders take their new bikes in the frames after (viewBikes.ts, deferBike); each lane's front rider always
+ * takes its own at once. Ed's iPhone built 18 at a change, 94 ms, in one frame (`?levelcycle` run on 801d14e).
+ */
+export const FORMATION_BUILD_MS = 8;
+/** A rider still to get the bike of its pack's new prime, or a pack's rider still to ride up (deferBike). */
+export interface DeferredBike {
+  slot: Slot;
+  prime: number;
+  /** a rider already in the pack, changing machine; or null: a new rider, the k-th of n */
+  rider: Rider | null;
+  k: number;
+  n: number;
+}
 /** Bikes kept in the pool for each prime and era not being built ahead for, and how many primes and eras before the unused are forgotten. */
 export const POOL_EACH = 2;
 export const POOL_KEYS = 10;

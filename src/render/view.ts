@@ -77,7 +77,7 @@ import { TextureCache } from './textureCache';
 import { shareBloomBlurs } from './programShare';
 import { foldBloomBlend, frameGlsl } from './bloomFold';
 import { look } from './look';
-import { SHARPEN_GLSL, rendererName, wander, DIVE_LOOK, ARRIVE_FROM, RIDE_HALF_W, RIDE_HALF_L, ARRIVE_TIME, LEAVE_TIME, DEPART_GONE, CAMERA_MARGIN, CAMERA_FIT_MARGIN, CAMERA_FIT_WIDE, CAMERA_SWAY_TIME, CAMERA_SWAY_FULL, CAMERA_ROLL, CAMERA_TURN, CAMERA_TURN_PAN, CAMERA_TURN_PAN_TALL, CAMERA_FOLLOW_RATE, TIGHTEN_ON, TIGHTEN_OFF, PEEL_ARC, SWEEP_GAP, DOF_MAX, SIGHT_AHEAD, WRECKAGE, TRICK_PIVOT, JUMP_TICK, LEAP_FROM, LEAP_HEIGHT, LEAP_WHEELIE, WHEELIE_PIVOT, type Slot, type Rider, FLOCK_TRAITS, FLOCK_LONG, SPARK, LANE_SHIFT_RATE, SPLIT_ROUND_MOST, REHEARSAL_WIDTH, nearStrip } from './viewParts';
+import { SHARPEN_GLSL, rendererName, wander, DIVE_LOOK, ARRIVE_FROM, RIDE_HALF_W, RIDE_HALF_L, ARRIVE_TIME, LEAVE_TIME, DEPART_GONE, CAMERA_MARGIN, CAMERA_FIT_MARGIN, CAMERA_FIT_WIDE, CAMERA_SWAY_TIME, CAMERA_SWAY_FULL, CAMERA_ROLL, CAMERA_TURN, CAMERA_TURN_PAN, CAMERA_TURN_PAN_TALL, CAMERA_FOLLOW_RATE, TIGHTEN_ON, TIGHTEN_OFF, PEEL_ARC, SWEEP_GAP, DOF_MAX, SIGHT_AHEAD, WRECKAGE, TRICK_PIVOT, JUMP_TICK, LEAP_FROM, LEAP_HEIGHT, LEAP_WHEELIE, WHEELIE_PIVOT, type Slot, type Rider, type DeferredBike, FLOCK_TRAITS, FLOCK_LONG, SPARK, LANE_SHIFT_RATE, SPLIT_ROUND_MOST, REHEARSAL_WIDTH, nearStrip } from './viewParts';
 import { bikeKey, recolourBike } from './bikeBuild';
 import * as warm from './viewWarmUp';
 import * as quality from './viewQuality';
@@ -148,6 +148,9 @@ export class View {
   /** bikes are being built ahead (prebuildEra): for a coming era, or for refactoring a jumped formation */
   prebuilding = false;
   prebuildSpent = 0;
+  /** what this frame has spent building bikes whole (getBike, ms), and the formation's bikes left for later frames (question 701) */
+  bikeBuildSpent = 0;
+  deferredBikes: DeferredBike[] = [];
   /** the bike being built ahead, a slice a frame (prebuildEra) */
   aheadJob: { key: string; prime: number; ahead: boolean; run: Generator<void, Bike> } | null = null;
   /** the bikes wanted ready for it (worked out once per number) */
@@ -1160,6 +1163,10 @@ export class View {
   releaseSlot(slot: Slot): void { return bikes.releaseSlot(this, slot); }
 
   getBike(prime: number, head: 'random' | 'defer', era: Era = this.era): Bike { return bikes.getBike(this, prime, head, era); }
+  /** whether a bike for `prime` may be had this frame: from the pool, or with the frame's formation budget left (question 701) */
+  mayGetBike(prime: number): boolean { return bikes.mayGetBike(this, prime); }
+  /** the formation's bikes left from earlier frames, as many as this frame may have (question 701) */
+  catchUpBikes(): void { return bikes.catchUpBikes(this); }
 
   putBike(bike: Bike): void { return bikes.putBike(this, bike); }
 
@@ -1487,6 +1494,8 @@ export class View {
     // The era first, so bikes new to the formation come in it; then whoever still rides the old era changes.
     this.followEra(state, dt);
     const formed = budgetNow();
+    // (the bikes a big change left for later, before this frame's: question 701)
+    this.catchUpBikes();
     const rebuilt = this.syncFormation(state, leadLane);
     // (a formation rebuilt has built or fetched its bikes: that is this frame's building done, so the riders' bodies, the
     // bikes built ahead and the pause screen's riders wait for the next)

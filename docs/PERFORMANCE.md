@@ -1118,6 +1118,12 @@ Done here: **an obstacle's model is built over two frames** (`stageDress` in `sr
 
 The worst frame is no better, and one run's was worse (a single frame; not traced). What is left, in order: a bike built in one piece (the next number's, the formation's at a change, an enemy rider's: 10 to 20 ms here), the half of a model that is its parts (up to 14 ms), and a rider's body where a step runs past its 2 ms (5 to 10 ms). The bike is the next to split.
 
+### A big change's bikes over several frames (question 701, 2026-12-20)
+
+At a change of number every rider whose bike changed got its new one in that frame, built whole where the pool had none. On Ed's iPhone (`?levelcycle` on 801d14e) a change built 18 bikes in one frame (94 ms; the frame 169 ms), and another 14 (71 ms). Now a frame spends at most `FORMATION_BUILD_MS` (8 ms, `src/render/viewParts.ts`) building the formation's bikes whole. Each lane's front rider always gets its bike at once, and bikes waiting in the pool or being built ahead are always taken. The rest of a pack waits (`View.deferredBikes`): a rider keeps its old machine a few frames longer before it changes, and a new rider rides up a few frames later. Each frame takes them in order, within the same budget (`catchUpBikes`, before the formation is matched to the number). A waiting bike no longer wanted (its pack gone, or changed again) is dropped. The first bikes of a run, and the rehearsal behind the loading screen, are built at once as before. Under the bench's harness, whose clock stands still within a frame, nothing waits, so its frames and the scene harness's pictures are as before. With `--real-budgets` they wait as in play.
+
+Measured on SwiftShader with the clock on (402x714, 131071 swiped up to 2^17, 13 bikes of 2 to build): the change's frame went from 13 bikes built in 186 ms, formation 249 ms, to 1 in 14 ms, formation 28 ms. The pack was whole 12 frames later (one bike a frame here, at 10 to 20 ms each; about two a frame on the iPhone, at about 5 ms each). Not measured: an iPhone.
+
 ### The rest of the slow frames: the model's merging in steps, the body's cut in steps
 
 (The three left after the bike, issue #494. Two done, one tried and taken out.)
