@@ -65,10 +65,7 @@ const GROWTH = {
  */
 const OPEN = [
   // (#538 finding 1, the bloom's 11 render targets left at every pause, was held here until #549 fixed it, 2026-12-19)
-  {
-    finding: 'shader programs kept at every pause since #549 (pause GL programs +8 a pause: PauseScene.keepPrograms pins every program the pause renderer makes, and each pause now makes a new bloom and composite)',
-    counts: ['pause GL programs'],
-  },
+  // (and the 8 shader programs kept at every pause after #549, held here until the composer was kept across pauses, 2026-12-19)
 ];
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.7 Mobile/15E148 Safari/604.1';
