@@ -18,11 +18,12 @@ export interface MusicVariation {
 }
 
 export const MUSIC_VARIATIONS: MusicVariation[] = [
+  { name: 'hookall', title: 'Liquid’s hook in every bar block', what: 'the half-time hook in both halves of each 32 bars, not only the second, the second half carrying the first’s hook on, a little changed or new' },
   { name: 'hookfirst', title: 'Liquid’s hook straight after the drop', what: 'the half-time hook in the first 16 bars of each 32, not the second, so it comes in with the drop and after every climb back past 100' },
-  { name: 'liquidvary', title: 'Liquid varied over long runs', what: 'the keys’ voicing changes every 32 bars (up an inversion, then with the ninth), their stabs pushed every other 32, the pad breathing over 64' },
-  { name: 'crossfit', title: 'Crossings into and out of hyperspace on one chord', what: 'hyperspace’s song starts on the chord the city is playing, and the city comes back on hyperspace’s, so the two bars each way never play two chords at once' },
-  { name: 'hookfit', title: 'The hook never a semitone over its chord', what: 'a hook note a minor ninth over the chord (C over Em and over G) moved to the next scale note that fits, the chord’s own first' },
+  { name: 'crossfit', title: 'Into hyperspace on the city’s chord', what: 'hyperspace’s song starts on the chord the city is playing (not always on Am), so its two bars in never play two unrelated chords at once' },
+  { name: 'starfit', title: 'The starfield lead’s climbs off the minor ninths', what: 'of the ways the lead’s generated climb can place its steps of two, the one holding a note a semitone over its chord (C over Em, F over Am) shortest; same starts, ends, steps and rhythm' },
   { name: 'seqvary', title: 'Hyperspace’s sequence varied over long stays', what: 'the sequencer bass takes another of three shapes every 16 bars, and the arpeggio goes into eighths every other 32' },
+  { name: 'liquidvary', title: 'Liquid varied over long runs', what: 'every other 32 bars the ride cymbal in place of the quiet sixteenth hats; the keys’ voicing changing every 32 bars, their stabs pushed every other 32; the pad breathing over 64' },
 ];
 
 /** Which variations are on (empty in play unless `?musicvar=`). */

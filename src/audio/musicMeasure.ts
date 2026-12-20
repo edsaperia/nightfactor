@@ -122,8 +122,10 @@ export interface Repetition {
   /** the lag (bars) at which bars most often come round again, and how often it does (share of bars) */
   loop: number;
   loopShare: number;
-  /** each bar's distance to the nearest bar before it (for calibrating `same`), sorted */
+  /** each bar's distance to the nearest bar before it, sorted */
   nearest: number[];
+  /** how new the bars are: each bar's distance to the nearest bar before it, on average, ×100 (more is more varied) */
+  newness: number;
 }
 
 /** How much the music repeats (prints from barPrints; `same`: the distance under which two bars count as one). */
@@ -154,7 +156,7 @@ export function repetition(prints: Float64Array[], bars: [number, number][], sam
   let loop = 0;
   let most = 0;
   for (const [lag, n] of lags) if (n > most || (n === most && lag < loop)) [loop, most] = [lag, n];
-  return { bars: prints.length, repeated: prints.length ? repeated / prints.length : 0, longestNothingNew: longest, loop, loopShare: prints.length ? most / prints.length : 0, nearest: nearest.sort((a, b) => a - b) };
+  return { bars: prints.length, repeated: prints.length ? repeated / prints.length : 0, longestNothingNew: longest, loop, loopShare: prints.length ? most / prints.length : 0, nearest: nearest.sort((a, b) => a - b), newness: nearest.length ? (100 * nearest.reduce((x, y) => x + y, 0)) / nearest.length : 0 };
 }
 
 export interface Clashes {

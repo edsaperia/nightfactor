@@ -360,7 +360,7 @@ function cellsOf(m: Measures): string {
     `${fmt(m.step)} LU`,
     `${pct(m.rep.repeated)}`,
     `${fmt(m.rep.longestNothingNew, 0)} s`,
-    m.rep.loop ? `${m.rep.loop} bars` : '–',
+    fmt(m.rep.newness, 2),
     `${pct(m.melody)}`,
     `${fmt(m.melodyVariety)}`,
     `${fmt(m.clash.harshPerMin)} s`,
@@ -368,14 +368,14 @@ function cellsOf(m: Measures): string {
     `${fmt(m.msPerSec, 0)} ms`,
   ].map((c) => `<td>${c}</td>`).join('');
 }
-const HEAD = ['Loudness', 'Range', 'Largest step', 'Bars heard before', 'Longest with nothing new', 'Loop', 'With a melody', 'Melody bars a minute', 'Melody clashing, a minute', 'Layers clashing, a minute', 'Render a second'];
+const HEAD = ['Loudness', 'Range', 'Largest step', 'Bars heard before', 'Longest with nothing new', 'How new each bar is', 'With a melody', 'Melody bars a minute', 'Melody clashing, a minute', 'Layers clashing, a minute', 'Render a second'];
 const TIPS = [
   'integrated, LUFS (the sound review: about −15 in every state)',
   'loudness range (EBU), LU: how much the level moves',
   'the largest change in loudness from one second to the next, LU',
   'share of bars as close to a bar heard earlier as the drum & bass’s exact repeats are',
   'the longest stretch of bars all heard before, seconds',
-  'the lag at which bars most often come round again',
+  'each bar’s distance from the nearest bar heard before it, on average (more is more varied; the melody, chords and drums all count)',
   'share of bars with the hook or the starfield lead in them',
   'different bars of melody (notes and places) a minute',
   'seconds a minute of melody a semitone above a note of the chord under it',
@@ -435,11 +435,12 @@ function build(): void {
  * (src/audio/musicVar.ts).
  */
 export const VAR_STATES: Record<string, string[]> = {
+  hookall: ['gear', 'liquid', 'wipes', 'run'],
   hookfirst: ['gear', 'liquid', 'wipes', 'run'],
-  liquidvary: ['liquid', 'wipes', 'hyperOut', 'run'],
-  crossfit: ['hyperIn', 'hyperOut', 'run'],
-  hookfit: ['title', 'city50', 'liquid', 'wipes', 'run'],
+  crossfit: ['hyperIn', 'run'],
+  starfit: ['star', 'run'],
   seqvary: ['hyper', 'star', 'run'],
+  liquidvary: ['liquid', 'wipes', 'run'],
 };
 
 window.musicLab = {

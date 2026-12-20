@@ -136,8 +136,10 @@ export class DnbGear {
         // (?musicvar=liquidvary: the pad's filter breathing over 64 bars, from 720 to 1,080 Hz, about its 900)
         this.pad(chord, at(0), p.end - at(0), 0.028, musicVar('liquidvary') ? 900 * (1 + 0.2 * Math.sin((bar / 64) * Math.PI * 2)) : 900);
         // The hook in half time, in the second half of every 32 bars (?musicvar=hookfirst: the first half, so it comes in
-        // with the drop rather than 16 bars after it, and after every climb back past 100).
-        {
+        // with the drop rather than 16 bars after it, and after every climb back past 100; ?musicvar=hookall: both halves,
+        // the second carrying on the first's hook, changed a little or new, as the synthwave's sections do).
+        if (musicVar('hookall')) this.k.lead(Math.floor(bar / 2) + 8, chord, this.k.pumped, 0.8, (bar % 2) as 0 | 1);
+        else {
           const hb = musicVar('hookfirst') ? bar + 16 : bar;
           if (hb % 32 >= 16) this.k.lead(Math.floor(hb / 2), chord, this.k.pumped, 0.8, (hb % 2) as 0 | 1);
         }
@@ -173,7 +175,11 @@ export class DnbGear {
     for (const s of g.snare) this.snare(at(s), style === 'amen' && s !== 4 && s !== 12 ? 0.7 : 1);
     for (const s of g.ghost) this.ghost(at(s));
     const hatLevel = 0.75 + 0.25 * energy;
-    for (const [s, level, open] of g.hats) this.hat(at(s), level * hatLevel, open);
+    // (?musicvar=liquidvary, question 706: every other 32 bars Liquid rides the ride cymbal, its quiet sixteenths gone, as a
+    // drum & bass tune moves from hats to ride for its next section)
+    const ride = style === 'liquid' && musicVar('liquidvary') && Math.floor(bar / 32) % 2 === 1;
+    for (const [s, level, open] of g.hats) if (!ride || level > 0.5) this.hat(at(s), level * hatLevel, open);
+    if (ride) for (const s of [0, 2, 4, 6, 8, 10, 12, 14]) this.ride(at(s), s % 4 === 2 ? 0.9 : 0.55);
     if (g.ride) for (const s of g.ride) this.ride(at(s), s % 4 === 2 ? 1 : 0.6);
     if (bar % 8 === 7 && style !== 'amen') this.roll(p);
   }

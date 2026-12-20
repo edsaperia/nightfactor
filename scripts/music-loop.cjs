@@ -79,10 +79,10 @@ async function main() {
       console.error(`  measured ${s} ${v ?? 'now'} (${rows[i].wall.toFixed(0)} s)`);
     }
   }));
-  console.log('state     version            LUFS  range step  heard  nothing-new loop  melody  m/min  clash/min layer/min  ms/s  src/s  hash');
+  console.log('state     version            LUFS  range step  heard  nothing-new  new  melody  m/min  clash/min layer/min  ms/s  src/s  hash');
   for (const m of rows) {
     const v = m.vars[0];
-    console.log(`${m.state.padEnd(9)} ${(v ?? 'now').padEnd(16)} ${f(m.integrated).padStart(6)} ${f(m.range).padStart(5)} ${f(m.step).padStart(4)} ${(Math.round(m.rep.repeated * 100) + '%').padStart(6)} ${f(m.rep.longestNothingNew, 0).padStart(8)} s ${String(m.rep.loop).padStart(5)} ${(Math.round(m.melody * 100) + '%').padStart(6)} ${f(m.melodyVariety).padStart(6)} ${f(m.clash.harshPerMin).padStart(8)} ${f(m.clash.layerClashPerMin).padStart(8)} ${f(m.msPerSec, 0).padStart(6)} ${f(m.sourcesPerSec, 0).padStart(6)}  ${m.hash}`);
+    console.log(`${m.state.padEnd(9)} ${(v ?? 'now').padEnd(16)} ${f(m.integrated).padStart(6)} ${f(m.range).padStart(5)} ${f(m.step).padStart(4)} ${(Math.round(m.rep.repeated * 100) + '%').padStart(6)} ${f(m.rep.longestNothingNew, 0).padStart(8)} s ${f(m.rep.newness, 2).padStart(5)} ${(Math.round(m.melody * 100) + '%').padStart(6)} ${f(m.melodyVariety).padStart(6)} ${f(m.clash.harshPerMin).padStart(8)} ${f(m.clash.layerClashPerMin).padStart(8)} ${f(m.msPerSec, 0).padStart(6)} ${f(m.sourcesPerSec, 0).padStart(6)}  ${m.hash}`);
     if (m.clash.worst.length) console.log(`          clashes: ${m.clash.worst.map(([k, x]) => `${k} ${x.toFixed(1)} s`).join(', ')}`);
   }
   if (a.includes('--effects')) {
