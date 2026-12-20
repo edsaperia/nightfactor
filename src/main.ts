@@ -1308,6 +1308,10 @@ function frame(now: number): void {
   }
   gameDt *= timeScale;
   acc += gameDt;
+  // A replay that has arrived holds still behind the loading screen until it has gone, and pauses then (below): paused,
+  // no frame is drawn, and the loading screen, which lifts once frames come smoothly, would stay up for ever (the
+  // playtest bot, 2026-12-20: on a slow load the last 2 s of a replay are played before the loading screen has gone).
+  if (replayArrived) acc = 0;
   let pt = perfStart();
   while (acc >= STEP) {
     if (mode !== 'play') holdRoad(state, tuning);
@@ -1513,7 +1517,7 @@ function frame(now: number): void {
   hud.updateDial(state, view.equalsAnchor);
   view.equationRoom = hud.equationRoom;
   frames.note(now);
-  if (replayArrived) {
+  if (replayArrived && !loadingShowing()) {
     replayArrived = false;
     pause();
   }
