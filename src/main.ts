@@ -46,6 +46,7 @@ import { BUILD, buildDefaults, changedSettings, debugLines, MIX_KEYS, replayBloc
 import { deviceNow, appleWebKit, musicDrawnAhead } from './deviceInfo';
 import { installProgramShare } from './render/programShare';
 import { throttleCompiles } from './render/compileQueue';
+import { TitleVeil, veilMode } from './render/titleVeil';
 import { begin, count, doing, end, fullText, loadDone, loadReport, scriptStarted, setCurve, setSerialNote, setWarmMode, summaryLine, titleWarmBegin, titleWarmDone, watchCompiles, type LoadReport } from './loadProfile';
 import { endedText, startCrashLog, type Ended } from './crashLog';
 import { aheadCountsText } from './audio/ahead';
@@ -102,6 +103,23 @@ const newSeed = () => Math.floor(Math.random() * 100000);
 declare const __QUERY__: string;
 // (names in any case: ?cruiseloop is ?cruiseLoop; question 694, src/urlParams.ts)
 const params = switches(typeof __QUERY__ === 'string' ? __QUERY__ : location.search);
+// ?veil=gl|once|fade: the title card's veil blurred another way, to compare (src/render/titleVeil.ts; the laptop's REPORT
+// 16: the page's backdrop blur cost Firefox 64 to 92 ms frames on the title card). The page's own blur is the default.
+const veil = new TitleVeil(veilMode(typeof __QUERY__ === 'string' ? __QUERY__ : location.search));
+if (veil.mode !== 'css' && typeof document !== 'undefined') document.documentElement.classList.add(`nf-veil-${veil.drawsBlur ? 'gl' : veil.mode}`);
+/** when the title card was last up (ms), so the veil is drawn through its fade at Play and not looked for after */
+let titleSeenAt = -Infinity;
+/** With ?veil=gl or once, the game's frame blurred under the title card by the card's opacity (titleVeil.ts). */
+function drawTitleVeil(now: number): void {
+  if (!veil.drawsBlur) return;
+  const title = document.getElementById('title');
+  if (!title) return;
+  if (document.getElementById('hud')?.classList.contains('titled')) titleSeenAt = now;
+  if (now - titleSeenAt > 1500) return;
+  const style = getComputedStyle(title);
+  const amount = style.visibility === 'hidden' ? 0 : Number(style.opacity) || 0;
+  veil.draw(view.renderer, amount, canvas.clientWidth > 0 ? canvas.width / canvas.clientWidth : 1);
+}
 // ?noveilblur: the title card's veil darkens without blurring the game behind it (index.html, html.nf-noveilblur), to
 // time: a backdrop blur over the live game is the compositor's work each frame, and the first second after Play waited on
 // the graphics side in both browsers while the card faded (the laptop's REPORT 15, issue #494). Players keep the blur.
@@ -745,6 +763,8 @@ if (cruise && !cruiseCycle && params.get('cruiseAhead') !== '0') {
 // Unlit materials' switches that change nothing drawn are evened out before anything is drawn (src/render/programShare.ts).
 installProgramShare();
 const view = new View(canvas, tuning, state);
+// (the veil's blur program, with ?veil=gl or once, compiled behind the loading screen: titleVeil.ts)
+veil.warm(view.renderer);
 if (look.crystals && grovePanel) void openGrovePanel(mainContext());
 if (lightsPanel) void openLightsPanel(mainContext());
 // Behind the loading screen, shader programs are compiled a few at a time (src/render/compileQueue.ts; ?compilebatch=N
@@ -1545,7 +1565,10 @@ function frame(now: number): void {
     const drawDist = state.prevDist + (state.dist - state.prevDist) * (acc / STEP);
     hailstone.view.update(hailstone.rules, state, drawDist, view.laneToX, view.lane, view.lift, now);
   }
-  if (!waitingAhead && (!firstFrame || loadReadyCalled || !loadingShowing())) view.render(state, acc / STEP, gameDt, holdingTitle);
+  if (!waitingAhead && (!firstFrame || loadReadyCalled || !loadingShowing())) {
+    view.render(state, acc / STEP, gameDt, holdingTitle);
+    drawTitleVeil(now);
+  }
   if (loadReadyCalled && !loadFinished && !loadingShowing()) finishLoad();
   if (revealBikes) {
     revealBikes = false;

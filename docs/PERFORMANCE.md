@@ -646,6 +646,17 @@ Also since REPORT 11:
 
 **What confirmed it** (the laptop's REPORT 16, issue #494, deploy da7e838, Firefox 162 on Intel UHD, three cold loads each, alternated): `now` won all three pairs, 27.2 s against 28.2 s on the mean (by 1.3, 0.6 and 0.9 s); the shader stage 7.4 against 8.2 s, almost all of it compile (6.8 against 7.5 s); the first frame the same (12.1 s). The loading curve's longest gap was about the same either way: `now` 2.0 s, 1.8 s and none; `full` 2.0 s, none and 1.4 s. In REPORT 15 (before #611) `now` was 1.9 s faster with a longer gap (1.9 s against 1.4 to 1.5 s). Chrome and Safari are unaffected (Chrome compiles in parallel; iPhones, iPads and Safari are left out of the serial queue).
 
+#### The title card's veil: three options (REPORT 16)
+
+**What the laptop measured** (REPORT 16, issue #494, Firefox 162 on Intel UHD, two loads each way): with the page's veil, a frame of 64 to 92 ms about every quarter second on the title card right up to Play, and frames of 74 to 153 ms in the first second after Play (two over 140 ms in each ride); with `?noveilblur` the title card's run of hitches went, and the first second's frames were 62 to 75 ms. Chrome: no difference (119 against 105 ms, one load each). So the veil's `backdrop-filter: blur(3px)`, which the compositor works out again over the whole live game every frame, is the title card's cost in Firefox.
+
+**The options** (`src/render/titleVeil.ts`, each behind a switch; the default is unchanged):
+- **`?veil=gl`**: the game blurs its own finished frame under the card: copied, then blurred across and down (a Gaussian of standard deviation 3 CSS pixels at the canvas's scale, as CSS's `blur(3px)` is), mixed with the sharp frame by the card's opacity, so it fades with the card at Play; the page's veil keeps its darkening and drops its blur. The city behind still moves. Checked here in the frame (Chromium, the bench's harness): the screen matched a 2D Gaussian of the sharp frame worked out independently to 0.26 of a level on average, where the blur itself moves the frame by 10.6 levels. Its cost is three full-screen passes on the game's own graphics (a copy and two blurs of 37 taps), only while the card shows or fades; its program is compiled behind the loading screen.
+- **`?veil=once`**: that blur made once, at the first frame the card is fully shown, and held as a still behind the card, as the pause screen holds its picture; at Play it fades to the live game with the card. The city behind stands still while the card shows (a change to the look).
+- **`?veil=fade`**: the page's blur as now while the card shows, dropped at once as its fade begins at Play: the title card's own frames as before, the first second after Play without the blur's cost; the blur's going is seen as a step as the card fades.
+
+**Not measured:** any of them on the laptop; and the page's own blur cannot be filmed here (headless Chromium and Playwright's Firefox both leave `backdrop-filter` out of their screenshots), so the comparison with the look as it is, is for Ed's eye, live.
+
 #### Firefox: the first second after Play, and the ahead-compile's long frame (REPORT 15)
 
 **What the laptop saw** (REPORT 15, issue #494, Firefox 162 and Chrome 159 on Intel UHD, deploy 8f22663):
