@@ -291,8 +291,9 @@ export function addMachineKit(bike: Bike, kit: MachineKit): THREE.Mesh[] {
     case 'fins': {
       // Two tall fins raked back over the tail, splayed out, their trailing edges lit.
       for (const zs of [-1, 1]) {
-        P.put(body, FIN, [tail + 0.25 * s, top * 0.55, zs * hw * 0.55], [0.6 * s, 0.75 * s, 0.03 * s], [zs * 0.3, 0, 0]);
-        P.beam(neon, [tail + 0.02 * s, top * 0.55 - 0.02, zs * hw * 0.55], [tail + 0.32 * s, top * 0.55 + 0.72 * s, zs * (hw * 0.55 + 0.2 * s)], 0.018);
+        const y = top * 0.62 + 0.24 * s;
+        P.put(body, FIN, [tail + 0.22 * s, y, zs * hw * 0.5], [0.45 * s, 0.48 * s, 0.03 * s], [zs * 0.25, 0, 0]);
+        P.beam(neon, [tail + 0.0 * s, y - 0.24 * s, zs * hw * 0.5], [tail + 0.17 * s, y + 0.24 * s, zs * (hw * 0.5 + 0.12 * s)], 0.018);
       }
       break;
     }
