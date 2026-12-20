@@ -18,6 +18,7 @@ import { DnbGear } from './dnb';
 import { HyperGear } from './hyper';
 import { STAR_TAKES, StarLead, starPlace, type StarTake } from './starLead';
 import { MusicAhead } from './ahead';
+import { MUSIC_TRACE, musicVar, traceNote } from './musicVar';
 import { Lookahead } from './scheduler';
 import { A, Am, B, type Chord, hz, type Section, SCALE } from './harmony';
 import {
@@ -82,6 +83,13 @@ function varyHook(h: Hook, rnd: () => number): Hook {
 /** The song: a four-bar intro, then these sections round and round. */
 const FORM: Section[] = [A, A, B, A, B, B];
 const INTRO_BARS = 4;
+
+/** The synthwave's chord in its bar `bar` (counting the intro). */
+export function synthChordAt(bar: number): Chord {
+  if (bar < INTRO_BARS) return Am;
+  const songBar = bar - INTRO_BARS;
+  return FORM[Math.floor(songBar / 8) % FORM.length].chords[songBar % 8];
+}
 
 /** Where the bass hits in a bar: [step, length in steps]. Long, then stabs. */
 const BASS_RHYTHM: BassNote[] = [[0, 6, 0], [6, 2, 0], [8, 5, 0], [14, 2, 0]];
@@ -799,7 +807,7 @@ export class Music {
     if (liquidBoth && hp === 'in2') this.drumBar = this.dnbBar;
     if (liquidBoth && hp === 'out2') this.dnbBar += (((this.drumBar - this.dnbBar) % 8) + 8) % 8;
     if (hp !== 'off') {
-      if (hp === 'in1') this.hyperBar = 0;
+      if (hp === 'in1') this.hyperBar = musicVar('crossfit') ? this.hyperStartOnGround(st) : 0;
       if (hp === 'in2') this.hyper.arrive(t);
       if (hp === 'in1') this.hyper.lift(plan, this.tone);
       if (hp === 'out1') this.dnb.riser(plan, this.tone);
@@ -809,6 +817,15 @@ export class Music {
     const groundHeard = gFrom > 0 || gTo > 0;
     if (hp === 'out2' && this.gear === 'dnb') this.impactNext = true;
 
+    const trace = MUSIC_TRACE.log;
+    if (trace) {
+      const pcs = (c: Chord) => c.tones.map((x) => (c.root + x) % 12);
+      trace.bars.push({
+        t, end, bpm: plan.bpms[0], gear: this.gear, hyper: hp,
+        ground: !groundHeard ? null : pcs(synthFrom > 0 || synthTo > 0 ? synthChordAt(this.synthBar) : this.dnbChord(this.dnbBar)),
+        hyperChord: hp === 'off' ? null : pcs(this.hyper.chordFor(this.hyperBar - 1, st.hyperStyle, st.hyperMode)),
+      });
+    }
     if (groundHeard && (synthFrom > 0 || synthTo > 0)) this.synthBarAt(this.synthBar++);
     if (groundHeard && (synthFrom < 1 || synthTo < 1)) {
       if (this.impactNext) this.dnb.impact(t);
@@ -901,6 +918,26 @@ export class Music {
     return part.chords[Math.floor(bar / 2) % 8];
   }
 
+  /** The ground's chord in its bar `ahead` bars from the one about to be laid. */
+  private groundChord(ahead: number): Chord {
+    return this.gear === 'dnb' ? this.dnbChord(this.dnbBar + ahead) : synthChordAt(this.synthBar + ahead);
+  }
+
+  /**
+   * ?musicvar=crossfit (question 706): where hyperspace's song starts, so that through its two bars in it plays the chord
+   * the city is playing (it starts on Am, wherever the city is: a crossing on Em under Am, or Dm, clashed).
+   */
+  private hyperStartOnGround(st: MusicSettings): number {
+    const same = (a: Chord, b: Chord) => a.root % 12 === b.root % 12 && a.tones[1] === b.tones[1];
+    let fallback = -1;
+    for (let h = 0; h < 64; h++) {
+      if (!same(this.hyper.chordFor(h, st.hyperStyle, st.hyperMode), this.groundChord(0))) continue;
+      if (same(this.hyper.chordFor(h + 1, st.hyperStyle, st.hyperMode), this.groundChord(1))) return h;
+      if (fallback < 0) fallback = h;
+    }
+    return Math.max(0, fallback);
+  }
+
   /** When a sixteenth of the bar being laid falls. */
   private at(step: number): number {
     return stepTime(this.plan, step);
@@ -912,9 +949,8 @@ export class Music {
     const t = at(0);
     const intro = bar < INTRO_BARS;
     const songBar = Math.max(0, bar - INTRO_BARS);
-    const part = FORM[Math.floor(songBar / 8) % FORM.length];
     const inSection = songBar % 8;
-    const chord = intro ? Am : part.chords[inSection];
+    const chord = synthChordAt(bar);
     const firstTime = songBar < 8;
 
     this.pad(chord, t, this.plan.end - t, intro ? 1.6 : 1);
@@ -1252,6 +1288,7 @@ export class Music {
     const ctx = this.ctx;
     const length = seconds;
     const level = Math.max(0.002, (accent ? 0.15 : 0.11) * loudness * this.mix.lead);
+    traceNote('hook', midi, t, length);
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.Q.value = 5;
