@@ -70,6 +70,13 @@ export interface CompileQueue {
   pump(): void;
   /** Everything through at once, and nothing held back from now on. */
   stop(): void;
+  /**
+   * The context was lost: every program held or at work belongs to it and is forgotten. Without this, those at work
+   * never answered "finished" again (WebGL answers null for a lost context's programs), stayed at work for good, filled
+   * every place, and each program made after the context came back was held until its first draw, then compiled there
+   * and then, never aside (Ed's iPhone, 2026-12-21: 196 programs, a 25.8 s first frame and 18.7 s of shaders).
+   */
+  lost(): void;
 }
 
 /** Programs at work at once: enough to keep the browser's compile threads busy, few enough that one drawn early waits behind little. */
@@ -381,6 +388,16 @@ export function throttleCompiles(
       return state.early;
     },
     pump,
+    lost() {
+      queue.length = 0;
+      held.clear();
+      shaderOf.clear();
+      uncompiled.clear();
+      attached.clear();
+      flying.clear();
+      unasked.length = 0;
+      settle();
+    },
     stop() {
       on = false;
       while (queue.length) release(queue[0], false);
