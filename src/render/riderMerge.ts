@@ -92,15 +92,16 @@ export function riderMergeLimits(renderer: THREE.WebGLRenderer): void {
 function classKey(m: THREE.Material, g: THREE.BufferGeometry): string | null {
   if (m.transparent || !m.visible) return null;
   const std = m as THREE.MeshStandardMaterial;
-  // (a material with a hook or marks of its own carries values the tables do not: merged only with itself; but for a
-  // colour remap alone on the plain hook, remap.ts, which the tables carry)
-  const own = (Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile') && !plainRemap(m)) || Object.keys(m.userData).length > 0;
+  // (a material with a hook or marks of its own is left drawing itself: its hook may read a corner's place before the
+  // table has moved it (the void's sinking, the near fade), and carries values the tables do not; but a colour remap
+  // alone on the plain hook, remap.ts, which the tables carry)
+  if ((Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile') && !plainRemap(m)) || Object.keys(m.userData).length > 0) return null;
   if (!(m as THREE.MeshStandardMaterial).isMeshStandardMaterial && !(m as THREE.MeshBasicMaterial).isMeshBasicMaterial) return null;
   if ((m as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial) return null;
   // (an unlit material's white texture is no texture: programShare.ts gives it one or not, the same picture)
   const tex = (t: THREE.Texture | null | undefined) => (t && t !== WHITE ? t.uuid : '-');
   return [
-    m.type, own ? `own${m.id}` : '', baseKey(m), m.side, m.blending, m.depthTest, m.depthWrite, m.colorWrite,
+    m.type, baseKey(m), m.side, m.blending, m.depthTest, m.depthWrite, m.colorWrite,
     m.polygonOffset, m.polygonOffsetFactor, m.polygonOffsetUnits, m.alphaTest, m.alphaToCoverage, m.premultipliedAlpha,
     m.dithering, m.toneMapped, m.vertexColors, (m as THREE.MeshStandardMaterial).flatShading, (m as THREE.MeshStandardMaterial).wireframe,
     (m as THREE.MeshStandardMaterial).fog, m.forceSinglePass, m.stencilWrite,
@@ -278,7 +279,9 @@ function update(rm: RiderMerge, stamp: number): void {
 function current(rm: RiderMerge): boolean {
   if (rm.root.userData.gameBody !== rm.body) return false;
   for (const en of rm.entries) {
-    if (!en.mesh.parent || en.mesh.material !== en.material || en.mesh.geometry !== en.geometry || (en.baked && !proportional(en.baked, en.mesh.scale))) return false;
+    let o: THREE.Object3D | null = en.mesh;
+    while (o && o !== rm.root) o = o.parent;
+    if (!o || en.mesh.material !== en.material || en.mesh.geometry !== en.geometry || (en.baked && !proportional(en.baked, en.mesh.scale))) return false;
   }
   return true;
 }
@@ -378,6 +381,8 @@ function build(root: THREE.Object3D, into: THREE.Object3D): RiderMerge | null {
   root.traverse((o) => {
     const mesh = o as Part;
     if (!mesh.isMesh || (mesh as unknown as THREE.InstancedMesh).isInstancedMesh || (mesh as unknown as THREE.SkinnedMesh).isSkinnedMesh) return;
+    // (only what sits on the plain layer alone: a figure of light on the riders' layer, lightFigure.ts, is left as it is)
+    if (mesh.layers.mask !== 1) return;
     if (!mesh.visible && members.has(mesh) && !mesh.userData.flies) {
       parked.push({ mesh, layers: mesh.layers.mask, baked: null, material: mesh.material, geometry: mesh.geometry });
       return;
