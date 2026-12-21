@@ -18,7 +18,7 @@ import { budgetNow, perfEnd, perfStart } from '../perf';
 import { MORPH_TIME, STREAM_TIME, TILT_EASE, PREBUILD_MOST, AHEAD_MOST, POOL_EACH, POOL_KEYS, ERA_RIPPLE, type Slot, type Rider, REST, FIGURE_LEAN, AHEAD_SLICE, FORMATION_BUILD_MS } from './viewParts';
 import { bikeKey, bikeForPrime, bikeForPrimeSteps, recolourBike } from './bikeBuild';
 import type { View } from './view';
-import { RIDER_MERGE, riderMergeSoon, unmergeRoot } from './riderMerge';
+import { mergeBike } from './riderMerge';
 
 export function takeRoot(v: View) {
   const spare = v.spareRoots.pop();
@@ -78,27 +78,10 @@ export function getBike(v: View, prime: number, head: 'random' | 'defer', era: E
   // A bike from the pool was out of the scene, so the number cache may have freed its jacket's texture: put it on again.
   if (pooled) bike.setJacket(String(prime), livePrime(prime).baseColor);
   v.builtAhead.delete(bike);
-  // (?ridermerge=1: the rider in a few draws, riderMerge.ts; undone before the bike is disposed)
-  // (merged before the next frame is drawn, and again whenever its head changes)
-  if (RIDER_MERGE) {
-    riderMergeSoon(bike.group);
-    if (!unmergeOnDispose.has(bike)) {
-      unmergeOnDispose.add(bike);
-      const { dispose, setHead } = bike;
-      const group = bike.group;
-      bike.dispose = () => {
-        unmergeRoot(group);
-        dispose.call(bike);
-      };
-      bike.setHead = (seed, close) => {
-        setHead.call(bike, seed, close);
-        riderMergeSoon(group);
-      };
-    }
-  }
+  // (the rider in a few draws: riderMerge.ts, on unless ?ridermerge=0)
+  mergeBike(bike);
   return bike;
 }
-const unmergeOnDispose = new WeakSet<Bike>();
 
 /** Hand a bike model back, ready to be used again. */
 export function putBike(v: View, bike: Bike): void {

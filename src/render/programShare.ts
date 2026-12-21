@@ -27,17 +27,26 @@ import { addRemap } from './remap';
 import { switches } from '../urlParams';
 
 /**
- * Candidates that merge more programs (Ed, 2026-12-20; behind `?progmerge=`, a list, off by default; scripts/switch-diff.cjs
- * measures how each looks, the program count at load what each saves):
+ * More programs merged (Ed, 2026-12-20 candidates, on by default since 2026-12-21: "Go ahead with those candidates";
+ * `?progmerge=none` turns both off, `?progmerge=remap` or `single` leaves one on; scripts/switch-diff.cjs measures how
+ * each looks):
  * - `remap`: an unlit material with no hook of its own is drawn through the identity colour remap (remap.ts), so it
  *   shares the program of the materials that follow the palette's drift. The identity leaves every colour as it is.
  * - `single`: a see-through two-sided unlit material that blends normally is drawn in one pass, both faces at once,
  *   instead of three.js's two (back faces, then front faces, each its own program): a program fewer at load and a draw
  *   fewer each, but where one mesh's faces overlap themselves they blend in another order.
  */
-export const PROG_MERGE: ReadonlySet<string> = new Set(
-  typeof location !== 'undefined' ? (switches(location.search).get('progmerge') ?? '').split(',').filter(Boolean) : [],
-);
+export const PROG_MERGE: ReadonlySet<string> = progMerge(typeof location !== 'undefined' ? switches(location.search).get('progmerge') : undefined);
+
+/**
+ * Which `?progmerge=` candidates are on: both by default since 2026-12-21 (Ed: "Go ahead with those candidates"),
+ * `none` (or `0`) for neither, or a list (`remap`, `single`) for those alone. Outside a page (the tests): none.
+ */
+export function progMerge(value: string | null | undefined): ReadonlySet<string> {
+  if (value === undefined) return new Set();
+  if (value === null) return new Set(['remap', 'single']);
+  return new Set(value.split(',').map((x) => x.trim().toLowerCase()).filter((x) => x === 'remap' || x === 'single'));
+}
 /** the identity remap for `remap` */
 const IDENTITY_REMAP = { value: new THREE.Matrix3() };
 

@@ -72,8 +72,8 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   labels.ts      floating numbers
   numberPlace.ts where an obstacle's floating number sits and how big (over its own real drawn top, `drawnTop`, tall machines' too), shared with clearance.ts
   programShare.ts  fewer shader programs, nothing drawn differently: white maps, zero normals, one pass, one bloom blur (tested);
-                 behind `?progmerge=remap,single`, candidates that merge more (docs/PERFORMANCE.md)
-  riderMerge.ts  behind `?ridermerge=1`: a rider's parts in a few draws, one a kind of shader, placed and coloured from small
+                 and more merged: unlit materials through the identity remap, see-through glass in one pass (off: `?progmerge=none`; docs/PERFORMANCE.md)
+  riderMerge.ts  every game bike, yours and the enemies' (off: `?ridermerge=0`): a rider's parts in a few draws, one a kind of shader, placed and coloured from small
                  tables of the parts' matrices and materials (docs/PERFORMANCE.md) (its shader pieces tested)
   compileQueue.ts  behind the loading screen, shader programs let into the graphics process a few at a time, and where there is
                  no parallel compile (Firefox) each asked about once it should have finished, or sooner when all eight are

@@ -1,6 +1,6 @@
 /**
  * A rider in a few draws (Ed, 2026-12-20: candidates that cut the riders' draws while changing nothing a human would
- * notice; behind `?ridermerge=1`, off by default). A rider is about forty meshes, one per material per rigid part
+ * notice; on by default since 2026-12-21, Ed: "Go ahead with those candidates"; `?ridermerge=0` turns it off). A rider is about forty meshes, one per material per rigid part
  * (batch.ts already merges inside each part), each a draw in the scene and again in the wet road's reflection. Here
  * every opaque mesh of a bike that shares its shader with others is merged into one mesh per kind of shader: each
  * corner carries which part it belongs to and which material it wears, and the shader places it by that part's matrix
@@ -25,14 +25,16 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { quietly } from './colors';
-import { shareObject } from './programShare';
+import { shareObject, WHITE } from './programShare';
+import { remaps } from './remap';
 import { switches } from '../urlParams';
+import type { Bike } from './bike';
 
-/** `?ridermerge=1` */
-export const RIDER_MERGE = typeof location !== 'undefined' && switches(location.search).get('ridermerge') === '1';
+/** on by default since 2026-12-21 (Ed: "Go ahead with those candidates"); `?ridermerge=0` turns it off */
+export const RIDER_MERGE = typeof location !== 'undefined' && switches(location.search).get('ridermerge') !== '0';
 
 /** parts (meshes) and materials one merged mesh can hold: its tables' lengths, the same in every program */
-const PARTS = 32;
+const PARTS = 48;
 const PALS = 8;
 
 type Part = THREE.Mesh;
@@ -41,6 +43,8 @@ interface Entry {
   mesh: Part;
   /** its layers before it was merged */
   layers: number;
+  /** its own scale, when that is baked into the merged corners (merged again should it change) */
+  baked: THREE.Vector3 | null;
   material: THREE.Material | THREE.Material[];
   geometry: THREE.BufferGeometry;
 }
@@ -48,6 +52,8 @@ interface Entry {
 interface Merged {
   mesh: THREE.Mesh;
   parts: Part[];
+  /** for a part whose own scale is baked into its corners (uneven or mirrored), one over that scale; else null */
+  unscale: (THREE.Vector3 | null)[];
   pals: THREE.Material[];
   part: { value: Float32Array };
   pal: { value: Float32Array };
@@ -61,6 +67,8 @@ export interface RiderMerge {
   merged: Merged[];
   stamp: number;
   stale: boolean;
+  /** the sculpted body on the bike when it was merged (gameBodies.ts puts one on later: merged again then) */
+  body: unknown;
 }
 
 const live = new Set<RiderMerge>();
@@ -84,13 +92,15 @@ export function riderMergeLimits(renderer: THREE.WebGLRenderer): void {
 function classKey(m: THREE.Material, g: THREE.BufferGeometry): string | null {
   if (m.transparent || !m.visible) return null;
   const std = m as THREE.MeshStandardMaterial;
-  // (a material with a hook or marks of its own carries values the tables do not: merged only with itself)
-  const own = Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile') || Object.keys(m.userData).length > 0;
+  // (a material with a hook or marks of its own carries values the tables do not: merged only with itself; but for a
+  // colour remap alone on the plain hook, remap.ts, which the tables carry)
+  const own = (Object.prototype.hasOwnProperty.call(m, 'onBeforeCompile') && !plainRemap(m)) || Object.keys(m.userData).length > 0;
   if (!(m as THREE.MeshStandardMaterial).isMeshStandardMaterial && !(m as THREE.MeshBasicMaterial).isMeshBasicMaterial) return null;
   if ((m as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial) return null;
-  const tex = (t: THREE.Texture | null | undefined) => (t ? t.uuid : '-');
+  // (an unlit material's white texture is no texture: programShare.ts gives it one or not, the same picture)
+  const tex = (t: THREE.Texture | null | undefined) => (t && t !== WHITE ? t.uuid : '-');
   return [
-    m.type, own ? `own${m.id}` : '', m.customProgramCacheKey(), m.side, m.blending, m.depthTest, m.depthWrite, m.colorWrite,
+    m.type, own ? `own${m.id}` : '', baseKey(m), m.side, m.blending, m.depthTest, m.depthWrite, m.colorWrite,
     m.polygonOffset, m.polygonOffsetFactor, m.polygonOffsetUnits, m.alphaTest, m.alphaToCoverage, m.premultipliedAlpha,
     m.dithering, m.toneMapped, m.vertexColors, (m as THREE.MeshStandardMaterial).flatShading, (m as THREE.MeshStandardMaterial).wireframe,
     (m as THREE.MeshStandardMaterial).fog, m.forceSinglePass, m.stencilWrite,
@@ -101,6 +111,24 @@ function classKey(m: THREE.Material, g: THREE.BufferGeometry): string | null {
     (m as THREE.MeshBasicMaterial).reflectivity, (m as THREE.MeshBasicMaterial).combine,
     Object.keys(g.attributes).filter((n) => n === 'normal' || n === 'uv' || n === 'color').sort().join(','),
   ].join('|');
+}
+
+/** Whether a part's scale now is its baked scale times one number (flying together, say), which the table can carry. */
+function proportional(baked: THREE.Vector3, now: THREE.Vector3): boolean {
+  const k = now.x / baked.x;
+  return Math.abs(now.y / baked.y - k) < 1e-6 * Math.abs(k) + 1e-9 && Math.abs(now.z / baked.z - k) < 1e-6 * Math.abs(k) + 1e-9;
+}
+
+/** Whether a material's only hook of its own is a colour remap (remap.ts) of its colour, on the plain hook. */
+function plainRemap(m: THREE.Material): boolean {
+  const r = remaps.get(m);
+  return !!r && !r.emissive && r.before === THREE.Material.prototype.onBeforeCompile;
+}
+
+/** A material's program key without a plain colour remap's mark (the tables carry the remap). */
+function baseKey(m: THREE.Material): string {
+  const k = m.customProgramCacheKey();
+  return plainRemap(m) ? k.replace(/\|remap$/, '') : k;
 }
 
 /** The part's matrix in its bike's space, if it can be placed by a table row (no mirroring, no uneven scale). */
@@ -116,15 +144,21 @@ function placeable(m: THREE.Matrix4): boolean {
 const VERT_HEAD = `
 attribute vec2 aRM;
 uniform vec4 uRMPart[${PARTS * 3}];
-uniform vec4 uRMPal[${PALS * 3}];
+uniform vec4 uRMPal[${PALS * 6}];
 flat varying vec4 vRMa;
 flat varying vec4 vRMb;
 flat varying vec4 vRMc;
+flat varying vec3 vRMd;
+flat varying vec3 vRMe;
+flat varying vec3 vRMf;
 `;
 const FRAG_HEAD = `
 flat varying vec4 vRMa;
 flat varying vec4 vRMb;
 flat varying vec4 vRMc;
+flat varying vec3 vRMd;
+flat varying vec3 vRMe;
+flat varying vec3 vRMf;
 `;
 /** each chunk's line that reads a material's value, and what it reads instead (the tables' row for its material) */
 const READS: [string, string, string][] = [
@@ -153,16 +187,22 @@ export function inject(shader: THREE.WebGLProgramParametersWithUniforms, rm: Pic
   vs = vs.replace('void main() {', `void main() {
   int rmP = int(aRM.x + 0.5) * 3;
   mat4 rmM = transpose(mat4(uRMPart[rmP], uRMPart[rmP + 1], uRMPart[rmP + 2], vec4(0.0, 0.0, 0.0, 1.0)));
-  int rmC = int(aRM.y + 0.5) * 3;
+  int rmC = int(aRM.y + 0.5) * 6;
   vRMa = uRMPal[rmC];
   vRMb = uRMPal[rmC + 1];
-  vRMc = uRMPal[rmC + 2];`);
+  vRMc = uRMPal[rmC + 2];
+  vRMd = uRMPal[rmC + 3].xyz;
+  vRMe = uRMPal[rmC + 4].xyz;
+  vRMf = uRMPal[rmC + 5].xyz;`);
   vs = vs.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n  objectNormal = mat3(rmM) * objectNormal;');
   vs = vs.replace('#include <begin_vertex>', '#include <begin_vertex>\n  transformed = (rmM * vec4(transformed, 1.0)).xyz;');
   let fs = shader.fragmentShader;
   fs = fs.replace('#include <common>', `#include <common>\n${FRAG_HEAD}`);
   fs = fs.replace('vec4 diffuseColor = vec4( diffuse, opacity );', 'vec4 diffuseColor = vec4( vRMa.rgb, vRMa.a );');
   fs = fs.replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = vRMb.rgb;');
+  // (each material's colour remap, remap.ts: the identity for those without one)
+  has(fs, '#include <map_fragment>');
+  fs = fs.replace('#include <map_fragment>', '#include <map_fragment>\n  diffuseColor.rgb = mat3(vRMd, vRMe, vRMf) * diffuseColor.rgb;');
   for (const [chunk, from, to] of READS) {
     if (!from) continue;
     fs = fs.replace(`#include <${chunk}>`, THREE.ShaderChunk[chunk as keyof typeof THREE.ShaderChunk].replace(from, to));
@@ -174,6 +214,7 @@ export function inject(shader: THREE.WebGLProgramParametersWithUniforms, rm: Pic
   return missing;
 }
 
+const IDENTITY3 = new THREE.Matrix3();
 const inv = new THREE.Matrix4();
 const tmp = new THREE.Matrix4();
 const col = new THREE.Color();
@@ -194,6 +235,13 @@ function fill(rm: RiderMerge, mg: Merged): void {
     }
     // (its world matrix is this render's: the part is visible, so three.js's walk has just updated it)
     tmp.multiplyMatrices(inv, mesh.matrixWorld);
+    const un = mg.unscale[i];
+    if (un) {
+      // (its own scale is in its corners already)
+      e[0] *= un.x; e[1] *= un.x; e[2] *= un.x;
+      e[4] *= un.y; e[5] *= un.y; e[6] *= un.y;
+      e[8] *= un.z; e[9] *= un.z; e[10] *= un.z;
+    }
     // rows of the 3×4
     p[k] = e[0]; p[k + 1] = e[4]; p[k + 2] = e[8]; p[k + 3] = e[12];
     p[k + 4] = e[1]; p[k + 5] = e[5]; p[k + 6] = e[9]; p[k + 7] = e[13];
@@ -202,36 +250,44 @@ function fill(rm: RiderMerge, mg: Merged): void {
   const c = mg.pal.value;
   for (let i = 0; i < mg.pals.length; i++) {
     const m = mg.pals[i] as THREE.MeshStandardMaterial;
-    const k = i * 12;
+    const k = i * 24;
     c[k] = m.color.r; c[k + 1] = m.color.g; c[k + 2] = m.color.b; c[k + 3] = m.opacity;
     if (m.emissive) {
       col.copy(m.emissive).multiplyScalar(m.emissiveIntensity);
       c[k + 4] = col.r; c[k + 5] = col.g; c[k + 6] = col.b;
     }
     c[k + 8] = m.metalness ?? 0; c[k + 9] = m.roughness ?? 1; c[k + 10] = m.envMapIntensity ?? 1; c[k + 11] = m.bumpScale ?? 1;
+    const r = (remaps.get(m)?.uniform.value ?? IDENTITY3).elements;
+    // (its columns)
+    c[k + 12] = r[0]; c[k + 13] = r[1]; c[k + 14] = r[2];
+    c[k + 16] = r[3]; c[k + 17] = r[4]; c[k + 18] = r[5];
+    c[k + 20] = r[6]; c[k + 21] = r[7]; c[k + 22] = r[8];
   }
 }
 
-/** Check a merge against its parts, and fill its tables for this render (once per render). */
+/** Fill a merge's tables for this render (once per render). */
 function update(rm: RiderMerge, stamp: number): void {
   if (rm.stamp === stamp) return;
   rm.stamp = stamp;
-  for (const en of rm.entries) {
-    if (!en.mesh.parent || en.mesh.material !== en.material || en.mesh.geometry !== en.geometry) {
-      rm.stale = true;
-      break;
-    }
-  }
   if (!rm.merged.length) return;
   inv.copy(rm.merged[0].mesh.matrixWorld).invert();
   for (const mg of rm.merged) fill(rm, mg);
+}
+
+/** Whether a merge's parts are as they were merged (none taken away, no material, shape or body swapped). */
+function current(rm: RiderMerge): boolean {
+  if (rm.root.userData.gameBody !== rm.body) return false;
+  for (const en of rm.entries) {
+    if (!en.mesh.parent || en.mesh.material !== en.material || en.mesh.geometry !== en.geometry || (en.baked && !proportional(en.baked, en.mesh.scale))) return false;
+  }
+  return true;
 }
 
 /**
  * One part's triangles (a group's range, or all) as an indexed shape of only the corners they use, with only the
  * attributes the merged program reads, and each corner's part and material as two bytes.
  */
-function piece(g: THREE.BufferGeometry, start: number, count: number, names: string[], part: number, pal: number): THREE.BufferGeometry {
+function piece(g: THREE.BufferGeometry, start: number, count: number, names: string[], part: number, pal: number, bake: THREE.Vector3 | null): THREE.BufferGeometry {
   const index = g.index;
   const total = index ? index.count : g.attributes.position.count;
   const first = Math.max(0, start, g.drawRange.start);
@@ -264,6 +320,33 @@ function piece(g: THREE.BufferGeometry, start: number, count: number, names: str
     rm[i * 2 + 1] = pal;
   }
   out.setAttribute('aRM', new THREE.BufferAttribute(rm, 2));
+  if (bake) {
+    // The part's own scale into its corners (and its normals by the inverse, made whole again by the shader), each
+    // triangle turned round if the scale mirrors it, so its front is still its front.
+    const pos = out.attributes.position.array as Float32Array;
+    for (let i = 0; i < pos.length; i += 3) {
+      pos[i] *= bake.x;
+      pos[i + 1] *= bake.y;
+      pos[i + 2] *= bake.z;
+    }
+    const nor = out.attributes.normal?.array as Float32Array | undefined;
+    if (nor) {
+      for (let i = 0; i < nor.length; i += 3) {
+        const x = nor[i] / bake.x, y = nor[i + 1] / bake.y, z = nor[i + 2] / bake.z;
+        const l = Math.hypot(x, y, z) || 1;
+        nor[i] = x / l;
+        nor[i + 1] = y / l;
+        nor[i + 2] = z / l;
+      }
+    }
+    if (bake.x * bake.y * bake.z < 0) {
+      for (let i = 0; i + 2 < idx.length; i += 3) {
+        const b = idx[i + 1];
+        idx[i + 1] = idx[i + 2];
+        idx[i + 2] = b;
+      }
+    }
+  }
   out.setIndex(new THREE.BufferAttribute(idx, 1));
   return out;
 }
@@ -282,13 +365,34 @@ function build(root: THREE.Object3D, into: THREE.Object3D): RiderMerge | null {
   type Item = { mesh: Part; material: THREE.Material; start: number; count: number; key: string };
   const items: Item[] = [];
   const entries: Entry[] = [];
+  const bakes = new Map<Part, THREE.Vector3 | null>();
+  // The parts a batch (batch.ts) draws merged and keeps hidden: they never draw themselves in play, so they are put on
+  // no layer with the rest (not compiled, not drawn by the warm-up), but not merged; but for the frame's, which draw
+  // themselves while the bike comes apart or together (bike.ts marks them `flies`), merged with the rest.
+  const members = new Set<THREE.Object3D>();
+  root.traverse((o) => {
+    const b = o.userData.batch as { parts?: readonly THREE.Mesh[] } | undefined;
+    if (b?.parts) for (const m of b.parts) members.add(m);
+  });
+  const parked: Entry[] = [];
   root.traverse((o) => {
     const mesh = o as Part;
     if (!mesh.isMesh || (mesh as unknown as THREE.InstancedMesh).isInstancedMesh || (mesh as unknown as THREE.SkinnedMesh).isSkinnedMesh) return;
-    if (!mesh.visible || mesh.children.length || !mesh.geometry?.attributes.position) return;
+    if (!mesh.visible && members.has(mesh) && !mesh.userData.flies) {
+      parked.push({ mesh, layers: mesh.layers.mask, baked: null, material: mesh.material, geometry: mesh.geometry });
+      return;
+    }
+    if (mesh.children.length || !mesh.geometry?.attributes.position) return;
     if (Object.prototype.hasOwnProperty.call(mesh, 'onBeforeRender') || mesh.morphTargetInfluences?.length) return;
     if (mesh.geometry.morphAttributes && Object.keys(mesh.geometry.morphAttributes).length) return;
     tmp.multiplyMatrices(inv, mesh.matrixWorld);
+    // A part scaled unevenly or mirrored by its own scale has that scale baked into its corners; what is above it must
+    // place it evenly, unmirrored.
+    const sc = mesh.scale;
+    const even = sc.x > 0 && Math.abs(sc.x - sc.y) < 1e-6 * sc.x && Math.abs(sc.x - sc.z) < 1e-6 * sc.x;
+    const bake = even ? null : sc.clone();
+    if (bake && (bake.x === 0 || bake.y === 0 || bake.z === 0)) return;
+    if (bake) tmp.multiply(new THREE.Matrix4().makeScale(1 / bake.x, 1 / bake.y, 1 / bake.z));
     if (!placeable(tmp)) return;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     const ranges = Array.isArray(mesh.material)
@@ -298,7 +402,8 @@ function build(root: THREE.Object3D, into: THREE.Object3D): RiderMerge | null {
     // (a mesh with any part that cannot be merged is left whole as it is)
     if (keys.some((k) => k === null)) return;
     ranges.forEach((r, i) => items.push({ mesh, material: r.material, start: r.start, count: r.count, key: keys[i]! }));
-    entries.push({ mesh, layers: mesh.layers.mask, material: mesh.material, geometry: mesh.geometry });
+    entries.push({ mesh, layers: mesh.layers.mask, baked: bake, material: mesh.material, geometry: mesh.geometry });
+    bakes.set(mesh, bake);
   });
   // By kind of shader; a kind with one mesh alone gains nothing.
   const kinds = new Map<string, Item[]>();
@@ -309,9 +414,10 @@ function build(root: THREE.Object3D, into: THREE.Object3D): RiderMerge | null {
   }
   const merged: Merged[] = [];
   const taken = new Set<Part>();
-  const rm: RiderMerge = { root, into, entries: [], merged, stamp: -1, stale: false };
+  const rm: RiderMerge = { root, into, entries: [], merged, stamp: -1, stale: false, body: root.userData.gameBody };
+  // (every kind, a part alone in its kind too: then it is drawn by the merged program, and the part's own program is
+  // not needed in play at all)
   for (const list of kinds.values()) {
-    if (new Set(list.map((it) => it.mesh)).size < 2) continue;
     // in chunks that fit the tables
     let i = 0;
     while (i < list.length) {
@@ -327,10 +433,10 @@ function build(root: THREE.Object3D, into: THREE.Object3D): RiderMerge | null {
         if (newPal) pals.push(it.material);
         chunk.push(it);
       }
-      if (parts.length < 2) continue;
+      if (!parts.length) continue;
       const src = pals[0];
       const names = ['position', ...['normal', 'uv', 'color'].filter((n) => chunk.every((it) => !!it.mesh.geometry.attributes[n]))];
-      const geos = chunk.map((it) => piece(it.mesh.geometry, it.start, it.count, names, parts.indexOf(it.mesh), pals.indexOf(it.material)));
+      const geos = chunk.map((it) => piece(it.mesh.geometry, it.start, it.count, names, parts.indexOf(it.mesh), pals.indexOf(it.material), bakes.get(it.mesh) ?? null));
       const geo = mergeGeometries(geos, false);
       geos.forEach((g) => g.dispose());
       if (!geo) continue;
@@ -350,43 +456,44 @@ function build(root: THREE.Object3D, into: THREE.Object3D): RiderMerge | null {
       const mg: Merged = {
         mesh: null as unknown as THREE.Mesh,
         parts,
+        unscale: parts.map((m) => {
+          const b = bakes.get(m);
+          return b ? new THREE.Vector3(1 / b.x, 1 / b.y, 1 / b.z) : null;
+        }),
         pals,
         part: { value: new Float32Array(PARTS * 12) },
-        pal: { value: new Float32Array(PALS * 12) },
+        pal: { value: new Float32Array(PALS * 24) },
       };
       const mat = src.clone();
-      // The part's own hook first (the bend and the rest, as its program had them), then the tables. The program is told
-      // apart by the key below, the same in every bike.
-      const before = src.onBeforeCompile;
+      if ((mat as THREE.MeshBasicMaterial).map === WHITE) (mat as THREE.MeshBasicMaterial).map = null;
+      // The part's own hook first (the bend and the rest, as its program had them; a plain colour remap's left out, the
+      // tables carry it), then the tables. The program is told apart by the key below, the same in every bike.
+      const before = plainRemap(src) ? remaps.get(src)!.before : src.onBeforeCompile;
       mat.onBeforeCompile = (shader, renderer) => {
         before.call(mat, shader, renderer);
         const missing = inject(shader, mg);
         if (missing.length) console.warn('riderMerge: not found in the shader:', missing.join(' / '));
       };
-      const srcKey = src.customProgramCacheKey();
+      const srcKey = baseKey(src);
       mat.customProgramCacheKey = () => `${srcKey}|riderMerge${PARTS}x${PALS}`;
       const mesh = new THREE.Mesh(geo, mat);
       mesh.name = 'riderMerge';
       mesh.matrixAutoUpdate = false;
       mesh.matrixWorldAutoUpdate = false;
       mesh.userData.riderMerge = true;
-      let shared = false;
-      mesh.onBeforeRender = (renderer) => {
-        if (!shared) {
-          shared = true;
-          shareObject(mesh);
-        }
-        update(rm, renderer.info.render.frame);
-      };
+      // (evened out at once, as programShare.ts evens out everything before it is compiled: a merge can be made just
+      // before a compile, and its own onBeforeRender stands in for programShare's)
+      shareObject(mesh);
+      mesh.onBeforeRender = (renderer) => update(rm, renderer.info.render.frame);
       mg.mesh = mesh;
       merged.push(mg);
       for (const p of parts) taken.add(p);
     }
   }
   if (!merged.length) return null;
-  rm.entries = entries.filter((en) => taken.has(en.mesh));
+  rm.entries = [...entries.filter((en) => taken.has(en.mesh)), ...parked];
   for (const mg of merged) into.add(mg.mesh);
-  for (const p of taken) p.layers.mask = 0;
+  for (const en of rm.entries) en.mesh.layers.mask = 0;
   place(rm);
   update(rm, -2);
   live.add(rm);
@@ -429,25 +536,42 @@ function place(rm: RiderMerge): void {
 /** Each frame, before anything is drawn (the reflection first): every merged bike placed where its bike is now. */
 export function riderMergeSync(): void {
   if (!RIDER_MERGE) return;
+  // (a bike given its sculpted body this frame, or whose parts changed, merged again before it is drawn)
+  for (const rm of live) if (!current(rm)) rm.stale = true;
+  riderMergeTidy();
   for (const rm of live) if (rm.into === container) place(rm);
 }
 
 /**
- * Compile with the merged parts hidden (three.js compiles every visible mesh whatever its layers): so the programs made
- * ahead are the merged meshes', not those of parts no camera draws.
+ * Compile without the merged parts (three.js compiles every mesh under the scene, hidden or not, whatever its layers):
+ * so the programs made ahead are the merged meshes', not those of parts no camera draws. Each part's material is taken
+ * away for the call (three.js picks the programs as it is called) and put back straight after.
  */
 export function withPartsHidden<T>(fn: () => T): T {
+  // (the bikes waiting to be merged first: the starting formation's, compiled before the first frame is drawn)
+  riderMergeTidy();
   if (!RIDER_MERGE || !live.size) return fn();
-  const hidden: Part[] = [];
-  for (const rm of live) for (const en of rm.entries) if (en.mesh.visible) {
-    en.mesh.visible = false;
-    hidden.push(en.mesh);
+  const taken: Entry[] = [];
+  for (const rm of live) for (const en of rm.entries) {
+    if (en.mesh.material !== en.material) continue;
+    (en.mesh as { material: unknown }).material = null;
+    taken.push(en);
   }
   try {
     return fn();
   } finally {
-    for (const m of hidden) m.visible = true;
+    for (const en of taken) en.mesh.material = en.material;
   }
+}
+
+/** Merge every bike under the warm-up's `stage` (bike.ts marks each bike's group `bikeRoot`), into the stage. */
+export function mergeSamples(stage: THREE.Object3D): void {
+  if (!RIDER_MERGE) return;
+  const roots: THREE.Object3D[] = [];
+  stage.traverse((o) => {
+    if (o.userData.bikeRoot) roots.push(o);
+  });
+  for (const r of roots) mergeRider(r, stage);
 }
 
 /** Forget the merges of the warm-up's samples under `stage` (their merged materials kept, so their programs stay). */
@@ -457,6 +581,29 @@ export function forgetMergesUnder(stage: THREE.Object3D): void {
     live.delete(rm);
     byRoot.delete(rm.root);
   }
+}
+
+const wrapped = new WeakSet<Bike>();
+
+/**
+ * A game bike (yours, from viewBikes.getBike, or an enemy rider's, obstacleDress.dress) merged before the next frame is
+ * drawn, again whenever its head changes, and undone before it is disposed.
+ */
+export function mergeBike(bike: Bike): void {
+  if (!RIDER_MERGE || !allowed) return;
+  riderMergeSoon(bike.group);
+  if (wrapped.has(bike)) return;
+  wrapped.add(bike);
+  const { dispose, setHead } = bike;
+  const group = bike.group;
+  bike.dispose = () => {
+    unmergeRoot(group);
+    dispose.call(bike);
+  };
+  bike.setHead = (seed, close) => {
+    setHead.call(bike, seed, close);
+    riderMergeSoon(group);
+  };
 }
 
 /** Undo the merge on this bike's group, if any (before the bike is disposed). */
