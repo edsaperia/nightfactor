@@ -34,6 +34,24 @@ describe('the load profile', () => {
     );
   });
 
+  it('counts the programs of a context lost apart, and says when it was lost and given back, and how long the page was hidden', () => {
+    const line = summaryLine(
+      report({
+        programs: 118,
+        lostPrograms: 78,
+        graphics: [
+          { what: 'lost', at: 4600, phase: 'ahead', hidden: true },
+          { what: 'restored', at: 20100, phase: 'ahead', hidden: false },
+        ],
+        hiddenMs: 15200,
+      }),
+    );
+    expect(line).toContain('(118 programs (and 78 on the context lost), 21.0 s waiting on them');
+    expect(line).toContain('; context lost at 4.6 s in ahead (page hidden), back at 20.1 s, page hidden 15.2 s');
+    // (nothing of it where nothing happened)
+    expect(summaryLine(report())).not.toMatch(/context|hidden/);
+  });
+
   it('takes the critical path to be the phases that follow one another to the hand-over', () => {
     const r = report();
     const d = durations(r.phases, r.total);

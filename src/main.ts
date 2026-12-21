@@ -1306,6 +1306,9 @@ let noticeTimer = 0;
 window.addEventListener('battlebike-graphics', (e) => {
   const lost = (e as CustomEvent).detail === 'lost';
   graphicsLost = lost;
+  // (the programs held back or at work belong to the context lost: forgotten, so those made when it comes back are
+  // compiled aside as before, not each at its first draw; compileQueue.ts)
+  if (lost) compileQueue.lost();
   clearTimeout(noticeTimer);
   if (!paused) audio.setPaused(lost);
   input.drain();
@@ -1319,6 +1322,16 @@ window.addEventListener('battlebike-graphics', (e) => {
   notice.style.display = 'block';
   if (!lost) noticeTimer = window.setTimeout(() => (notice.style.display = 'none'), 8000);
 });
+// ?loseat=S: the graphics context lost S seconds after the page began, and given back 1.5 s later, to check on a phone
+// what a loss in the load does (Ed's iPhone, 2026-12-21; PERFORMANCE, when the graphics are not healthy)
+if (params.has('loseat')) {
+  const lose = view.renderer.getContext().getExtension('WEBGL_lose_context');
+  const at = Math.max(0, Number(params.get('loseat')) || 0) * 1000;
+  if (lose) setTimeout(() => {
+    lose.loseContext();
+    setTimeout(() => lose.restoreContext(), 1500);
+  }, Math.max(0, at - performance.now()));
+}
 let acc = 0;
 /** seconds of hit-stop left: the game holds still for an instant on impact */
 let freeze = 0;
