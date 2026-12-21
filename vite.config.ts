@@ -1,12 +1,15 @@
 /// <reference types="vitest/config" />
 import { defineConfig } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
+import { offline } from './vite-offline';
 // @ts-ignore: no Node types in this project; the config runs in Node all the same
 import { execSync } from 'node:child_process';
 
 // The commit the game was built from, for the pause screen's debug line.
-let build = 'dev';
-try {
+// (NF_BUILD=... names it instead: scripts/offline-check.cjs makes two builds that differ only in it, to test an update)
+// @ts-ignore: no Node types in this project
+let build: string = process.env.NF_BUILD || 'dev';
+if (build === 'dev') try {
   build = execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
 } catch {
   /* not a git checkout */
@@ -22,6 +25,8 @@ try {
 // `vite build --mode repriselab` makes the city reprise lab (reprise.html) as one file in dist-repriselab/, the same 20 lines built in.
 // `vite build --mode fightlab` makes the fight sounds lab (fights.html) as one file in dist-fightlab/.
 // `vite build --mode losslab` makes the loss lab (losses.html: the sounds of bikes lost at a split or a fork) as one file in dist-losslab/.
+// offline(): the service worker (sw.js) and the web app manifest, for the site's build only (vite-offline.ts; Ed,
+// question 716, 2026-12-21).
 // The game's two faces preloaded from the page's head (Ed, question 703, 2026-12-19: a first visit on his iPhone), so
 // they download alongside the scripts rather than after them (src/render/font.ts and titleFont.ts ask for them only once
 // the scripts have run), and Zen Dots declared there too, for the loading screen's word. The page only, in the site's
@@ -54,7 +59,7 @@ export default defineConfig(({ mode }) => ({
   // page for Ed, e.g. NF_QUERY='lights&harness' npx vite build --mode single (the tuning page for seeing the obstacles).
   // @ts-ignore: no Node types in this project
   define: { __BUILD__: JSON.stringify(build), ...(process.env.NF_QUERY ? { __QUERY__: JSON.stringify(process.env.NF_QUERY) } : {}) },
-  plugins: mode === 'single' || mode === 'lab' || mode === 'whisperlab' || mode === 'leadlab' || mode === 'repriselab' || mode === 'losslab' || mode === 'fightlab' ? [viteSingleFile()] : [preloadFonts],
+  plugins: mode === 'single' || mode === 'lab' || mode === 'whisperlab' || mode === 'leadlab' || mode === 'repriselab' || mode === 'losslab' || mode === 'fightlab' ? [viteSingleFile()] : [preloadFonts, offline()],
   build: {
     outDir: mode === 'single' ? 'dist-single' : mode === 'lab' ? 'dist-lab' : mode === 'whisperlab' ? 'dist-whisperlab' : mode === 'leadlab' ? 'dist-leadlab' : mode === 'repriselab' ? 'dist-repriselab' : mode === 'losslab' ? 'dist-losslab' : mode === 'fightlab' ? 'dist-fightlab' : 'dist',
     chunkSizeWarningLimit: 1500,
