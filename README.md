@@ -28,6 +28,16 @@ Controls, one action per swipe: a swipe within 40° of flat changes lane, within
 | down-left / down-right | Z / C | score -1, same |
 | pause button (the gear, bottom right) | Space, Esc | pause and resume; sound on or off is the pause screen's Sound switch (holding the key does not repeat; Enter, the pause screen's Resume button or a tap anywhere on it also resume; on the title card Space starts the game instead); see [The pause screen](docs/SCREENS.md#the-pause-screen) |
 
+## Install it and play offline
+
+The game installs like an app and then plays with no network at all (flight mode, the underground): the whole game, the whisper's lines and the ending's voice are kept on the device the first time it loads (Ed, question 716, 2026-12-21).
+
+- **iPhone or iPad (Safari):** open [nightf.actor](https://nightf.actor/) and wait for the title card to say *Ready to play offline* (a few seconds after it appears, on wifi). Tap the Share button, then *Add to Home Screen*, then *Add*. Start it from its icon: it opens full screen, and from then on plays in flight mode too.
+- **Desktop Chrome or Edge:** the install button at the right of the address bar (or the menu's *Cast, save and share* › *Install page as app*). Once the title card has said *Ready to play offline*, the game opens with no network, installed or in a tab.
+- **Desktop Firefox:** it cannot install the game as an app, but once the title card has said *Ready to play offline*, nightf.actor opens and plays offline in a tab like any other browser.
+
+**Updates** download in the background when the game is opened online; the copy you are playing never changes under you. When a new version is ready, the title card says *New version: tap to update*: tap it, or ignore it and the new version starts the next time the game is launched afresh. The pause screen's debug text says which version is running (`Night Factor ae017cb`) and, on its last line, how the offline copy stands. How it works: [DEVELOPING](docs/DEVELOPING.md#playing-offline-the-service-worker).
+
 ## Run it
 
 ```

@@ -72,8 +72,8 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   labels.ts      floating numbers
   numberPlace.ts where an obstacle's floating number sits and how big (over its own real drawn top, `drawnTop`, tall machines' too), shared with clearance.ts
   programShare.ts  fewer shader programs, nothing drawn differently: white maps, zero normals, one pass, one bloom blur (tested);
-                 behind `?progmerge=remap,single`, candidates that merge more (docs/PERFORMANCE.md)
-  riderMerge.ts  behind `?ridermerge=1`: a rider's parts in a few draws, one a kind of shader, placed and coloured from small
+                 and more merged: unlit materials through the identity remap, see-through glass in one pass (off: `?progmerge=none`; docs/PERFORMANCE.md)
+  riderMerge.ts  every game bike, yours and the enemies' (off: `?ridermerge=0`): a rider's parts in a few draws, one a kind of shader, placed and coloured from small
                  tables of the parts' matrices and materials (docs/PERFORMANCE.md) (its shader pieces tested)
   compileQueue.ts  behind the loading screen, shader programs let into the graphics process a few at a time, and where there is
                  no parallel compile (Firefox) each asked about once it should have finished, or sooner when all eight are
@@ -124,6 +124,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   signPaint.ts    painting helpers for the signs' atlas (neon tubes, printed text, peeling paper, hazard stripes, text fitted to a width)
   obstacleCatalogue.ts  every variant of every size class, one-lane, two-lane and three-lane, and the running cars (`RUNNING_CARS`); which one an obstacle wears (from its id),
   catalogueBase.ts the catalogue's groundwork: a class's box (`boxOf`), a variant and what it builds, ladders, cars' specs, a big machine as a variant (`machine`)
+  catalogueMachines.ts the catalogue's big machines and tanks: the machines table (`MACHINES`), the colossi's boxes, the tanks (`TANKS`) with their specs and names
   catalogueMechs.ts the catalogue's mechs: which design, faction and concept stands for an obstacle (and the ?mech, ?faction, ?concept, ?walker previews), scouts and sieges, giants, walkers, felled mechs, `MECH_VARIANTS`, the line, camo and roadside previews (obstacleCatalogue.ts re-exports them)
                      built once per build and cached (the long unused let go); what a wall's lane or a two-lane column wears; long vehicles on a diagonal across two to four lanes at full size (`layDiagonal`, tested)
   graffiti.ts    the graffiti (Ed's question 606): the atlas of Ed's words painted by code at load in inks (hand tags, throw-ups, stencils, stickers, symbols, murals), the pieces, the colour combinations and the live inks, the shader pieces every graffiti shader shares, a piece for a place (`pickPiece`), and the atlas as sprayed for looking at (`graffitiPreview`, `battlebike.graffiti()`); worn by `Kit.tag`, the near towers (city.ts), the barriers (world.ts) and the piers (deck.ts)
@@ -387,6 +388,7 @@ Adding a mechanic usually means: a new intent in `src/input`, a rule and an even
 Listed on 2026-12-19 from the bug review (issue #538), each in a line; fold them into the tree when a file's part of it changes.
 
 **Core**
+- `src/offline/`: playing offline (docs/DEVELOPING.md, *Playing offline*): `register.ts`, the page's side (registers the worker after the load, the title card's offline notes, `?nosw`); `sw.template.js`, the service worker, its precache list filled in by `vite-offline.ts` (the build's plugin, beside `vite.config.ts`, which also writes the web app manifest). `public/icons/`, the app's icons, made by `scripts/app-icons.cjs`; `scripts/offline-check.cjs`, the end-to-end check.
 - `src/ideas/`: prototypes behind `?idea=` for Ed to try, outside the rules and the drawing: `hailstone.ts`, the hailstone encounter (`?idea=hailstone`; [IDEAS](IDEAS.md)); `funnel.ts`, the funnel (`?idea=funnel`). Loaded only when its switch is given.
   `wave.ts` is the wave (`?idea=wave`), another such encounter.
 - `src/replay.ts`: replay codes: the Recorder, the code's encoding, the Replayer, and the older rules a code can be played on (`RULES`).

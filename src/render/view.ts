@@ -20,6 +20,7 @@ import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
 import { ribbonLaneScale } from './ribbonWidth';
 import { guardedEnvironment, noteGraphics } from './graphicsHealth';
+import { graphicsEvent } from '../loadProfile';
 import { bikeDetail, makeBikeEnvironment, setBikeEnvironment, type Bike } from './bike';
 import { Bursts } from './bursts';
 import { WEAPONS, type DuelSound, type FightEvent } from './duels';
@@ -513,10 +514,13 @@ export class View {
       // (prevented, so the browser may give the context back; the game holds still meanwhile and says so calmly: src/main.ts)
       e.preventDefault();
       noteGraphics('context lost');
+      // (when, in which phase of the load, and whether the page was hidden: the load line; src/loadProfile.ts)
+      graphicsEvent(false);
       window.dispatchEvent(new CustomEvent('battlebike-graphics', { detail: 'lost' }));
     });
     canvas.addEventListener('webglcontextrestored', () => {
       noteGraphics('context restored');
+      graphicsEvent(true);
       window.dispatchEvent(new CustomEvent('battlebike-graphics', { detail: 'restored' }));
     });
     this.renderer.toneMappingExposure = look.exposure;

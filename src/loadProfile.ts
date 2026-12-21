@@ -66,6 +66,33 @@ export interface LoadReport {
   curve?: CurveGaps;
   /** what the page fetched until the hand-over (Resource Timing): downloads apart from the device's own work */
   net?: NetSummary;
+  /**
+   * programs compiled on a context since lost (in `compileMs`, not in `programs`): after a restore three.js makes every
+   * program again, so counted together they read as twice as many (Ed's iPhone, 2026-12-21: 196, 118 of them real)
+   */
+  lostPrograms?: number;
+  /** the graphics context lost or given back during the load: when, in which phase, and whether the page was hidden */
+  graphics?: GraphicsEvent[];
+  /** how long the page was hidden during the load (ms; another app, the screen locked), where it was */
+  hiddenMs?: number;
+}
+
+/** The graphics context lost or given back, during the load. */
+export interface GraphicsEvent {
+  what: 'lost' | 'restored';
+  /** ms since navigation start */
+  at: number;
+  /** the innermost phase under way then ('' if none) */
+  phase: string;
+  /** whether the page was hidden then */
+  hidden: boolean;
+}
+
+/** "context lost at 3.2 s in first frame (page hidden), back at 18.0 s"; several losses, one after another. */
+export function graphicsLine(events: readonly GraphicsEvent[]): string {
+  return events
+    .map((e) => (e.what === 'lost' ? `context lost at ${s1(e.at)} s${e.phase ? ` in ${e.phase}` : ''}${e.hidden ? ' (page hidden)' : ''}` : `back at ${s1(e.at)} s${e.hidden ? ' (page hidden)' : ''}`))
+    .join(', ');
 }
 
 /**
@@ -178,7 +205,8 @@ export function summaryLine(r: LoadReport): string {
   const d = durations(r.phases, r.total);
   const slow = r.slowest[0] ? `, slowest ${r.slowest[0].name} ${s1(r.slowest[0].ms)} s` : '';
   const inLoad = d.draw !== undefined ? r.counts?.draws : undefined;
-  const programs = [...warmParts(d, inLoad), `${r.programs} programs, ${s1(r.compileMs)} s waiting on them${slow}`, r.parallel ? 'parallel' : `not parallel${r.serial ? ` (${r.serial})` : ''}`].join(', ');
+  const lost = r.lostPrograms ? ` (and ${r.lostPrograms} on the context lost)` : '';
+  const programs = [...warmParts(d, inLoad), `${r.programs} programs${lost}, ${s1(r.compileMs)} s waiting on them${slow}`, r.parallel ? 'parallel' : `not parallel${r.serial ? ` (${r.serial})` : ''}`].join(', ');
   // (the programs go with the warm-up's shaders, or with the first frame where the warm-up waits for the title card)
   const on = d.shaders !== undefined ? 'shaders' : 'first frame';
   // (the first frame's compile aside, where it ran: "first frame 13.4 (ahead 10.0, gave up)")
@@ -190,7 +218,9 @@ export function summaryLine(r: LoadReport): string {
     if (!p) return [];
     return [Number.isFinite(p.end) ? `${n} in at ${s1(p.end)} s` : `${n} still going`];
   });
-  return `load ${s1(r.total)} s = ${path.join(' + ')}${side.length ? `; alongside: ${side.join(', ')}` : ''}${r.net ? `; ${netLine(r.net)}` : ''}${r.title ? `; ${titleLine(r.title)}` : ''}${r.curve ? `; ${curveLine(r.curve)}` : ''}`;
+  // (what the device did to the load: the context lost and given back, the page hidden; Ed's iPhone, 2026-12-21)
+  const upset = [r.graphics?.length ? graphicsLine(r.graphics) : '', r.hiddenMs ? `page hidden ${s1(r.hiddenMs)} s` : ''].filter(Boolean);
+  return `load ${s1(r.total)} s = ${path.join(' + ')}${side.length ? `; alongside: ${side.join(', ')}` : ''}${upset.length ? `; ${upset.join(', ')}` : ''}${r.net ? `; ${netLine(r.net)}` : ''}${r.title ? `; ${titleLine(r.title)}` : ''}${r.curve ? `; ${curveLine(r.curve)}` : ''}`;
 }
 
 /**
@@ -291,8 +321,44 @@ let gpuName: (() => string) | undefined;
 let warmMode: string | undefined;
 let namesOf: (() => Map<WebGLProgram, string>) | null = null;
 /** the title warm under way (after the load): its phases, and the programs and compile time counted before it */
-let later: { warm: TitleWarm; programs0: number; ms0: number } | null = null;
+let later: { warm: TitleWarm; programs0: number; ms0: number; lost0: number } | null = null;
 let laterDone = false;
+/** programs of contexts since lost (contextLost), and what happened to the context during the load */
+const lostPrograms = new Set<WebGLProgram>();
+const graphics: GraphicsEvent[] = [];
+/** the page hidden during the load: ms in all, and since when (now) */
+let hiddenMs = 0;
+let hiddenSince: number | null = null;
+const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  if (isHidden()) hiddenSince = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (finished) return;
+    if (isHidden()) hiddenSince ??= now();
+    else if (hiddenSince !== null) {
+      hiddenMs += now() - hiddenSince;
+      hiddenSince = null;
+    }
+  });
+}
+const hiddenSoFar = (t: number) => hiddenMs + (hiddenSince !== null ? t - hiddenSince : 0);
+
+/** The innermost phase under way (the last begun of those open), or ''. */
+function phaseNow(): string {
+  let last = '';
+  for (const name of open.keys()) last = name;
+  return last;
+}
+
+/**
+ * The graphics context was lost (`restored` false) or given back. During the load it is kept for the line, with the
+ * phase and whether the page was hidden; at a loss, the programs counted so far are set apart as the lost context's.
+ */
+export function graphicsEvent(restored: boolean): void {
+  if (finished && !later) return;
+  if (!restored) for (const p of programMs.keys()) lostPrograms.add(p);
+  if (graphics.length < 8) graphics.push({ what: restored ? 'restored' : 'lost', at: now(), phase: phaseNow(), hidden: isHidden() });
+}
 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : 0);
 const mark = (n: string) => {
@@ -427,8 +493,11 @@ export function loadReport(): LoadReport {
   return {
     total: t,
     phases: phases.map((p) => ({ ...p })),
-    programs: programMs.size,
+    programs: programMs.size - lostPrograms.size,
     compileMs: times.reduce((n, x) => n + x.ms, 0),
+    ...(lostPrograms.size ? { lostPrograms: lostPrograms.size } : {}),
+    ...(graphics.length ? { graphics: graphics.map((g) => ({ ...g })) } : {}),
+    ...(hiddenSoFar(t) > 0 ? { hiddenMs: hiddenSoFar(t) } : {}),
     slowest: times.slice(0, 5),
     parallel,
     serial: parallel ? undefined : serialNote?.(),
@@ -496,7 +565,7 @@ const compiledMs = () => [...programMs.values()].reduce((n, ms) => n + ms, 0);
 export function titleWarmBegin(): void {
   if (!finished || later || laterDone) return;
   const warm: TitleWarm = { start: now(), end: Infinity, phases: [], programs: 0, compileMs: 0 };
-  later = { warm, programs0: programMs.size, ms0: compiledMs() };
+  later = { warm, programs0: programMs.size, ms0: compiledMs(), lost0: lostPrograms.size };
   finished.title = warm;
   mark('nf title warm start');
 }
@@ -507,7 +576,8 @@ export function titleWarmDone(): LoadReport | null {
   for (const name of [...open.keys()]) end(name);
   const w = later.warm;
   w.end = now();
-  w.programs = programMs.size - later.programs0;
+  // (the programs on the context in use: none counted twice where it was lost and given back meanwhile)
+  w.programs = Math.max(0, programMs.size - lostPrograms.size - (later.programs0 - later.lost0));
   w.compileMs = compiledMs() - later.ms0;
   if (counts.draws !== undefined && w.phases.some((p) => p.name === 'draw')) w.draws = counts.draws;
   later = null;

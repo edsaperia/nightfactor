@@ -13,7 +13,7 @@ export interface CompareCandidate {
   title: string;
   /** one or two short lines: what changed, and what to look for ("the riders: their outlines and colours, near and far") */
   look: string;
-  /** the switches for the side with the change (the right, until flipped), as in an address without the `?`: `ridermerge=1` */
+  /** the switches for the side with the change (the right, until flipped), as in an address without the `?`: `ridermerge=0` */
   right: string;
   /** the switches for the other side; absent or '' for the default game */
   left?: string;
@@ -34,6 +34,30 @@ export const COMPARE_CANDIDATES: CompareCandidate[] = [
     left: '',
     right: 'lightskip=0',
     start: 'score=60',
+  },
+  {
+    name: 'ridermerge',
+    title: 'Each rider in a few draws (on since 2026-12-21), against each rider part by part',
+    look: 'The left side, the game now, draws each rider\'s parts together, a few draws a rider, yours and the enemies\'; the right side part by part, as before. The riders should look the same, near and far, in the wet road too. Change machine (up or down) and crash once to see them come apart and back together.',
+    left: '',
+    right: 'ridermerge=0',
+    start: 'score=1024',
+  },
+  {
+    name: 'progmerge-remap',
+    title: 'Unlit things through the identity colour remap (on since 2026-12-21: four programs fewer at load), against without',
+    look: 'The left side, the game now, draws every unlit thing (lights, glows, signs, lamp heads) through a colour remap that changes nothing; the right side without it, as before. The picture should be the same everywhere; only the load differs (Firefox).',
+    left: '',
+    right: 'progmerge=single',
+    start: 'score=60',
+  },
+  {
+    name: 'progmerge-single',
+    title: 'See-through two-sided glass in one pass (on since 2026-12-21), against two passes',
+    look: 'The left side, the game now, draws the enemy riders\' smoked-glass bodywork (exo-bikes and hover bikes, from 1,009 up) in one pass; the right side back faces then front faces, as before. Look at an enemy rider\'s glass where it overlaps itself.',
+    left: '',
+    right: 'progmerge=remap',
+    start: 'score=1009',
   },
 ];
 
