@@ -16,7 +16,7 @@ import { shareUnder } from './programShare';
 import { begin as loadBegin, count as loadCount, doing as loadDoing, end as loadEnd } from '../loadProfile';
 import { WARM_SEEN, WARM_REFLECTED, WARM_HURRY_MS, WARM_DRAW_BATCH, AHEAD_DRAW_BATCH, pipelineKey, WARM_BIKES, placeholder, keepPlaceholders } from './warmKeys';
 import type { View } from './view';
-import { RIDER_MERGE, mergeRider, withPartsHidden, forgetMergesUnder } from './riderMerge';
+import { RIDER_MERGE, mergeSamples, riderMergeTidy, withPartsHidden, forgetMergesUnder } from './riderMerge';
 
 /** Full-screen passes' materials compiled aside, for the buffer bound now (a pass is drawn as a scene of its own, unlit). */
 export function compileQuads(v: View, materials: THREE.Material[]): Promise<unknown> {
@@ -151,9 +151,7 @@ export function warmUp(v: View, spread: boolean, draw = true, opts: { gate?: Pro
       const base = livePrime(prime).baseColor;
       const bike = generateBike(prime, { tier: primeTier(prime), era, headSeed: head, neonColor: base.getHex(), paint: base.getHex() });
       bike.setJacket(' ', base);
-      // (?ridermerge=1: merged as the game's bikes are, so the merged programs are the ones compiled; riderMerge.ts)
       stage.add(bike.group);
-      mergeRider(bike.group, stage);
     }),
     // Every palette's colours for huge primes, worked out now rather than the first time the drift reaches it.
     ...PALETTES.map((p) => () => void hugeColours(p)),
@@ -161,6 +159,8 @@ export function warmUp(v: View, spread: boolean, draw = true, opts: { gate?: Pro
   // Compiled into a render target, as the scene and its reflection are drawn, so the shaders are the very
   // ones play uses; aside too, should compiling make anything with an id of its own.
   const compile = (): Promise<unknown> => {
+    // (every sample bike, yours and the enemies', drawn merged as in play: riderMerge.ts)
+    mergeSamples(stage);
     // (the switches that change nothing drawn evened out first, so what is compiled is what is drawn: programShare.ts)
     shareUnder(stage);
     shareUnder(v.scene);
@@ -289,6 +289,8 @@ export function drawAhead(v: View): Promise<void> {
 export function drawOnce(v: View, stage: THREE.Group | null, spread: boolean, budgetMs = 0): Promise<void> {
   // (no stage: before the first frame, only what the scene shows now, a couple a frame: drawAhead)
   const ahead = stage === null;
+  // (the bikes waiting to be merged, merged first, so their parts are not drawn ahead: riderMerge.ts)
+  riderMergeTidy();
   const copies: THREE.Object3D[] = [];
   // One copy for each distinct pipeline: the same materials on a shape with the same attributes, drawn the same
   // way, make the same shader and the same graphics state, so a thousand lamp posts need drawing once, not a

@@ -7,7 +7,9 @@
  * WebGL's allocation calls: scripts/glmem.js), the JavaScript heap, 2D canvases, WebGL contexts and
  * shader programs. Fails (exit 1) if any goes past its budget, so growth cannot slip in silently.
  *
- *   npm run build && node scripts/mem-check.cjs [--dist dist] [--secs 60] [--query '?nowarm']
+ *   npm run build && node scripts/mem-check.cjs [--dist dist] [--secs 60] [--query '?nowarm'] [--desktop]
+ *
+ *   --desktop   as a desktop instead (1280x720 at 1x, Chromium's own user agent, no touch): the same budgets
  *
  * Budgets are set well above what main measured on 2026-12-07 (peak graphics about 70 MB, heap about
  * 100 MB, 2D canvases about 31 MB, 112 programs, one context) and well under an iPhone's per-tab limit.
@@ -33,6 +35,7 @@ const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ?
 const dir = path.resolve(arg('dist', 'dist'));
 const secs = +arg('secs', '60');
 const query = arg('query', '');
+const desktop = process.argv.includes('--desktop');
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
 
 const srv = http.createServer((req, res) => {
@@ -48,7 +51,7 @@ const srv = http.createServer((req, res) => {
 
 srv.listen(0, async () => {
   const browser = await chromium.launch({ args: ['--enable-precise-memory-info', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  const ctx = await browser.newContext({
+  const ctx = await browser.newContext(desktop ? { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 } : {
     viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true,
     userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.7 Mobile/15E148 Safari/604.1',
   });
