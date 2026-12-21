@@ -5,6 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <meta name="theme-color" content="#07040d" />
     <link rel="icon" href="data:," />
+    <!-- Installable and playable offline (Ed, question 716, 2026-12-21): the manifest and sw.js are made by the build
+         (vite-offline.ts); the icons are public/icons/ (scripts/app-icons.cjs). Add to Home Screen on an iPhone uses
+         the apple-touch-icon and opens full screen, the status bar over the game. -->
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Night Factor" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>Night Factor: Riemann's Revenge</title>
     <meta name="description" content="The Riemann Hypothesis for Humans. Ride a whole number through a neon city. Your bikes are its prime factors; smash smaller numbers, dodge bigger ones, and climb as high as you can." />
     <!-- The social preview (Ed, 2026-12-08): scripts/og-image.cjs makes public/og.jpg -->
@@ -469,6 +478,16 @@
         box-shadow: 0 0 14px rgba(1, 205, 254, 0.4), inset 0 0 12px rgba(1, 205, 254, 0.2);
       }
       #title button:active { transform: scale(0.97); filter: brightness(1.4); }
+      /* The offline copy's notes (src/offline/register.ts): "Ready to play offline" once, and "New version: tap to update"
+         when a new deploy has been cached behind this one. Under the buttons, small, in the kana's green. */
+      #title button#update {
+        display: block; flex: none; max-width: none; margin: 16px auto 0; padding: 6px 10px;
+        font-size: 11px; letter-spacing: 0.2em; text-indent: 0.2em; color: #05ffa1;
+        background: none; border: none; box-shadow: none; text-shadow: 0 0 8px rgba(5, 255, 161, 0.7);
+      }
+      #title button#update[hidden] { display: none; }
+      #title button#update:disabled { cursor: default; }
+      #title button#update.tap { text-decoration: underline; text-underline-offset: 0.35em; }
       /* Pressed while the shaders' warm-up still finishes behind the title card (src/main.ts, leaveTitle): a pulse
          until it is done, normally a moment. Opacity and scale only, which the browser animates off the page's thread. */
       #title button.readying { animation: nf-ready 0.45s ease-in-out infinite alternate; }
@@ -918,6 +937,7 @@
             <button id="play" type="button">Play</button>
             <button id="learn" type="button">Tutorial</button>
           </div>
+          <button id="update" type="button" hidden></button>
         </div>
       </div>
     </div>

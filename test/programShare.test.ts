@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { mergeMore, shareBloomBlurs, shareMaterial, shareObject, WHITE } from '../src/render/programShare';
+import { mergeMore, progMerge, shareBloomBlurs, shareMaterial, shareObject, WHITE } from '../src/render/programShare';
 
 describe('fewer shader programs, nothing drawn differently', () => {
   it('gives an unlit material without a texture a white one, and leaves the rest alone', () => {
@@ -108,5 +108,16 @@ describe('the ?progmerge= candidates (programs merged further)', () => {
     const none = new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide });
     mergeMore(none, new Set());
     expect(none.forceSinglePass).toBe(false);
+  });
+});
+
+describe('which ?progmerge= merges are on', () => {
+  it('both by default in a page, none with none, the ones named, none outside a page', () => {
+    expect([...progMerge(null)].sort()).toEqual(['remap', 'single']);
+    expect(progMerge('none').size).toBe(0);
+    expect(progMerge('0').size).toBe(0);
+    expect([...progMerge('remap')]).toEqual(['remap']);
+    expect([...progMerge('Single')]).toEqual(['single']);
+    expect(progMerge(undefined).size).toBe(0);
   });
 });

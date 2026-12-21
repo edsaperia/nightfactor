@@ -12,6 +12,7 @@ import { tuning } from '../sim/tuning';
 import { dressFor, dressReady, stageDress } from './obstacleCatalogue';
 import { budgetNow, perfEnd, perfNote, perfStart } from '../perf';
 import { generateBike, generateBikeSteps, type Bike } from './bike';
+import { mergeBike } from './riderMerge';
 import { liveColorVersion, livePrime, primeTier, colourKey } from './colors';
 import { fadeNearCamera, markHoles, markNearFade, nearFade, withBend } from './bend';
 import { makeLabel } from './labels';
@@ -458,6 +459,8 @@ export function dress(obs: Obstacles, v: Visual, o: Obstacle, level: number): vo
     v.paint = enemyPaintOf(o.id);
     paintRider(v.bike, v.paint);
     v.bikeHolder.add(v.bike.group);
+    // (the rider in a few draws: riderMerge.ts, on unless ?ridermerge=0)
+    mergeBike(v.bike);
     obs.placeLabel(v, v.bike.height);
   } else if (obs.models) {
     const model = obs.models(o);

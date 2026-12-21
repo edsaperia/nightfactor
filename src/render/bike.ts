@@ -2028,6 +2028,8 @@ export function* buildBikeSteps(spec: BikeSpec, headSeed?: number | null): Gener
   facing.add(profile);
   facing.rotation.y = Math.PI / 2;
   const group = new THREE.Group();
+  // (what riderMerge.ts finds a bike by among the warm-up's samples)
+  group.userData.bikeRoot = true;
   group.add(facing);
   group.scale.setScalar(spec.scale);
 
@@ -2081,6 +2083,8 @@ export function* buildBikeSteps(spec: BikeSpec, headSeed?: number | null): Gener
   yield;
   const frame = new Batch(profile, parts.filter((p) => (p.obj as THREE.Mesh).isMesh).map((p) => p.obj as THREE.Mesh));
   frame.show(true);
+  // (the frame's parts are drawn on their own while the bike comes apart or together: riderMerge.ts merges them too)
+  for (const m of frame.parts) m.userData.flies = true;
   yield;
   if (spec.share) shareShapes(group);
   const spinQuat = new THREE.Quaternion();

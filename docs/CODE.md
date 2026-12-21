@@ -72,8 +72,8 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   labels.ts      floating numbers
   numberPlace.ts where an obstacle's floating number sits and how big (over its own real drawn top, `drawnTop`, tall machines' too), shared with clearance.ts
   programShare.ts  fewer shader programs, nothing drawn differently: white maps, zero normals, one pass, one bloom blur (tested);
-                 behind `?progmerge=remap,single`, candidates that merge more (docs/PERFORMANCE.md)
-  riderMerge.ts  behind `?ridermerge=1`: a rider's parts in a few draws, one a kind of shader, placed and coloured from small
+                 and more merged: unlit materials through the identity remap, see-through glass in one pass (off: `?progmerge=none`; docs/PERFORMANCE.md)
+  riderMerge.ts  every game bike, yours and the enemies' (off: `?ridermerge=0`): a rider's parts in a few draws, one a kind of shader, placed and coloured from small
                  tables of the parts' matrices and materials (docs/PERFORMANCE.md) (its shader pieces tested)
   compileQueue.ts  behind the loading screen, shader programs let into the graphics process a few at a time, and where there is
                  no parallel compile (Firefox) each asked about once it should have finished, or sooner when all eight are
@@ -388,6 +388,7 @@ Adding a mechanic usually means: a new intent in `src/input`, a rule and an even
 Listed on 2026-12-19 from the bug review (issue #538), each in a line; fold them into the tree when a file's part of it changes.
 
 **Core**
+- `src/offline/`: playing offline (docs/DEVELOPING.md, *Playing offline*): `register.ts`, the page's side (registers the worker after the load, the title card's offline notes, `?nosw`); `sw.template.js`, the service worker, its precache list filled in by `vite-offline.ts` (the build's plugin, beside `vite.config.ts`, which also writes the web app manifest). `public/icons/`, the app's icons, made by `scripts/app-icons.cjs`; `scripts/offline-check.cjs`, the end-to-end check.
 - `src/ideas/`: prototypes behind `?idea=` for Ed to try, outside the rules and the drawing: `hailstone.ts`, the hailstone encounter (`?idea=hailstone`; [IDEAS](IDEAS.md)); `funnel.ts`, the funnel (`?idea=funnel`). Loaded only when its switch is given.
   `wave.ts` is the wave (`?idea=wave`), another such encounter.
 - `src/replay.ts`: replay codes: the Recorder, the code's encoding, the Replayer, and the older rules a code can be played on (`RULES`).

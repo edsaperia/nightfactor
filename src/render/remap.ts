@@ -34,6 +34,9 @@ vec3 mixOklab(vec3 a, vec3 b, float w) {
 }
 `;
 
+/** each material's remap (addRemap), and the hook it was added to: read by riderMerge.ts, which carries it in a table */
+export const remaps = new WeakMap<THREE.Material, { uniform: { value: THREE.Matrix3 }; emissive: boolean; before: THREE.Material['onBeforeCompile'] }>();
+
 /**
  * Recolour what a material draws from its texture through a colour remap (a 3×3
  * matrix, `uniform.value`, which may be swapped for another). Exactly no change
@@ -41,6 +44,7 @@ vec3 mixOklab(vec3 a, vec3 b, float w) {
  */
 export function addRemap(material: THREE.Material, uniform: { value: THREE.Matrix3 }, emissive = false): void {
   const before = material.onBeforeCompile;
+  remaps.set(material, { uniform, emissive, before });
   const key = material.customProgramCacheKey();
   material.onBeforeCompile = (shader, renderer) => {
     before.call(material, shader, renderer);
