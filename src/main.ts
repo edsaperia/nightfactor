@@ -37,6 +37,7 @@ import { prevPrime, primeAbove, primeIndex } from './sim/primes';
 import { holdRoad, Tutorial } from './tutorial';
 import { titleFontLoaded } from './render/titleFont';
 import { numberFontLoaded } from './render/font';
+import { offlineStatus, startOffline } from './offline/register';
 import { loadAgain, loadCurveGaps, loadFrameDrawn, loadHold, loadingShowing, loadReady } from './loading';
 import { Ending, HANDOVER_AT, PROVED_SHOW_S, PROVED_WORD, rememberProved, SHRINK_S, VOICE_MUSIC, VoiceCue } from './ending';
 import { MAX_SCORE } from './sim/primes';
@@ -1997,7 +1998,7 @@ function debugLinesNow(camera: ReturnType<typeof view.cameraReport> | undefined,
       ...(replayFlags.rules !== RULES ? [`replay ${olderRulesText(replayFlags.rules)}`] : []),
     ],
     replay: replayCode(), near, replayCheck, load: loadLines(), mix: mixLine(mixNow), cruise: cruise?.status(state, tuning),
-  }).concat(endedText(crashes)).join('\n');
+  }).concat(endedText(crashes), [`offline: ${offlineStatus()}`]).join('\n');
 }
 
 document.addEventListener('visibilitychange', () => {
@@ -2009,6 +2010,19 @@ document.addEventListener('visibilitychange', () => {
 
 if (mode === 'play') hud.hideTitle();
 requestAnimationFrame(frame);
+
+// Playing offline (src/offline/register.ts): the service worker registered once the page has loaded and the loading
+// screen has handed over (a slow phone's load can take half a minute; two minutes is only a net for a load that never
+// hands over), so its caching never competes with the first load.
+startOffline(
+  new URLSearchParams(location.search),
+  new Promise<void>((resolve) => {
+    const started = performance.now();
+    const check = () => (loadReadyCalled && !loadingShowing()) || performance.now() - started > 120000 ? resolve() : window.setTimeout(check, 500);
+    if (document.readyState === 'complete') check();
+    else window.addEventListener('load', check, { once: true });
+  }),
+);
 
 /** The number caches and the obstacle models kept, with their memory (the crash report; `battlebike.caches`). */
 function cachesNow(): string {
