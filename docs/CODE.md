@@ -387,6 +387,7 @@ Adding a mechanic usually means: a new intent in `src/input`, a rule and an even
 Listed on 2026-12-19 from the bug review (issue #538), each in a line; fold them into the tree when a file's part of it changes.
 
 **Core**
+- `src/offline/`: playing offline (docs/DEVELOPING.md, *Playing offline*): `register.ts`, the page's side (registers the worker after the load, the title card's offline notes, `?nosw`); `sw.template.js`, the service worker, its precache list filled in by `vite-offline.ts` (the build's plugin, beside `vite.config.ts`, which also writes the web app manifest). `public/icons/`, the app's icons, made by `scripts/app-icons.cjs`; `scripts/offline-check.cjs`, the end-to-end check.
 - `src/ideas/`: prototypes behind `?idea=` for Ed to try, outside the rules and the drawing: `hailstone.ts`, the hailstone encounter (`?idea=hailstone`; [IDEAS](IDEAS.md)); `funnel.ts`, the funnel (`?idea=funnel`). Loaded only when its switch is given.
   `wave.ts` is the wave (`?idea=wave`), another such encounter.
 - `src/replay.ts`: replay codes: the Recorder, the code's encoding, the Replayer, and the older rules a code can be played on (`RULES`).
