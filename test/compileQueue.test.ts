@@ -120,6 +120,46 @@ describe('programs compiled a few at a time', () => {
     expect(gl.calls).toEqual(['compile dv', 'compile df', 'attach d dv', 'attach d df', 'link d']);
   });
 
+  it('forgets a lost context\'s programs, so those made after it comes back are let through as before', () => {
+    const gl = fakeGL();
+    const timers: (() => void)[] = [];
+    const q = throttleCompiles(gl as never, 2, (fn) => void timers.push(fn));
+    for (const id of ['a', 'b', 'c', 'd']) make(gl, id);
+    expect([q.waiting, q.inFlight]).toEqual([2, 2]);
+    // lost: a and b never answer "finished" again (null), c and d are never let through
+    q.lost();
+    expect([q.waiting, q.inFlight]).toEqual([0, 0]);
+    // given back: three.js makes them again, and they go through two at a time as ever, not held until their first use
+    const again = ['e', 'f', 'g'].map((id) => make(gl, id));
+    for (let i = 0; i < 5 && timers.length; i++) timers.shift()!();
+    expect(started(gl)).toEqual(['a', 'b', 'e', 'f']);
+    gl.finished.add(again[0].p);
+    for (let i = 0; i < 5 && timers.length; i++) timers.shift()!();
+    expect(started(gl)).toEqual(['a', 'b', 'e', 'f', 'g']);
+  });
+
+  it('without being told of a loss, its programs at work fill every place for good (the wedge lost() undoes)', () => {
+    const gl = fakeGL();
+    const timers: (() => void)[] = [];
+    throttleCompiles(gl as never, 2, (fn) => void timers.push(fn));
+    for (const id of ['a', 'b']) make(gl, id);
+    for (const id of ['e', 'f']) make(gl, id);
+    // (the timer comes round while any wait: a few rounds of it)
+    for (let i = 0; i < 5 && timers.length; i++) timers.shift()!();
+    expect(started(gl)).toEqual(['a', 'b']);
+  });
+
+  it('settles at a loss, so nothing waits for the lost context\'s programs', async () => {
+    const gl = fakeGL();
+    const q = throttleCompiles(gl as never, 1, () => undefined);
+    make(gl, 'a');
+    make(gl, 'b');
+    const settled = q.settled();
+    q.lost();
+    await settled;
+    expect(q.waiting).toBe(0);
+  });
+
   it('holds nothing back where the browser does not compile in parallel, or when told to hold none', () => {
     for (const gl of [fakeGL(false), fakeGL(true)]) {
       const q = throttleCompiles(gl as never, gl.getExtension('KHR_parallel_shader_compile') ? 0 : 4, () => undefined);
