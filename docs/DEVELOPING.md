@@ -185,6 +185,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?placeholders` | the warm-up compiles and draws the programs for placeholders (parts with no shape yet) as before 2026-12-19: seven programs play never draws with | `render/warmKeys.ts` | [PERFORMANCE](PERFORMANCE.md#firefox-programs-made-for-placeholders-question-703) |
 | `?serialpeak=N` | there, how many programs are handed over and not yet asked at once (8 by default) | `main.ts` | [PERFORMANCE](PERFORMANCE.md#firefoxs-load-nearly-doubled-report-11) |
 | `?warm` | the whole shader warm-up, draw included: the default everywhere since 2026-12-19 (iPhones, iPads and Safari only compiled before) | `main.ts` | [PERFORMANCE](PERFORMANCE.md) |
+| `?loseat=S` | the graphics context lost S seconds after the page began and given back 1.5 s later, to see what a loss in the load does (the load line says when, and counts the programs of the context in use) | `main.ts` | [PERFORMANCE](PERFORMANCE.md#when-the-graphics-are-not-healthy) |
 | `?nodraw` | the warm-up compiles but does not draw (the iPhones' way until 2026-12-19, question 701), and the pause screen's warm-up and the rehearsal are left out | `main.ts` | [PERFORMANCE](PERFORMANCE.md) |
 | `?nowarm` | no warm-up: each shader compiles at its first draw | `main.ts` | [The scene harness](#checking-a-visual-change-the-scene-harness) |
 | `?plainpause` | the old pause card | `main.ts` | [SCREENS](SCREENS.md) |
