@@ -1306,6 +1306,9 @@ let noticeTimer = 0;
 window.addEventListener('battlebike-graphics', (e) => {
   const lost = (e as CustomEvent).detail === 'lost';
   graphicsLost = lost;
+  // (the programs held back or at work belong to the context lost: forgotten, so those made when it comes back are
+  // compiled aside as before, not each at its first draw; compileQueue.ts)
+  if (lost) compileQueue.lost();
   clearTimeout(noticeTimer);
   if (!paused) audio.setPaused(lost);
   input.drain();
