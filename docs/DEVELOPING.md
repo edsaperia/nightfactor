@@ -61,7 +61,9 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?drop=near` | the road comes down a level at a fork 220 m ahead, a broken deck (*run*) | `main.ts` | [below](#useful-addresses) |
 | `?river=near` | a river crossing just ahead (*run*) | `main.ts` | [below](#useful-addresses) |
 | `?bridge=` | the kind of bridge every crossing is | `main.ts` | [GLOSSARY](GLOSSARY.md) |
-| `?hyperspace=near` | hyperspace 450 m ahead; `=below` starts just below where it begins (*run*) | `main.ts` | [GLOSSARY](GLOSSARY.md), [HYPERSPACE](HYPERSPACE.md) |
+| `?level=0` | the road starts on the ground; 1 the middle, 2 the top: with `hyperspace=near`, to ride that level (*run*) | `main.ts` | [HYPERSPACE](HYPERSPACE.md#three-levels) |
+| `?levels=0` | hyperspace as it was before its three levels, rules 23 to 30 (*run*) | `main.ts` | [HYPERSPACE](HYPERSPACE.md#three-levels) |
+| `?hyperspace=near` | hyperspace 450 m ahead; `=soon` 400 m, with a short calm entry, waiting for the loading screen; `=below` starts just below where it begins (*run*) | `main.ts` | [GLOSSARY](GLOSSARY.md), [HYPERSPACE](HYPERSPACE.md) |
 | `?ca=0` | no chromatic aberration on your riders as they reform in hyperspace; `=2` twice as strong (`look.ca`, the debug panel's *reform split*) | `main.ts` | [HYPERSPACE](HYPERSPACE.md#the-riders-are-figures-of-light) |
 | `?stars=0.5` | the starfield's stars at that stage whatever the number (0 points just after the transition, 1 long lines at the ceiling; `STARS.stage`); `&wink=2` seconds for the stars to wink in (1); `&starlen=0.08` a streak's length at the ceiling (0.045); `&winkloop=4` the wink-in again every 4 s. The debug panel's Look folder has sliders for the three and a *wink the stars in again* button (`battlebike.view.hyperspace.winkAgain()`); `node scripts/star-wink-frames.cjs` shoots the wink-in at phone size | `main.ts`, `render/hyperspace.ts` | [HYPERSPACE](HYPERSPACE.md#the-stars-wink-in-and-streak) |
 | `?smear=0` | no light smear behind the riders of light crossing lanes; `=2` twice as strong; `&smearlen=0.5` seconds of path; `&smearca=0` no colour split in it | `main.ts` | [HYPERSPACE](HYPERSPACE.md) |

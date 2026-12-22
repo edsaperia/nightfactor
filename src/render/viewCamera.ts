@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three';
 import { type SimState } from '../sim/sim';
-import { bend, BEND_START, twistBow, twistOn, twistTable, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
+import { bowRise, bend, BEND_START, twistBow, twistOn, twistTable, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
 import { followRoll } from './hyperspace';
 import { type Crossing } from './rivers';
 import { bascule } from '../sim/crossings';
@@ -193,7 +193,9 @@ export function twistCamera(v: View, dt: number): boolean {
   // the strip's centre line across where the camera is (the road's own middle, smoothed)
   const axisX = strip.axisAt(-cam.position.z * 0.5);
   // The camera rolls as the strip is at the bikes, a touch late; it is carried as the strip is where the camera is.
-  v.camRoll = followRoll(v.camRoll, strip.twistAt(0).x, dt);
+  // (on the levels only part of the way, so the top's roll is seen: the horizon stays level and the road tips under you)
+  const share = strip.rollShare;
+  v.camRoll = followRoll(v.camRoll, strip.twistAt(0).x * share, dt);
   // Carried as the strip is halfway from the camera to the bikes (it was where the camera is): through a roll the
   // strip turns between the two, and carried at the camera the bikes, rolled into view, were thrown across the
   // screen by the turn between; halfway halves that, and keeps the strip under the camera close to how it lies.
@@ -201,7 +203,8 @@ export function twistCamera(v: View, dt: number): boolean {
   const c = strip.twistAt(carry);
   const cy = c.y, rx = c.z, ry = c.w;
   // (the camera rides up and down a U or a ^ with the formation, at its own place across)
-  const lift = strip.bowAt(carry) * (cam.position.x - axisX) ** 2;
+  // (and with a road tipped under it, as high over its own place on it)
+  const lift = strip.bowAt(carry) * bowRise(cam.position.x - axisX) + (share < 1 ? Math.tan(c.x - v.camRoll) * (cam.position.x - axisX) : 0);
   // Everything relative to the camera: o = C_cam + R(-roll)(C(d) - C_cam + r(d) - r_cam) - lift_cam; the shader adds
   // R(angle - roll)(p - C(d) + bow · across²), C(d) the strip's centre line there.
   const cr = Math.cos(-v.camRoll), sr = Math.sin(-v.camRoll);

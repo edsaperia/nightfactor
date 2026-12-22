@@ -285,7 +285,16 @@ export const twistCam = { value: new THREE.Matrix4() };
 uploadOnce(twistTable, () => twistOn.value < 0.5);
 uploadOnce(twistBow, () => twistOn.value < 0.5);
 
-const TWIST_DECL = `uniform vec4 uTwist[${TWIST_SAMPLES}];\nuniform vec2 uTwistBow[${TWIST_SAMPLES}];\nuniform float uTwistOn;\nuniform mat4 uTwistCam;\n`;
+/**
+ * How far out the strip's bow goes on rising, metres: past its road it levels off (a bow of x² went on to the scenery
+ * beside the ground level's half-pipe, 50 m and more up in the air and lying on its side). At the road's edges, 13 m out, it
+ * is nearly the x² it was.
+ */
+export const BOW_REACH = 26;
+/** how far up a bow of 1 is `x` metres out from the strip's middle (the shader's twE, squared) */
+export const bowRise = (x: number): number => (BOW_REACH * Math.tanh(x / BOW_REACH)) ** 2;
+
+const TWIST_DECL = `uniform vec4 uTwist[${TWIST_SAMPLES}];\nuniform vec2 uTwistBow[${TWIST_SAMPLES}];\nuniform float uTwistOn;\nuniform mat4 uTwistCam;\nfloat twE(float x) { return ${BOW_REACH.toFixed(1)} * tanh(x / ${BOW_REACH.toFixed(1)}); }\nfloat twD(float x) { float e = twE(x); return 2.0 * e * (1.0 - e * e / ${(BOW_REACH * BOW_REACH).toFixed(1)}); }\n`;
 const TWIST = `
   if (uTwistOn > 0.5) {
     vec4 twW = uTwistCam * mvPosition;
@@ -304,19 +313,19 @@ const TWIST = `
       vec4 twO = uTwistCam * (modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0));
     #endif
     float twAx = twO.x - twB.y;
-    float twSl = 2.0 * twB.x * twAx;
+    float twSl = twB.x * twD(twAx);
     float twNc = inversesqrt(1.0 + twSl * twSl);
     float twNs = twSl * twNc;
     float twDx = twQ.x - twAx;
     float twH = twQ.y;
-    vec2 twFlat = vec2(twQ.x, twQ.y + twB.x * twQ.x * twQ.x);
-    vec2 twRigid = vec2(twAx + twDx * twNc - twH * twNs, twB.x * twAx * twAx + twDx * twNs + twH * twNc);
+    vec2 twFlat = vec2(twQ.x, twQ.y + twB.x * twE(twQ.x) * twE(twQ.x));
+    vec2 twRigid = vec2(twAx + twDx * twNc - twH * twNs, twB.x * twE(twAx) * twE(twAx) + twDx * twNs + twH * twNc);
     // (a surface, the critical strip, follows the bow point by point; what stands off it rises along the bowed surface's
     // own normal there)
     #ifdef TWIST_SURFACE
-      float twSs = 2.0 * twB.x * twQ.x;
+      float twSs = twB.x * twD(twQ.x);
       float twSc = inversesqrt(1.0 + twSs * twSs);
-      twQ = vec2(twQ.x - twH * twSs * twSc, twB.x * twQ.x * twQ.x + twH * twSc);
+      twQ = vec2(twQ.x - twH * twSs * twSc, twB.x * twE(twQ.x) * twE(twQ.x) + twH * twSc);
     #else
       twQ = mix(twFlat, twRigid, smoothstep(0.0, 0.3, twH));
     #endif

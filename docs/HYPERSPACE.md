@@ -1,6 +1,6 @@
 # Hyperspace
 
-**Hyperspace is the strip of splits and arches** (Ed, 2026-12-13; rules 23), the only one in the code: see [Splits and arches](#splits-and-arches). The hyperspaces before it, and the ideas in them, are remembered in [Hyperspace's old ideas](HYPERSPACE-IDEAS.md), with where to find their code.
+**Hyperspace is on three levels** (Ed, 2026-12-22; rules 31, a first rough version): see [Three levels](#three-levels). It grew from the strip of splits and arches (rules 23 to 30), which older replay codes still ride: [Splits and arches](#splits-and-arches). The hyperspaces before it, and the ideas in them, are remembered in [Hyperspace's old ideas](HYPERSPACE-IDEAS.md), with where to find their code.
 
 ## The strip and the vortex
 
@@ -162,6 +162,55 @@ Ed, 2026-12-12: "a more defined transition between mountains and starfield, like
 
 **`/hyperspace`** (nightf.actor/hyperspace; Ed, 2026-12-07) starts you on the nearest power of two below the gear change into hyperspace (`?hyperspace=below`, worked out from `tuning.hyperspaceEnter`, so it follows that number if it changes): 2³³ = 8,589,934,592 below ten billion, a pack of thirty-three 2s (a jump ramp turns every rider of it into a 3, 3³³, far past ten billion, and hyperspace begins about 4 s later, before any other ramp) (`public/hyperspace/index.html`; anything added to its address is passed on, e.g. `/hyperspace/?palette=steel`).
 - `/?hyperspace=near&score=10000000005` puts the start of hyperspace 450 m down the road (with a number below 5 billion its end follows at once, 600 m on). `node scripts/hyperspace-frames.cjs` saves frames of the transition along the road, a long pack, a dive, the vortex, a big fall and a wipeout's return to the city, on a desktop and a phone, under the bench's deterministic harness.
+
+## Three levels
+
+**Rules 31, a first rough version** (Ed, 2026-12-22, by the coordinator's brief). Ed: "We start with the basic 3 level setup and then we can iterate each level to give them distinctive identities. I'm unclear on what the transitions should look like yet." Where this section and the ones around it differ, this one is right; [Splits and arches](#splits-and-arches) describes rules 23 to 30, which replay codes from then still ride (`?levels=0` rides it now, to compare).
+
+The road runs on three levels, as the city's does. What each is to the rules is one table (`LEVEL_RULES` in `src/sim/hyperspaceLevels.ts`), how it is drawn another (`LEVEL_LOOK` in `src/render/levelLook.ts`), a row a level in each:
+
+| Level | In its lanes | Its road's shape | Its colour |
+| --- | --- | --- | --- |
+| ground | crystals | bowed up at its edges, a shallow half-pipe (`cup`) | cyan |
+| middle | crystal trees | curving left and right (`sweep`) | magenta |
+| top | lightning | rolling left and right (`bank`) | gold |
+
+Setting a shape's number to 0 there turns it off on its own. Each eases into the next as the road climbs or dives. The half-pipe and the roll ease away where a split's halves part, and the camera follows only 0.3 of the roll (`LEVELS.follow`), so the horizon stays level and the road tips.
+
+### The road, and the floor
+
+**The floor and the road are two things**: the *floor* is the purple surface, the *road* the lanes. The floor is off "for now" (`LEVELS.floor`, 1 brings it back); the zeta mountains and the starfield stay. Every road, yours and the side roads, is a deck of dark glass with lit edges in its level's colour (`src/render/levelDeck.ts`, from the `floor-road` branch), the lane dots on it as ever.
+
+### Splits
+
+A true Y as before. At three splits in four (`tuning.splitChange`; Ed: at most splits) one half climbs or dives to the next level, 18 m, and the other stays; the merge after it is from a road on the half's own level. This replaces Ed's of 2026-12-16, that both halves stay on the floor for now.
+
+**Which half goes where is told early.** A split is planned up to 950 m ahead (`tuning.splitAhead`; it was 620 m), or as soon as the last one is taken, never under 660 m. From then an arrow stands over the half that changes, up or down, in the colour of the level it leads to; from 500 m before the divide that side's edge of the road is in that colour too (`SPLIT_SIGN`).
+
+### Arches, apart from the splits
+
+Ed, 2026-12-22: "I think we should disassociate splits from arches; arches are just placed in random lanes, not necessarily near or far from splits. You go fast in hyperspace so splits are still dangerous even when not that close to arches."
+
+Arches have a spacing of their own, 660 to 1,350 m from one to the next (`tuning.levelArchGap`), drawn apart from the splits' 660 to 1,800 m (`splitGapMin`, `splitGapMax`), so only one is ever on screen and about as many come a minute as before. Each spans any run of 4 to 7 lanes, the edges included, never the width last scored, and stands wholly on one road: at least 60 m from a divide, 60 m before a merge and 190 m past one. Scoring is as it was. Between a split and its merge an arch stands on one of the halves; on the half you don't take it goes with that branch.
+
+- **Never red** (Ed, 2026-12-22: "I don't think we need red lights on arches anymore, since they don't line up with splits"): a side is lit when it is filled and unlit when it is not. The warning on riders about to be lost at a split stays, timed from the divide.
+- **Raised, two thirds of their height above the road** (Ed, 2026-12-22, question 721: "Okay, 2/3."): the centre a third of the radius up and the radius 1.0607 times as big, so each still meets the road at the outer edges of its lanes. The polygons, the +1 and the burst follow. The +1 fades as the bikes reach it; raised, it went through the camera.
+
+### What stands in the lanes
+
+To the rules everything is a pole. The wave that plants the trees plants whatever the level has.
+
+**In the outer two lanes until the starfield** (Ed, 2026-12-22: "Obstacles should stay in the outer two lanes before starfield"): the band no longer widens as the number climbs; from the starfield on, anywhere, as before, at once. On a half of four lanes or fewer the outer two each side are the whole of it. Ed on the clear middle of a wide road: "basically ok - note that splits interrupt this".
+
+**Crystals** (Ed, 2026-12-22: "The underground crystal obstacles use the same material as the trees, they're just fat, short, hexagonal crystals with points sticking out of the ground at slight angles."; then "Not sure about the starfield yet. Maybe it's just the skybox. Obstacles should stay in the outer two lanes before starfield. Crystals are about 1/2 the height of trees, so not that short."): a cluster of six to eight in one lane is one obstacle, the tallest about half as high as a tree at the same number, the rest shorter and leaning more, all of it inside its lane to 6 m up (`clusterPieces` in `src/render/crystalTree.ts`). The trees' own glass, growing as they do and lit in the hazard colour the same way; no shader of their own.
+
+**Lightning** (`src/render/bolts.ts`): its lane glows from the moment it is planted, 650 m ahead, and half to three quarters of a second later the bolt comes down and stands there, steady, 150 m tall. It creeps rather than flickers, brightens once as it strikes, and lights nothing but itself. None stands beside the road.
+
+**The starfield** is only the backdrop so far, the levels carrying on in front of it (Ed: "Maybe it's just the skybox").
+
+### Riding it apart from the site
+
+`node scripts/levels-page.cjs` makes one HTML file with a choice of the level to begin on, starting just before hyperspace (`?hyperspace=soon`). In the game's address, `?level=0`, `1` or `2` starts the road on that level.
 
 ## Splits and arches
 

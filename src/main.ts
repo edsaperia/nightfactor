@@ -31,7 +31,7 @@ import { SKIES } from './render/skyLook';
 import { cinematic, smashWeight } from './render/director';
 import { BURN_FROM, burnsThrough } from './render/burnHoles';
 import { withoutHeadlights } from './render/headlights';
-import { belowHyperspace, createState, forceCrossing, handOverOf, handOverState, MIXED_ROW_PRIMES, mixedRowPrimes, placeFootMech, placeGiant, placeMechArch, placeConeColumn, placeMarket0, placeMixedRow, placeRamp, placeStaged, placeTraffic, placeWall, targetSpeed, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
+import { belowHyperspace, hyperspaceSoon, createState, forceCrossing, handOverOf, handOverState, MIXED_ROW_PRIMES, mixedRowPrimes, placeFootMech, placeGiant, placeMechArch, placeConeColumn, placeMarket0, placeMixedRow, placeRamp, placeStaged, placeTraffic, placeWall, targetSpeed, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { prevPrime, primeAbove, primeIndex } from './sim/primes';
 import { holdRoad, Tutorial } from './tutorial';
@@ -201,6 +201,8 @@ else if (params.get('ending') === 'exact') tuning.provedOn = 'exact';
 if (!replay && params.get('levels') === 'index') tuning.levelScale = 'index';
 // ?hyperspace=below (the /hyperspace page, Ed 2026-12-07): start on the largest power of two below the number where
 // hyperspace begins (tuning.hyperspaceEnter: 2^33 = 8,589,934,592 below ten billion), so it follows that number if it changes.
+// ?levels=0: hyperspace as it was before its three levels (rules 30), to compare.
+if (!replay && params.get('levels') === '0') tuning.hyperLevels = false;
 if (!replay && params.get('hyperspace') === 'below') tuning.startScore = belowHyperspace(tuning.hyperspaceEnter);
 if (!replay && Number(params.get('lanes')) >= 1) tuning.laneCount = Math.floor(Number(params.get('lanes')));
 // ?runupclear=0 keeps only the old 40 m before each jump ramp, not its whole run-up (tuning.rampRunupClear), to compare.
@@ -326,14 +328,14 @@ let state: SimState = createState(replay ? replay.seed : Number(params.get('seed
 /** The run so far, for the pause screen's replay code. */
 let recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount, mixNow);
 // Switches that change the road or the rules' settings cannot be replayed from the code alone.
-for (const k of ['skip', 'level', 'ramp', 'wall', 'drop', 'river', 'trio', 'arch', 'mecharch', 'runupclear', 'join', 'walk', 'archclear', 'archmax']) if (params.has(k)) recorder.spoil(`?${k}`);
+for (const k of ['skip', 'level', 'levels', 'ramp', 'wall', 'drop', 'river', 'trio', 'arch', 'mecharch', 'runupclear', 'join', 'walk', 'archclear', 'archmax']) if (params.has(k)) recorder.spoil(`?${k}`);
 if (params.get('cones') === 'often' || params.get('cones')?.startsWith('near')) recorder.spoil('?cones');
 for (const k of ['jam', 'platoon']) if (params.get(k)?.startsWith('near')) recorder.spoil(`?${k}`);
 if (params.get('market') === 'near' || params.get('market') === 'often') recorder.spoil('?market');
 // Switches that place things on the road, or change it on every step, without changing any setting the pause screen
 // compares (issue #538, finding 6).
 for (const [k, values] of [
-  ['hyperspace', ['near']], ['fork', ['split', 'splitup']], ['traffic', ['near', 'brake']], ['stage', ['near']],
+  ['hyperspace', ['near', 'soon']], ['fork', ['split', 'splitup']], ['traffic', ['near', 'brake']], ['stage', ['near']],
   ['giant', ['near']], ['stomp', ['near']], ['lift', ['near']],
 ] as const) if ((values as readonly string[]).includes(params.get(k) ?? '')) recorder.spoil(`?${k}=${params.get(k)}`);
 if (endingNow) recorder.spoil('?ending=now');
@@ -764,6 +766,9 @@ if (replaying) drift.advance(replaying.done * STEP, palettePinned ? 0 : look.pal
 // ?zetat=1000 starts the zeta range in the sky that far up the strip (t = 1,000, about three hours' riding at 40 m/s), drawing only.
 // ?hyperspace=near: hyperspace starts 450 m down the road (with &score=10000000019 it stays; below 5e9 (tuning.hyperspaceLeave) its end is placed at once).
 if (params.get('hyperspace') === 'near') state.hyperspace = [{ from: state.dist + 450, to: Infinity }];
+// ?hyperspace=soon: as near, but with its own calm entry, three seconds of it, and the road widening over it.
+const waitsForLoading = params.get('hyperspace') === 'soon';
+if (waitsForLoading) hyperspaceSoon(state, tuning, 400, 3);
 // ?level=0, 1 or 2: the road starts on that level, the ground, the middle or the top (with hyperspace=near, to see that level's hyperspace).
 if (!replay && params.has('level')) for (const r of state.road) r.level = Math.max(0, Math.min(2, Math.round(Number(params.get('level')) || 0)));
 if (params.has('zetat')) view.zeta.startAt(Number(params.get('zetat')) || 0);
@@ -1365,7 +1370,9 @@ function frame(now: number): void {
     gameDt = dt * (slowFloor + (1 - slowFloor) * (1 - Math.min(1, Math.max(0, slowMo) / slowRamp)));
   }
   gameDt *= timeScale;
-  acc += gameDt;
+  // (?hyperspace=soon waits for the loading screen to go: an address that skips the title rides on behind it, and here that
+  // would be most of the way into the first level)
+  if (!(waitsForLoading && loadingShowing())) acc += gameDt;
   // A replay that has arrived holds still behind the loading screen until it has gone, and pauses then (below): paused,
   // no frame is drawn, and the loading screen, which lifts once frames come smoothly, would stay up for ever (the
   // playtest bot, 2026-12-20: on a slow load the last 2 s of a replay are played before the loading screen has gone).

@@ -7,10 +7,16 @@
 import { describe, expect, it } from 'vitest';
 import { createState, step, STEP, type Obstacle, type Ramp, type SimEvent, type SimState } from '../src/sim/sim';
 import { tuning as base, type Tuning } from '../src/sim/tuning';
+import { olderRules } from '../src/replay';
 import { RING_SHOW } from '../src/render/rings';
 
-// (its poles are the crystal trees in its lanes: their wave in test/transition.test.ts)
-const t: Tuning = { ...base, startScore: 2 ** 35 };
+/**
+ * Everything here holds on hyperspace's three levels (rules 31; what is new there is in hyperspaceLevels.test.ts) and on the
+ * one level before them (rules 23 to 30), which older codes still ride: only that each split has its arch is theirs alone.
+ */
+for (const levels of [true, false]) describe(levels ? 'on the three levels' : 'before the levels (rules 30)', () => {
+// (its poles are the trees in its lanes, on the levels crystals and lightning too: their wave in test/transition.test.ts)
+const t: Tuning = { ...base, startScore: 2 ** 35, ...(levels ? {} : olderRules(30)) };
 const PRIMES = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31];
 
 /** Ride; with `fit`, just before each arch be exactly as many bikes as it spans, in its lanes. Hits are not counted. */
@@ -86,7 +92,7 @@ function ride(seconds: number, fit: boolean, dropAt = Infinity, seed = 7, afterS
 describe('hyperspace\'s splits and arches', () => {
   const fitted = ride(240, true);
 
-  it('forks in the strip, each with an arch over its wider branch', () => {
+  if (!levels) it('forks in the strip, each with an arch over its wider branch', () => {
     expect(fitted.inStrip).toBeGreaterThan(1000);
     expect(fitted.arches.length).toBeGreaterThanOrEqual(4);
     for (const a of fitted.arches) {
@@ -188,7 +194,9 @@ describe('hyperspace\'s splits and arches', () => {
     const left = ride(150, true, 90);
     const x = left.strips.find((y) => y.to !== Infinity)!;
     // (and the corridor does not move once the strip's calm exit has begun, where the city comes into sight)
-    const after = left.edges.filter(([d]) => d > x.calmFrom!);
+    // (up to the next strip, should the number climb back into one)
+    const next = Math.min(...left.strips.filter((y) => y.from > x.from).map((y) => y.from));
+    const after = left.edges.filter(([d]) => d > x.calmFrom! && d < next);
     for (const [d, l, r, cl, cr] of after) {
       if (d >= x.to) {
         expect(l).toBeGreaterThanOrEqual(cl);
@@ -318,4 +326,5 @@ describe('hyperspace\'s splits and arches', () => {
     expect(s.walls.find((w) => w.id === 9002)!.done).toBe(true);
     if (!Number.isNaN(before)) expect(s.ramps.some((r) => r.id === 9003)).toBe(true);
   });
+});
 });

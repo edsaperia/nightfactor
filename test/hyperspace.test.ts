@@ -127,6 +127,9 @@ describe('where the strip starts and ends', () => {
     // Ride into poles until wiped out.
     let crashAt = -1;
     for (let i = 0; i < 60 * 60 && crashAt < 0; i++) {
+      // (steered into the next one: they keep to the outer lanes until the starfield)
+      const next = s.obstacles.find((o) => o.kind === 'pole' && o.d > s.dist + 20 && o.d < s.dist + 60);
+      if (next) s.lead = s.leadX = next.lane;
       const ev = step(s, [], tuning);
       if (ev.some((e) => e.type === 'crash')) crashAt = s.dist;
     }
@@ -168,7 +171,7 @@ describe('in the strip', () => {
 
   it('places only poles, every one a crystal tree: no number, unsmashable; no walls, no enemy riders and no jump ramps', () => {
     let poles = 0;
-    for (const seed of [1, 2, 3]) {
+    for (const seed of [1, 2, 3, 4]) {
       const { s, seen } = placed(seed, 3, 9000000000059);
       poles += seen.length;
       for (const o of seen) {

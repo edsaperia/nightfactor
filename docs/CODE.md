@@ -8,6 +8,7 @@ src/sim/       The rules. Plain data, fixed 60 Hz step, seeded randomness. No Th
   road.ts        the road as the rules keep it: its stretches and levels, a fork coming, the roads beside yours (`roadAt`, `forkBranches`, `forkSideRoads`)
   hyperspace.ts  hyperspace's rules: where the strip starts and ends, its speed, its road (entry, splits with their arches, merges, exit), what of the city's it clears away
   hyperspaceTrees.ts hyperspace's obstacles: the crystal trees planted along the wave, in a lane (poles) or beside the road (scenery)
+  hyperspaceLevels.ts hyperspace's three levels (rules 31): what each level is (LEVEL_RULES), its splits (planLevelSplit) and the arches on their own spacing (planArches)
   rampLanes.ts   which lanes a ramp or an arch stands in (`inRampLanes`), asked by the rules and the drawing alike
   primes.ts      factorising, primality and counting primes, fast at any number up to the ceiling (2⁵³ − 1)
   tuning.ts      every gameplay number
@@ -149,6 +150,9 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   walls.ts       smash walls: the striped panels, light strip, lamp posts and road light behind each lane's part
   runup.ts       the ramp run-up: the chevrons painted along a ramp's lane for the 2.5 s before it, at least 100 m (one draw each, painted in its shader)
   rings.ts       the arches of light over a split's wider half, their count-in of polygons and the +1 (one instanced draw, the shape in its shader, and a sprite)
+  levelLook.ts   hyperspace's three levels as drawn: one table of each level's shape and colours (LEVEL_LOOK), eased by height; the sign of a split's half that changes level
+  levelDeck.ts   the levels' roads: every road a glass deck with lit edges (one draw)
+  bolts.ts       the top level's lightning, its lanes' glows and the arrow over a split's half (one instanced draw)
   rowLanes.ts    the lane dots on hyperspace's floor, your road's and the side roads', and an arch's chevrons (two instanced draws)
   hyperspace.ts  hyperspace drawn: the critical strip as one flat floor, where the side roads are, the vortex and its stars ([HYPERSPACE](HYPERSPACE.md))
   hyperspaceShaders.ts hyperspace's shaders: the floor, the surface beyond it, the vortex's stars

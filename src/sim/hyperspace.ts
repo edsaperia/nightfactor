@@ -176,6 +176,14 @@ export function planHyperspace(s: SimState, t: Tuning): void {
   }
 }
 
+/** Hyperspace begun `ahead` metres on with its calm entry cut to `quiet` seconds (`?hyperspace=soon`, for trying it out; not the game's own way in). */
+export function hyperspaceSoon(s: SimState, t: Tuning, ahead: number, quiet: number): void {
+  const from = s.dist + ahead;
+  const x: Stretch = { from, to: Infinity, quietTo: from + quiet * targetSpeed(s.score, t) };
+  s.hyperspace = [x];
+  widenAtEntry(s, t, x);
+}
+
 /** An arch is the strip's alone: one left outside it, its end placed or a wipeout cutting it short, is gone. */
 function dropStrayArches(s: SimState): void {
   if (s.ramps.some((r) => r.arch && !r.passed && !inHyperspace(s, r.d))) s.ramps = s.ramps.filter((r) => !r.arch || r.passed || inHyperspace(s, r.d));

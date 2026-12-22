@@ -92,9 +92,11 @@ export function planArches(s: SimState, t: Tuning): void {
     if (x.calmFrom !== undefined && d >= x.calmFrom) return;
     if (s.fork ? d > s.fork.joinD - ARCH_OFF_MERGE[0] : t.forks && d > s.nextForkD - ARCH_OFF_DIVIDE) return;
     const [least, most] = t.archWidths;
+    // (never the width last scored, nor that of one still ahead, which may be the last scored by the time this one is reached)
+    const taken = new Set([s.archScored, ...s.ramps.filter((r) => r.arch && !r.passed && r.away === undefined).map((r) => r.span)]);
     const widthsOn = (r: { left: number; right: number }) => {
       const out: number[] = [];
-      for (let w = least; w <= Math.min(most, r.right - r.left + 1); w++) if (w !== s.archScored) out.push(w);
+      for (let w = least; w <= Math.min(most, r.right - r.left + 1); w++) if (!taken.has(w)) out.push(w);
       return out;
     };
     const b = s.fork && d > s.fork.d ? forkBranches(s.fork) : null;

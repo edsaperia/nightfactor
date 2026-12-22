@@ -18,15 +18,15 @@ export interface LevelLook {
 
 export const LEVEL_LOOK: LevelLook[] = [
   // the ground: bowed up at its edges, a shallow half-pipe
-  { name: 'ground', shape: { cup: 0.45, sweep: 0.3, bank: 0 }, body: [0.012, 0.03, 0.05], edge: [0.1, 0.75, 1.0], cover: 0.8 },
+  { name: 'ground', shape: { cup: 0.4, sweep: 0.3, bank: 0 }, body: [0.012, 0.03, 0.05], edge: [0.1, 0.75, 1.0], cover: 0.8 },
   // the middle: curving left and right
   { name: 'middle', shape: { cup: 0, sweep: 1.5, bank: 0 }, body: [0.035, 0.012, 0.06], edge: [0.85, 0.25, 1.0], cover: 0.7 },
   // the top: rolling left and right
   { name: 'top', shape: { cup: 0, sweep: 0.3, bank: 1 }, body: [0.02, 0.025, 0.04], edge: [1.0, 0.85, 0.5], cover: 0.55 },
 ];
 
-/** hyperspace's levels, drawn: `floor` 1 brings the purple floor back under them (Ed, 2026-12-22: off "for now") */
-export const LEVELS = { floor: 0 };
+/** hyperspace's levels, drawn: `floor` 1 brings the purple floor back under them (Ed, 2026-12-22: off "for now"); `follow` how much of the top's roll the camera follows */
+export const LEVELS = { floor: 0, follow: 0.3 };
 
 /**
  * A split ahead where one half climbs or dives (Ed, 2026-12-22: the player must see early which half goes where): `from`

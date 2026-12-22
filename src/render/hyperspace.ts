@@ -172,6 +172,8 @@ export class Hyperspace {
   heldBehind = 0;
   /** dives placed along the road (Ed, 2026-12-07: "sometimes curve downwards"): where each starts, how long, how deep, eased in */
   dives: { d: number; length: number; depth: number; morph: number }[] = [];
+  /** how much of the strip's roll the camera follows (1 all of it; levelLook.ts LEVELS.follow on the levels) */
+  rollShare = 1;
   /** whether the twist table is in use this frame */
   twisting = false;
   zeros: number[] = [];

@@ -7,6 +7,7 @@ import type { Stretch } from '../sim/sim';
 import { TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
 import { live, primeColor } from './colors';
 import { ribbonCool, T0, THIN_IN, THIN_OUT, ROWS, DT, AHEAD_MAX, JOIN_SHOW, SWEEP_TIGHT, BRANCH_GONE_MOST, FLOOR_MARGIN, JOIN_FADE, JOIN_SLIDE, JOIN_FAR, JOIN_GAP, ALONG, ROLL_AHEAD, ROLL_MIN, voidAt } from './hyperspaceParts';
+import { LEVELS } from './levelLook';
 import { bankAlong, bowAlong, cupAlong, besideRoad, edgesAt } from './hyperspaceRibbon';
 import type { Hyperspace, HyperspaceScene, SideRoad } from './hyperspace';
 
@@ -141,6 +142,7 @@ export function update(v: Hyperspace, p: HyperspaceScene): void {
   }
 
   // The levels' roads, yours and the side roads, as decks (levelDeck.ts).
+  v.rollShare = p.levels !== undefined ? LEVELS.follow : 1;
   v.deck.update(p.levels !== undefined, dist, (i) => {
     const d = dist + v.aheads[i];
     const alpha = voidAt(only, d, wipe);
@@ -279,6 +281,9 @@ export function shape(view: Hyperspace, p: HyperspaceScene, cur: Stretch, wipe: 
   const level = cur.to === Infinity ? 0 : Math.PI * 2 * Math.round((turned(twistS(cur.to - 450)) * g.twist) / (Math.PI * 2));
   // (on the levels the shape is the level's, by the road's height there: levelLook.ts)
   const at = p.shapeAt ?? (() => g);
+  // (a level's half-pipe and its roll ease away only where a split's halves are parting and both in sight; the wandering
+  // twist's stretch, 900 m of every split, left hardly any road between splits to roll on)
+  const parting = (d: number) => Math.min(1, view.holds.reduce((w, z) => w + z.morph * smooth(z.fork - 130, z.fork - 30, d) * (1 - smooth(z.fork + 230, z.fork + 350, d)), 0));
   const envAt = (d: number) => {
     const envIn = smooth(cur.from + 150, cur.from + 450, d);
     const envOut = cur.to === Infinity ? 1 : 1 - smooth(cur.to - 450, cur.to - 150, d);
@@ -289,7 +294,7 @@ export function shape(view: Hyperspace, p: HyperspaceScene, cur: Stretch, wipe: 
     let roll = 0;
     for (const r of view.rolls) roll += r.dir * r.morph * Math.PI * 2 * smooth(r.d, r.d + r.length, d);
     const bank = at(d).bank ?? 0;
-    const inside = envIn * (turned(twistS(d)) * g.twist + roll + (bank ? bank * bankAlong(d - cur.from) * (1 - holding(d)) : 0));
+    const inside = envIn * (turned(twistS(d)) * g.twist + roll + (bank ? bank * bankAlong(d - cur.from) * (1 - parting(d)) : 0));
     return wipe * (inside + (level - inside) * (1 - envOut));
   };
   // A dive drops away beneath the bikes whichever way up the strip is: down in the strip's own frame where it falls,
@@ -321,7 +326,7 @@ export function shape(view: Hyperspace, p: HyperspaceScene, cur: Stretch, wipe: 
     const { env } = envAt(d);
     const s0 = d - cur.from;
     const h = at(d);
-    view.bowTable[i] = env * (1 - holding(d)) * (bowAlong(s0) * h.bow + (h.cup ? h.cup * cupAlong(s0) : 0));
+    view.bowTable[i] = env * (bowAlong(s0) * h.bow * (1 - holding(d)) + (h.cup ? h.cup * cupAlong(s0) * (1 - parting(d)) : 0));
     const angle = angleAt(d);
     // Long turns through space, side to side and up and down, and a gentle ripple on them; and the dives.
     const [fx, fy] = diveAt(d);
