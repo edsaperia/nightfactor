@@ -16,6 +16,7 @@
  * patch like every other (bend.ts), so it stands on the strip however it turns. A worker builds their shapes ahead of the bikes.
  * Its knobs are `groveKnobs` and `groveGlass`, on the ?crystals panel (main.ts).
  */
+import { standOn } from './bend';
 import * as THREE from 'three';
 import TreeWorker from './grove.worker?worker&inline';
 import type { BuiltTree, RequestTree } from './grove.worker';
@@ -105,8 +106,8 @@ export interface GroveScene {
   hazard: THREE.Color;
   /** the number is at or past the transition (tuning.starfieldAt): the starfield's glass, and crossing to it, the flash */
   starfield: boolean;
-  /** how high the road under a planting is, metres from the bikes' (undefined: level with them) */
-  toY?(pl: Planting): number;
+  /** on the levels: which road it stands on (its row of the shaders' table) */
+  rowOf?(pl: Planting): number;
   /** hyperspace's levels: how much of the trees (the middle level's) is there, 0 on the ground; without them undefined, and the trees as tall as ever */
   trees?: number;
   /** on the levels: whether it stands under another road, well below it */
@@ -256,8 +257,8 @@ export class Grove {
       const x = p.toX(pl);
       s.mesh.visible = x !== null;
       if (x === null) continue;
-      const y = p.toY?.(pl) ?? 0;
-      s.mesh.position.set(x, y, -ahead);
+      s.mesh.position.set(x, 0, -ahead);
+      if (p.rowOf) standOn(s.mesh, p.rowOf(pl));
       // (one under a road is seen through it, never over it: before the levels' decks, 1.5)
       s.mesh.renderOrder = (p.under ? p.under(pl) : false) ? 1.2 : 2;
       const grown = pl.form === 'crystals' ? k.clusterGrown : k.grownAt;

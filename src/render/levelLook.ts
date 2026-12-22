@@ -3,7 +3,6 @@
  * row a level, so a level is changed in one place. Read by how far up a road is, so everything eases from one
  * level to the next as the road climbs or dives (levelAt).
  */
-import type { RibbonShape } from './hyperspaceRibbon';
 
 export interface LevelLook {
   name: string;
@@ -23,6 +22,9 @@ export const LEVEL_LOOK: LevelLook[] = [
   // the top: rolling left and right
   { name: 'top', shape: { cup: 0, sweep: 0.3, bank: 1 }, body: [0.02, 0.025, 0.04], edge: [1.0, 0.85, 0.5], cover: 0.66 },
 ];
+
+/** metres from each level to the next (Ed, 2026-12-22: "When I go to the top level I should see trees below", "The bottom level should be deeper"): the middle's trees, about 105 m tall, stand well under the top road */
+export const STOREY = 140;
 
 /** hyperspace's levels, drawn: `floor` 1 brings the purple floor back under them (Ed, 2026-12-22: off "for now"); `follow` how much of the top's roll the camera follows */
 export const LEVELS = { floor: 0, follow: 0.3 };
@@ -57,22 +59,10 @@ export function levelAt(level: number): [LevelLook, LevelLook, number] {
   return [LEVEL_LOOK[i], LEVEL_LOOK[i + 1], h - i];
 }
 
-/** The road's shape at `level`: `base` with the level's parts over it, eased between levels. */
-export function shapeAtLevel(level: number, base: RibbonShape, out: RibbonShape): RibbonShape {
-  const [a, b, u] = levelAt(level);
-  const mix = (k: 'cup' | 'sweep' | 'bank') => a.shape[k] + (b.shape[k] - a.shape[k]) * u;
-  Object.assign(out, base);
-  out.bow = 0;
-  out.cup = mix('cup');
-  out.sweep = mix('sweep');
-  out.bank = mix('bank');
-  return out;
-}
-
 /** The colour of a road's edge at d (levelRoads.ts Strand): its level's, or the level's a half leads to; before a split where a half changes level, that side's going over to it (SPLIT_SIGN). */
-export function roadEdgeColour(s: { level(d: number): number; tint?: number; sign?: { d: number; side: 'left' | 'right'; to: number; w?: number } }, d: number, side: 'left' | 'right'): [number, number, number] {
+export function roadEdgeColour(s: { level(d: number): number; tint?: number; sign?: { d: number; side: 'left' | 'right'; to: number } }, d: number, side: 'left' | 'right'): [number, number, number] {
   const [a, b, u] = levelAt(s.level(d));
-  const near = s.sign && s.sign.side === side ? Math.max(0, Math.min(1, (d - (s.sign.d - SPLIT_SIGN.from)) / 160)) * (s.sign.w ?? 1) : 0;
+  const near = s.sign && s.sign.side === side ? Math.max(0, Math.min(1, (d - (s.sign.d - SPLIT_SIGN.from)) / 160)) : 0;
   const go = LEVEL_LOOK[s.sign?.to ?? 0].edge;
   const col = (j: 0 | 1 | 2) => { const own = s.tint !== undefined ? LEVEL_LOOK[s.tint].edge[j] : a.edge[j] + (b.edge[j] - a.edge[j]) * u; return own + (go[j] - own) * near; };
   return [col(0), col(1), col(2)];

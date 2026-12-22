@@ -7,6 +7,7 @@
  *
  * One draw call and one program for bolts and glows, compiled at load (in the scene from the start, empty).
  */
+import { rowW } from './bend';
 import * as THREE from 'three';
 import { quietly } from './colors';
 
@@ -96,7 +97,7 @@ void main() {
 }
 `;
 
-export interface Bolt { id: number; d: number; x: number; y: number; ahead: number; lit: boolean; fade: number }
+export interface Bolt { id: number; d: number; x: number; /** its road's row of the shaders' table (bend.ts rowW) */ row: number; ahead: number; lit: boolean; fade: number }
 
 export class Bolts {
   readonly mesh: THREE.InstancedMesh;
@@ -157,7 +158,8 @@ export class Bolts {
       const shown = Math.min(1, (this.time - s.at) / 0.3) * b.fade;
       this.col.copy(this.calm).lerp(hazard, s.lit);
       for (const kind of [0, 1]) {
-        this.m4.makeTranslation(b.x, b.y, -b.ahead);
+        this.m4.makeTranslation(b.x, 0, -b.ahead);
+        this.m4.elements[15] = rowW(b.row);
         this.mesh.setMatrixAt(n, this.m4);
         this.bolt.setXYZW(n, kind, age, kind ? b.fade : shown, own);
         this.tint.setXYZW(n, this.col.r, this.col.g, this.col.b, s.lit);

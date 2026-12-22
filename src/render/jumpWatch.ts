@@ -106,10 +106,10 @@ export class JumpWatch {
     const out = new Map<string, Spot>();
     const cam = view.camera, D = view.bendDist, v = this.v;
     const slide = (this.slide = view.laneToX(0));
-    const add = (key: string, kind: string, x: number, y: number, ahead: number, alpha: number, size = 1, colour?: [number, number, number]) => {
+    const add = (key: string, kind: string, x: number, row: number, ahead: number, alpha: number, size = 1, colour?: [number, number, number]) => {
       if (ahead < 5) return;
-      v.set(x, y, -ahead);
-      twistPoint(v, cam);
+      v.set(x, 0, -ahead);
+      twistPoint(v, cam, row);
       // (across from where the lanes lie: they, the bikes and the camera slide together after a split)
       const w: [number, number, number] = [v.x - slide, v.y, v.z];
       const at = this.onScreen(w, cam);
@@ -120,20 +120,20 @@ export class JumpWatch {
     for (const r of view.levelRoads.strands) {
       for (let d = Math.ceil((D + 20) / EVERY) * EVERY; d < D + 900; d += EVERY) {
         if (d < r.from || d > r.to) continue;
-        const e = r.edges(d), sh = r.shift(d), y = r.y(d);
-        const alpha = r.alpha(d) * (r.ghost ? 1 : fade(d)) * (1 - THREE.MathUtils.smoothstep(d - D, 500, 960));
-        add(`${r.name(d)}@${d}:L`, 'road', view.laneToX(e.left - 0.5) + sh, y, d - D, alpha, 1, roadEdgeColour(r, d, 'left'));
-        add(`${r.name(d)}@${d}:R`, 'road', view.laneToX(e.right + 0.5) + sh, y, d - D, alpha, 1, roadEdgeColour(r, d, 'right'));
+        const e = r.edges(d), row = r.row;
+        const alpha = r.alpha(d) * fade(d) * (1 - THREE.MathUtils.smoothstep(d - D, 500, 960));
+        add(`${r.key}@${d}:L`, 'road', view.laneToX(e.left - 0.5), row, d - D, alpha, 1, roadEdgeColour(r, d, 'left'));
+        add(`${r.key}@${d}:R`, 'road', view.laneToX(e.right + 0.5), row, d - D, alpha, 1, roadEdgeColour(r, d, 'right'));
       }
     }
     for (const [id, m] of view.grove?.drawn() ?? []) {
       if (!m.mesh.visible) continue;
       const p = m.mesh.position;
-      add(`tree:${id}`, view.plantKind(id), p.x, p.y, -p.z, m.fade * Math.min(1, m.grow * 8), m.grow);
+      add(`tree:${id}`, view.plantKind(id), p.x, (m.mesh.userData.row as number | undefined) ?? 0, -p.z, m.fade * Math.min(1, m.grow * 8), m.grow);
     }
-    for (const b of view.boltsNow) add(`bolt:${b.id}`, 'bolt', b.x, b.y, b.ahead, b.fade * view.bolts.shownOf(b.id));
-    for (const p of view.rings.spots) add(`arch:${p.id}:${p.k}`, p.k ? 'polygon' : 'arch', p.x, p.y, p.ahead, p.fade);
-    for (const p of view.rowLanes.chevEnds) add(`chevrons:${p.id}:${p.side}`, 'chevrons', p.x, p.y, p.ahead, p.fade * Math.max(0, Math.min(1, (620 - p.ahead) / 140)));
+    for (const b of view.boltsNow) add(`bolt:${b.id}`, 'bolt', b.x, b.row, b.ahead, b.fade * view.bolts.shownOf(b.id));
+    for (const p of view.rings.spots) add(`arch:${p.id}:${p.k}`, p.k ? 'polygon' : 'arch', p.x, p.row, p.ahead, p.fade);
+    for (const p of view.rowLanes.chevEnds) add(`chevrons:${p.id}:${p.side}`, 'chevrons', p.x, p.row, p.ahead, p.fade * Math.max(0, Math.min(1, (620 - p.ahead) / 140)));
     void dist;
     return out;
   }

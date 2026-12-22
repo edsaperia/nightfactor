@@ -11,6 +11,7 @@
  * (the mesh is always in it, with no instances while there is no arch). Drawing only: where the arches are, and what they
  * pay, is the rules'. The rows of rings and of polygons this grew out of are in docs/HYPERSPACE-IDEAS.md.
  */
+import { rowW, standOn } from './bend';
 import * as THREE from 'three';
 import type { Ramp } from '../sim/sim';
 import { inRampLanes } from '../sim/rampLanes';
@@ -235,7 +236,7 @@ const RAISED = 1 / 3;
 const RAISED_SCALE = 1 / Math.sqrt(1 - RAISED * RAISED);
 
 /** Where an arch's road is at d: how far aside of your road's lanes, and how high; null where its lanes are not on it. */
-export type ArchPlace = (r: Ramp, d: number) => { shift: number; y: number; fade?: number } | null;
+export type ArchPlace = (r: Ramp, d: number) => { row: number; y: number; fade?: number } | null;
 
 export class RingRows {
   /**
@@ -265,7 +266,7 @@ export class RingRows {
   /** an arch's +1, standing at its top (tuning.hyperspaceArches): one sprite, at the nearest arch ahead */
   private readonly plus: THREE.Sprite;
   private labelUsed = false;
-  private archLabel(x: number, y: number, z: number, fade: number, fill: number): void {
+  private archLabel(row: number, x: number, y: number, z: number, fade: number, fill: number): void {
     if (this.labelUsed) return;
     this.labelUsed = true;
     // Its two states (Ed, 2026-12-12): unlit, grey like the number over an obstacle smaller than you; lit, only when both
@@ -273,6 +274,7 @@ export class RingRows {
     // no more) and larger. With one side filled, or the formation overlapping an edge, it is unlit.
     const both = fill === 6;
     this.plus.position.set(x, y, z);
+    standOn(this.plus, row);
     // (larger: Ed, 2026-12-12; it was 1.15 to 1.6 lanes across)
     const w = this.laneWidth * (both ? 3.4 : 2.5);
     this.plus.scale.set(w, w * 0.5, 1);
@@ -362,10 +364,10 @@ export class RingRows {
   /** how much is left of each that has lost its road */
   private readonly lost = new Map<string, number>();
   /** where each arch and polygon was last frame, for one whose road has gone with it */
-  private placed = new Map<string, { shift: number; y: number; fade?: number }>();
+  private placed = new Map<string, { row: number; y: number; fade?: number }>();
   /** the arches fading out where the rules have taken them away */
   readonly leaving = new Map<number, { r: Ramp; k: number }>();
-  readonly spots: { id: number; k: number; x: number; y: number; ahead: number; fade: number }[] = [];
+  readonly spots: { id: number; k: number; x: number; row: number; ahead: number; fade: number }[] = [];
 
   /**
    * Match the drawn arches to the rules'.
@@ -374,7 +376,7 @@ export class RingRows {
    */
   update(
     ramps: readonly Ramp[], dist: number, speed: number, dt: number, bikeLanes: readonly number[], pixel: number,
-    laneToX: (lane: number) => number, lift: (d: number) => number, place: ArchPlace = (_r, d) => ({ shift: 0, y: lift(d) }),
+    laneToX: (lane: number) => number, lift: (d: number) => number, place: ArchPlace = (_r, d) => ({ row: 0, y: lift(d) }),
   ): void {
     this.time += dt;
     const up = this.levels ? RAISED : 0;
@@ -391,7 +393,7 @@ export class RingRows {
     const seenNow = new Map<number, number>();
     const litNow = new Map<number, { l: number; r: number }>();
     const lightsNow = new Set<number>();
-    const placedNow = new Map<string, { shift: number; y: number; fade?: number }>();
+    const placedNow = new Map<string, { row: number; y: number; fade?: number }>();
     let n = 0;
     // (on the levels an arch the rules have taken away ahead fades out where it stood)
     if (this.levels) {
@@ -467,17 +469,18 @@ export class RingRows {
         if (this.levels) placedNow.set(`${r.id}:${k}`, at);
         const y = at.y + RING_RADIUS * this.laneWidth * scale * up;
         if (k > 0 && at.fade !== undefined) fade *= at.fade;
-        this.m4.makeScale(scale, scale, 1).setPosition(x + at.shift, y - RING_RADIUS * this.laneWidth * Math.SQRT1_2 * scale, -ahead);
+        this.m4.makeScale(scale, scale, 1).setPosition(x, y - RING_RADIUS * this.laneWidth * Math.SQRT1_2 * scale, -ahead);
+        this.m4.elements[15] = rowW(at.row);
         this.mesh.setMatrixAt(n, this.m4);
         // (its middle on the arch's top, where the arch's line would run if it did not fade out there: Ed, 2026-12-12;
         // the arch alone has it: its polygons have no +1)
         // (raised, it would pass through the camera, a grey slab over half the screen: gone as the bikes reach it)
-        if (k === 0) this.archLabel(x + at.shift, y + RING_RADIUS * this.laneWidth * scale, -ahead, fade * (this.levels ? Math.min(1, Math.max(0, (ahead + 2) / 14)) : 1), fillState);
+        if (k === 0) this.archLabel(at.row, x, y + RING_RADIUS * this.laneWidth * scale, -ahead, fade * (this.levels ? Math.min(1, Math.max(0, (ahead + 2) / 14)) : 1), fillState);
         info[n * 4] = s;
         // (it hardly flares: a branch's width of white-hot light by the camera washed the view out through the bloom)
         info[n * 4 + 1] = through && k === 0 ? ringFlare(ahead) * ARCH_FLARE : 0;
         info[n * 4 + 2] = fade;
-        if (this.watched) this.spots.push({ id: r.id, k, x: x + at.shift, y, ahead, fade });
+        if (this.watched) this.spots.push({ id: r.id, k, x, row: at.row, ahead, fade });
         info[n * 4 + 3] = k === 0 ? 1 : 0;
         shape[n * 2] = k === 0 ? -2 : -(10 + countIn[k - 1]);
         shape[n * 2 + 1] = scale;

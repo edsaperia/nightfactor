@@ -15,6 +15,7 @@ import type { Ramp, RoadSegment } from '../sim/sim';
 import { quietly } from './colors';
 import { THIN_IN, THIN_OUT } from './hyperspace';
 import { ARCH_POLY_SECONDS, PLUS_GREY, RING_SHOW, type ArchLight, type ArchPlace } from './rings';
+import { rowW } from './bend';
 import type { Strand } from './levelRoads';
 import { NO_REFLECT } from './world';
 
@@ -248,7 +249,7 @@ const WRAP = 4736;
  */
 function addLine(st: Strip, m4: THREE.Matrix4, x: number, dNear: number, dFar: number, dist: number, fade: number,
   along: (d: number) => number, before: number, grownAt: number, lift: (d: number) => number, xAt?: (d: number) => number,
-  fadeAt?: (d: number) => number, tint?: THREE.Color): void {
+  fadeAt?: (d: number) => number, tint?: THREE.Color, row = 0): void {
   for (let far = dFar; far > dNear + 0.01 && st.n < st.max; far -= PIECE) {
     const near = Math.max(dNear, far - PIECE);
     const n = st.n++;
@@ -257,6 +258,7 @@ function addLine(st: Strip, m4: THREE.Matrix4, x: number, dNear: number, dFar: n
     // (a line that runs across as it goes, a side road's curving away or sliding in: sheared, x following z, so it
     // slants from its far end's place to its near end's rather than standing in steps)
     if (xAt) m4.elements[8] = (xAt(near) - xAt(far)) / Math.max(1e-3, far - near);
+    if (row) m4.elements[15] = rowW(row);
     st.mesh.setMatrixAt(n, m4);
     const info = st.info.array as Float32Array;
     const extra = st.extra.array as Float32Array;
@@ -324,7 +326,7 @@ export class RowLanes {
   leaving: ReadonlyMap<number, { r: Ramp; k: number }> | null = null;
   /** for jumpWatch.ts, while it watches: the near end of each arch's chevrons this frame */
   watched = false;
-  readonly chevEnds: { id: number; side: string; x: number; y: number; ahead: number; fade: number }[] = [];
+  readonly chevEnds: { id: number; side: string; x: number; row: number; ahead: number; fade: number }[] = [];
   /** on hyperspace's levels, every road there (levelRoads.ts): the lane dots lie on them, not on `road` */
   strands: readonly Strand[] | null = null;
   /** on hyperspace's levels, where an arch's road is (view.ts archPlace): its chevrons lie along it, and only where its lanes are */
@@ -422,7 +424,7 @@ export class RowLanes {
         const far = Math.min(b, (Math.floor(near / SIDE_PIECE + 1e-6) + 1) * SIDE_PIECE);
         if (alpha((near + far) / 2) > 0.01) for (const e of laneEdges(seg.left, seg.right)) {
           const fresh = prev !== null && (e < prev.left || e > prev.right);
-          addLine(this.lanes, this.m4, laneToX(e), near, far, dist, fade, (d) => -(d % WRAP), lineSeed(e, s.own), fresh ? seg.d : NaN, s.y, (d) => laneToX(e) + s.shift(d), alpha);
+          addLine(this.lanes, this.m4, laneToX(e), near, far, dist, fade, (d) => -(d % WRAP), lineSeed(e, s.own), fresh ? seg.d : NaN, () => 0, undefined, alpha, undefined, s.row);
         }
         near = far;
       }
@@ -481,14 +483,14 @@ export class RowLanes {
     finish(st);
   }
 
-  private readonly chevLast = new Map<string, { x: number; y: number; from: number; at: number }>();
+  private readonly chevLast = new Map<string, { row: number; from: number; at: number }>();
   /** Chevrons whose road has gone from under them (up the half not taken, or called off): they fade where they lay. */
   private chevGone(r: Ramp, side: string, lane: number, far: number, before: number, dist: number, fade: number, laneToX: (lane: number) => number, c: THREE.Color): void {
     const was = this.chevLast.get(`${r.id}${side}`);
     const k = was ? 1 - (this.time - was.at) / 0.5 : 0;
     if (!was || k <= 0 || was.from >= far) return;
-    if (this.watched) this.chevEnds.push({ id: r.id, side, x: was.x + laneToX(0), y: was.y, ahead: was.from - dist, fade: fade * k });
-    addLine(this.chevrons, this.m4, laneToX(lane), Math.max(was.from, dist - BEHIND), far, dist, fade * k, (d) => r.d - d, before, NaN, () => was.y, () => was.x + laneToX(0), undefined, c);
+    if (this.watched) this.chevEnds.push({ id: r.id, side, x: laneToX(lane), row: was.row, ahead: was.from - dist, fade: fade * k });
+    addLine(this.chevrons, this.m4, laneToX(lane), Math.max(was.from, dist - BEHIND), far, dist, fade * k, (d) => r.d - d, before, NaN, () => 0, undefined, undefined, c, was.row);
   }
 
   /** An arch's chevrons, on its two outer lanes (ARCHCHEV, archChevronLook), over the count-in's span before it. */
@@ -520,10 +522,10 @@ export class RowLanes {
         let from = far;
         while (from > near && at(r, from)) from -= 10;
         from = Math.max(near, from < far && !at(r, Math.max(near, from)) ? from + 10 : from);
-        if (this.watched && from < far) this.chevEnds.push({ id: r.id, side, x: laneToX(lane) + (at(r, from)?.shift ?? 0), y: at(r, from)?.y ?? 0, ahead: from - dist, fade });
-        if (from < far) this.chevLast.set(`${r.id}${side}`, { x: laneToX(lane) + (at(r, from)?.shift ?? 0) - laneToX(0), y: at(r, from)?.y ?? 0, from, at: this.time });
+        if (this.watched && from < far) this.chevEnds.push({ id: r.id, side, x: laneToX(lane), row: at(r, from)?.row ?? 0, ahead: from - dist, fade });
+        if (from < far) this.chevLast.set(`${r.id}${side}`, { row: at(r, from)?.row ?? 0, from, at: this.time });
         else this.chevGone(r, side, lane, far, before, dist, fade, laneToX, c);
-        if (from < far) addLine(st, this.m4, laneToX(lane), from, far, dist, fade, (d) => r.d - d, before, NaN, (d) => at(r, d)?.y ?? lift(d), (d) => laneToX(lane) + (at(r, d)?.shift ?? 0), undefined, c);
+        if (from < far) addLine(st, this.m4, laneToX(lane), from, far, dist, fade, (d) => r.d - d, before, NaN, () => 0, undefined, undefined, c, at(r, from)?.row ?? 0);
       }
     }
   }

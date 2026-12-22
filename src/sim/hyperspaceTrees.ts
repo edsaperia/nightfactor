@@ -80,13 +80,14 @@ export function plantTrees(s: SimState, t: Tuning): void {
     const d = k.d;
     if (d >= s.dist + POLE_AHEAD) break;
     // (beyond a merge whose split is not yet taken, or a split not yet planned, the road is not known: wait)
-    if (s.fork ? d >= s.fork.joinD - 30 : t.forks && d >= s.nextForkD - 30) break;
+    // (on the levels both halves are known past their merges, as far as the next split, and planted alike)
+    if (s.fork ? d >= s.fork.joinD + (t.hyperLevels ? s.forkGap : 0) - 30 : t.forks && d >= s.nextForkD - 30) break;
     const strip = s.hyperspace.find((y) => d >= y.from && d < y.to);
     if (strip && d >= (strip.quietTo ?? strip.from) && !(strip.calmFrom !== undefined && d >= strip.calmFrom)) {
       // (past a split not yet taken each half has the whole wave across its own lanes, so whichever is taken the wave
       // goes on unbroken: across both together, half of it stood on the half not taken)
       const split = s.fork && d >= s.fork.d ? forkBranches(s.fork) : null;
-      const roads = split ? [split.left.road, split.right.road] : [roadAt(s, d)];
+      const roads = split ? d >= s.fork!.joinD ? [split.left.joined, split.right.joined] : [split.left.road, split.right.road] : [roadAt(s, d)];
       roads.forEach((_, i) => plantTree(s, t, roads, i, d, p, swing, k.phase));
     }
     const gap = beatGap * v;
@@ -205,6 +206,7 @@ export function treeClear(s: SimState, roads: RoadSegment[], lo: number, hi: num
   if (s.fork) {
     const b = forkBranches(s.fork);
     if (d >= s.fork.d - TREE_CLEAR_ALONG && d < s.fork.d && ![b.left.road, b.right.road].every(off)) return false;
+    if (s.fork.gap !== undefined && Math.abs(d - s.fork.joinD) < TREE_CLEAR_ALONG && ![b.left.joined, b.right.joined].every(off)) return false;
   }
   return !onJoiningRoad(s, lo - TREE_CLEAR, hi + TREE_CLEAR, d);
 }

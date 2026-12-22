@@ -8,7 +8,7 @@ import { inArchClear, targetSpeed } from './hyperspace';
 import { climbAt } from './levelRamps';
 import { MAX_SCORE } from './primes';
 import { chance, rand, range } from './rng';
-import { forkBranches, roadAt, TOP_LEVEL, type RoadJoin, type RoadSegment } from './road';
+import { type Fork, forkBranches, roadAt, TOP_LEVEL, type RoadJoin, type RoadSegment } from './road';
 import type { Tuning } from './tuning';
 import type { SimState } from './sim';
 
@@ -60,23 +60,40 @@ export const ARCH_PLACED: readonly [number, number] = [1200, 500];
  * road on the half's own level, and brings it back to archMergeTo lanes.
  */
 export function planLevelSplit(s: SimState, t: Tuning, road: RoadSegment, d: number): void {
+  s.fork = levelSplit(s, t, road, d);
+  s.forkGap = s.fork.gap!;
+}
+
+/** The next split on each half of the one ahead, once it is near enough to be seen before that one is taken (tuning.splitAhead). */
+export function planNextSplits(s: SimState, t: Tuning): void {
+  if (!s.fork?.free || s.hyperspace.some((x) => x.to !== Infinity && x.to > s.dist)) return;
+  const after = (f: Fork): void => {
+    if (f.gap === undefined || f.joinD + f.gap >= s.dist + t.splitAhead) return;
+    const b = forkBranches(f);
+    f.next ??= { left: levelSplit(s, t, b.left.joined, f.joinD + f.gap), right: levelSplit(s, t, b.right.joined, f.joinD + f.gap) };
+    after(f.next.left);
+    after(f.next.right);
+  };
+  after(s.fork);
+}
+
+function levelSplit(s: SimState, t: Tuning, road: RoadSegment, d: number): Fork {
   const boundary = road.left + 1 + Math.floor(rand(s.rng) * (road.right - road.left - 2));
   const gap = range(s.rng, t.splitGapMin, t.splitGapMax);
   const joinD = d + Math.min(range(s.rng, t.archMergeMin, t.archMergeMax), gap - 200);
-  s.forkGap = d + gap - joinD;
   const change = chance(s.rng, t.splitChange);
   const ramp = chance(s.rng, 0.5) ? 'left' as const : 'right' as const;
   const up = road.level <= 0 || (road.level < TOP_LEVEL && chance(s.rng, 0.5));
-  const joinFor = (width: number): RoadJoin => {
-    const side: -1 | 1 = chance(s.rng, 0.5) ? -1 : 1;
+  // (from the outer side, away from the other half, so the road coming in never crosses it, in sight together)
+  const joinFor = (side: -1 | 1, width: number): RoadJoin => {
     const least = Math.max(t.archMergeTo[0], width + 1);
     const to = least + Math.floor(rand(s.rng) * (Math.max(least, t.archMergeTo[1]) - least + 1));
     return { side, lanes: to - width };
   };
-  s.fork = {
-    d, joinD, left: road.left, right: road.right, boundary, level: road.level, ramp,
+  return {
+    d, joinD, gap: d + gap - joinD, left: road.left, right: road.right, boundary, level: road.level, ramp,
     rampTo: change ? road.level + (up ? 1 : -1) : road.level,
-    joins: { left: joinFor(boundary - road.left + 1), right: joinFor(road.right - boundary) }, free: true, byLarger: true,
+    joins: { left: joinFor(-1, boundary - road.left + 1), right: joinFor(1, road.right - boundary) }, free: true, byLarger: true,
   };
 }
 
@@ -85,8 +102,7 @@ export function planLevelSplit(s: SimState, t: Tuning, road: RoadSegment, d: num
  * the splits do (Ed, 2026-12-22: "I think we should disassociate splits from arches; arches are just placed in random lanes,
  * not necessarily near or far from splits"): any run of archWidths lanes on the road, never the width last scored, and
  * wholly on one road: off every divide and merge (ARCH_OFF_DIVIDE, ARCH_OFF_MERGE), on one half where it falls between a
- * split and its merge. Where the road is not yet known (past a split not yet planned, or a merge whose split is not yet
- * taken) it waits.
+ * split and its merge, or past the merges of one not yet taken. Where the road is not yet known (past the next split) it waits.
  */
 export function planArches(s: SimState, t: Tuning): void {
   const x = s.hyperspace[s.hyperspace.length - 1];
@@ -101,10 +117,11 @@ export function planArches(s: SimState, t: Tuning): void {
       if (d > r.d - ARCH_OFF_MERGE[0] && d < r.d + ARCH_OFF_MERGE[1]) d = r.d + ARCH_OFF_MERGE[1];
     }
     if (s.fork && Math.abs(d - s.fork.d) < ARCH_OFF_DIVIDE) d = s.fork.d + ARCH_OFF_DIVIDE;
+    if (s.fork && d > s.fork.joinD - ARCH_OFF_MERGE[0] && d < s.fork.joinD + ARCH_OFF_MERGE[1]) d = s.fork.joinD + ARCH_OFF_MERGE[1];
     s.nextArchD = d;
     if (d > s.dist + ARCH_PLACED[0]) return;
     if (x.calmFrom !== undefined && d >= x.calmFrom) return;
-    if (s.fork ? d > s.fork.joinD - ARCH_OFF_MERGE[0] : t.forks && d > s.nextForkD - ARCH_OFF_DIVIDE) return;
+    if (s.fork ? d > s.fork.joinD + s.forkGap - ARCH_OFF_DIVIDE : t.forks && d > s.nextForkD - ARCH_OFF_DIVIDE) return;
     const [least, most] = t.archWidths;
     // (never the width last scored, nor that of one still ahead, which may be the last scored by the time this one is reached)
     const taken = new Set([s.archScored, ...s.ramps.filter((r) => r.arch && !r.passed && r.away === undefined).map((r) => r.span)]);
@@ -114,7 +131,7 @@ export function planArches(s: SimState, t: Tuning): void {
       return out;
     };
     const b = s.fork && d > s.fork.d ? forkBranches(s.fork) : null;
-    const roads = (b ? [b.left.road, b.right.road] : [roadAt(s, d)]).filter((r) => widthsOn(r).length);
+    const roads = (b ? (d > s.fork!.joinD ? [b.left.joined, b.right.joined] : [b.left.road, b.right.road]) : [roadAt(s, d)]).filter((r) => widthsOn(r).length);
     if (!roads.length) {
       // (no road here is wide enough: a little further on)
       s.nextArchD = d + 150;
