@@ -1,0 +1,324 @@
+/**
+ * The clouds of hyperspace's sky, as one solid (Ed, 2026-12-22, of the caves: "I worry that we're not actually modelling caves
+ * just trying to draw them"; of the clouds: "You fly under, between, above, below, through them"). `CloudSolid.solid(x, y, z)`
+ * says whether a point in the world is in cloud, and nothing in it knows of a camera, a clock, the bikes' lanes or the
+ * frame. Everything drawn (cloudMesh.ts, clouds.ts) and where lightning stands (lightningPlan.ts) comes from it.
+ *
+ * One sky for all three levels: what cloud stands where goes by the place in the world (`weather`), not by a road, so the
+ * clouds seen from under them are the ones climbed into. The same frame as the caves': y up, 0 the ground surface.
+ *
+ * **Roads** are the caves' (caveRock.ts CaveRoad): pieces of curve in space, frozen once laid. Cloud keeps clear of each
+ * (CLOUD_CLEAR), and the billows are put on after that, so a gap has the cloud's own folds and not a cut's. A road shapes cloud
+ * only within CLOUD_REACH of itself, so one laid beyond sight or forgotten behind the camera changes nothing between.
+ *
+ * Pure: no Three.js, no DOM (it runs in clouds.worker.ts).
+ */
+import { caveBow, caveHash, smooth, STATION, type CaveRoad } from './caveRock';
+
+/** metres the top level's roads are above the ground surface (levelRoads.ts's 140 above the middle's) */
+export const TOP_UP = 140.6;
+/** no cloud is lower than this: the middle's trees are at most about 105 m tall */
+export const CLOUD_FLOOR = 107;
+/** the solid is asked about between these heights only; a deck overhead goes on up past the second, which no road can see over */
+export const CLOUD_LOW = 104;
+export const CLOUD_LID = 328;
+/** no road shapes cloud further from its line than this, metres across */
+export const CLOUD_REACH = 110;
+/**
+ * Always clear of cloud, whatever the settings: metres past the road's edges, over it and under it. (A scoring arch over seven
+ * lanes, raised two thirds, reaches 15 m up; the camera rides 6 m over the road.)
+ */
+export const CLOUD_CLEAR = { side: 14, up: 24, down: 7 };
+
+export type CloudKind = 'sea' | 'towers' | 'decks' | 'through' | 'ceiling' | 'scattered' | 'discs' | 'waves';
+export const CLOUD_KINDS: readonly CloudKind[] = ['sea', 'towers', 'decks', 'through', 'ceiling', 'scattered', 'discs', 'waves'];
+export type Weather = CloudKind | 'clear';
+
+export interface CloudSettings {
+  /** metres across, about, that one weather covers; and how much of the sky is clear, a share */
+  spread: number;
+  clear: number;
+  /** how far apart towers, banks, puffs and discs stand, a share of their usual spacing; how many places have one; how large they are; how deep the folds */
+  spacing: number;
+  many: number;
+  size: number;
+  billow: number;
+  /** how much wider than CLOUD_CLEAR the gaps round roads open here and there, metres */
+  room: number;
+  /** the weather by how far north (-z) a place is, for a test page: from each distance on, over `change` metres (none: anything anywhere, by the seed) */
+  plan?: { at: number; kind: Weather }[];
+  change: number;
+}
+export const CLOUDS: CloudSettings = { spread: 2100, clear: 0.34, spacing: 1, many: 1, size: 1, billow: 1, room: 20, change: 420 };
+
+/** most `puff` can be: three waves at each of three sizes */
+export const PUFF_MOST = 1.08 * (1 + 0.42 + 0.07);
+/** Rounded lumps with sharp valleys between them, what makes a cloud a cloud (the sketch's own): 0 to PUFF_MOST, about 1 in the middle. `coarse` leaves out the smallest. (Any smaller would be lost on the mesh's grid: clouds.ts draws those.) */
+export function puff(x: number, y: number, z: number, coarse = false): number {
+  const { sin, abs } = Math;
+  let a = x * 0.034, b = y * 0.034, c = z * 0.034;
+  let t = 0.8 * a - 0.6 * c;
+  c = 0.6 * a + 0.8 * c;
+  a = t;
+  let p = a + 0.55 * sin(b * 1.3 + 1), q = b + 0.55 * sin(c * 1.3 + 4), r = c + 0.55 * sin(a * 1.3 + 2);
+  let out = abs(sin(p)) + abs(sin(q)) + abs(sin(r));
+  p = p * 2.23 + 7; q = q * 2.23 + 7; r = r * 2.23 + 7;
+  t = 0.75 * p - 0.66 * q;
+  q = 0.66 * p + 0.75 * q;
+  p = t;
+  a = p + 0.4 * sin(r * 1.2); b = q + 0.4 * sin(p * 1.2); c = r + 0.4 * sin(q * 1.2);
+  out += 0.42 * (abs(sin(a)) + abs(sin(b)) + abs(sin(c)));
+  if (coarse) return 0.36 * out;
+  a = a * 2.1 + 3; b = b * 2.1 + 3; c = c * 2.1 + 3;
+  t = 0.7 * b - 0.71 * c;
+  c = 0.71 * b + 0.7 * c;
+  out += 0.07 * (abs(sin(a)) + abs(sin(t)) + abs(sin(c)));
+  return 0.36 * out;
+}
+
+const mix = (a: number, b: number, k: number): number => a + (b - a) * k;
+/** the smaller of two, rounded where they are within k of each other; and the larger */
+const smin = (a: number, b: number, k: number): number => {
+  const h = Math.max(0, k - Math.abs(a - b)) / k;
+  return Math.min(a, b) - (h * h * k) / 4;
+};
+const smax = (a: number, b: number, k: number): number => -smin(-a, -b, k);
+
+/** a cloud standing by itself: its middle and its size each way */
+interface Lump { x: number; y: number; z: number; rx: number; ry: number; rz: number; kind: 0 | 1 | 2 | 3 }
+/** what is over one place on the plan */
+export interface CloudColumn {
+  /** how much of each kind's weather is here, in CLOUD_KINDS' order */
+  w: Float64Array;
+  some: boolean;
+  lumps: Lump[];
+  /** each near road: how far past its edges and its ends (squared), its surface's height here */
+  roads: { out2: number; surface: number }[];
+  roadCount: number;
+  /** how much wider the gaps are here, metres; and how near a road is on the plan, 1 beside one to 0 at CLOUD_REACH */
+  room: number;
+  beside: number;
+}
+/** nothing here: this far from any cloud */
+const EMPTY = -60;
+/** the lumps' own shapes: 0 a tower, 1 a bank to ride through, 2 a puff, 3 a disc of a stack; each kind's own grid, metres, how many squares have one, and which weather it is */
+const GRIDS: { cell: number; cellZ: number; many: number; kind: CloudKind }[] = [
+  { cell: 165, cellZ: 165, many: 0.74, kind: 'towers' },
+  { cell: 250, cellZ: 230, many: 0.8, kind: 'through' },
+  { cell: 125, cellZ: 125, many: 0.55, kind: 'scattered' },
+  { cell: 230, cellZ: 270, many: 0.66, kind: 'discs' },
+];
+const at = (k: CloudKind) => CLOUD_KINDS.indexOf(k);
+const SEA = at('sea'), TOWERS = at('towers'), DECKS = at('decks'), THROUGH = at('through'), CEILING = at('ceiling'), SCATTERED = at('scattered'), DISCS = at('discs'), WAVES = at('waves');
+
+export class CloudSolid {
+  roads: CaveRoad[] = [];
+  private boxes = new Map<number, [number, number, number, number]>();
+  private readonly squares = new Map<number, Lump[]>();
+
+  constructor(readonly settings: CloudSettings, readonly seed: number, roads: readonly CaveRoad[] = []) {
+    for (const r of roads) this.lay(r);
+  }
+
+  /** Lay a road: before any cloud within CLOUD_REACH of it is wanted. One wholly under the clouds shapes none. */
+  lay(r: CaveRoad): void {
+    this.roads.push(r);
+    this.roads.sort((a, b) => a.id - b.id);
+    const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < r.x.length; i++) {
+      if (r.y[i] < CLOUD_FLOOR - 60) continue;
+      box[0] = Math.min(box[0], r.x[i]); box[1] = Math.min(box[1], r.z[i]); box[2] = Math.max(box[2], r.x[i]); box[3] = Math.max(box[3], r.z[i]);
+    }
+    this.boxes.set(r.id, box);
+  }
+  forget(id: number): void {
+    this.roads = this.roads.filter((r) => r.id !== id);
+    this.boxes.delete(id);
+  }
+
+  /** How much of each weather there is at a place (CLOUD_KINDS' order; what is wanting is clear sky). By the seed and the place alone. */
+  weather(x: number, z: number, out: Float64Array): void {
+    out.fill(0);
+    const s = this.settings;
+    const add = (k: Weather, w: number) => { if (k !== 'clear') out[at(k)] += w; };
+    if (s.plan?.length) {
+      let i = 0;
+      while (i + 1 < s.plan.length && s.plan[i + 1].at <= -z) i++;
+      const k = i ? smooth(s.plan[i].at, s.plan[i].at + s.change, -z) : 1;
+      add(s.plan[i].kind, k);
+      if (i) add(s.plan[i - 1].kind, 1 - k);
+      return;
+    }
+    // (places scattered over the world, each its own weather out to half way to the next)
+    const S = s.spread, a = Math.floor(x / S), b = Math.floor(z / S);
+    let near = Infinity;
+    const far = this.far;
+    for (let i = 0; i < 25; i++) {
+      const ix = a - 2 + (i % 5), iz = b - 2 + Math.floor(i / 5), n = Math.imul(ix, 73856093) ^ Math.imul(iz, 19349663);
+      far[i] = Math.hypot(x - (ix + 0.15 + 0.7 * caveHash(this.seed + 61, n)) * S, z - (iz + 0.15 + 0.7 * caveHash(this.seed + 62, n)) * S);
+      near = Math.min(near, far[i]);
+    }
+    let sum = 0;
+    for (let i = 0; i < 25; i++) sum += far[i] = 1 - smooth(0, s.change * 1.2, far[i] - near);
+    for (let i = 0; i < 25; i++) {
+      if (far[i] <= 0) continue;
+      const n = Math.imul(a - 2 + (i % 5), 73856093) ^ Math.imul(b - 2 + Math.floor(i / 5), 19349663), h = caveHash(this.seed + 63, n);
+      add(h < s.clear ? 'clear' : CLOUD_KINDS[Math.floor(((h - s.clear) / (1 - s.clear)) * CLOUD_KINDS.length)], far[i] / sum);
+    }
+  }
+  private readonly far = new Float64Array(25);
+
+  /** The lumps of one square of one kind's grid (kept: a square is asked about thousands of times). */
+  private square(g: number, ix: number, iz: number): Lump[] {
+    const key = ((ix + 0x8000) * 0x10000 + (iz + 0x8000)) * 4 + g;
+    let got = this.squares.get(key);
+    if (got) return got;
+    if (this.squares.size > 6000) this.squares.clear();
+    const { cell, cellZ, many } = GRIDS[g], s = this.settings, n = Math.imul(ix, 73856093) ^ Math.imul(iz, 19349663);
+    const h = (k: number) => caveHash(this.seed + 100 + g * 20 + k, n);
+    got = [];
+    if (h(0) < many * s.many) {
+      const x = (ix + 0.5 + 0.55 * (h(1) - 0.5)) * cell * s.spacing, z = (iz + 0.5 + 0.55 * (h(2) - 0.5)) * cellZ * s.spacing, z0 = s.size;
+      if (g === 0) got.push({ x, z, y: 0, rx: (42 + 34 * h(3)) * z0, ry: 175 + 130 * h(4) ** 1.4, rz: 0, kind: 0 });
+      if (g === 1) got.push({ x, z, y: 152 + 14 * h(4), rx: (92 + 34 * h(3)) * z0, ry: 46 + 22 * h(5), rz: (52 + 26 * h(6)) * z0, kind: 1 });
+      if (g === 2) got.push({ x, z, y: h(4) < 0.55 ? 127 + 6 * h(5) : 186 + 40 * h(5), rx: (32 + 26 * h(3)) * z0, ry: 13 + 9 * h(6), rz: (30 + 22 * h(7)) * z0, kind: 2 });
+      if (g === 3) {
+        const k = 0.8 + 0.6 * h(3), y = h(4) < 0.4 ? 124 : 176 + 50 * h(5), lean = 14 * (h(6) - 0.5);
+        for (let i = 0; i < 4; i++) got.push({ x: x + i * lean, z, y: y + i * 17 * k, rx: (74 - Math.abs(i - 1.2) * 18) * k * z0, ry: 8.5 * k, rz: (62 - Math.abs(i - 1.2) * 15) * k * z0, kind: 3 });
+      }
+    }
+    this.squares.set(key, got);
+    return got;
+  }
+
+  /** What is over one place. The answer is good until `out` is filled again. */
+  column(x: number, z: number, out: CloudColumn): CloudColumn {
+    this.weather(x, z, out.w);
+    out.lumps.length = 0;
+    out.some = false;
+    for (const w of out.w) if (w > 0.001) out.some = true;
+    if (!out.some) return out;
+    const s = this.settings;
+    for (let g = 0; g < 4; g++) {
+      if (out.w[at(GRIDS[g].kind)] < 0.02) continue;
+      const cx = GRIDS[g].cell * s.spacing, cz = GRIDS[g].cellZ * s.spacing, a = Math.floor(x / cx), b = Math.floor(z / cz);
+      for (let i = a - 1; i <= a + 1; i++) for (let k = b - 1; k <= b + 1; k++) for (const l of this.square(g, i, k)) out.lumps.push(l);
+    }
+    out.room = s.room * (0.5 + 0.5 * Math.sin(x / 83 + 1.7 * Math.sin(z / 131)) * Math.sin(z / 67 + 0.9)) ** 1.5;
+    this.near(x, z, out);
+    let near = CLOUD_REACH ** 2;
+    for (let i = 0; i < out.roadCount; i++) near = Math.min(near, out.roads[i].out2);
+    out.beside = 1 - smooth(20, CLOUD_REACH, Math.sqrt(near));
+    return out;
+  }
+
+  /** The roads near a place: the distance past their edges and ends, and how high their surface is. */
+  private near(x: number, z: number, out: CloudColumn): void {
+    out.roadCount = 0;
+    for (const r of this.roads) {
+      const b = this.boxes.get(r.id)!;
+      if (x < b[0] - CLOUD_REACH || z < b[1] - CLOUD_REACH || x > b[2] + CLOUD_REACH || z > b[3] + CLOUD_REACH) continue;
+      const n = r.x.length;
+      const past = (i: number) => (x - r.x[i]) * Math.sin(r.heading[i]) - (z - r.z[i]) * Math.cos(r.heading[i]);
+      let lo = 0, hi = n - 1, a = past(0), c = past(hi), over = 0, t = 0;
+      // (past an end: from the end's own edge, so a road's end is round)
+      if (a <= 0) { over = -a; hi = 1; } else if (c >= 0) { over = c; lo = n - 2; t = 1; } else {
+        while (hi - lo > 1) { const m = (lo + hi) >> 1, g = past(m); if (g >= 0) { lo = m; a = g; } else { hi = m; c = g; } }
+        t = a - c > 1e-9 ? a / (a - c) : 0;
+      }
+      if (over > CLOUD_REACH) continue;
+      const h = mix(r.heading[lo], r.heading[hi], t);
+      const u = (x - mix(r.x[lo], r.x[hi], t)) * Math.cos(h) + (z - mix(r.z[lo], r.z[hi], t)) * Math.sin(h);
+      const left = mix(r.left[lo], r.left[hi], t), right = mix(r.right[lo], r.right[hi], t), y = mix(r.y[lo], r.y[hi], t);
+      const o = Math.max(left - u, u - right, 0);
+      if (o > CLOUD_REACH || y < CLOUD_FLOOR - 60) continue;
+      const off = Math.max(left, Math.min(right, u)) - (left + right) / 2;
+      const q = out.roads[out.roadCount] ?? (out.roads[out.roadCount] = { out2: 0, surface: 0 });
+      q.out2 = o * o + over * over;
+      q.surface = y + 26 * Math.tanh(off / 26) * mix(r.bank[lo], r.bank[hi], t) + mix(r.bow[lo], r.bow[hi], t) * caveBow(off);
+      out.roadCount++;
+    }
+  }
+
+  /** How far a point is from the nearest road, in metres to the side (over and under it count for more or less, by CLOUD_CLEAR): under CLOUD_CLEAR.side is kept clear. */
+  away(c: CloudColumn, y: number): number {
+    let least = 1e6;
+    for (let i = 0; i < c.roadCount; i++) {
+      const q = c.roads[i], v = y - q.surface, k = v * (CLOUD_CLEAR.side / (v > 0 ? CLOUD_CLEAR.up : CLOUD_CLEAR.down));
+      const d = Math.sqrt(q.out2 + k * k);
+      // (rounded where two roads part, so what stands between them has a round end)
+      least = least > 1e5 ? d : smin(least, d, 16);
+    }
+    return least;
+  }
+
+  /** How far into cloud a point is, about, metres: below 0 in clear air. */
+  field(c: CloudColumn, x: number, y: number, z: number): number {
+    if (!c.some || y <= CLOUD_FLOOR) return Math.min(-1e-3, c.some ? y - CLOUD_FLOOR : EMPTY);
+    const w = c.w, s = this.settings, B = s.billow;
+    const p = puff(x * 0.8, y * 0.95, z * 0.8);
+    let f = EMPTY;
+    // the sea of cloud under the top road, and its hanging underside
+    const low = w[SEA] + w[DECKS] + w[TOWERS] + w[WAVES];
+    if (low > 0.02) {
+      // (thin at the edges of its weather, and with a hole here and there, but never under a road, where it is seen through the glass)
+      const gone = 34 * (1 - Math.min(1, low)) + 17 * (1 - c.beside) * smooth(0.35, 1, Math.sin(x / 210 + 2 * Math.sin(z / 390)) * Math.sin(z / 170 + x / 520));
+      let top = 105 + 24 * p * B - gone;
+      if (w[WAVES] > 0.01) {
+        // rolling waves: long crests across the way, leaning over
+        const u = z / 46 + x / 210 + 0.6 * Math.sin(x / 90), q = u - 0.03 * (y - 118) * (1 + 0.4 * Math.sin(u * 0.31));
+        const roll = 108 + 12 + 15 * (0.75 + 0.25 * Math.sin(u * 0.37)) * Math.sin(q) + 4 * Math.sin(q * 2 + 0.6) + 4 * p * B - gone;
+        top = mix(top, roll, w[WAVES] / low);
+      }
+      f = smin(top - y, y - (CLOUD_FLOOR + 1 + 8 * (1 - 0.5 * c.beside) * B * (PUFF_MOST - p)), 5);
+    }
+    // the deck overhead: high over the road between two decks, low and heavy as a storm's ceiling
+    const high = w[DECKS] + w[CEILING] + 0.75 * w[WAVES];
+    if (high > 0.02) {
+      const heavy = w[CEILING] / high;
+      const under = mix(228, 238 + 6 * Math.sin(z / 140), heavy) - mix(28, 42, heavy) * p * B + 130 * (1 - Math.min(1, high));
+      f = smax(f, y - under, 10);
+    }
+    // the clouds that stand by themselves, heaped in smaller lumps
+    let p2 = -1;
+    for (const l of c.lumps) {
+      const dx = x - l.x, dz = z - l.z;
+      let g: number, much: number;
+      if (l.kind === 0) {
+        // (a tower: wide at its foot and at its head, waisted between)
+        const v = (y - CLOUD_FLOOR) / (l.ry - CLOUD_FLOOR), r = l.rx * (1.12 - 0.42 * smooth(0, 0.55, v) + 0.26 * smooth(0.5, 0.85, v));
+        g = smin(smin(r - Math.hypot(dx, dz), (l.ry - y) * 0.9, 34), y - CLOUD_FLOOR - 3, 18);
+        if (g < -34) continue;
+        if (p2 < 0) p2 = puff(x * 1.45 + 50, y * 1.2, z * 1.45, true);
+        g += B * (17 * (p - 1.12) + 19 * (p2 - 1.05));
+        much = w[TOWERS];
+      } else {
+        const dy = y - l.y, e = Math.sqrt((dx / l.rx) ** 2 + (dy / l.ry) ** 2 + (dz / l.rz) ** 2);
+        if (e > 2.6) continue;
+        if (l.kind < 3 && p2 < 0) p2 = puff(x * 1.45 + 50, y * 1.2, z * 1.45, true);
+        if (l.kind === 1) { g = (1 - e) * 44 + B * (18 * (p - 0.95) + 18 * (p2 - 0.95)); much = w[THROUGH]; }
+        else if (l.kind === 2) { g = (1 - e) * 16 + B * (5 * (p - 1) + 11 * (p2 - 1)); much = w[SCATTERED]; }
+        else { g = (1 - e) * 10 + 1.6 * B * (p - 1); much = w[DISCS]; }
+      }
+      f = smax(f, g - 60 * (1 - Math.min(1, much * 1.4)), l.kind === 3 ? 2 : 9);
+    }
+    // nothing under the floor, however the kinds have run together
+    f = smin(f, (y - CLOUD_FLOOR) * 1.5, 3);
+    if (c.roadCount && f > EMPTY) {
+      // Clear of the roads: further off here and there, and its folds go on round the gap, always away from the road.
+      const stand = Math.max(w[TOWERS], w[THROUGH] * 0.25, w[SCATTERED] * 0.5);
+      const flat = low > 0.5 && y < TOP_UP - 4 ? 0.12 : 1;
+      const g = this.away(c, y) - CLOUD_CLEAR.side - (c.room + 22 * stand + 12 * B * (PUFF_MOST - p)) * flat;
+      f = smin(f, g, 14);
+    }
+    return Math.max(EMPTY, f);
+  }
+
+  /** Whether a point is in cloud. */
+  solid(x: number, y: number, z: number): boolean { return this.value(x, y, z) > 0; }
+  value(x: number, y: number, z: number): number { return this.field(this.column(x, z, this.own), x, y, z); }
+  private readonly own = newColumn();
+}
+export const newColumn = (): CloudColumn => ({ w: new Float64Array(CLOUD_KINDS.length), some: false, lumps: [], roads: [], roadCount: 0, room: 0, beside: 0 });
+/** a road's length, metres */
+export const roadLength = (r: CaveRoad): number => (r.x.length - 1) * STATION;
