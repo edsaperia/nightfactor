@@ -7,7 +7,7 @@
  * the ground: the rim of an opening is one line of points shared by the wall below and the ground above. Every point
  * is worked out from the two grid points of its edge, taken in the same order in whichever tile, so tiles meet to the last bit.
  */
-import { CAVE_REACH, type CaveRock, type Column } from './caveRock';
+import { CAVE_REACH, CaveRock, type Column } from './caveRock';
 
 /** metres between grid points, and cubes along a tile's side */
 export const CELL = 5;
@@ -21,7 +21,7 @@ export interface CaveTile {
   position: Float32Array;
   /** the way it faces (xyz, -127 to 127), and how open the roof is there */
   normal: Int8Array;
-  /** round the hollow; metres from the rim (caveRock.ts `field`), on the ground; metres to the arch's crest; how much of an arch. On the ground the first is -1 */
+  /** round the hollow; metres from the rim: down from the ground, or on it (caveRock.ts `field`); metres to the arch's crest; how much of an arch. On the ground the first is -1 */
   line: Float32Array;
   /** the layer of rock; how dark for being far to a side; how high in its own cave (caveRock.ts `lines`) */
   bed: Float32Array;
@@ -89,6 +89,22 @@ export function caveNear(rock: CaveRock, ix: number, iz: number): boolean {
   return false;
 }
 
+/** The land's rise given to a tile's points (caveRock.ts `land`): each by its own place alone, so tiles still meet to the last bit. */
+function raise(rock: CaveRock, position: Float32Array, normal: Int8Array, line: Float32Array): void {
+  for (let i = 0; i < position.length / 3; i++) {
+    const x = position[i * 3], y = position[i * 3 + 1], z = position[i * 3 + 2];
+    if (y < -50) continue;
+    const land = rock.land(x, z);
+    position[i * 3 + 1] = CaveRock.raise(y, land);
+    if (line[i * 4] >= 0) continue;
+    // (the ground's slope)
+    const dx = (rock.land(x + 3, z) - rock.land(x - 3, z)) / 6, dz = (rock.land(x, z + 3) - rock.land(x, z - 3)) / 6, l = Math.hypot(dx, 1, dz);
+    normal[i * 4] = Math.round((-dx / l) * 127);
+    normal[i * 4 + 1] = Math.round(127 / l);
+    normal[i * 4 + 2] = Math.round((-dz / l) * 127);
+  }
+}
+
 /** A tile of whole ground: two triangles, or a fan where a neighbour's edge is cut finely, so their edges have the same points. */
 function plain(rock: CaveRock, ix: number, iz: number): CaveTile {
   const pts: number[][] = [];
@@ -112,6 +128,7 @@ function plain(rock: CaveRock, ix: number, iz: number): CaveTile {
   const bed = new Float32Array((m + 1) * 3);
   const index = new Uint32Array(m * 3);
   for (let i = 0; i < m; i++) index.set([i, m, (i + 1) % m], i * 3);
+  raise(rock, position, normal, line);
   return { ix, iz, position, normal, line, bed, index };
 }
 
@@ -164,7 +181,7 @@ export function buildCaveTile(rock: CaveRock, ix: number, iz: number): CaveTile 
     pos.push(x, y, z);
     rock.lines(x, y, z, got);
     nor.push(Math.round(nx * 127), Math.round(ny * 127), Math.round(nz * 127), Math.round(got[3] * 127));
-    lin.push(got[0], 0, got[1], got[2]);
+    lin.push(got[0], -y, got[1], got[2]);
     bed.push(got[4], got[5], got[6]);
     ids[slot] = pos.length / 3;
     return ids[slot] - 1;
@@ -194,7 +211,7 @@ export function buildCaveTile(rock: CaveRock, ix: number, iz: number): CaveTile 
   };
   const n = TILE_CELLS + 1;
   let whole = true;
-  for (let k = 1; k <= n && whole; k++) for (let i = 1; i <= n && whole; i++) whole = f[at(i, J, k)] > 8;
+  for (let k = 1; k <= n && whole; k++) for (let i = 1; i <= n && whole; i++) whole = f[at(i, J, k)] > 32;
   const top = (i: number, k: number) => ground(-1 - at(i, J, k), X(i), Z(k), f[at(i, J, k)]);
   if (whole) {
     // (no opening in it, nor near: a fan from its middle to the points of its edges)
@@ -221,5 +238,7 @@ export function buildCaveTile(rock: CaveRock, ix: number, iz: number): CaveTile 
     }
     fan(poly);
   }
-  return { ix, iz, position: Float32Array.from(pos), normal: Int8Array.from(nor), line: Float32Array.from(lin), bed: Float32Array.from(bed), index: Uint32Array.from(idx) };
+  const position = Float32Array.from(pos), normal = Int8Array.from(nor), line = Float32Array.from(lin);
+  raise(rock, position, normal, line);
+  return { ix, iz, position, normal, line, bed: Float32Array.from(bed), index: Uint32Array.from(idx) };
 }

@@ -7,11 +7,11 @@ import { CAVE_REACH, CAVES, type CaveRoad } from '../src/render/caveRock';
 import { get, on, SEED, same, tilesAlong } from './cavesKit';
 
 describe('the mesh', () => {
-  it.each(['split-arches', 'split-cavern', 'split-slot', 'split-hall', 'hall', 'hallLeft', 'climb-ravine', 'climb-tunnel', 'dive-tunnel', 'dive-ravine'])('is closed, tile to tile, facing out, and all one piece: %s', (id) => {
+  it.each(['split-arches', 'split-cavern', 'split-slot', 'split-hall', 'hall', 'hallLeft', 'climb-ravine', 'climb-tunnel', 'dive-tunnel', 'dive-ravine', 'sinkholes', 'canyon', 'leap-195'])('is closed, tile to tile, facing out, and all one piece: %s', (id) => {
     const { map, rock } = get(id);
     // (a straight: where its first hole is, pillars standing in it)
-    const mark = map.marks[0].leg.leg === 'straight' ? 1000 : map.marks[0].d;
-    const tiles = tilesAlong(map, mark - 100, mark + 700, id.includes('hall') ? 4 : 2);
+    const mark = map.marks[0].leg.leg === 'straight' ? 1000 : map.marks[0].leg.leg === 'land' ? 300 : map.marks[0].leg.leg === 'leap' ? 600 : map.marks[0].d;
+    const tiles = tilesAlong(map, mark - 100, mark + 700, /hall|sink|canyon|leap/.test(id) ? 5 : 2);
     const built = tiles.map(([a, b]) => buildCaveTile(rock, a, b));
     // points told apart by place alone, to the last bit
     const keys = new Map<string, number>();
@@ -63,13 +63,14 @@ describe('the mesh', () => {
 
   it('keeps off the road as drawn, and is close under its edges', () => {
     let worst = '';
-    for (const id of ['split-arches', 'climb-ravine', 'dive-tunnel']) {
+    for (const id of ['split-arches', 'climb-ravine', 'dive-tunnel', 'sinkholes', 'leap-120']) {
       const { map, rock } = get(id);
       for (const [a, b] of tilesAlong(map, map.marks[0].d - 200, map.marks[0].d + 600)) {
         const t = buildCaveTile(rock, a, b);
         for (let i = 0; i < t.position.length; i += 3) {
           const [x, y, z] = [t.position[i], t.position[i + 1], t.position[i + 2]];
           for (const r of map.roads) {
+            if (r.bare) continue;
             const p = CaveRock.place(r, x, z);
             if (!p) continue;
             const j = Math.min(r.x.length - 1, Math.round(p.s / STATION));

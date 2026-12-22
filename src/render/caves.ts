@@ -9,7 +9,7 @@
  */
 import * as THREE from 'three';
 import CaveWorker from './caves.worker?worker&inline';
-import { caveWork, type CaveBuilt, type CaveJob } from './caves.worker';
+import { caveWork, type CaveBuilt, type CaveJob, type CaveOpen } from './caves.worker';
 import { TILE, type CaveTile } from './caveMesh';
 import { CAVE_PRIMES, caveColours, tame, type RGB } from './caveColours';
 import { liveColorVersion, primeColor } from './colors';
@@ -74,9 +74,11 @@ void main() {
   bool ground = vLine.x < -0.5;
   float fog = pow(max(0.0, 1.0 - vFar / ${CAVE_FAR.toFixed(1)}), 1.3);
   vec3 n = normalize(vFace.xyz);
-  float open = vFace.w;
+  // (every one held to its range: a sample just outside a triangle seen edge on is given values far past it, and one such
+  // pixel, 170,000 times white, bloomed into a sun over the whole frame)
+  float open = clamp(vFace.w, 0.0, 1.0);
   float round_ = clamp(vLine.x, 0.0, 1.0);
-  float side = 1.0 - vBed.y;
+  float side = clamp(1.0 - vBed.y, 0.0, 1.0);
   float near = uPx / max(vFar, 1.0);
   vec3 dark = uCool * 0.05 + vec3(0.0006, 0.0006, 0.0012);
   vec3 col;
@@ -96,7 +98,7 @@ void main() {
       float x = vBed.x / uLayer, w = fwidth(x);
       // (how high the layer's middle is here, in the rock and in its own cave: a cavern is warmer at its roof than its floor)
       float off = (level(x, w) * uLayer - vBed.x);
-      h = clamp(mix(1.0 - vDown / uDepth, vBed.z, 0.45) + off / uDepth, 0.0, 1.0);
+      h = clamp(mix(1.0 - vDown / uDepth, clamp(vBed.z, 0.0, 1.0), 0.45) + off / uDepth, 0.0, 1.0);
       tone = bands(x, w) * 0.34;
       // the thin sheets in each, only near enough to be seen
       float y = vBed.x / (uLayer * 0.21);
@@ -108,7 +110,8 @@ void main() {
     float lit = 0.62 + 0.38 * n.y + 0.22 * n.x;
     lit = mix(0.8, lit, 0.4 + 0.6 * open);
     col *= max(0.12, lit) * (0.45 + 0.75 * h) * (0.42 + 0.68 * open) * (1.0 + tone * 1.3) * uRock;
-    if (ground) col = uCool * 0.3;
+    // (the land: near black, a little of the palette, its slopes just told apart)
+    if (ground) col = uCool * (0.24 + 0.5 * clamp(n.x * 2.0 + n.z * 1.2, -0.3, 0.8));
     col = mix(dark, col, fog * side * smoothstep(-0.02, 0.10, vBed.z + (ground ? 1.0 : 0.0)));
   }
   if (!ground && uFill < 0.5) {
@@ -122,15 +125,51 @@ void main() {
     col += vec3(0.254, 0.188, 1.0) * k * uLine * fog * side;
     // an arch's crest (among layers it is the layers that show it)
     float fc = max(fwidth(vLine.z), 1e-6);
-    float c = ink(abs(vLine.z) / fc, min(2.4, 0.7 + 0.08 * near)) * vLine.w * step(abs(vLine.z), 12.0) * (1.0 - smoothstep(6.0, 14.0, fc));
+    float c = ink(abs(vLine.z) / fc, min(2.4, 0.7 + 0.08 * near)) * clamp(vLine.w, 0.0, 1.0) * step(abs(vLine.z), 12.0) * (1.0 - smoothstep(6.0, 14.0, fc));
     col += vec3(0.305, 0.223, 1.0) * c * uCrest * fog;
   }
   // the edge of every opening, on the wall below it and on the ground round it
-  float e = ground ? vLine.y : vDown;
-  float r = ink(abs(e) / max(fwidth(e), 1e-6), min(3.0, 1.1 + 0.14 * near)) * (1.0 - smoothstep(2.0, 6.0, e)) * (1.0 - smoothstep(1.2, 4.0, fwidth(e)));
+  float e = vLine.y;
+  // (on the ground, seen all but edge on, a pixel is many metres deep: let it be, so that a near rim is an unbroken line)
+  float fe = fwidth(e), most = ground ? 9.0 : 4.0;
+  float r = ink(abs(e) / max(fe, 1e-6), min(3.0, 1.1 + 0.14 * near)) * (1.0 - smoothstep(0.5 * most, 1.6 * most, e)) * (1.0 - smoothstep(0.3 * most, most, fe));
   col = mix(col, uEdge * uRim, r * sqrt(fog) * min(1.0, uRim * 4.0));
-  gl_FragColor = vec4(col, 1.0);
+  // (nor is any of it ever brighter than white: rock does not bloom)
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
   if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+}
+`;
+
+/** Light and thin mist rising from the land's openings, so that they are seen from a road far off (Ed, 2026-12-22: "you should sometimes see some holes / ravines") */
+export const CAVE_MIST = { most: 220, bright: 0.1, high: 18 };
+const MIST_VERT = /* glsl */ `
+#define TWIST_SURFACE
+attribute vec4 aSpot;
+uniform float uHigh;
+varying vec2 vQ;
+varying float vK;
+void main() {
+  vQ = position.xy;
+  float wide = aSpot.z * 1.5 + 8.0, high = uHigh + aSpot.z * 0.22;
+  vec4 mvPosition = viewMatrix * vec4(aSpot.x, -3.0, aSpot.y, 1.0);
+  float far = length(mvPosition.xyz);
+  // (standing up and facing the camera; none close by, where the hollow itself is seen)
+  mvPosition.x += position.x * wide;
+  mvPosition.xyz += (viewMatrix * vec4(0.0, position.y * high, 0.0, 0.0)).xyz;
+  vK = smoothstep(45.0, 190.0, far) * (1.0 - smoothstep(620.0, 890.0, far)) * aSpot.w;
+  gl_Position = projectionMatrix * mvPosition;
+}
+`;
+const MIST_FRAG = /* glsl */ `
+uniform vec3 uWarm, uMid;
+uniform float uBright;
+varying vec2 vQ;
+varying float vK;
+void main() {
+  float a = clamp(1.0 - abs(vQ.x), 0.0, 1.0), up = clamp(1.0 - vQ.y, 0.0, 1.0);
+  // (soft at its foot too, so that it stands on no line)
+  float k = a * a * (3.0 - 2.0 * a) * up * up * up * smoothstep(0.0, 0.22, vQ.y) * clamp(vK, 0.0, 1.0) * uBright;
+  gl_FragColor = vec4(mix(uMid * 2.0, uWarm, 0.45) * 6.0 * k, 1.0);
 }
 `;
 
@@ -176,6 +215,10 @@ export class Caves {
   readonly material: THREE.ShaderMaterial;
   private readonly rock: THREE.Mesh;
   private readonly beyond: THREE.Mesh;
+  private readonly mist: THREE.Mesh;
+  private readonly spots = new THREE.InstancedBufferAttribute(new Float32Array(CAVE_MIST.most * 4), 4);
+  /** each road's openings */
+  private readonly open = new Map<number, number[]>();
   private readonly at: { position: THREE.BufferAttribute; aFace: THREE.BufferAttribute; aLine: THREE.BufferAttribute; aBed: THREE.BufferAttribute; index: THREE.BufferAttribute };
   private points = new Room(POINTS);
   private corners = new Room(CORNERS);
@@ -214,17 +257,30 @@ export class Caves {
     this.beyond = new THREE.Mesh(beyondGeometry(), this.material);
     this.beyond.name = 'caves beyond';
     for (const m of [this.rock, this.beyond]) { m.frustumCulled = false; this.group.add(m); }
+    const card = new THREE.InstancedBufferGeometry();
+    card.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3));
+    card.setIndex([0, 1, 2, 0, 2, 3]);
+    card.setAttribute('aSpot', this.spots);
+    card.instanceCount = 0;
+    this.mist = new THREE.Mesh(card, new THREE.ShaderMaterial({
+      vertexShader: MIST_VERT, fragmentShader: MIST_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: { uWarm: this.material.uniforms.uWarm, uMid: this.material.uniforms.uMid, uBright: { value: 0 }, uHigh: { value: 0 } },
+    }));
+    this.mist.name = 'caves mist';
+    this.mist.frustumCulled = false;
+    this.mist.renderOrder = 1.1;
+    this.group.add(this.mist);
     // (the nearer rock first: it hides the rest)
     this.rock.renderOrder = -2;
     this.beyond.renderOrder = -1;
-    const got = (b: CaveBuilt) => this.receive(b);
+    const got = (b: CaveBuilt | CaveOpen) => { if ('tile' in b) this.receive(b); else if (b.turn === this.turn) { this.open.set(b.road, b.open); this.lift(); } };
     let post: (job: CaveJob) => void;
     const inline = () => { const work = caveWork(got); return (job: CaveJob) => { if (job.do === 'build') setTimeout(() => work(job), 0); else work(job); }; };
     // Every job so far that shapes the rock, should the worker fail and the page have to take over from it.
     const said: CaveJob[] = [];
     try {
       const w = new CaveWorker();
-      w.onmessage = ({ data }: MessageEvent<CaveBuilt>) => got(data);
+      w.onmessage = ({ data }: MessageEvent<CaveBuilt | CaveOpen>) => got(data);
       w.onerror = () => {
         w.terminate();
         post = inline();
@@ -253,20 +309,31 @@ export class Caves {
     this.points = new Room(POINTS);
     this.corners = new Room(CORNERS);
     this.tiles.clear();
+    this.open.clear();
+    this.lift();
     this.asked.clear();
     this.ready.length = this.want.length = 0;
     this.x = NaN;
     Object.assign(this.stats, { tiles: 0, triangles: 0, built: 0, ms: 0, slowest: 0, full: 0 });
   }
   /** A road, before it is within CAVE_BUILT, CAVE_REACH and a tile of the camera; and one wholly behind it. */
-  lay(road: CaveRoad): void { this.post({ do: 'lay', road }); }
-  forget(id: number): void { this.post({ do: 'forget', id }); }
+  lay(road: CaveRoad): void { this.post({ do: 'lay', turn: this.turn, road }); }
+  forget(id: number): void { this.post({ do: 'forget', id }); if (this.open.delete(id)) this.lift(); }
+
+  /** The mist over every opening known: written only as a road is laid or forgotten. */
+  private lift(): void {
+    const a = this.spots.array as Float32Array;
+    let n = 0;
+    for (const o of this.open.values()) for (let i = 0; i < o.length && n < CAVE_MIST.most; i += 3, n++) a.set([o[i], o[i + 1], o[i + 2], Math.min(1, 26 / o[i + 2])], n * 4);
+    (this.mist.geometry as THREE.InstancedBufferGeometry).instanceCount = n;
+    this.spots.needsUpdate = true;
+  }
 
   /** Whether all the rock wanted here is in. */
   get whole(): boolean { return !this.want.length && !this.asked.size && !this.ready.length; }
 
-  /** Each frame: the camera's place, the way it looks along the ground (a unit), and the height of the picture in pixels over twice the tangent of half its angle. */
-  update(x: number, z: number, hx: number, hz: number, px: number): void {
+  /** Each frame: the camera's place (y 0 the land), the way it looks along the ground (a unit), and the height of the picture in pixels over twice the tangent of half its angle. */
+  update(x: number, y: number, z: number, hx: number, hz: number, px: number): void {
     const u = this.material.uniforms;
     u.uFill.value = CAVE_FILLS.indexOf(CAVE_LOOK.fill);
     u.uLayer.value = CAVE_LOOK.layer;
@@ -277,6 +344,11 @@ export class Caves {
     u.uCrest.value = CAVE_LOOK.crest;
     u.uRock.value = CAVE_LOOK.rock;
     u.uPx.value = px;
+    const mist = (this.mist.material as THREE.ShaderMaterial).uniforms;
+    // (from the land or over it only: under it, openings are seen from inside)
+    mist.uBright.value = CAVE_MIST.bright * Math.max(0, Math.min(1, (y + 6) / 8));
+    mist.uHigh.value = CAVE_MIST.high;
+    this.mist.visible = mist.uBright.value > 0;
     this.beyond.position.set(x, 0, z);
     // (the list is made again every 20 m)
     if (!(Math.hypot(x - this.x, z - this.z) < 20)) this.look(x, z, hx, hz);
@@ -376,7 +448,7 @@ export class Caves {
 /** What is past the rock built, all of it further than CAVE_FAR and so dark: the ground going on to the horizon, and rock below it. */
 function beyondGeometry(): THREE.BufferGeometry {
   const pos: number[] = [], face: number[] = [], line: number[] = [], bed: number[] = [], idx: number[] = [];
-  const N = 40, near = CAVE_FAR + 5, far = 6000;
+  const N = 40, near = CAVE_FAR + 5, far = 8800;
   for (let i = 0; i <= N; i++) {
     const a = (i / N) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
     pos.push(c * near, 0, s * near, c * far, 0, s * far, c * near, -600, s * near);
