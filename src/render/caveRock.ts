@@ -94,7 +94,7 @@ export interface CaveSettings {
 }
 
 const RAVINE: CaveShape = { left: 18, right: 18, roof: 0.74, open: 2.4, holes: 0, every: 950, loose: 0.5, miss: 0, long: 75, pinch: 0.12, lean: 0.12, sway: 0, bulge: 0, rough: 0.8, pillars: 0 };
-const CAVERN: CaveShape = { left: 70, right: 70, roof: 0.42, open: 2.1, holes: 1, every: 950, loose: 0.5, miss: 0, long: 105, pinch: 0, lean: 0, sway: 0, bulge: 0, rough: 0.75, pillars: 0 };
+const CAVERN: CaveShape = { left: 70, right: 70, roof: 0.42, open: 2.1, holes: 1, every: 950, loose: 0.5, miss: 0, long: 175, pinch: 0, lean: 0, sway: 0, bulge: 0, rough: 0.75, pillars: 0 };
 /** a side wall this far off is past seeing: the light has gone by SIDE_DARK */
 const OUT_OF_SIGHT = 235;
 const HALL: CaveShape = { ...CAVERN, left: OUT_OF_SIGHT, right: OUT_OF_SIGHT, roof: 0.5, every: 1300, pillars: 0.55 };
@@ -441,7 +441,9 @@ export class CaveRock {
     }
     if (q.pillarWide > 0) {
       const top = q.high * Math.pow(Math.max(0, 1 - Math.pow(a, 2.6)), 1 / 2.6);
-      const girth = q.hangs ? q.pillarWide * 1.5 * smooth(0.3, 1.05, v / Math.max(1, top)) - 2 * (1 - smooth(0.3, 0.5, v / Math.max(1, top)))
+      // (none hangs where the roof opens: it would hang from nothing)
+      const roofed = 1 - smooth(0.72, 0.92, q.high / this.settings.depth);
+      const girth = q.hangs ? roofed * q.pillarWide * 1.5 * smooth(0.3, 1.05, v / Math.max(1, top)) - 2 * (1 - smooth(0.3, 0.5, v / Math.max(1, top))) - 12 * (1 - roofed)
         : q.pillarWide * (0.7 + 0.8 * Math.exp(-v / 9) + 1.1 * Math.exp(-Math.max(0, top - v) / 11));
       wall = -smin(-wall, -(girth - q.pillarFar - 40 * (1 - smooth(20, 38, q.beyond))), 5);
     }

@@ -7,10 +7,11 @@ import { CAVE_REACH, CAVES, type CaveRoad } from '../src/render/caveRock';
 import { get, on, SEED, same, tilesAlong } from './cavesKit';
 
 describe('the mesh', () => {
-  it.each(['split-arches', 'split-cavern', 'split-slot', 'split-hall', 'climb-ravine', 'climb-tunnel', 'dive-tunnel', 'dive-ravine'])('is closed, tile to tile, facing out, and all one piece: %s', (id) => {
+  it.each(['split-arches', 'split-cavern', 'split-slot', 'split-hall', 'hall', 'hallLeft', 'climb-ravine', 'climb-tunnel', 'dive-tunnel', 'dive-ravine'])('is closed, tile to tile, facing out, and all one piece: %s', (id) => {
     const { map, rock } = get(id);
-    const mark = map.marks[0].d;
-    const tiles = tilesAlong(map, mark - 100, mark + 700, 2);
+    // (a straight: where its first hole is, pillars standing in it)
+    const mark = map.marks[0].leg.leg === 'straight' ? 1000 : map.marks[0].d;
+    const tiles = tilesAlong(map, mark - 100, mark + 700, id.includes('hall') ? 4 : 2);
     const built = tiles.map(([a, b]) => buildCaveTile(rock, a, b));
     // points told apart by place alone, to the last bit
     const keys = new Map<string, number>();
