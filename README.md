@@ -62,6 +62,7 @@ The whisper heard during play reads *The Riemann Hypothesis for humans* by Olga 
 - [docs/RULINGS.md](docs/RULINGS.md): every decision Ed has made about the game, by topic, with dates and question numbers.
 - [docs/GLOSSARY.md](docs/GLOSSARY.md): the names for the parts of the game.
 - [docs/HYPERSPACE.md](docs/HYPERSPACE.md): hyperspace, past ten billion, its rhythm-game test page, and the crystal trees (scenery for it, on a test page of their own).
+- [docs/HYPERSPACE-IDEAS.md](docs/HYPERSPACE-IDEAS.md): the hyperspaces before today's, how each idea in them played, and the last commit that had it.
 - [docs/SCREENS.md](docs/SCREENS.md): the dial and the score, the pause screen, the riders' numbers, the loading screen, the title card and the tutorial.
 - [docs/LOOK.md](docs/LOOK.md): lighting, the city, the road, the lens, the bike ladder, flyovers, river crossings, palettes, riders and running cars.
 - [docs/CODE.md](docs/CODE.md): how the code is organised (the rules in `src/sim/`, kept apart from the drawing in `src/render/`), file by file.

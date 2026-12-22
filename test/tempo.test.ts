@@ -22,8 +22,8 @@ describe('speed and number', () => {
     expect(speedOfNumber(1000)).toBeCloseTo(65, 6);
   });
 
-  it('is the same law as the game (targetSpeed)', () => {
-    for (const n of [2, 3, 30, 360, 1000, 1e6, 1e12]) expect(speedOfNumber(n)).toBeCloseTo(targetSpeed(n, defaultTuning), 6);
+  it('is the same law as the game\'s city (targetSpeed, up to where hyperspace\'s own speed takes over)', () => {
+    for (const n of [2, 3, 30, 360, 1000, 1e6, 1e9, 9.99e9]) expect(speedOfNumber(n)).toBeCloseTo(targetSpeed(n, defaultTuning), 6);
   });
 
   it('turns back: number of speed of number is the number', () => {

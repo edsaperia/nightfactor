@@ -347,7 +347,7 @@ export class CameraDirector {
         if (cinematic.wallPunch > 0 && state.score < BURN_FROM && this.secondsAhead(state, false) >= cinematic.safeSeconds) {
           this.punchTarget = Math.max(this.punchTarget, Math.min(1, cinematic.wallPunch));
         }
-      } else if (e.type === 'jump' && !e.ramp.ring) {
+      } else if (e.type === 'jump' && !e.ramp.arch) {
         // (A ring row's +1 has no flight, so no ride up.)
         // The camera rides up a little with the jump: fully for the lead bike's, half for another's
         // (smaller news, but the bigger jumps fly high enough to need it to stay in frame).

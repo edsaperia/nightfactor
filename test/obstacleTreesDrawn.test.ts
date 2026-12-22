@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createState, roadView, step, STEP, type AuxRoad, type Planting, type SimState } from '../src/sim/sim';
-import { archesOn, decodeReplay, olderRules, Replayer, RULES } from '../src/replay';
+import { decodeReplay, Replayer, replayTuning } from '../src/replay';
 import { tuning } from '../src/sim/tuning';
 import { factorise, nextPrime } from '../src/sim/primes';
 import { groveX, isObstacleTree, type GroveXScene } from '../src/render/groveX';
@@ -33,8 +33,7 @@ function approach(s: SimState, hidden: string[], checked: Set<number>): void {
 describe('a tree that can hit you is always drawn', () => {
   it('in Ed’s run (seed 18711), every obstacle tree all the way in, the one he hit with a joining road ahead of it', () => {
     const replay = decodeReplay(ED_CODE.replace(/\s+/g, ''));
-    const arches = archesOn(replay.rules ?? RULES, !!replay.puzzle);
-    const t = { ...tuning, ...olderRules(replay.rules ?? RULES), hyperspacePuzzle: !!replay.puzzle, hyperspaceArches: arches, hyperspaceSpeed: arches, startScore: replay.startScore, laneCount: replay.laneCount };
+    const t = { ...tuning, ...replayTuning(replay) };
     const r = new Replayer(replay, t);
     const hidden: string[] = [];
     const checked = new Set<number>();
@@ -59,7 +58,7 @@ describe('a tree that can hit you is always drawn', () => {
     const hidden: string[] = [];
     const checked = new Set<number>();
     for (let seed = 1; seed <= 8; seed++) {
-      const t = { ...tuning, hyperspaceArches: true, hyperspacePuzzle: true, hyperspaceSpeed: true, startScore: 10000000019, noHits: true };
+      const t = { ...tuning, startScore: 10000000019, noHits: true };
       const s = createState(seed, t);
       const seconds = 50;
       for (let i = 0; i < Math.round(seconds / STEP); i++) {

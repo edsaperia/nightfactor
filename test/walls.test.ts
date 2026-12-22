@@ -3,13 +3,14 @@
  * formation whose every bike is bigger than p breaks it cleanly; a bike of p or smaller is hit as
  * normal. A wall is only placed when a score a few swipes away clears it.
  */
+import { CITY_ONLY } from '../src/replay';
 import { describe, expect, it } from 'vitest';
 import { factorise } from '../src/sim/primes';
 import {
   bikeLanes, clearsWall, createState, placeWall, rampClearBefore, roadAt, roadLaneCount, step, STEP, targetSpeed, wallSolution,
   type Intent, type SimEvent, type SimState,
 } from '../src/sim/sim';
-import { BILLION_LADDERS, TRILLION_RULES, tuning as gameTuning } from '../src/sim/tuning';
+import { BILLION_LADDERS, TRILLION_LADDERS, tuning as gameTuning } from '../src/sim/tuning';
 
 // Smash walls of one prime (mixed walls, mixed rows, two-lane pieces and the size classes off: see test/variety.test.ts
 // and test/mixedRows.test.ts for them).
@@ -213,7 +214,7 @@ describe('smash walls', () => {
     const UNFAIR = ['344:2538209966:0:6720.000', '325:3165848678:0:25538.209', '376:219706485:0:45346.849'];
     const TRILLION = ['344:2538209966:0:6720.000', '325:1619008236:0:25538.209', '376:219706485:0:45346.849'];
     const TEN_BILLION = ['344:2538209966:0:6720.000', '325:1383426755:0:25538.209', '376:219706485:0:45346.849'];
-    const STRETCHED = { twoLaneByNumber: TRILLION_RULES.twoLaneByNumber, bigVarietyUntil: TRILLION_RULES.bigVarietyUntil };
+    const STRETCHED = { twoLaneByNumber: TRILLION_LADDERS.twoLaneByNumber, bigVarietyUntil: TRILLION_LADDERS.bigVarietyUntil };
     const STRETCHED_TEN = { twoLaneByNumber: gameTuning.twoLaneByNumber, bigVarietyUntil: gameTuning.bigVarietyUntil };
     const held = (seed: number, given: typeof gameTuning, hold: number): string => {
       // (All recorded before mechs stomped and lifted their feet, 2026-12-10: they hold with those off.)
@@ -238,7 +239,7 @@ describe('smash walls', () => {
       // the extra big obstacles below 200 (question 522) off; the ending only when the ceiling is reached exactly: held at 2^40, 2s ringing to 3s would pass it and end the run)
       // (and the number-keyed obstacle ladders as they were before they were stretched to a trillion, then ten billion, 2026-12-10)
       // (and no long vehicles on a diagonal across lanes, nor fighting pairs placed, nor rows past a merge kept reachable: they came after, 2026-12-10)
-      const t = { ...gameTuning, speedTopFactor: 1, ...BILLION_LADDERS, hyperspace: false, titanArches: 0, hugeVehicles: 0, provedOn: 'exact' as const, bigVariety: 0, wideVehicles: 0, diagonalPairs: 0, duelPairs: 0, mergeFair: false, riderKeepsWay: false, mechPairs: 0, passable: false, wideKeepsOpen: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 };
+      const t = { ...gameTuning, speedTopFactor: 1, ...BILLION_LADDERS, ...CITY_ONLY, titanArches: 0, hugeVehicles: 0, provedOn: 'exact' as const, bigVariety: 0, wideVehicles: 0, diagonalPairs: 0, duelPairs: 0, mergeFair: false, riderKeepsWay: false, mechPairs: 0, passable: false, wideKeepsOpen: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 };
       expect(held(seed, { ...t, wallFairness: true }, start), `main ${seed}`).toBe(MAIN[k]);
       expect(held(seed, t, start), `unfair ${seed}`).toBe(UNFAIR[k]);
       // with the ladders stretched to a trillion (Ed, 2026-12-10): recorded then; and to ten billion (question 568)

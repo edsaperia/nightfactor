@@ -101,16 +101,16 @@ export function drawStrip(v: View, state: SimState, roads: ReturnType<typeof roa
     road: roads.road,
     aux: roads.aux,
     // (with arches, one field of the strip across the whole corridor, as wide as the most lanes a merge makes: Ed, 2026-12-11)
-    field: v.t.hyperspaceArches ? stripField(state, v.t) : null,
-    floor: v.t.hyperspaceArches,
+    field: stripField(state, v.t),
+    floor: true,
     floorToX: v.corridorToX,
     holdWipe: Math.abs(v.laneShift) > 0.05,
     // (with arches the starfield is shown whole from the transition, its stars winking in one by one there, not faded
     // in as a field; only going back below it does it fade: Ed, 2026-12-13, STARS in hyperspace.ts)
-    vortexShare: v.t.hyperspaceArches ? (state.score >= v.t.starfieldAt ? 1 : v.backdropMix(state.speed)) : 1,
-    starStage: v.t.hyperspaceArches ? starStage(state.score, v.t.starfieldAt) : undefined,
-    bendAt: v.t.hyperspaceArches ? v.splitBend : undefined,
-    floorBendAt: v.t.hyperspaceArches ? v.floorBend : undefined,
+    vortexShare: state.score >= v.t.starfieldAt ? 1 : v.backdropMix(state.speed),
+    starStage: starStage(state.score, v.t.starfieldAt),
+    bendAt: v.splitBend,
+    floorBendAt: v.floorBend,
     laneToX: v.laneToX,
     lift: v.lift,
     auxAt: (a, d) => {
@@ -125,8 +125,8 @@ export function drawStrip(v: View, state: SimState, roads: ReturnType<typeof roa
     })),
     twistRate: look.stripTwist,
     rollTime: look.stripRoll,
-    flat: v.t.hyperspacePuzzle,
-    gentle: look.puzzleShape,
+    flat: true,
+    gentle: look.ribbonShape,
     poleHeight: look.poleHeight,
     poleGlow: look.poleGlow,
     poleRise: look.poleRise,

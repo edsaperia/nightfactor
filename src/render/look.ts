@@ -169,27 +169,17 @@ export const look = {
   /**
    * The wider ribbon (Ed, 2026-12-09; src/render/ribbonWidth.ts): how many times the city's lane width the lanes are
    * drawn in hyperspace, eased in as the city sinks and out as it returns; the riders' lane changes and packs widen
-   * with it. Drawing only: the rules compare in lanes. 1 = off, the picture as before (`?ribbonwidth=1`).
+   * with it. Drawing only: the rules compare in lanes. 1, as it is (Ed, 2026-12-09, on the
+   * puzzle field: "Put the lane widths back to the same as the city"; 1.5 before that): the city's (`?ribbonwidth=1.5`).
    */
-  ribbonWidth: 1.5,
+  ribbonWidth: 1,
   /**
-   * The puzzle field's ribbon shape (the hyperspace now; `?puzzle=0` the one before; Ed, 2026-12-09: "much much more gentle than they were before ... Let's
-   * reintroduce them one by one"): each part as a share of the full hyperspace's, 0 none. Brought back one at a time:
-   * the long sweeps first, at a quarter ("that's fine"); then the bow, at a quarter ("good"); then the twist, at a fifth, and
-   * then half ("stronger twist"), twice the full to see what it does, then none ("let's turn off twist for now"); then the
-   * dives, at a quarter of their depth (12 to 22 m, not 50 to 90), anywhere in the field; then "less curve": the sweeps
-   * at a tenth, and the road's own curve (look.bend) at `bend` in hyperspace. Set on an on-screen panel while it was
-   * tried, and fixed here at Ed's last settings when it went live (the panel removed: Ed, 2026-12-09, "Don't forget to
-   * remove the ribbon control settings").
+   * The shape of hyperspace's floor (Ed, 2026-12-09: "much much more gentle than they were before ... Let's reintroduce
+   * them one by one"): each part as a share of the first hyperspace's, 0 none. As Ed set them from the effects menu
+   * (`?effects=1`), 2026-12-12: long sweeps, slight rises and dives, no bow, twist, rolls or road curve. (What they were
+   * before the splits and arches: docs/HYPERSPACE-IDEAS.md.)
    */
-  // (rolls, rises and dives, and the road's curve and its rate as Ed set them on the sliders, 2026-12-09: "road curve 0.55,
-  // curve rate 0.15, rises and dives 1.5, barrel rolls 1. Fix those")
-  // (then the last three, from the sliders: "twist 0, bow 0.35, sweeps 0.65")
-  // (and the rolls halved: "halve the barrel rolls", a turn over twice as long)
-  // (and then as Ed set them on the sliders, 2026-12-09, with a picture: rolls 0.2, rises and dives 0.85, road curve 1.1)
-  // (and tamer, so the poles stay in sight further ahead; Ed, 2026-12-09, copied from the panel: "sweeps 0.40, bow 0.30,
-  // twist 0.00, barrel rolls 0.10, rises & dives 0.60, road curve 0.80, curve rate 0.15")
-  puzzleShape: { sweep: 0.4, bow: 0.3, twist: 0, roll: 0.1, dive: 0.6, bend: 0.8, bendRate: 0.15 },
+  ribbonShape: { sweep: 0.5, bow: 0, twist: 0, roll: 0, dive: 0.1, bend: 0, bendRate: 0.15 },
   stripRoll: 6,
   /**
    * The lead-in to and out of hyperspace on the horizon (Ed, 2026-12-09: "at least I should see the horizon start

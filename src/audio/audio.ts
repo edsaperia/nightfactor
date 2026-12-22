@@ -556,10 +556,10 @@ export class GameAudio {
       else if (e.type === 'jump') {
         // (through a ring row's last ring, an arch's too, a chime as well: its payoff)
         this.either(sfx, () => sfx.jump(), () => sfx.jumpLight());
-        if (e.ramp.ring) sfx.ringGate();
+        if (e.ramp.arch) sfx.ringGate();
         // A lone rider's trick (src/render/jumpMotion.ts): a rush of air as they go over (none through a ring row: no flight).
         const air = Math.min(1.2, tuning.rampAirTime * 0.75);
-        if (!e.ramp.ring && isLoneJump(e.bikes) && look.jumpTricks > 0) this.either(sfx, () => sfx.whoosh(air), () => sfx.whooshLight(air));
+        if (!e.ramp.arch && isLoneJump(e.bikes) && look.jumpTricks > 0) this.either(sfx, () => sfx.whoosh(air), () => sfx.whooshLight(air));
       }
       // Every touchdown off a ramp thumps (only one lane jumps a ramp), harder for the bigger jump; as light, a soft swell.
       else if (e.type === 'land') this.either(sfx, () => sfx.land(look.jumpHeight), () => sfx.landLight(look.jumpHeight));

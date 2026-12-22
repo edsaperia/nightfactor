@@ -10,7 +10,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { debugLines, type DebugContext } from '../src/debugLine';
-import { decodeReplay, olderRules, Replayer } from '../src/replay';
+import { decodeReplay, Replayer, replayTuning } from '../src/replay';
 import { dressFor, dressReady } from '../src/render/obstacleCatalogue';
 import { factorise } from '../src/sim/primes';
 import { createState, step, STEP, trioParts, type Intent, type SimState } from '../src/sim/sim';
@@ -37,15 +37,15 @@ function look(s: SimState): void {
   }
 }
 
-/** Ed's run on build b4eb149 (seed 91687, from 536,870,912 into hyperspace), as his pause screen gave it. */
+/** Ed's run on build b4eb149 (seed 91687, from 536,870,912 into the hyperspace of its day), as his pause screen gave it. */
 const ED = '42XH7 00000 20000 017JP K213W AH7GA D0QC7 G702B JW84V 6R8K2 391YJ M9DGX 9XHA2 GDWWG R1C6W 6RD1R 1G3MD GTGR1 F6T7M B8QKH 6MAV1 9HH72 7CC9Q KB762 26YDW BSNHF 3Y5RX RQ3C6 WD8MJ 237W2 13WDC C8B4B SP3R3 05CBG Q2SSY 2NGSK F4A6P J';
 
 describe('the pause screen\'s debug text', () => {
   it('never throws on Ed\'s run, replayed past where it froze', () => {
     const replay = decodeReplay(ED.replace(/ /g, '-'));
     expect(replay.seed).toBe(91687);
-    // (on the rules it was made on: the city's speed as it was then, rules 25 and on flattening its top)
-    const r = new Replayer(replay, { ...tuning, speedTopFactor: olderRules(replay.rules ?? 0).speedTopFactor ?? tuning.speedTopFactor, startScore: replay.startScore, laneCount: replay.laneCount });
+    // (on the rules it was made on: its city, up to where hyperspace began then, at a billion: src/replay.ts)
+    const r = new Replayer(replay, { ...tuning, ...replayTuning(replay) });
     let looked = 0;
     while (!r.finished) {
       r.stepOnce();
@@ -55,10 +55,11 @@ describe('the pause screen\'s debug text', () => {
       }
     }
     look(r.state);
-    // It reached the pause it was copied at: in hyperspace, about 9.3 km along.
-    expect(r.state.dist).toBeGreaterThan(9000);
-    expect(r.state.hyperspace.length).toBeGreaterThan(0);
-    expect(looked).toBeGreaterThan(300);
+    // It was copied in the hyperspace of its day, about 9.3 km along: it stops on the way in, 3.1 km along. (In today's
+    // hyperspace, the soak below.)
+    expect(r.stopped).not.toBeNull();
+    expect(r.state.dist).toBeGreaterThan(3000);
+    expect(looked).toBeGreaterThan(100);
     // And it names a titan's lanes, or an arch's passage, without a partner's id to hand.
     const titanAhead = r.state.obstacles.find((o) => o.trio);
     if (titanAhead) expect(debugLines(r.state, CONTEXT).join('\n')).toContain('titan');

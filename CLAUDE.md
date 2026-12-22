@@ -23,6 +23,7 @@ Keep this file short: it is read every turn. Detail goes in the file for it, in 
 | A new name for a part of the game | [docs/GLOSSARY.md](docs/GLOSSARY.md) |
 | How the game plays, in full (a rule, a number, an obstacle, a wall, a ramp) | [docs/RULES.md](docs/RULES.md); the short version and the controls in [README.md](README.md) |
 | Hyperspace, and its rhythm-game test page | [docs/HYPERSPACE.md](docs/HYPERSPACE.md) |
+| An idea taken out of hyperspace: how it played, why it went, the last commit that had it | [docs/HYPERSPACE-IDEAS.md](docs/HYPERSPACE-IDEAS.md) |
 | The dial, the score, the pause screen, the loading screen, the title card, the tutorial | [docs/SCREENS.md](docs/SCREENS.md) |
 | Lighting, the city, the road, the lens, the bike ladder, flyovers, rivers, palettes, riders | [docs/LOOK.md](docs/LOOK.md) |
 | A new file or folder, or what a file does | [docs/CODE.md](docs/CODE.md) |

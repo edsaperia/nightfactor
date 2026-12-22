@@ -230,7 +230,7 @@ export class Ramps {
     const seen = new Set<number>();
     for (const r of ramps) {
       // A ring row (hyperspace) is drawn by rings.ts, not as a kicker.
-      if (r.ring) continue;
+      if (r.arch) continue;
       seen.add(r.id);
       let m = this.live.get(r.id);
       if (!m) {

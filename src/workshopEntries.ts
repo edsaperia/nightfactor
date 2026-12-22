@@ -338,7 +338,7 @@ export function workshopEntries(built: (v: Variant, b: number, cls: SizeClass) =
         ['Levels', `${CRYSTAL_LEVELS[b]}: ${CRYSTAL_LEVELS[b] === 6 ? 'planted when the bikes take 9 s or more to reach it' : 'planted when the bikes are faster'}; none are planted towards the starfield.`],
         ['Dice', 'Each roll is another seed: another tree, its shape, size and colours picked from the ranges.'],
       ],
-      switches: [['?crystals', 'the trees\' panel in play (with &arches=1&autopilot&hyperspace=near&score=10000000019; trees grow only with arches)'], ['?crystals=0', 'no trees']],
+      switches: [['?crystals', 'the trees\' panel in play (with &autopilot&hyperspace=near&score=10000000019)'], ['?crystals=0', 'no trees']],
     }),
     status: 'play',
   });

@@ -141,7 +141,7 @@ export function handle(v: View, events: readonly SimEvent[], state: SimState): v
       // (no ring on the ground: Ed, 2026-12-15, "remove ground circles on collisions with obstacles")
       v.bursts.debris(x, 0.8, e.obstacle.d, c, e.lostBike ? 30 : 18, state.speed * 0.6, 0.15);
       v.bursts.debris(x, 0.6, e.obstacle.d, WRECKAGE, 14, state.speed * 0.9, 0.12);
-    } else if (e.type === 'jump' && e.ramp.ring) {
+    } else if (e.type === 'jump' && e.ramp.arch) {
       // Through a ring row's last ring (hyperspace): the +1 with no flight, in a flash of the ramp's light round each bike,
       // and the last ring's light bursting outward round them (Ed, 2026-12-08: "some kind of effect when you go through
       // the last one"; rings.ts).

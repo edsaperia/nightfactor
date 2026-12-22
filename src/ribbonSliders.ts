@@ -1,9 +1,11 @@
 /**
- * The ribbon's effects menu (`?effects=1`, a test page's; it was the puzzle field's shape sliders, `?puzzle=1`; Ed, 2026-12-09: "can you just give me sliders on the screen for each of
+ * The ribbon's effects menu (`?effects=1`; Ed, 2026-12-09: "can you just give me sliders on the screen for each of
  * these effects that I can move during gameplay?", and after they were fixed, "give back the strip effect sliders"): a small panel in the top right corner, a − and + for each of the
- * ribbon's shapes (Ed, 2026-12-09: "give me + and - buttons instead of a slider, and a copy settings button") in hyperspace (look.puzzleShape: 0 none, 1 as in the full hyperspace, up to 2), changed live. Folds to
+ * ribbon's shapes (Ed, 2026-12-09: "give me + and - buttons instead of a slider, and a copy settings button") in hyperspace (look.ribbonShape: 0 none, 1 as in the full hyperspace, up to 2), changed live. Folds to
  * its title. A finger on it is kept from the swipes under it. Drawing only: the rules never see it.
  */
+import type { Tuning } from './sim/tuning';
+
 const PARTS: { key: string; label: string }[] = [
   { key: 'sweep', label: 'sweeps' },
   { key: 'bow', label: 'bow' },
@@ -18,25 +20,15 @@ const PARTS: { key: string; label: string }[] = [
 interface Row { label: string; get: () => number; set: (v: number) => void; step: number; least: number; most: number; digits: number }
 
 /**
- * @param shape look.puzzleShape
- * @param rules the rules' tuning, for the strip's poles with arches (their wave, sim.ts snakePoles: poles placed from then on)
+ * @param shape look.ribbonShape
+ * @param rules the rules' tuning, for the stretches kept clear of trees round an arch (trees planted from then on)
  */
-export function attachPuzzleSliders(shape: Record<string, number>, rules?: Record<string, unknown>): void {
+export function attachRibbonSliders(shape: Record<string, number>, rules?: Pick<Tuning, 'archClearBeforeSeconds' | 'archClearSeconds'>): void {
   const ROWS: Row[] = PARTS.map((p) => ({ label: p.label, get: () => shape[p.key] ?? 0, set: (v: number) => (shape[p.key] = v), step: 0.05, least: 0, most: 2, digits: 2 }));
-  if (rules && typeof rules.archPoleShare === 'number') {
-    const pair = (key: string, i: number) => ({ get: () => (rules[key] as number[])[i], set: (v: number) => ((rules[key] as number[])[i] = v) });
-    // (a drift is kept as metres of road a radian; shown as the kilometres of a whole drift there and back)
-    const drift = (i: number) => ({ get: () => ((rules.archSnakeDrift as number[])[i] * 2 * Math.PI) / 1000, set: (v: number) => ((rules.archSnakeDrift as number[])[i] = (v * 1000) / (2 * Math.PI)) });
+  if (rules) {
     ROWS.push(
-      { label: 'pole density', get: () => rules.archPoleShare as number, set: (v) => (rules.archPoleShare = v), step: 0.05, least: 0, most: 1, digits: 2 },
-      { label: 'wave: swings/s, least', ...pair('archSnakeHz', 0), step: 0.01, least: 0.02, most: 1, digits: 2 },
-      { label: 'wave: swings/s, most', ...pair('archSnakeHz', 1), step: 0.01, least: 0.02, most: 1, digits: 2 },
-      { label: 'wave: drift (km)', ...drift(1), step: 1, least: 1, most: 80, digits: 0 },
-      { label: 'poles a swing, least', ...pair('archSnakePoles', 0), step: 0.5, least: 1, most: 20, digits: 1 },
-      { label: 'poles a swing, most', ...pair('archSnakePoles', 1), step: 0.5, least: 1, most: 20, digits: 1 },
-      { label: 'poles: drift (km)', ...drift(0), step: 1, least: 1, most: 80, digits: 0 },
-      { label: 'arch clear before (s)', get: () => rules.archClearBeforeSeconds as number, set: (v) => (rules.archClearBeforeSeconds = v), step: 0.1, least: 0, most: 3, digits: 1 },
-      { label: 'arch clear after (s)', get: () => rules.archClearSeconds as number, set: (v) => (rules.archClearSeconds = v), step: 0.1, least: 0, most: 4, digits: 1 },
+      { label: 'arch clear before (s)', get: () => rules.archClearBeforeSeconds, set: (v) => (rules.archClearBeforeSeconds = v), step: 0.1, least: 0, most: 3, digits: 1 },
+      { label: 'arch clear after (s)', get: () => rules.archClearSeconds, set: (v) => (rules.archClearSeconds = v), step: 0.1, least: 0, most: 4, digits: 1 },
     );
   }
   const panel = document.createElement('div');

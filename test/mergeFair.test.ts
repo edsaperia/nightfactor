@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeReplay, olderRules, Replayer } from '../src/replay';
+import { decodeReplay, olderRules, Replayer, replayTuning } from '../src/replay';
 import { createState, reachOf, reachableLanes, step, type Obstacle } from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
 
@@ -46,7 +46,7 @@ describe('a row just past a merge (tuning.mergeFair)', () => {
   it('is off for codes made before rules 11, so Ed\'s run plays back as it was', () => {
     expect(olderRules(10).mergeFair).toBe(false);
     const replay = decodeReplay(ED);
-    const t = { ...tuning, hyperspacePuzzle: !!replay.puzzle, startScore: replay.startScore, laneCount: replay.laneCount, ...olderRules(replay.rules!) };
+    const t = { ...tuning, ...replayTuning(replay) };
     const r = new Replayer(replay, t);
     let crashAt = 0;
     while (r.done < replay.steps) {

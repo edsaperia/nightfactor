@@ -3,6 +3,7 @@
  * every lane like a wall, each lane its own small prime, 2, 3 and 5 all present. Fair as walls are: placed only
  * where a formation within three swipes, led from lanes it can reach in time, breaks every lane it meets.
  */
+import { CITY_ONLY } from '../src/replay';
 import { describe, expect, it } from 'vitest';
 import { factorise } from '../src/sim/primes';
 import {
@@ -78,8 +79,8 @@ describe('mixed smash rows', () => {
     // Held at 2^40 (one pack of 2s, about 185 m/s): it breaks no lane, and a row 320 m off leaves 1.7 s, less than
     // the old rule's 2 s to see it, so with the rule the rows stayed one-prime walls.
     const P = 2 ** 40;
-    const now = ride(41, { ...OFTEN, hyperspace: false }, 300, P, true).placed.filter((w) => w.wall.primes);
-    const old = ride(41, { ...OFTEN, hyperspace: false, wallFairness: true }, 300, P, true).placed.filter((w) => w.wall.primes);
+    const now = ride(41, { ...OFTEN, ...CITY_ONLY }, 300, P, true).placed.filter((w) => w.wall.primes);
+    const old = ride(41, { ...OFTEN, ...CITY_ONLY, wallFairness: true }, 300, P, true).placed.filter((w) => w.wall.primes);
     expect(now.length).toBeGreaterThan(old.length);
     for (const w of now) for (const p of [2, 3, 5]) expect(w.parts).toContain(p);
   });

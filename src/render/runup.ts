@@ -213,7 +213,7 @@ export class RunUps {
     for (let k = this.ids.length - 1; k >= 0; k--) {
       let found = false;
       // (a ring row carries its own ripples, rings.ts: no chevrons under it)
-      for (const r of ramps) if (r.id === this.ids[k] && !r.ring) found = true;
+      for (const r of ramps) if (r.id === this.ids[k] && !r.arch) found = true;
       if (found) continue;
       const m = this.models[k];
       m.mesh.visible = false;
@@ -223,7 +223,7 @@ export class RunUps {
       this.models.splice(k, 1);
     }
     for (const r of ramps) {
-      if (r.ring) continue;
+      if (r.arch) continue;
       const foot = r.d - RAMP_LENGTH;
       let k = this.ids.indexOf(r.id);
       if (k < 0) {

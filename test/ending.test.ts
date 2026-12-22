@@ -104,17 +104,18 @@ describe('the trigger: the number reaching 2^53 - 1', () => {
     expect(proofs(run(e, EXACT, 120))).toEqual([]);
   });
 
-  it('the proof wins over a pole in the same step: a ring that proves it, with a pole right there, is no hit (Ed, PR #196)', () => {
+  it('the proof wins over a pole in the same step: an arch that proves it, with a pole right there, is no hit (Ed, PR #196)', () => {
     const t: Tuning = { ...WIDE, ramps: true };
     const s = quiet(6361 * 69431 * 20394400, t);
-    s.factors = [{ p: 6361, e: 1 }, { p: 69431, e: 1 }, { p: 20394400, e: 1 }];
+    // (an arch pays every bike of a formation that fills it: each a step below the ceiling's own three primes)
+    s.factors = [{ p: 6360, e: 1 }, { p: 69430, e: 1 }, { p: 20394400, e: 1 }];
     s.score = formationScore(s.factors);
     s.ramps = [];
     s.nextRampD = Infinity;
-    // A ring (no flight: the bikes stay on the road) ahead; just before the step that passes it, something no bike
+    // An arch (no flight: the bikes stay on the road) ahead; just before the step that passes it, something no bike
     // breaks is set down in every lane right where the bikes will be in that step.
-    const ring = placeRamp(s, bikeLanes(s)[2], s.dist + 30, t);
-    ring.ring = true;
+    const ring = placeRamp(s, Math.min(...bikeLanes(s)), s.dist + 30, t);
+    Object.assign(ring, { arch: true, span: 3 });
     while (s.dist + s.speed * STEP < ring.d) step(s, [], t);
     expect(s.score).toBeLessThan(MAX_SCORE);
     for (const lane of bikeLanes(s)) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeReplay, LARGER_RULES, olderRules, Replayer, RULES, stateCheck } from '../src/replay';
+import { decodeReplay, LARGER_RULES, olderRules, Replayer, RULES, stateCheck, replayTuning } from '../src/replay';
 import { createState, headingFor, step, type Bike, type SimEvent, type SimState } from '../src/sim/sim';
 import { factorise } from '../src/sim/primes';
 import { tuning, type Tuning } from '../src/sim/tuning';
@@ -94,7 +94,7 @@ describe('the branch at a fork: the side leaving the larger number (tuning.forkL
     // Ed's code from seed 4753 (rules 15): forks and all, it reaches the state it was recorded with.
     const code = 'WZ52J 69G14 J98DC 28RPH 7VXVF J0S4C GP834 1J1VX J1S1W V6974 FJR54 C5M08 0FGMR 647AB 65KGG G2R0F C140M WA04J R3FG5 Y2CC1 G9V3J 6WF0D 0R0J1 AC18R M43E0 QWKPJ CGB51 61G09 5S2ER SB4Z6 WCG6X XZVXQ ZF6AM MG64Y H9CNA 261K0 8GAF5 FGGEX CX8S0 Q8695 WG432 2FCK1 HY3J8 Q2BY1 H2492 DT2W3 E377R BG0QR JCGDT 70V15 C1F2Y 8684V 0MW8Z M291M 0Y161 1YJHR S0402 863F5 9JAC9 ARE4H JC3B2 4T05P J5XJ8 M261X JPS4B 3RDM1 0BFEX XZS0D ZVXQV D6JX4';
     const replay = decodeReplay(code);
-    const t: Tuning = { ...tuning, hyperspacePuzzle: !!replay.puzzle, startScore: replay.startScore, laneCount: replay.laneCount, ...olderRules(replay.rules!) };
+    const t: Tuning = { ...tuning, ...replayTuning(replay) };
     const r = new Replayer(replay, t);
     let forks = 0;
     while (r.done < replay.steps) if (r.stepOnce().events.some((e) => e.type === 'fork')) forks++;

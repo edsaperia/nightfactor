@@ -520,8 +520,8 @@ export class RowLanes {
     st.n = 0;
     const seenNow = new Map<number, number>();
     for (const r of ramps) {
-      if (r.arch && r.ring && ARCHCHEV.on > 0) { this.archChevrons(r, dist, speed, laneToX, lift, seenNow); continue; }
-      if (!r.ring || !r.span || r.span < 2 || r.arch) continue;
+      if (r.arch && ARCHCHEV.on > 0) { this.archChevrons(r, dist, speed, laneToX, lift, seenNow); continue; }
+      if (!r.arch || !r.span || r.span < 2 || r.arch) continue;
       const offsets = ringOffsets(r, speed);
       const before = offsets[offsets.length - 1] * LINE_BEFORE;
       if (r.d - before - dist > RING_SHOW || r.d + LINE_AFTER - dist < -BEHIND) continue;

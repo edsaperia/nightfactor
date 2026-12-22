@@ -3,10 +3,10 @@ import { createState, pastStarfield, roadAt, step, STEP, towardsStarfield, type 
 import { tuning } from '../src/sim/tuning';
 import { factorise, nextPrime } from '../src/sim/primes';
 
-// The transition (Ed, 2026-12-12): below tuning.starfieldAt the arches' snake plants crystal trees across the whole strip,
-// tightening as the number climbs; from it on, poles.
-function ride(score: number, seconds = 90, arches = true) {
-  const t = { ...tuning, hyperspaceArches: arches, hyperspacePuzzle: arches || tuning.hyperspacePuzzle, startScore: score, noHits: true };
+// The transition (Ed, 2026-12-12): below tuning.starfieldAt the wave plants crystal trees across the whole strip,
+// tightening as the number climbs; from it on, in the lanes.
+function ride(score: number, seconds = 90, archTreeBeats = tuning.archTreeBeats) {
+  const t = { ...tuning, archTreeBeats, startScore: score, noHits: true };
   const s = createState(3, t);
   let inLane = 0;
   let beside = 0;
@@ -40,13 +40,13 @@ describe('the transition', () => {
     expect(past.inLane).toBeGreaterThan(5);
   });
 
-  it('plants nothing without arches', () => {
-    const off = ride(10000000019, 60, false);
+  it('plants nothing with archTreeBeats 0', () => {
+    const off = ride(10000000019, 60, 0);
     expect(off.s.plantings).toBeUndefined();
   });
 
   it('plants on the beat: each tree reached on a beat of the rules\' clock, every archTreeBeats beats', () => {
-    const t = { ...tuning, hyperspaceArches: true, hyperspacePuzzle: true, startScore: 10000000019, noHits: true };
+    const t = { ...tuning, startScore: 10000000019, noHits: true };
     const s = createState(5, t);
     const gap = (t.archTreeBeats * 60) / t.archTreeBpm;
     const reached = new Map<number, number>();
@@ -70,7 +70,7 @@ describe('the transition', () => {
 
   it('covers no more than the outer lanes with a wide trunk at the start, one lane anywhere by the transition', () => {
     const check = (score: number) => {
-      const t = { ...tuning, hyperspaceArches: true, hyperspacePuzzle: true, startScore: score, noHits: true };
+      const t = { ...tuning, startScore: score, noHits: true };
       const s = createState(3, t);
       const covered: number[] = [];
       const widths: number[] = [];
@@ -103,7 +103,7 @@ describe('the transition', () => {
   });
 
   it('keeps every tree where it was planted through a split: those beside the half not taken stay, going up that branch', () => {
-    const t = { ...tuning, hyperspaceArches: true, hyperspacePuzzle: true, startScore: 10000000019, noHits: true };
+    const t = { ...tuning, startScore: 10000000019, noHits: true };
     const s = createState(3, t);
     const where = new Map<number, number>();
     let away = 0;
@@ -120,7 +120,7 @@ describe('the transition', () => {
   });
 
   it('never plants a tree beside the road where a joining road will come in under it', () => {
-    const t = { ...tuning, hyperspaceArches: true, hyperspacePuzzle: true, startScore: 10000000019, noHits: true };
+    const t = { ...tuning, startScore: 10000000019, noHits: true };
     const s = createState(4, t);
     const checked = new Set<number>();
     let joinsSeen = 0;
@@ -132,6 +132,8 @@ describe('the transition', () => {
         for (const p of s.plantings ?? []) {
           if (p.poles || checked.has(p.id * 1000 + (a.d % 1000))) continue;
           checked.add(p.id * 1000 + (a.d % 1000));
+          // (the joining road is there from the split it comes in after, and no further back)
+          if (a.fork && p.d < a.fork.d) continue;
           const on = p.d >= a.d - 900 && p.d <= a.d + 50 && p.x + 0.5 > a.left - 0.5 && p.x - 0.5 < a.right + 0.5;
           expect(on, `tree ${p.id} at ${p.d.toFixed(0)}, lane ${p.x.toFixed(1)}, on the road joining at ${a.d.toFixed(0)}`).toBe(false);
         }
@@ -141,7 +143,7 @@ describe('the transition', () => {
   });
 
   it('keeps planting while the number climbs (the transition viewer\'s sweep): never running away ahead of the bikes', () => {
-    const t = { ...tuning, hyperspaceArches: true, hyperspacePuzzle: true, startScore: 10000000019, noHits: true };
+    const t = { ...tuning, startScore: 10000000019, noHits: true };
     const s = createState(3, t);
     const ps: number[] = [];
     const seen = new Set<number>();
@@ -152,7 +154,7 @@ describe('the transition', () => {
         s.factors = factorise(n);
       }
       step(s, [], t);
-      expect(s.snake ? s.snake.d - s.dist : 0).toBeLessThan(800);
+      expect(s.treeWave ? s.treeWave.d - s.dist : 0).toBeLessThan(800);
       for (const p of s.plantings ?? []) if (!seen.has(p.id)) (seen.add(p.id), ps.push(p.p));
     }
     expect(ps.length).toBeGreaterThan(80);
@@ -160,7 +162,7 @@ describe('the transition', () => {
   });
 
   it('stands a one-lane trunk in the middle of one lane past the transition, never across two', () => {
-    const t = { ...tuning, hyperspaceArches: true, hyperspacePuzzle: true, startScore: 20000000000021, noHits: true };
+    const t = { ...tuning, startScore: 20000000000021, noHits: true };
     const s = createState(3, t);
     const seen = new Set<number>();
     let n = 0;
@@ -182,7 +184,7 @@ describe('the transition', () => {
     expect(pastStarfield(2 ** 53 - 1, tuning)).toBeCloseTo(1, 6);
     const ride = (n: number) => {
       // (at the city's speed curve as it was before rules 25, as recorded)
-      const t = { ...tuning, speedTopFactor: 1, hyperspaceArches: true, hyperspacePuzzle: true, startScore: 20000000000021, noHits: true };
+      const t = { ...tuning, speedTopFactor: 1, startScore: 20000000000021, noHits: true };
       const s = createState(3, t);
       const seen = new Map<number, Planting>();
       for (let i = 0; i < Math.round(90 / STEP); i++) {

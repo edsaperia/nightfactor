@@ -2,6 +2,7 @@
  * Moving traffic (tuning.carTraffic; Ed, 2026-12-10, question 569: "look into it - note that cars don't swing the way
  * that bikes do"): a share of the car class's obstacles drive, indicate and change lane, as riders do, more deliberately.
  */
+import { CITY_ONLY } from '../src/replay';
 import { describe, expect, it } from 'vitest';
 import { carLaneAt, createState, moves, placeTraffic, reachOf, respawn, step, STEP, trafficKind, unfairFor, type Intent, type Obstacle, type SimState } from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
@@ -78,7 +79,8 @@ describe('moving traffic (Ed, 2026-12-10, question 569)', () => {
   it('switched off, leaves seeded runs exactly as on main', () => {
     // Recorded on main at 34335ed, before moving traffic.
     // (and from before the giant mechs and a lifting foot counted as an open lane, rules 10: they hold with those off)
-    const OFF = { ...tuning, carTraffic: 0, mechGiants: 0, liftOpens: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, passable: false, wideKeepsOpen: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 };
+    // (and from before hyperspace's easing of big changes of speed, rules 23)
+    const OFF = { ...tuning, ...CITY_ONLY, carTraffic: 0, mechGiants: 0, liftOpens: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, passable: false, wideKeepsOpen: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 };
     const MAIN = ['111:4010997234:2590369172:17:2567.243', '101:95420560:3420690028:20:2817.361', '79:3015628598:2571885777:400:3016.193'];
     expect([trafficPrint(1, 17, OFF), trafficPrint(2, 19, OFF), trafficPrint(3, 400, OFF)]).toEqual(MAIN);
     // On (the game's), runs with running cars in them change.
