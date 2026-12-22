@@ -15,7 +15,7 @@ import { roadEdgeColour } from './levelLook';
 import type { View } from './view';
 
 interface Spot { x: number; y: number; w: [number, number, number]; ahead: number; alpha: number; kind: string; size: number; near: number; off?: number; colour?: [number, number, number] }
-export interface Jump { t: number; dist: number; what: 'moved' | 'came' | 'went' | 'faded' | 'colour' | 'kind' | 'size'; thing: string; ahead: number; by: number }
+export interface Jump { t: number; dist: number; what: 'moved' | 'came' | 'went' | 'faded' | 'colour' | 'kind' | 'size' | 'hitch'; thing: string; ahead: number; by: number }
 
 /** on a screen this many pixels tall: how far a thing may be off its smooth motion in one frame */
 const TALL = 844;
@@ -25,6 +25,8 @@ const FADED = 0.16;
 const SEEN = 0.12;
 /** nearer than this many metres things rush past: not judged */
 const NEAR = 45;
+/** a frame longer than this many seconds is a hitch: said so, and nothing compared over it */
+const HITCH = 0.1;
 /** metres along the road between the places its edges are watched at */
 const EVERY = 50;
 /** seconds of jumps kept for the debug text */
@@ -53,8 +55,10 @@ export class JumpWatch {
     const now = this.look(view, s.dist);
     this.frames++;
     const a = this.before, b = this.prev;
-    if (a && b) this.compare(a, b, now, dt, s.dist, view.camera);
-    this.camera(view, dt, s.dist);
+    if (dt > HITCH) this.jumps.push({ t: this.t, dist: s.dist, what: 'hitch', thing: 'the page', ahead: 0, by: dt });
+    if (a && b && dt <= HITCH && this.dt0 <= HITCH) this.compare(a, b, now, dt, s.dist, view.camera);
+    if (dt <= HITCH && this.dt0 <= HITCH) this.camera(view, dt, s.dist);
+    else this.cams = [];
     this.before = b;
     this.prev = now;
     this.dt0 = dt;
@@ -86,12 +90,13 @@ export class JumpWatch {
       const px = TALL * 0.7;
       const turn = px * Math.hypot(off('yaw'), off('pitch')) + px * 0.3 * Math.abs(off('roll'));
       const say = (thing: string, by: number) => this.jumps.push({ t: this.t, dist, what: 'moved', thing, ahead: 0, by });
-      if (turn > MOVED) say('camera turning', turn);
+      const most = MOVED * Math.max(1, dt * 60) ** 2;
+      if (turn > most) say('camera turning', turn);
       const slide = Math.hypot(off('x'), off('y'), off('z')) * 10;
-      if (slide > MOVED) say('camera sliding (px at 60 m)', slide);
+      if (slide > most) say('camera sliding (px at 60 m)', slide);
       // (the horizon against the screen: how it was centred in the camera's frame)
       const far = px * Math.hypot(off('hx'), off('hy'));
-      if (aim && far > MOVED) say('horizon', far);
+      if (aim && far > most) say('horizon', far);
     }
     this.cams = p ? [p, now] : [now];
   }
@@ -147,6 +152,8 @@ export class JumpWatch {
     };
     const say = (what: Jump['what'], key: string, s: Spot, by: number) => this.jumps.push({ t: this.t, dist, what, thing: `${s.kind} ${key}`, ahead: s.ahead, by });
     const wide = TALL * 0.75;
+    // (a longer frame than a sixtieth of a second has further to go: what fades or swings over time does more of it)
+    const long = Math.max(1, dt * 60), swing = long * long;
     const v = this.speedOf(a, b);
     for (const [key, n] of now) {
       // (and what passes far below, twice as far off, is as quick)
@@ -158,14 +165,14 @@ export class JumpWatch {
       }
       if (Math.max(n.alpha, p.alpha) < SEEN) continue;
       if (n.kind !== p.kind) say('kind', key, n, 1);
-      if (Math.abs(n.alpha - p.alpha) > FADED) say('faded', key, n, n.alpha - p.alpha);
-      if (Math.abs(n.size - p.size) > 0.08) say('size', key, n, n.size - p.size);
-      if (n.colour && p.colour) { const c = Math.max(...n.colour.map((x, i) => Math.abs(x - p.colour![i]))); if (c > 0.12) say('colour', key, n, c); }
+      if (Math.abs(n.alpha - p.alpha) > FADED * long) say('faded', key, n, n.alpha - p.alpha);
+      if (Math.abs(n.size - p.size) > 0.08 * long) say('size', key, n, n.size - p.size);
+      if (n.colour && p.colour) { const c = Math.max(...n.colour.map((x, i) => Math.abs(x - p.colour![i]))); if (c > 0.12 * long) say('colour', key, n, c); }
       // (a road that curves turns what rides along it: its speed squared over the distance, a little)
       const by = off(key, n);
       n.off = by;
       // (a jump is one frame's: what swings hard for many frames together, a tree far below as the road rolls, is not)
-      if (by > MOVED + (30 * v) / n.ahead + rush(key, n) && by > 1 + 2 * (p.off ?? 0)) say('moved', key, n, by);
+      if (by > MOVED * swing + (30 * v) / n.ahead + rush(key, n) && by > 1 + 2 * (p.off ?? 0)) say('moved', key, n, by);
     }
     for (const [key, p] of b) if (!now.has(key) && p.alpha > SEEN && p.ahead > NEAR && Math.abs(p.x) < wide) say('went', key, p, p.alpha);
   }
@@ -186,7 +193,7 @@ export class JumpWatch {
       else { was.n++; if (Math.abs(j.by) > Math.abs(was.by)) Object.assign(was, j); }
     }
     const all = [...by.values()].sort((p, q) => q.t - p.t);
-    const line = (j: Jump & { n: number }) => `${(this.t - j.t).toFixed(1)} s ago at ${Math.round(j.dist)} m: ${j.thing} ${j.what} ${j.what === 'moved' ? `${j.by.toFixed(1)} px` : j.by.toFixed(2)}, ${Math.round(j.ahead)} m ahead${j.n > 1 ? ` (and ${j.n - 1} more)` : ''}`;
-    return [`jumps in the last ${KEEP} s: ${this.jumps.length}`, ...all.slice(0, 12).map(line)];
+    const line = (j: Jump & { n: number }) => `${(this.t - j.t).toFixed(1)} s ago at ${Math.round(j.dist)} m: ${j.thing} ${j.what === 'hitch' ? '' : `${j.what} `}${j.what === 'moved' ? `${j.by.toFixed(1)} px` : j.what === 'hitch' ? `stood still ${j.by.toFixed(2)} s` : j.by.toFixed(2)}, ${Math.round(j.ahead)} m ahead${j.n > 1 ? ` (and ${j.n - 1} more)` : ''}`;
+    return [`jumps in the last ${KEEP} s: ${this.jumps.length} (watched in ${(this.ms / Math.max(1, this.frames)).toFixed(2)} ms a frame)`, ...all.slice(0, 12).map(line)];
   }
 }
