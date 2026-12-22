@@ -68,18 +68,6 @@ export function zerosBetween(t0: number, t1: number, step = 0.05): number[] {
   return out;
 }
 
-/** the Gram points in [t0, t1]: where θ(t) = nπ */
-export function gramBetween(t0: number, t1: number): number[] {
-  const out: number[] = [];
-  for (let n = Math.ceil(theta(t0) / Math.PI); ; n++) {
-    let t = Math.max(t0, 20);
-    for (let i = 0; i < 30; i++) t -= (theta(t) - n * Math.PI) / (0.5 * Math.log(t / (2 * Math.PI)));
-    if (t > t1) break;
-    if (t >= t0) out.push(t);
-  }
-  return out;
-}
-
 /**
  * The Dirichlet spiral at s = ½ + it, into out as (re, im) pairs for N = 1 … n:
  * Σ_{k ≤ N} k^−s − N^{1−s}/(1−s) − N^−s/2. Without the two tail terms these are the partial sums the

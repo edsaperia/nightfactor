@@ -9,7 +9,7 @@ import { crossingReach } from './crossings';
 import { MAX_SCORE } from './primes';
 import { chance, rand, range } from './rng';
 import { roadAt, TOP_LEVEL, type RoadJoin, type RoadSegment } from './road';
-import { inRampLanes } from './shapeRows';
+import { inRampLanes } from './rampLanes';
 import { tuning as defaultTuning, type Tuning } from './tuning';
 import type { Obstacle, Ramp, SimState } from './sim';
 

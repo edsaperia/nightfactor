@@ -92,7 +92,7 @@ export function cameraReport(v: View, state: SimState): {
  */
 export function sightReport(v: View, state: SimState, ahead: readonly number[] = SIGHT_AHEAD): {
   cover: number; settledCover: number; lift: number; lanesBlocked: number; laneCover: number[]; camHeight: number; lookDown: number; riders: number;
-  jump: boolean; drawbridge: boolean; hyper: number; fork: boolean; packDepth: number; skirt: number; fit: number;
+  jump: boolean; drawbridge: boolean; hyper: number; fork: boolean; packDepth: number; fit: number;
   moods: Record<string, number>; offsets: Record<string, number>; tallest: number; nearest: number;
   boxes: number[][]; points: number[][];
 } {
@@ -156,7 +156,7 @@ export function sightReport(v: View, state: SimState, ahead: readonly number[] =
     riders: boxes.length,
     jump: ex.jump,
     drawbridge: ex.drawbridge,
-    hyper: v.hyperspace.here, fork: !!state.fork, packDepth: v.packDepth, skirt: v.camSkirt, fit: v.camFit,
+    hyper: v.hyperspace.here, fork: !!state.fork, packDepth: v.packDepth, fit: v.camFit,
     moods: { ...v.director.moodWeights }, offsets: { y: v.director.out.y, z: v.director.out.z, aimY: v.director.out.aimY, fov: v.director.out.fov },
     tallest, nearest, boxes, points,
   };

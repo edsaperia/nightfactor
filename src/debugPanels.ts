@@ -483,9 +483,6 @@ export async function openPanel(m: MainContext): Promise<void> {
   looks.add(look, 'deckThickness', 0, 3, 0.05).name('deck thickness (flyovers, m)');
   looks.add(look, 'sky', 0, 1, 0.05).name('sky (sun, moon, stars, storm)');
   looks.add(look, 'hyperLead', 0, 1, 0.05).name('hyperspace lead-in (horizon)');
-  looks.add(look, 'critLine', { 'pixel trace + zero bursts': 1, 'thin silvery line (before)': 0 }).name('critical line');
-  looks.add(look, 'ribbonEdge', 0, 1, 0.05).name('ribbon edges: studs + curtain (0 = rails)');
-  looks.add(look, 'ribbonDots', { pixel: 0, beads: 1, "cat's eyes": 2, motes: 3 }).name('critical line + edges style');
   looks.add(look, 'ribbonWidth', 1, 2, 0.05).name('hyperspace lane width (x city, 1 = off)');
   looks.add(m.view.sky, 'preset', ['', ...Object.keys(SKIES)]).name('sky: palette\'s own, or');
   looks.add({ strike: () => m.view.sky.strike() }, 'strike').name('lightning strike');

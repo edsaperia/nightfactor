@@ -27,7 +27,7 @@ export const VORTEX_P_MAX = 120000;
 /**
  * The starfield's stars (Ed, 2026-12-13: "The dirichilet dots winks into existence when the transition into starfield
  * happens. At first they don't streak at all and are just dots, like a night sky. Towards the end they're long bright
- * lines"): with arches only (HyperspaceScene.starStage).
+ * lines"): HyperspaceScene.starStage.
  * - `wink`: seconds over which the stars come out, one by one, from the moment the starfield is shown (the transition).
  * - `maxLen`: a streak's length at the ceiling, as a share of the tunnel (about the longest before, at the top speed).
  * - `dotScale`: a star's size as a dot, times a streak's width.
@@ -56,7 +56,6 @@ export function primesTo(n: number): number[] {
   return out;
 }
 
-
 /**
  * The lead-in on the horizon (Ed, 2026-12-09; leadTargets, horizonOf): eased, so it never jumps, and turning back
  * smoothly if what it was heading for is taken away (a wipeout before the strip was reached forgets it).
@@ -81,14 +80,12 @@ export function leadOn(v: Hyperspace, p: HyperspaceScene, cur: Stretch | null): 
  * it is drawn while the strip is not yet, and eases away if a wipeout forgets the strip coming.
  */
 export function drawVortex(v: Hyperspace, p: HyperspaceScene): void {
-  const sky = v.horizon * (p.vortexShare ?? 1);
+  const sky = v.horizon * p.vortexShare;
   v.vortex.visible = sky > 0.01;
   v.speed = p.speed;
   v.starStage = p.starStage;
-  // (the wink-in's clock: held at 0 while the starfield is not shown, so the stars come out whenever it is; none
-  // without arches, where the vortex comes in with the horizon as before)
-  if (p.starStage === undefined) v.winkT = 1e3;
-  else if (!v.vortex.visible) v.winkT = 0;
+  // (the wink-in's clock: held at 0 while the starfield is not shown, so the stars come out whenever it is)
+  if (!v.vortex.visible) v.winkT = 0;
   else v.winkT = Math.min(1e3, v.winkT + p.dt);
   if (v.vortex.visible) v.placeVortex(p.dist, p.score, p.dt);
   const vu = v.vortexMat.uniforms;
@@ -132,20 +129,17 @@ export function placeVortex(v: Hyperspace, dist: number, score: number, dt: numb
   // Pouring towards the camera with the speed: half way along a point comes on at about 1.3 times the bikes' speed,
   // near the camera at about their own; the faster they go the faster it pours past.
   const span = (TUNNEL_FAR - TUNNEL_NEAR) * TUNNEL_CURVE * Math.pow(0.5, TUNNEL_CURVE - 1);
-  // (with arches the stars' stage sets their pour, their streaks and their brightness: STARS; Ed, 2026-12-13)
-  const stage = v.starStage === undefined ? -1 : STARS.stage >= 0 ? Math.min(1, STARS.stage) : v.starStage;
-  const grown = stage < 0 ? 1 : Math.pow(Math.max(0, stage), STARS.ease);
-  v.starDim = stage < 0 ? 1 : STARS.dim + (1 - STARS.dim) * grown;
-  const pour = stage < 0 ? 1 : STARS.still + (1 - STARS.still) * grown;
+  // (the stars' stage sets their pour, their streaks and their brightness: STARS; Ed, 2026-12-13)
+  const stage = STARS.stage >= 0 ? Math.min(1, STARS.stage) : v.starStage;
+  const grown = Math.pow(Math.max(0, stage), STARS.ease);
+  v.starDim = STARS.dim + (1 - STARS.dim) * grown;
+  const pour = STARS.still + (1 - STARS.still) * grown;
   u.uFlow.value = (u.uFlow.value + (dt * v.speed * 1.3 * pour) / span) % 1;
   // A tight centre, widening to pass the camera beyond the screen's edges; a little wider deeper in and as the number grows.
   u.uR0.value = 4;
   u.uR1.value = 55 * (0.9 + 0.1 * deep) * (1 + 0.04 * digits);
-  // streaks a tenth of a second of the flow long at 100 m/s, longer at speed
-  u.uLen.value = stage < 0
-    ? (v.speed * 0.1) / span + 0.03 * Math.max(0, Math.min(1, (v.speed - 100) / 140))
-    // (none just after the transition: points; then short dashes; long lines near the ceiling)
-    : STARS.maxLen * grown;
+  // the streaks: none just after the transition (points), then short dashes, long lines near the ceiling
+  u.uLen.value = STARS.maxLen * grown;
   // Its centre is pinned to the middle of the screen (pinVortex). The zeros, which used to swing its centre across the
   // road, now brighten it instead: a pulse as each zero passes under the bikes.
   const tNow = v.tAt(dist);

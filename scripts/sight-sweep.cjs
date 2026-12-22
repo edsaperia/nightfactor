@@ -47,7 +47,7 @@ function ride([n, flagAt]) {
         frame: window.__bench.frame, t: +(window.__bench.frame / 60).toFixed(2), dist: Math.round(st.dist), score: st.score,
         bikes: st.factors.length, riders: r.riders, pack: Math.max(...st.factors.map((f) => f.e)), speed: Math.round(st.speed),
         cover: +r.cover.toFixed(2), lanesBlocked: r.lanesBlocked, camHeight: +r.camHeight.toFixed(2), lookDown: +r.lookDown.toFixed(1),
-        hyper: +r.hyper.toFixed(2), fork: r.fork, packDepth: +r.packDepth.toFixed(1), skirt: +r.skirt.toFixed(2), fit: +r.fit.toFixed(1),
+        hyper: +r.hyper.toFixed(2), fork: r.fork, packDepth: +r.packDepth.toFixed(1), fit: +r.fit.toFixed(1),
         tallest: +r.tallest.toFixed(2), nearest: +r.nearest.toFixed(1),
         moods: Object.fromEntries(Object.entries(r.moods).filter(([, v]) => v > 0.05).map(([k, v]) => [k, +v.toFixed(2)])),
         offsets: Object.fromEntries(Object.entries(r.offsets).map(([k, v]) => [k, +v.toFixed(2)])),

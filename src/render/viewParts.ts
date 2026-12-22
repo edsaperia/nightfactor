@@ -69,13 +69,6 @@ export const ROAD_AIM = 700;
 export const DIVE_LOOK = 300;
 /** A new bike rides up from this far behind, in this many seconds; a leaving one drops back the same way. */
 export const ARRIVE_FROM = 15;
-/**
- * A rider's footprint over the poles' skirts (hyperspace), metres either side of its middle and either way along the
- * road, at scale 1: a figure of light and the bike it rides, a little generous, so it rides on top of the highest swell
- * anywhere under it (Hyperspace.rideFoot).
- */
-export const RIDE_HALF_W = 0.5;
-export const RIDE_HALF_L = 1.1;
 export const ARRIVE_TIME = 0.34;
 export const LEAVE_TIME = 0.36;
 /** A bike left on the branch not taken is let go once it is this far ahead, metres (by then it is a speck in the mist, if not already out of sight behind the towers). */
@@ -272,8 +265,6 @@ export interface Slot {
   /** seconds since it left a jump ramp, or -1 on the ground; and how high it is flying now (metres) */
   jumpT: number;
   air: number;
-  /** the height its root rides at over the poles' skirts (hyperspace), which each rider of its pack corrects for its own place */
-  ride?: number;
   /**
    * A pack over a jump ramp (Ed, 2026-12-07): seconds since its front left the lip, until its last rider
    * has landed (-1 or unset: not jumping as a pack). Each rider then takes the ramp in its own turn (packJump).
@@ -405,8 +396,6 @@ export interface Rider {
   /** over a jump ramp in a pack: where this rider is in its own jump, and its height above the pack's root (metres) */
   hop?: PackJumpPoint;
   airY?: number;
-  /** how much higher than its pack's root this rider rides over the poles' skirts where it is (hyperspace; may be below 0) */
-  rideY?: number;
 }
 
 export const REST: RiderPose = { lean: 0, sway: 0, twist: 0, head: 0, tilt: 0, nod: 0, fist: 0, pipe: 0 };

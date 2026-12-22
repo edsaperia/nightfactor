@@ -8,7 +8,7 @@ src/sim/       The rules. Plain data, fixed 60 Hz step, seeded randomness. No Th
   road.ts        the road as the rules keep it: its stretches and levels, a fork coming, the roads beside yours (`roadAt`, `forkBranches`, `forkSideRoads`)
   hyperspace.ts  hyperspace's rules: where the strip starts and ends, its speed, its road (entry, splits with their arches, merges, exit), what of the city's it clears away
   hyperspaceTrees.ts hyperspace's obstacles: the crystal trees planted along the wave, in a lane (poles) or beside the road (scenery)
-  shapeRows.ts   an arch's lanes (`inRampLanes`), where the strip's t falls on the road, and the shapes the rings are drawn as
+  rampLanes.ts   which lanes a ramp or an arch stands in (`inRampLanes`), asked by the rules and the drawing alike
   primes.ts      factorising, primality and counting primes, fast at any number up to the ceiling (2⁵³ − 1)
   tuning.ts      every gameplay number
   diagonal.ts    a long vehicle on a diagonal across two to four lanes at full size: its turn and where each lane's box stands (pure, shared by the rules and the drawing, tested)
@@ -148,19 +148,15 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   unroll.ts        each rider leans about its own wheels: its place in its lane's rolled root, so it never sinks into the road (pure, tested)
   walls.ts       smash walls: the striped panels, light strip, lamp posts and road light behind each lane's part
   runup.ts       the ramp run-up: the chevrons painted along a ramp's lane for the 2.5 s before it, at least 100 m (one draw each, painted in its shader)
-  glitch.ts      the glitch look's shader pieces (GLITCH_GLSL: screen-pixel blocks, red and cyan split, a stretch stepping aside, the datamosh burst), plain GLSL any shader pastes in: hyperspace's critical line, and the edges to match
-  lightDots.ts   the smooth light language's shader pieces (LIGHT_DOTS_GLSL: round dots anti-aliased in world space, soft halos, a row's far fade, drifting motes), plain GLSL pasted into the strip's and the curtains' shaders for look.ribbonDots (beads, cat's eyes, motes; for Ed to choose)
-  rings.ts       ring rows: in hyperspace a jump ramp is a row of glowing rings round its lane (one instanced draw, the ring in its shader); in the puzzle field a shape row's seven polygons and circle
-  rowLanes.ts    the puzzle field's lane dots and a shape row's chevrons (two instanced draws), over the poles' skirts
-  puzzleColours.ts  the puzzle field's blue, red and hot pink
-  skirtShape.ts  the poles' skirts' shape and shader piece, shared by the ribbon, the lane dots and the rings
-  hyperspace.ts  hyperspace drawn: the critical strip as a ribbon of light per road, the poles, the gates, the vortex and its stars, the edges ([HYPERSPACE](HYPERSPACE.md))
-  hyperspaceShaders.ts hyperspace's shaders: the ribbon, the critical line, zeros and dots, the poles, the gates, the vortex's stars, the edge curtains
-  hyperspaceRibbon.ts hyperspace's ribbon: its mesh and material, its shape, and its geometry along the road (the bow, its edges as lanes come and go, the camera's roll on it)
-  hyperspaceField.ts the critical strip's surface: ζ's heat a row at a time into its texture, the zeros marked, the gates over them, a ribbon's shape along the road
+  rings.ts       the arches of light over a split's wider half, their count-in of polygons and the +1 (one instanced draw, the shape in its shader, and a sprite)
+  rowLanes.ts    the lane dots on hyperspace's floor, your road's and the side roads', and an arch's chevrons (two instanced draws)
+  hyperspace.ts  hyperspace drawn: the critical strip as one flat floor, where the side roads are, the vortex and its stars ([HYPERSPACE](HYPERSPACE.md))
+  hyperspaceShaders.ts hyperspace's shaders: the floor, the surface beyond it, the vortex's stars
+  hyperspaceRibbon.ts hyperspace's floor: its mesh, its shape, and its geometry along the road (the bow, a road's edges as lanes come and go, the camera's roll on it)
+  hyperspaceField.ts the critical strip's surface: ζ's heat a row at a time into its texture, the zeros ahead
   hyperspaceVortex.ts the vortex on hyperspace's horizon: the prime spiral's dots, the streaking stars (STARS), turned and pinned to the camera; the lead-in to the horizon
-  hyperspaceUpdate.ts hyperspace each frame: update sets everything drawn from the scene's state (the void, ribbons, poles, skirts, gates, stars, vortex); shape lays the strip's curve, bow and twist along the road
-  hyperspaceParts.ts hyperspace's numbers and pure parts: the cooled colours, the lead-in, the poles' skirts, sinking and rising, the gates' flashes, the void along the road (hyperspace.ts re-exports what others import)
+  hyperspaceUpdate.ts hyperspace each frame: update sets everything drawn from the scene's state (the void, the floor, where the side roads are, the vortex); shape lays the strip's curve along the road
+  hyperspaceParts.ts hyperspace's numbers and pure parts: the cooled colours, the lead-in, the void along the road
   ribbonWidth.ts the wider ribbon: the drawn lane's width in hyperspace, eased with the void (drawing only; view.ts `lane`)
   qualityHold.ts  which frames the quality ladder judges: a beat's hold lets go after 4 s on end, beats count down in real time, a long gap left out only after a pause (question 657; pure, test/qualityHold.test.ts)
   paintEdges.ts  where the road's paint takes the road's edges from: the blend of the samples either side, or the nearer one where the width jumps, so the paint steps instead of sweeping across the lanes (question 643; GLSL and its TypeScript twin, test/forkPaint.test.ts)
@@ -408,7 +404,7 @@ Listed on 2026-12-19 from the bug review (issue #538), each in a line; fold them
 - The garage's pages: `src/garage.ts` (the prime ladder), `src/garageCatalogue.ts` (`?catalogue`), `src/garageEras.ts` (`?eras`), `src/garageFaces.ts` (`?faces`), `src/garageTiers.ts` (`?tiers`).
 
 **`src/render/`**
-- `hyperspace.ts`: hyperspace drawn: the void, the vortex, the strip's ribbon, and the way in and out.
+- `hyperspace.ts`: hyperspace drawn: the void, the vortex, the strip's floor, and the way in and out.
 - `calmLane.ts`: calm lane changes when nothing is being avoided (drawing only).
 - `convoy.ts`: a prime's power ridden as a convoy, each bike following the front one's path.
 - `laneMass.ts`, `peel.ts`: lane changes drawn with mass, and the peel (each bike sets off in turn).

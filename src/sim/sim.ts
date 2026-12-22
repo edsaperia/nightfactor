@@ -21,7 +21,7 @@ import { nearPrimes, stageAt, stagedClass, tierFor, type Stage } from './stages'
 import { RUNUP_CLEAR_MAX, runupClearBefore, runupLength } from './rampRunup';
 import { crossingReach, crossingRoom, drawbridgeClear, kindAt, planCrossing, RIVER, shapeDrawbridge, type Crossing } from './crossings';
 import { shutAt, PASS_SPLIT, type Footprint } from './passable';
-import { inRampLanes } from './shapeRows';
+import { inRampLanes } from './rampLanes';
 import { type AuxRoad, type Fork, forkBranches, forkSideRoads, headingFor, roadAt, type RoadJoin, type RoadSegment, TOP_LEVEL } from './road';
 import { aimSpeed, calmZoneEnd, clearStrip, endAtWipeout, HYPERSPACE_SLIDE_MAX, HYPERSPACE_VOID, inHyperspace, narrowToCity, nearHyperspace, planHyperspace, planSplit, POLE_HALF_LENGTH, splitTaken, type Stretch, stripRowDice, targetSpeed } from './hyperspace';
 import { type Planting, plantTrees } from './hyperspaceTrees';

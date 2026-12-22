@@ -8,7 +8,7 @@
  * (what the camera sees). A jump is a step much bigger than the motion itself; whole turns are the same picture.
  */
 import { describe, expect, it } from 'vitest';
-import { followRoll, Hyperspace, ROLL_MIN, type HyperspaceScene } from '../src/render/hyperspace';
+import { followRoll, FULL_SHAPE, Hyperspace, ROLL_MIN, type HyperspaceScene } from '../src/render/hyperspace';
 import { look } from '../src/render/look';
 
 const TAU = Math.PI * 2;
@@ -16,9 +16,11 @@ const TAU = Math.PI * 2;
 function scene(dist: number, speed: number, extra: Partial<HyperspaceScene> = {}): HyperspaceScene {
   return {
     dist, dt: 1 / 60, hyperspace: [{ from: 0, to: Infinity }], road: [{ d: -1e9, left: 0, right: 8, level: 0 }], aux: [],
-    laneToX: (l: number) => (l - 4) * 3, lift: () => 0, auxAt: () => null, score: 1000000005, speed, lanes: [3, 4, 5], ramps: [],
-    fork: null, upright: false, poleLanes: [], poles: [], twistRate: look.stripTwist, rollTime: look.stripRoll,
-    poleHeight: look.poleHeight, poleGlow: look.poleGlow, poleRise: look.poleRise, pixel: 0.001, ...extra,
+    laneToX: (l: number) => (l - 4) * 3, lift: () => 0, auxAt: () => null, score: 1000000005, speed,
+    field: [-0.5, 8.5], floorToX: (l: number) => (l - 4) * 3, vortexShare: 1, starStage: 0,
+    fork: null, upright: false, twistRate: look.stripTwist, rollTime: look.stripRoll,
+    // (each part of the shape at its full strength: the game's are a share of it, look.ribbonShape)
+    shape: FULL_SHAPE, ...extra,
   };
 }
 

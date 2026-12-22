@@ -34,9 +34,8 @@ import { roadFloor, type Floor } from './sparkFloor';
 import { JUMP, jumpArc, landingBounce, trickFrame, trickPivot } from './jumpMotion';
 import { Walls } from './walls';
 import { RunUps } from './runup';
-import { RingRows } from './rings';
+import { ARCH_BLUE, RingRows } from './rings';
 import { RowLanes } from './rowLanes';
-import { PUZZLE_BLUE } from './puzzleColours';
 import { installBend, keepUntwisted, nearFade, setOnRoad, sinkIntoVoid, twistCam, updateBend, voidCam, voidFade, voidZone } from './bend';
 import { hideSunk, unhide } from './voidCull';
 import { fitJoins } from './curveAway';
@@ -78,7 +77,7 @@ import { TextureCache } from './textureCache';
 import { shareBloomBlurs } from './programShare';
 import { foldBloomBlend, frameGlsl } from './bloomFold';
 import { look } from './look';
-import { SHARPEN_GLSL, rendererName, wander, DIVE_LOOK, ARRIVE_FROM, RIDE_HALF_W, RIDE_HALF_L, ARRIVE_TIME, LEAVE_TIME, DEPART_GONE, CAMERA_MARGIN, CAMERA_FIT_MARGIN, CAMERA_FIT_WIDE, CAMERA_SWAY_TIME, CAMERA_SWAY_FULL, CAMERA_ROLL, CAMERA_TURN, CAMERA_TURN_PAN, CAMERA_TURN_PAN_TALL, CAMERA_FOLLOW_RATE, TIGHTEN_ON, TIGHTEN_OFF, PEEL_ARC, SWEEP_GAP, DOF_MAX, SIGHT_AHEAD, WRECKAGE, TRICK_PIVOT, JUMP_TICK, LEAP_FROM, LEAP_HEIGHT, LEAP_WHEELIE, WHEELIE_PIVOT, type Slot, type Rider, type DeferredBike, FLOCK_TRAITS, FLOCK_LONG, SPARK, LANE_SHIFT_RATE, SPLIT_ROUND_MOST, REHEARSAL_WIDTH, nearStrip } from './viewParts';
+import { SHARPEN_GLSL, rendererName, wander, DIVE_LOOK, ARRIVE_FROM, ARRIVE_TIME, LEAVE_TIME, DEPART_GONE, CAMERA_MARGIN, CAMERA_FIT_MARGIN, CAMERA_FIT_WIDE, CAMERA_SWAY_TIME, CAMERA_SWAY_FULL, CAMERA_ROLL, CAMERA_TURN, CAMERA_TURN_PAN, CAMERA_TURN_PAN_TALL, CAMERA_FOLLOW_RATE, TIGHTEN_ON, TIGHTEN_OFF, PEEL_ARC, SWEEP_GAP, DOF_MAX, SIGHT_AHEAD, WRECKAGE, TRICK_PIVOT, JUMP_TICK, LEAP_FROM, LEAP_HEIGHT, LEAP_WHEELIE, WHEELIE_PIVOT, type Slot, type Rider, type DeferredBike, FLOCK_TRAITS, FLOCK_LONG, SPARK, LANE_SHIFT_RATE, SPLIT_ROUND_MOST, REHEARSAL_WIDTH, nearStrip } from './viewParts';
 import { bikeKey, recolourBike } from './bikeBuild';
 import * as warm from './viewWarmUp';
 import * as quality from './viewQuality';
@@ -222,8 +221,6 @@ export class View {
   /** how high above the ground the bikes are, and the road's height elsewhere relative to that */
   elevation = 0;
   lift: (d: number) => number = () => 0;
-  /** how far the camera has risen over a pole's skirt (hyperspace), eased */
-  camSkirt = 0;
   /** the drawn surface the sparks and debris land on (sparkFloor.ts), relative to the bikes */
   floor: Floor = (_x, d) => this.lift(d);
   /** how steeply the road is climbing under the bikes (rise over run) */
@@ -401,8 +398,8 @@ export class View {
   /** seconds left of a forced shove (the road narrowing), during which the peel stays tight */
   shoved = 0;
   private lean = 0;
-  /** the puzzle field's circles' blue (puzzleColours.ts), for the bikes' flash through a filled one */
-  readonly puzzleBlue = new THREE.Color(PUZZLE_BLUE);
+  /** the bikes' flash through an arch they filled */
+  readonly archBlue = new THREE.Color(ARCH_BLUE);
   /** the clock the bikes wander to; runs at `look.driftSpeed` */
   private driftTime = 0;
   /** the camera's sideways position, and the middle of the road it eases towards */
@@ -541,14 +538,12 @@ export class View {
     this.ramps = new Ramps(this.glowTex, this.t.laneWidth);
     this.walls = new Walls(this.glowTex, this.t.laneWidth);
     this.runups = new RunUps(this.t.laneWidth);
-    this.rings = new RingRows(this.t.laneWidth);
-    this.rowLanes.useSkirts(this.hyperspace.skirtUniforms());
+    // (the arches in the zeros' near-white, live from the palette)
+    this.rings = new RingRows(this.t.laneWidth, this.hyperspace.hot);
     // (an arch's chevrons light with the arch, from the rings' own state of it: rowLanes.ts ARCHCHEV)
     this.rowLanes.arches = this.rings.archLights;
     // (?lanesolid=1: the lane dots as thick solid lines, for checking)
     if (typeof location !== "undefined" && switches(location.search).get('lanesolid') === '1') this.rowLanes.solid = true;
-    this.rings.useSkirts(this.hyperspace.skirtUniforms());
-    this.rings.gateColor = this.hyperspace.gateColor();
     this.bursts = new Bursts(this.glowTex);
     // The fights' flashes are the impact effects' own, small (duels.ts); their sounds go to the audio (main.ts).
     this.obstacles.duels.flash = (x, y, d, color, size, life, opts) => this.bursts.spawn(x, y, d, color, size, life, { core: opts?.core ?? 1.1, tall: opts?.tall, grow: opts?.grow });
@@ -1291,7 +1286,6 @@ export class View {
     // The wider ribbon (ribbonWidth.ts): the drawn lane eases wider with the void (strip.here, as of the last frame).
     this.lane = this.t.laneWidth * ribbonLaneScale(this.hyperspace.here, look.ribbonWidth);
     this.rings.laneWidth = this.lane;
-    this.rings.sunk = true;
     this.rings.archPolys = look.polys > 0;
     groveDim.offRoad = look.treeDim;
     const dist = state.prevDist + (state.dist - state.prevDist) * alpha;
@@ -1456,7 +1450,7 @@ export class View {
     pt = perfSlow(pt, 'sky update');
     this.obstacles.walls = state.walls;
     this.branchState = state;
-    // The strip's poles are drawn by the strip (hyperspace.ts), not as obstacle models.
+    // The strip's poles are drawn as crystal trees (grove.ts), not as obstacle models.
     const things = state.offRoad.length ? [...state.obstacles, ...state.offRoad] : state.obstacles;
     this.obstacles.update(
       state.hyperspace.length ? things.filter(this.noPoles) : things,
@@ -1487,12 +1481,12 @@ export class View {
     this.rings.update(
       state.ramps, dist, state.speed, dt, state.factors.map((_, i) => state.leadX + state.facing * i),
       (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.renderer.domElement.height),
-      this.laneToX, this.lift, (x, ahead) => this.hyperspace.skirtAt(x, ahead),
+      this.laneToX, this.lift,
     );
-    // (with arches, your road as you are lined up for it, past a fork not yet taken, as the strip draws it)
-    this.rowLanes.update(true, roads.road, state.hyperspace, state.ramps, state.factors.map((_, i) => state.leadX + state.facing * i), dist, state.speed, dt, this.lane, this.laneToX, this.lift, true, undefined, this.exitRowAt);
+    // (your road as you are lined up for it, past a fork not yet taken, as the strip draws it)
+    this.rowLanes.update(roads.road, state.hyperspace, state.ramps, dist, state.speed, dt, this.lane, this.laneToX, this.lift, this.exitRowAt);
     // the lane dots on the side ribbons as the strip drew them this frame (the branch not taken, the roads merging in)
-    this.rowLanes.addSides(true, this.hyperspace.sides, dist);
+    this.rowLanes.addSides(this.hyperspace.sides, dist);
     this.wrecks.update(dist, dt, this.bursts, !state.alive || this.wipeShot, this.lift);
     // Sparks, debris and flashes rest on the surface as drawn: the road's levels and ramps, a broken deck, the
     // drawbridge's leaves (none over its channel), a jump ramp's face and the barriers (Ed, 2026-12-07: sparks clipped into the floor).
@@ -1898,13 +1892,6 @@ export class View {
       const underMat = slot.under.material as THREE.MeshBasicMaterial;
       if (slot.jumped) underMat.color.copy(live.ramp.color).multiplyScalar(0.55 + 0.25 * Math.sin(this.time * 6 + slot.phase));
       else this.beamColor(underMat.color, slot.color).multiplyScalar(0.4);
-      // Over a pole's skirt (hyperspace; drawing only): the rider lifts off ahead of the swell and glides down past it
-      // (Ed, 2026-12-08: "to smooth out going over bumps in the ribbon at high speed, the bikes can raise off the surface").
-      // (Over the highest swell anywhere under the front rider, not only under its middle; each rider of a pack rides its
-      // own, where it is: ridePack. Ed, 2026-12-09: "Light riders go into the ribbon (probably pole skirts again)".)
-      const sc = slot.bike.spec.scale;
-      slot.ride = this.hyperspace.rideFoot(slot.x, -(back + leapBack), state.speed, RIDE_HALF_W * sc, RIDE_HALF_L * sc);
-      air += slot.ride;
       if (drops.size) {
         slot.air = air + fallY;
         slot.root.position.set(slot.x, air + fallY, back + leapBack + (slot.drop ?? 0));
@@ -1963,7 +1950,6 @@ export class View {
       }
       const slot = l.slot;
       const back = l.t * l.t * ARRIVE_FROM;
-      slot.ride = 0;
       slot.root.position.set(slot.x, 0, back);
       slot.root.rotation.set(0, 0, 0);
       if (slot.untrick) slot.untrick.on = false;
@@ -2112,19 +2098,12 @@ export class View {
     const camSlope = this.camSlope;
     // On a ramp the camera sits back down the slope and looks up it (or the reverse).
     // (A jump's landing dips the camera with the lead bike's suspension, harder the bigger the jump.)
-    // Over a pole's skirt (hyperspace) the camera rides up with the surface as the riders do, so the swell never rises
-    // over its eye (Ed, 2026-12-08: "seeing the underneath of a ribbon here": the skirts lifted the ribbon up to 4 m and
-    // the camera stayed put). The highest of the swell under it and between it and the bikes, eased in quickly.
     // In hyperspace it also sits higher (cinematic.hyperLift, Ed: "Raise it about 1 m"), by how far the city has sunk.
-    const skX = this.camX + sx;
-    // (and as high as the riders lift off over it, so the camera glides with them)
-    const skirt = Math.max(this.hyperspace.skirtAt(skX, -camZ), this.hyperspace.skirtAt(skX, -camZ * 0.5), this.hyperspace.rideAt(skX, 0, state.speed));
-    this.camSkirt += (skirt - this.camSkirt) * Math.min(1, dt * (skirt > this.camSkirt ? 12 : 4));
     // A heavy footfall's jolt: down and back up, a quarter of a second (`footfalls`).
     this.punchesNow(dt, state);
     this.joltT += dt;
     const jolt = this.jolt * look.footShake * Math.exp(-this.joltT / 0.07) * Math.sin(Math.min(1, this.joltT / 0.25) * Math.PI * 3) * 0.32;
-    const camPos = this.camPos.set(this.camX + sx + sw * 4.5, camY + sy - jolt + sw * 1.6 - camSlope * camZ + this.landDip * 0.6 + this.camSkirt + cinematic.hyperLift * strip, camZ - sw * 2.5);
+    const camPos = this.camPos.set(this.camX + sx + sw * 4.5, camY + sy - jolt + sw * 1.6 - camSlope * camZ + this.landDip * 0.6 + cinematic.hyperLift * strip, camZ - sw * 2.5);
     this.obstacles.camera.copy(camPos);
     // Nearly straight down the road: turning or tilting with every lane change would swing the whole city.
     const aim = this.camAim.set(
@@ -2263,7 +2242,6 @@ export class View {
   private drawStrip(state: SimState, roads: ReturnType<typeof roadView>, dist: number, dt: number): void { return roadParts.drawStrip(this, state, roads, dist, dt); }
 
   camRoll = 0;
-  readonly gateFlash = new THREE.Color();
   /** the meshes left out of this frame's scene pass, sunk wholly into the void (voidCull.ts) */
   private readonly sunk: THREE.Object3D[] = [];
 

@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { APPROACH_TIME } from '../approach';
 import { roadView, STEP, type AuxRoad, type RoadSegment, type SimState } from '../sim/sim';
-import { live, primeColor } from './colors';
+import { live } from './colors';
 import { sinkIntoVoid, voidFade, voidZone } from './bend';
 import { starStage } from './hyperspace';
 import { roadElevation, sideRoadElevation } from './world';
@@ -15,7 +15,7 @@ import { type DropPlace } from './brokenDeck';
 import { eraOf } from './bikeLadder';
 import { joinDrift } from './world';
 import { look } from './look';
-import { LEAP_FROM, UNSEEN_MAX, LEAP_WHEELIE, APPROACH_ACCEL, RIDE_UP_SHOWN, WHEELIE_RISE, WHEELIE_PIVOT, type Slot, stripField, WHITE_LIGHT } from './viewParts';
+import { LEAP_FROM, UNSEEN_MAX, LEAP_WHEELIE, APPROACH_ACCEL, RIDE_UP_SHOWN, WHEELIE_RISE, WHEELIE_PIVOT, type Slot, stripField } from './viewParts';
 import type { View } from './view';
 
 /** Whether the road as drawn takes the branch that comes down at the fork at `forkD`. */
@@ -78,7 +78,7 @@ export function placeDrop(v: View, roads: { road: RoadSegment[]; aux: AuxRoad[] 
 
 /**
  * Hyperspace (hyperspace.ts): the world sinks into the void where the rules' strip covers the road; the
- * ribbon, the poles, the vortex and the stars; the fog opens and the background deepens to space while the bikes
+ * floor, the side roads and the vortex of stars; the fog opens and the background deepens to space while the bikes
  * are in it.
  */
 export function drawStrip(v: View, state: SimState, roads: ReturnType<typeof roadView>, dist: number, dt: number): void {
@@ -93,19 +93,15 @@ export function drawStrip(v: View, state: SimState, roads: ReturnType<typeof roa
     hyperspace: state.hyperspace,
     score: state.score,
     speed: state.speed,
-    lanes: state.factors.map((_, i) => state.lead + state.facing * i),
-    ramps: state.ramps.map((r) => r.d),
     fork: state.fork ? { d: state.fork.d, joinD: state.fork.joinD } : null,
     upright: v.camera.aspect < 1,
-    poleLanes: state.obstacles.filter((o) => o.kind === 'pole'),
     road: roads.road,
     aux: roads.aux,
-    // (with arches, one field of the strip across the whole corridor, as wide as the most lanes a merge makes: Ed, 2026-12-11)
+    // (one field of the strip across the whole corridor, as wide as the most lanes a merge makes: Ed, 2026-12-11)
     field: stripField(state, v.t),
-    floor: true,
     floorToX: v.corridorToX,
     holdWipe: Math.abs(v.laneShift) > 0.05,
-    // (with arches the starfield is shown whole from the transition, its stars winking in one by one there, not faded
+    // (the starfield is shown whole from the transition, its stars winking in one by one there, not faded
     // in as a field; only going back below it does it fade: Ed, 2026-12-13, STARS in hyperspace.ts)
     vortexShare: state.score >= v.t.starfieldAt ? 1 : v.backdropMix(state.speed),
     starStage: starStage(state.score, v.t.starfieldAt),
@@ -117,33 +113,11 @@ export function drawStrip(v: View, state: SimState, roads: ReturnType<typeof roa
       const shift = v.world.awayShift(a, d);
       return shift === null ? null : { shift, y: sideRoadElevation(a, d, v.drops) - v.elevation };
     },
-    // (a pole can't be smashed: it would harm any bike in its lane if you don't steer, and then glows in the hazard colour)
-    // (a pole planted as a crystal tree is drawn as the tree, grove.ts)
-    poles: [...state.obstacles, ...state.offRoad].filter((o) => o.kind === 'pole' && o.tree === undefined).map((o) => ({
-      ...v.placeObstacle(o), d: o.d, id: o.id,
-      threat: state.factors.some((_, i) => Math.abs(o.lane - (state.lead + state.facing * i)) < 0.5),
-    })),
     twistRate: look.stripTwist,
     rollTime: look.stripRoll,
-    flat: true,
-    gentle: look.ribbonShape,
-    poleHeight: look.poleHeight,
-    poleGlow: look.poleGlow,
-    poleRise: look.poleRise,
-    critLine: look.critLine,
-    drawHeight: v.renderer.domElement.height,
-    pixel: (2 * Math.tan(THREE.MathUtils.degToRad(v.camera.fov) / 2)) / Math.max(1, v.renderer.domElement.height),
+    shape: look.ribbonShape,
     lead: look.hyperLead,
-    ribbonEdge: look.ribbonEdge,
-    ribbonDots: look.ribbonDots,
   });
-  // Through a zero's gate of light (Ed, question 519): a soft flash of its light round the formation, and a small kick.
-  if (strip.gatesNow > 0) {
-    const mid = v.laneToX(state.leadX + state.facing * (state.factors.length - 1) * 0.5);
-    v.gateFlash.copy(primeColor(59)).lerp(WHITE_LIGHT, 0.5);
-    v.bursts.spawn(mid, 2.0, dist, v.gateFlash, 9, 0.4, { follow: true, core: 0.8 });
-    v.fovKick = Math.max(v.fovKick, 3);
-  }
   voidZone.value.copy(strip.zone);
   voidFade.value = strip.fade;
   const far = strip.group.visible ? 2400 : 900;

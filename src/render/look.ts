@@ -162,8 +162,7 @@ export const look = {
    * before that: 0.0028 rad a metre, 0.42 and 0.68 rad/s; 1 at first, 0.0057 and 0.83).
    * `stripRoll`: seconds of riding a barrel roll takes (6, never over less than ROLL_MIN, so at most 0.007 rad a metre,
    * about 1.4 rad/s at 200 m/s; it was 4.4 s and 0.010 rad a metre, 2.0 rad/s, and 2.2 s at first).
-   * `poleHeight`: metres a pole stands (52, Ed 2026-12-08: "50% taller"; 35 before that, then 22, and 11 at first). `poleGlow`: how bright a pole glows (1; 0 is the first build's,
-   * with no glow).
+   * `poleHeight`: metres high a bike's flash stands as it rides into a tree (52, Ed 2026-12-08: "50% taller"; 35 before that, then 22, and 11 at first).
    */
   stripTwist: 0.35,
   /**
@@ -189,33 +188,6 @@ export const look = {
    */
   hyperLead: 0.6,
   poleHeight: 52,
-  poleGlow: 1,
-  /**
-   * `poleRise`: poles grow from flat, stretching up from their base with their skirts swelling, fast then settling, over
-   * 1 to 1.9 s times this, each its own and never two starting together (Ed, 2026-12-09: "They should be flat and then
-   * stretch up rather than rigid and rise up"; hyperspace.ts planRise); 0 is the 0.35 s fade in of before.
-   */
-  poleRise: 1,
-  /**
-   * `critLine`: the critical line in hyperspace as a pixel trace, in blocks of screen pixels with a red and cyan split,
-   * a stretch stepping a block aside now and then, breaking into a datamosh burst of the strip's colours at each zero
-   * (Ed, 2026-12-09, question 547; hyperspace.ts CRIT_GLSL, the pieces in glitch.ts); 0 is the thin silvery line of
-   * before (`?critline=0`).
-   */
-  critLine: 1,
-  /**
-   * The ribbon's edges in hyperspace (Ed, 2026-12-09, question 546: "A low light curtain but going down instead of up,
-   * and studs instead of a line"; hyperspace.ts EDGE_STUD_SPACING): 1 = each rail a row of studs of light, with a curtain
-   * of light hanging below each edge; 0 = the continuous rails before, and no curtains; a share between.
-   */
-  ribbonEdge: 1,
-  /**
-   * The critical line's and the edges' language in hyperspace (Ed, 2026-12-09: "Pixellated style for the critical line
-   * and edges feels wrong mixed with the rest of the ribbon which is smooth. Instead let's look at a dots and studs and
-   * motes direction"; hyperspace.ts DOTS_GLSL, lightDots.ts): 1 beads, Ed's choice ("beads it is", 2026-12-09); 0 the
-   * pixel style of question 547, 2 cat's eyes, 3 motes, kept for comparison (`?dots=0`).
-   */
-  ribbonDots: 1,
   /**
    * River crossings (src/render/rivers.ts, river.ts): now and then the towers end and the road crosses a
    * river on a bridge, the sky and the zeta range open over the water. The share of the usual crossings:

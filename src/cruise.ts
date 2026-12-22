@@ -21,7 +21,7 @@
  */
 import { factorise, MAX_SCORE, type Factor } from './sim/primes';
 import { aimSpeed, roadAt, roadLaneCount as laneCount, rowSolution, step, STEP, targetSpeed, wallSolution, type Intent, type Ramp, type SimState } from './sim/sim';
-import { inRampLanes } from './sim/shapeRows';
+import { inRampLanes } from './sim/rampLanes';
 import type { Tuning } from './sim/tuning';
 
 /** What `?cruise=` asks for: the numbers to ride, in order, how long each is held once reached (s; Infinity: for ever), round again. */
