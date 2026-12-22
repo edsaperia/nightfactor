@@ -18,7 +18,7 @@
  *   --warm N          frames before measuring starts (default 60)
  *   --shots 12,120,360   save PNG frames at these frame numbers into --out
  *   --out DIR         where shots and the JSON report go (default ./bench-out)
- *   --grove           count submitted trees and triangles, time builds and uploads (use with arches=1)
+ *   --grove           count submitted trees and triangles, time builds and uploads
  *   --profile         take a CPU profile and attribute JavaScript time to source files (needs source maps)
  *   --passes          time each render pass on its own (scene, reflection, bloom, flare, lens, output)
  *   --restart         time a restart (View.reset and the next frames)

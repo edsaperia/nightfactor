@@ -4,8 +4,8 @@ The rules and the drawing are kept apart, so either can change without disturbin
 
 ```
 src/sim/       The rules. Plain data, fixed 60 Hz step, seeded randomness. No Three.js, no DOM.
-  sim.ts         state, step(), intents in, events out (it reads the zeros of ζ for the puzzle field's zero poles from src/render/stripMath.ts, pure maths with no drawing)
-  shapeRows.ts   the puzzle field's shape rows: a row's size (never one of the last two scored), its lanes, the chevrons' reach, where the strip's t falls on the road (tested in test/puzzle.test.ts)
+  sim.ts         state, step(), intents in, events out
+  shapeRows.ts   an arch's lanes (`inRampLanes`), where the strip's t falls on the road, and the shapes the rings are drawn as
   primes.ts      factorising, primality and counting primes, fast at any number up to the ceiling (2⁵³ − 1)
   tuning.ts      every gameplay number
   diagonal.ts    a long vehicle on a diagonal across two to four lanes at full size: its turn and where each lane's box stands (pure, shared by the rules and the drawing, tested)
@@ -318,7 +318,7 @@ src/render/crystalTree.ts  The crystal trees' shape, growth plan, planting (from
 src/render/crystals.ts  The crystal trees drawn: the one dichroic-glass material (growth in its vertex shader), a tree's mesh and its roots.
                Used by the test page, the workshop and hyperspace (grove.ts).
 src/render/grove.ts  The crystal trees in hyperspace: draws the rules' plantings (SimState.plantings, from the snake in sim.ts
-               snakePoles; a tree in a lane is pole obstacles), each tree built from its p (entry 0, the transition 1, the
+               plantTrees; a tree in a lane is pole obstacles), each tree built from its p (entry 0, the transition 1, the
                ceiling 2), lit in the hazard colour when a bike would hit it, in road space so the bend and the twist carry them; groveKnobs and groveGlass, the
                ?crystals panel's knobs (debugPanels.ts openGrovePanel).
 src/render/birthLane.ts  Where a new bike first appears across the road: its formation slot, never past the road's edge (view.ts syncFormation).
@@ -400,7 +400,7 @@ Listed on 2026-12-19 from the bug review (issue #538), each in a line; fold them
 - `src/approach.ts`: how long the new 2 is seen and heard riding in before the rules bring it in, after a wipeout.
 - `src/loading.ts`: the game's side of the loading screen (index.html draws ζ(½ + it)).
 - `src/perf.ts`: the performance overlay (`?perf`) and its hitch log.
-- `src/puzzleSliders.ts`: the ribbon's effects menu (`?effects=1`).
+- `src/ribbonSliders.ts`: the ribbon's effects menu (`?effects=1`).
 - `src/whisperLabLines.ts`: the first lines' sound built into the whisper lab's single file (`npm run build:whisperlab`).
 - The garage's pages: `src/garage.ts` (the prime ladder), `src/garageCatalogue.ts` (`?catalogue`), `src/garageEras.ts` (`?eras`), `src/garageFaces.ts` (`?faces`), `src/garageTiers.ts` (`?tiers`).
 

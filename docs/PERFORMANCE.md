@@ -995,7 +995,7 @@ The rules still plant every tree. The renderer drops the hidden roots, starts a 
 To repeat the busy mountain sample, build and run:
 
 ```
-node scripts/bench.cjs --size phone --dist dist --grove --hitches --frames 32 --warm 5 --shots 16 --query 'score=10000000019&skip=9459&arches=1&autopilot&palette=ink'
+node scripts/bench.cjs --size phone --dist dist --grove --hitches --frames 32 --warm 5 --shots 16 --query 'score=10000000019&skip=9459&autopilot&palette=ink'
 ```
 
 Use `score=10000000000037&skip=15716` to start just above `starfieldAt`. The sky is still fading at frame 16. Add `--eval 'window.battlebike.view.starfield=1'` to see the settled sky. The benchmark waits for worker replies between steps. Its build medians include the initial batch, and uploads include mesh setup and submission, excluding GPU completion. The tree counts are meshes submitted after culling. Triangles per tree divide all tree triangles by all submitted trees across the measured frames. Use the same script against both builds. The final state hash checks the seeded ride.

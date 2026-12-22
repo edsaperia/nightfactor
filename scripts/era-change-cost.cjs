@@ -71,7 +71,6 @@ async function main() {
       s.nextRampD = Math.max(s.nextRampD, s.dist + 600);
       // (no new forks or narrowings: one that squeezes bikes off would change the number before the swipe)
       s.nextForkD = Math.max(s.nextForkD, s.dist + 600);
-      s.nextLaneD = Math.max(s.nextLaneD, s.dist + 600);
       const v = window.battlebike.view;
       const info = v.renderer.info;
       // Every pass of the frame counted (the reflection, the scene, the bloom...), not just the last.
