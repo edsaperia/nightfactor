@@ -4,6 +4,7 @@ import { PALETTES } from '../src/render/palettes';
 import { redness, type RGB } from '../src/render/caveColours';
 import { CLOUD_PRIMES, CLOUD_TONES, cloudColours } from '../src/render/cloudColours';
 import { arcReach, LANE_ARC } from '../src/render/lightning';
+import { BOLTS, boltShape } from '../src/render/lightningShape';
 import { AFTER, FLASH_GAP, LEADER, placeStroke, STRIKE_FAR, STRIKE_OFF_ROAD, strokeAfter, strokeLight, type Stroke } from '../src/render/lightningPlan';
 import { primeHex } from '../src/render/palettes';
 import { sky } from './cloudsKit';
@@ -73,6 +74,31 @@ describe('colours', () => {
       const { tones, aurora, auroraTop } = cloudColours(a.map((c, i) => c.map((v, j) => v + (b[i][j] - v) * k) as RGB));
       tones.forEach((t, i) => { expect(light(t)).toBeCloseTo(CLOUD_TONES[i], 5); expect(redness(t)).toBeLessThan(0.4); });
       for (const c of [aurora, auroraTop]) expect(redness(c)).toBeLessThan(0.4);
+    }
+  });
+});
+
+describe('a bolt is a crystal tree upside down', () => {
+  for (const sort of ['far', 'lane'] as const) it(`${sort}: its trunk runs from end to end, every branch grows from one already there, and none goes out of its room or past its end`, () => {
+    const s = boltShape(BOLTS[sort]), n = s.foot.length / 4, row = (BOLTS[sort].pieces + 1) * 2, branches: { a: number[]; b: number[]; t0: number; t1: number; main: boolean }[] = [];
+    for (let i = 0; i < n; i += row) {
+      const a = [0, 1, 2].map((k) => s.foot[i * 4 + k]);
+      branches.push({ a, b: a.map((v, k) => v + s.way[i * 4 + k]), t0: s.when[i * 4], t1: s.when[i * 4 + 1], main: s.when[i * 4 + 3] === 1 });
+    }
+    expect(branches.length).toBeGreaterThan(20);
+    const trunk = branches.filter((b) => b.main);
+    trunk[0].a.forEach((v) => expect(v).toBeCloseTo(0, 5));
+    [1, 0, 0].forEach((v, k) => expect(trunk[trunk.length - 1].b[k]).toBeCloseTo(v, 5));
+    for (const b of branches) {
+      for (const p of [b.a, b.b]) { expect(Math.hypot(p[1], p[2])).toBeLessThan(1.0001); expect(p[0]).toBeLessThan(1.0001); }
+      if (b === branches[0]) continue;
+      // on some branch that had grown that far when it started
+      const from = branches.some((o) => {
+        if (o === b) return false;
+        const w = o.b.map((v, k) => v - o.a[k]), t = w.reduce((q, v, k) => q + v * (b.a[k] - o.a[k]), 0) / w.reduce((q, v) => q + v * v, 0);
+        return t > 0 && t < 1.001 && Math.hypot(...w.map((v, k) => o.a[k] + v * t - b.a[k])) < 1e-3 && o.t0 + (o.t1 - o.t0) * t <= b.t0 + 1e-3;
+      });
+      expect(from).toBe(true);
     }
   });
 });

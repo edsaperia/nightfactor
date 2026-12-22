@@ -113,6 +113,8 @@ export function placeStroke(solid: CloudSolid, seed: number, n: number, eye: rea
     if (Number.isNaN(d1 + d2) || d1 + d2 < 90) continue;
     const a = [x - cx * d1, y - rise * d1, z - cz * d1], b = [x + cx * d2, y + rise * d2, z + cz * d2];
     if (!ok(a[0], a[2]) || !ok(b[0], b[2])) continue;
+    // (and most of it in plain sight, not only its middle)
+    if (![-0.6 * d1, 0.6 * d2].every((d) => inSight(solid, eye, x + cx * d, y + rise * d, z + cz * d))) continue;
     return { kind, a, m: [x, y + 18 * (h(7) - 0.4), z], b };
   }
   return null;

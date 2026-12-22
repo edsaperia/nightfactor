@@ -1,6 +1,7 @@
 /**
  * Lightning drawn as what it is, a branching channel with weight (Ed, 2026-12-22: "we can do a better job with the lightning"): a
- * thick trunk thinning into forks, broken at five sizes of kink. Two sorts of one family, from one shape and one program:
+ * crystal tree upside down, grown by the trees' own plan in a fraction of a second (lightningShape.ts), its growing ends the
+ * leader. Two sorts of one family, two rows of one table and one program:
  *
  * - **in the distance**, scenery (lightningPlan.ts says when and where): a faint leader feels its way, the stroke lights, it
  *   flickers once or twice and fades. Cool and pale, dimmer than anything on the road, and behind whatever is in front of it.
@@ -8,32 +9,32 @@
  *   foot on the glass; the hazard colour when it is in your way. The timing is bolts.ts's, whose place it could take.
  *
  * One program and two draw calls (the far ones behind the glass roads, the lanes' in front of them): every bolt is an instance of
- * one tree of ribbons, bent into its own shape in the vertex shader by its seed.
+ * its sort's tree, turned, kinked and bent into its own shape in the vertex shader by its seed.
  */
 import * as THREE from 'three';
 import { BOLT_GLOW } from './bolts';
 import { STRIKES, skyUniforms } from './cloudLight';
 import type { CloudSolid } from './cloudSolid';
+import { BOLTS, boltShape } from './lightningShape';
 import { AFTER, FLASH_GAP, LEADER, placeStroke, strokeAfter, strokeLight, type Stroke } from './lightningPlan';
 
-/** the arc in a lane, metres: how far it sways each way, its forks lick out from there, their kinks and their own small forks; half its width, and its glow's; how tall; and the lane it keeps to */
-export const LANE_ARC = { sway: 0.36, fork: 0.38, kink: 0.12, small: 0.05, half: 0.12, glow: 0.28, tall: 150, lane: 3 };
+/** the arc in a lane, metres: how far out its forks go, how far its kinks move it, half its width at its thickest and its glow's; how tall; and the lane it keeps to */
+export const LANE_ARC = { wide: 0.4, kink: 0.6, half: 0.12, glow: 0.2, tall: 150, lane: 3 };
 /** the furthest any of it can come from its lane's middle, everything leaning the same way at once */
-export const arcReach = (a = LANE_ARC): number => Math.SQRT2 * (a.sway + a.kink + a.kink / 2) + a.fork + a.small + a.glow;
-/** strands: the trunk, its forks, and forks of forks; and how many pieces each has */
-const TRUNK = 110, FORKS = 14, FORK = 12, SMALL = 16, SMALLER = 6;
+export const arcReach = (a = LANE_ARC): number => a.wide + Math.SQRT2 * a.kink + a.glow;
 const MOST = 40;
 
 const VERT = /* glsl */ `
 #define TWIST_SURFACE
-attribute vec4 aAt;    // along its own strand 0 to 1; side -1 or 1; where it leaves the one before, 0 to 1; which strand (0 the trunk, -1 the foot)
-attribute vec4 aWay;   // a fork: the way it goes round, how far it leans out, how long; where on it a smaller one leaves it (below 0: none)
+attribute vec4 aFoot;  // lightningShape.ts: where its branch starts, along the bolt and to its sides; along the branch
+attribute vec4 aWay;   // from there to the branch's end; the ribbon's side
+attribute vec4 aWhen;  // when it starts and ends; how thick; 1 on the trunk's own line, -1 the foot on the glass
 attribute vec3 iA, iM, iB;
-attribute vec4 iWhat;  // seed; 1 in a lane, 0 far off, -1 crawling under a deck; how far it has reached, 0 to 1; how bright
+attribute vec4 iWhat;  // seed; 1 in a lane, 0 far off, -1 crawling under a deck; how far it has grown, 0 to 1; how bright
 attribute vec4 iTint;  // its colour; and how much of its core is white
-uniform float uTime, uPixel;
+uniform float uTime, uPixel, uWide;
 varying vec2 vAt;
-varying float vBright, vOrder, vReach, vFoot, vThin;
+varying float vBright, vTip, vFoot, vThin;
 varying vec4 vTint;
 float h1(float n) { return fract(sin(n * 78.233 + 1.7) * 43758.5453); }
 // a line broken at every whole x, each break its own way (-1 to 1); in a lane it goes slowly from one shape to the next
@@ -42,98 +43,80 @@ float kink(float x, float s, float t) {
   float a = mix(h1(i + s + k * 17.0), h1(i + s + (k + 1.0) * 17.0), u), b = mix(h1(i + 1.0 + s + k * 17.0), h1(i + 1.0 + s + (k + 1.0) * 17.0), u);
   return mix(a, b, f) * 2.0 - 1.0;
 }
-// jagged at five sizes
-float jag(float x, float s, float t) {
-  return (kink(x * 3.0, s, t) + 0.55 * kink(x * 8.0, s + 31.0, t * 1.3) + 0.3 * kink(x * 19.0, s + 57.0, t * 1.7) + 0.17 * kink(x * 43.0, s + 83.0, t * 2.1) + 0.09 * kink(x * 97.0, s + 111.0, t * 2.7)) / 2.11;
-}
-// a standing arc's: broken every 12, 4 and 1.4 m of it, the smallest only low down, where it is near enough to be seen
-float arc(float up, float s, float t) {
-  return (kink(up / 12.0, s, t) + 0.8 * kink(up / 4.1, s + 31.0, t * 1.5) + 0.5 * kink(up / 1.4, s + 57.0, t * 2.2) * smoothstep(40.0, 12.0, up)) / 2.3;
-}
 float lane, seed, tall;
 vec3 along, one, two;
-vec3 curve(float t) { return mix(mix(iA, iM, t), mix(iM, iB, t), t); }
-vec3 trunk(float t) {
-  float time = lane * uTime * 1.1 + seed * 7.0;
-  // (held at both its ends)
-  float hold = smoothstep(0.0, 0.05, t) * smoothstep(1.0, 0.94, t);
-  float s = seed * 311.0;
-  if (lane > 0.5) { float up = (1.0 - t) * tall; return curve(t) + (one * arc(up, s, time) + two * arc(up, s + 211.0, time)) * ${LANE_ARC.sway.toFixed(2)} * smoothstep(0.0, 3.0, up); }
-  // (one crawling under a deck hangs below it, and does not run up into it)
-  float w = jag(t, s + 211.0, time);
-  return curve(t) + (one * jag(t, s, time) + two * (iWhat.y < -0.5 ? 0.3 * abs(w) : w)) * tall * 0.17 * hold;
+// The kinks smaller than a branch. They go by the place (metres along, and to the sides), not by the branch, so where a
+// fork leaves its trunk both are moved alike and stay joined.
+float kinks(vec3 q, float s, float t) {
+  if (lane > 0.5) { float up = tall - q.x + q.y * 2.0 + q.z; return (kink(up / 11.0, s, t) + 0.8 * kink(up / 3.9, s + 31.0, t * 1.5) + 0.5 * kink(up / 1.4, s + 57.0, t * 2.2) * smoothstep(40.0, 12.0, up)) / 2.3 * smoothstep(0.0, 3.0, tall - q.x); }
+  float x = q.x / tall * 8.0 + (q.y + q.z) / tall * 6.0;
+  return (kink(x, s, 0.0) + 0.7 * kink(x * 2.6, s + 31.0, 0.0) + 0.42 * kink(x * 6.3, s + 57.0, 0.0)) * tall * 0.036;
 }
-vec3 place(float t) {
-  if (aAt.w < 0.5) return trunk(t);
-  float time = lane * uTime * 1.6 + seed * 5.0, s = aAt.w * 13.0 + seed * 97.0;
-  float round_ = aWay.x + seed * 40.0, lean = aWay.y, len = aWay.z;
-  vec3 out_ = one * cos(round_) + two * (iWhat.y < -0.5 ? 0.25 * abs(sin(round_)) : sin(round_));
-  // far off a fork strikes out and on; in a lane it licks out, no further than its room, and back along the arc
-  vec3 way = mix((along * cos(lean) + out_ * sin(lean)) * len * tall, vec3(0.0), lane);
-  float u = aWay.w < 0.0 ? t : aWay.w;
-  float size = mix(len * tall * 0.13, ${LANE_ARC.kink.toFixed(2)}, lane);
-  // (more of a lane arc's forks low down)
-  vec3 p = trunk(lane > 0.5 ? 1.0 - (1.0 - aAt.z) * (1.0 - aAt.z) : aAt.z);
-  vec3 lick = along * len * tall * 0.16 * u + out_ * ${LANE_ARC.fork.toFixed(2)} * sin(min(1.0, u * 1.15) * 2.4);
-  p += way * u + lick * lane + (one * jag(u * 1.4, s, time) + two * jag(u * 1.4, s + 71.0, time)) * size * min(1.0, u * 4.0);
-  if (aWay.w >= 0.0) {
-    float r2 = round_ + 2.1 + 3.0 * h1(s);
-    vec3 o2 = one * cos(r2) + two * sin(r2);
-    p += mix((along * 0.8 + o2 * 0.75) * len * tall * 0.42, along * len * tall * 0.05 + o2 * ${LANE_ARC.small.toFixed(2)}, lane) * t + (one * jag(t * 1.1, s + 131.0, time) + two * jag(t * 1.1, s + 171.0, time)) * size * 0.5 * min(1.0, t * 4.0);
-  }
-  return p;
+// a place on the bolt (along, and to its sides), in the world
+vec3 at(vec3 p) {
+  p.x = clamp(p.x, 0.0, 1.0);
+  float c = cos(seed * 40.0), s = sin(seed * 40.0), size = mix(tall * uWide, ${LANE_ARC.wide.toFixed(2)}, lane);
+  vec2 side = mat2(c, s, -s, c) * p.yz * size;
+  vec3 q = vec3(p.x * tall, side);
+  float t = lane * uTime * 1.2 + seed * 7.0;
+  // (held at its ends)
+  float hold = mix(smoothstep(0.0, 0.05, p.x) * smoothstep(1.0, 0.95, p.x), 1.0, lane);
+  side += vec2(kinks(q, seed * 311.0, t), kinks(q, seed * 311.0 + 211.0, t)) * hold * mix(1.0, ${LANE_ARC.kink.toFixed(2)}, lane);
+  // (one crawling under a deck hangs below it, and does not run up into it)
+  if (iWhat.y < -0.5) side.y = abs(side.y) * 0.3;
+  return mix(mix(iA, iM, p.x), mix(iM, iB, p.x), p.x) + one * side.x + two * side.y;
 }
 void main() {
   seed = iWhat.x;
   lane = max(0.0, iWhat.y);
   vTint = iTint;
   vBright = iWhat.w;
-  vReach = iWhat.z;
   vFoot = 0.0;
+  vTip = 0.0;
   vThin = 1.0;
   vAt = vec2(0.0);
-  vOrder = 0.0;
   if (vBright < 0.002) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   vec3 end = iB - iA;
   tall = length(end);
   along = end / max(tall, 1e-3);
   one = normalize(cross(along, abs(along.y) > 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0)));
   two = cross(along, one);
-  if (aAt.w < -0.5) {
+  if (aWhen.w < -0.5) {
     // the foot: a patch of light on the glass (a lane arc's; none under a far one)
     vFoot = 1.0;
-    vAt = vec2(aAt.y, aAt.x * 2.0 - 1.0);
+    vAt = vec2(aWay.w, aFoot.w * 2.0 - 1.0);
     vec4 mv = modelViewMatrix * vec4(iB + vec3(vAt.x * ${(LANE_ARC.lane * 0.47).toFixed(3)}, 0.05, vAt.y * 2.6), 1.0);
     gl_Position = lane > 0.5 ? projectionMatrix * mv : vec4(2.0, 2.0, 2.0, 1.0);
     return;
   }
-  float t = aAt.x;
-  // (a lane arc's pieces lie closer near its foot, where it is seen close to)
-  float bent = aAt.w < 0.5 ? mix(t, 1.0 - (1.0 - t) * (1.0 - t), lane) : t;
-  float by = aAt.w < 0.5 ? 0.0035 : 0.03;
-  vec3 p = place(bent), p1 = place(max(0.0, bent - by)), p2 = place(min(1.0, bent + by));
-  vec4 mv = modelViewMatrix * vec4(p, 1.0), mv1 = modelViewMatrix * vec4(p1, 1.0), mv2 = modelViewMatrix * vec4(p2, 1.0);
+  // grown as a tree is (crystals.ts): each branch out from its foot between its own start and end
+  float s = clamp((iWhat.z - aWhen.x) / max(aWhen.y - aWhen.x, 1e-4), 0.0, 1.0);
+  if (s <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  // (its growing end the brightest, as a tree's)
+  vTip = (1.0 - step(1.0, s)) * smoothstep(0.6, 1.0, aFoot.w);
+  // (in a lane the pieces lie closer near its foot, where it is seen close to)
+  float u = aFoot.w * s, by = 0.04;
+  vec3 p0 = at(aFoot.xyz + aWay.xyz * u), p1 = at(aFoot.xyz + aWay.xyz * max(0.0, u - by)), p2 = at(aFoot.xyz + aWay.xyz * min(1.0, u + by));
+  vec4 mv = modelViewMatrix * vec4(p0, 1.0), mv1 = modelViewMatrix * vec4(p1, 1.0), mv2 = modelViewMatrix * vec4(p2, 1.0);
   vec2 way = mv2.xy / -mv2.z - mv1.xy / -mv1.z;
   way = length(way) > 1e-7 ? normalize(way) : vec2(0.0, -1.0);
-  // thick, and thinning to its tips; far off never thinner than a pixel and a half, but fainter
-  float w = aAt.w < 0.5 ? 1.0 - 0.45 * t : (aWay.w < 0.0 ? 0.42 : 0.24) * (1.0 - 0.8 * t);
-  w *= mix(min(1.5, 0.45 + tall * 0.0035), ${LANE_ARC.half.toFixed(2)}, lane);
-  float least = -mv.z * uPixel * (aAt.w < 0.5 ? 2.0 - 0.8 * t : 0.8);
-  vThin = mix(max(0.55, min(1.0, w / least * 1.3)), max(0.75, min(1.0, w / least * 1.3)), lane);
+  // thick, and thinning to its tips; far off never thinner than a pixel or two, but fainter
+  float w = aWhen.z * mix(min(1.7, 0.5 + tall * 0.004), ${LANE_ARC.half.toFixed(2)}, lane);
+  float least = -mv.z * uPixel * mix(0.6, 2.0, aWhen.w);
+  vThin = max(mix(0.55, 0.75, lane), min(1.0, w / least * 1.3));
   w = max(w, least);
   // (the ribbon is wide enough for its glow: in a lane no wider than the lane leaves it)
   float wide = mix(w * 7.0, max(w * 2.2, ${LANE_ARC.glow.toFixed(2)}), lane);
-  vAt = vec2(aAt.y * wide / w, t);
-  mv.xy += vec2(-way.y, way.x) * aAt.y * wide;
-  vOrder = aAt.w < 0.5 ? bent : aAt.z + (aWay.w < 0.0 ? t : aWay.w + t * 0.4) * aWay.z;
+  vAt = vec2(aWay.w * wide / w, u);
+  mv.xy += vec2(-way.y, way.x) * aWay.w * wide;
   // (its forks go out before it does)
-  if (aAt.w > 0.5) vBright *= mix(0.72 * min(1.0, vBright * 1.3), 0.8, lane);
+  if (aWhen.w < 0.5) vBright *= mix(0.6 * min(1.0, vBright * 1.3), 0.8, lane);
   gl_Position = projectionMatrix * mv;
 }
 `;
 const FRAG = /* glsl */ `
 varying vec2 vAt;
-varying float vBright, vOrder, vReach, vFoot, vThin;
+varying float vBright, vTip, vFoot, vThin;
 varying vec4 vTint;
 uniform float uTime;
 void main() {
@@ -142,11 +125,9 @@ void main() {
     float d = length(vAt), ray = 0.6 + 0.4 * sin(atan(vAt.y, vAt.x) * 7.0 + uTime * 5.0);
     col = (vTint.rgb * (exp(-d * d * 3.5) * 0.9 + ray * exp(-d * 3.0) * 0.4) + vec3(1.0) * exp(-d * d * 34.0) * 1.1 * vTint.a) * (1.0 - smoothstep(0.8, 1.0, max(abs(vAt.x), abs(vAt.y))));
   } else {
-    if (vOrder > vReach) discard;
     float d = abs(vAt.x), f = max(fwidth(vAt.x), 1e-3);
     float core = 1.0 - smoothstep(1.0 - min(0.6, f), 1.0 + f, d);
-    // (the tip of a leader is its brightest)
-    float tip = vReach < 0.999 ? 1.0 + 5.0 * smoothstep(0.05, 0.0, vReach - vOrder) : 1.0;
+    float tip = 1.0 + 5.0 * vTip;
     float glow = exp(-d * 0.95) * 0.34 * (1.0 - smoothstep(4.5, 7.0, d));
     col = (mix(vTint.rgb, vec3(1.0), vTint.a) * core * 1.25 * vThin + vTint.rgb * glow) * tip;
   }
@@ -179,49 +160,36 @@ export class Lightning {
   often = 1;
   strength = 1;
   constructor(readonly seed = 5) {
-    const at: number[] = [], way: number[] = [], idx: number[] = [];
-    const strand = (pieces: number, from: number, id: number, w: number[]) => {
-      for (let i = 0; i <= pieces; i++) for (const side of [-1, 1]) {
-        at.push(i / pieces, side, from, id);
-        way.push(...w);
-        const v = at.length / 4 - 1;
-        if (i < pieces && side < 0) idx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
-      }
-    };
-    // (a fixed tree, made without Math.random: each bolt bends it its own way)
-    const h = (a: number, b: number) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
-    strand(TRUNK, 0, 0, [0, 0, 0, -1]);
-    const forks: { from: number; w: number[] }[] = [];
-    for (let i = 0; i < FORKS; i++) {
-      const from = 0.07 + 0.83 * ((i + 0.7 * h(i, 1)) / FORKS), w = [i * 2.4 + h(i, 2), 0.4 + 0.75 * h(i, 3), (0.14 + 0.36 * h(i, 4) ** 1.5) * (1.2 - from), -1];
-      forks.push({ from, w });
-      strand(FORK, from, i + 1, w);
-    }
-    for (let i = 0; i < SMALL; i++) { const f = i % FORKS; strand(SMALLER, forks[f].from, f + 1, [forks[f].w[0], forks[f].w[1], forks[f].w[2], 0.3 + 0.55 * h(i, 5)]); }
-    strand(1, 0, -1, [0, 0, 0, -1]);
-    const tree = { position: new THREE.Float32BufferAttribute(new Float32Array((at.length / 4) * 3), 3), aAt: new THREE.Float32BufferAttribute(at, 4), aWay: new THREE.Float32BufferAttribute(way, 4) };
-    const index = new THREE.BufferAttribute(new Uint16Array(idx), 1);
-    const material = new THREE.ShaderMaterial({
-      vertexShader: VERT, fragmentShader: FRAG, uniforms: this.uniforms, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    const material = (wide: number) => new THREE.ShaderMaterial({
+      vertexShader: VERT, fragmentShader: FRAG, uniforms: { ...this.uniforms, uWide: { value: wide } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       // (the brighter of the two, not their sum: a ribbon that folds over itself does not bead)
       blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
     });
-    const set = (most: number, order: number, name: string): Drawn => {
+    const set = (sort: keyof typeof BOLTS, most: number, order: number, name: string): Drawn => {
+      const b = boltShape(BOLTS[sort]), tree = { foot: [...b.foot], way: [...b.way], when: [...b.when], index: [...b.index] };
+      // (and a square for its foot on the glass)
+      const v = tree.foot.length / 4;
+      for (const y of [0, 1]) for (const x of [-1, 1]) { tree.foot.push(0, 0, 0, y); tree.way.push(0, 0, 0, x); tree.when.push(0, 1, 1, -1); }
+      tree.index.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
       const g = new THREE.InstancedBufferGeometry();
       const own = (n: number) => new THREE.InstancedBufferAttribute(new Float32Array(most * n), n).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute;
       const o: Own = { iA: own(3), iM: own(3), iB: own(3), iWhat: own(4), iTint: own(4) };
-      for (const [k, a] of Object.entries({ ...tree, ...o })) g.setAttribute(k, a);
-      g.setIndex(index);
+      g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array((tree.foot.length / 4) * 3), 3));
+      g.setAttribute('aFoot', new THREE.Float32BufferAttribute(tree.foot, 4));
+      g.setAttribute('aWay', new THREE.Float32BufferAttribute(tree.way, 4));
+      g.setAttribute('aWhen', new THREE.Float32BufferAttribute(tree.when, 4));
+      for (const [k, a] of Object.entries(o)) g.setAttribute(k, a);
+      g.setIndex(tree.index);
       g.instanceCount = 0;
-      const mesh = new THREE.Mesh(g, material);
+      const mesh = new THREE.Mesh(g, material(b.wide));
       mesh.frustumCulled = false;
       mesh.renderOrder = order;
       mesh.name = name;
       this.group.add(mesh);
       return { mesh, geometry: g, at: o };
     };
-    this.far_ = set(STRIKES, 0.5, 'lightning far off');
-    this.lanes = set(MOST, 3, 'lightning in the lanes');
+    this.far_ = set('far', STRIKES, 0.5, 'lightning far off');
+    this.lanes = set('lane', MOST, 3, 'lightning in the lanes');
   }
 
   /** Forget the strokes alight (a jump along the ride). */

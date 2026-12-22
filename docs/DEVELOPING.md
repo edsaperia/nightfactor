@@ -380,6 +380,14 @@ The ground level's caves ([HYPERSPACE](HYPERSPACE.md#caves-on-the-ground-level))
 - `node scripts/caves-page.cjs` makes it one HTML file, for a phone.
 - `node scripts/caves-frames.cjs --shots split-arches:400` saves frames; `--cost` adds what the caves cost to draw.
 
+### The clouds' test page (`/clouds.html`)
+
+The clouds and lightning of hyperspace's sky ([HYPERSPACE](HYPERSPACE.md#clouds-and-lightning)) before they go into the game: `src/clouds/main.ts`, on roads laid in space by `src/clouds/maps.ts`. Buttons choose the clouds, the light, the palette (or a slow drift), the ride (straight on, a split and merge, a climb from the middle up through the cloud, a dive, or through everything) and the level it is seen from; *Lightning now* calls a stroke; *Sliders* and *Copy settings* as on the caves' page. The caves, deck, mountains and trees are the game's; the ground, the riders and the white scoring arches are stand-ins.
+
+- `?clouds=towers` (`sea`, `towers`, `decks`, `through`, `ceiling`, `scattered`, `discs`, `waves`, `clear`), `&light=storm` (`sunset`, `moon`, `storm`, `aurora`), `&ride=climb` (`straight`, `split`, `climb`, `dive`, `all`), `&level=1` (0 the ground, 1 the middle, 2 the top), `&palette=steel` (or `drift`), `&d=600`, `&speed=`, `&seed=`, `&stats`, `&bare`, `&ratio=`, `&still`.
+- `node scripts/clouds-page.cjs` makes it one HTML file, for a phone.
+- `node scripts/clouds-frames.cjs --shots 'a=clouds:towers,light:storm,d:900,stroke:ground,t:0.05'` saves frames: a stroke held `t` seconds after it strikes. In the page, `cloudsCost('decks', 'storm', 2)` times it, and `cloudsRide(700)` rides on and draws, to compare with starting there.
+
 ### The crystal trees' test page (`/crystals.html`)
 
 | Switch | What it does | Read in | Described in |

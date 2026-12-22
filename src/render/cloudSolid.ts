@@ -264,14 +264,14 @@ export class CloudSolid {
       // (thin at the edges of its weather, and with a hole here and there, but never under a road, where it is seen through the glass)
       const gone = 34 * (1 - Math.min(1, low)) + 17 * (1 - c.beside) * smooth(0.35, 1, Math.sin(x / 210 + 2 * Math.sin(z / 390)) * Math.sin(z / 170 + x / 520));
       // (nor does a crease run right through it there)
-      let top = 105 + 24 * smax(p, 0.62 * c.beside, 0.2) * B - gone;
+      let top = 105 + 24 * smax(p, 0.85 * c.beside, 0.2) * B - gone;
       if (w[WAVES] > 0.01) {
         // rolling waves: long crests across the way, leaning over
         const u = z / 46 + x / 210 + 0.6 * Math.sin(x / 90), q = u - 0.03 * (y - 118) * (1 + 0.4 * Math.sin(u * 0.31));
         const roll = 108 + 12 + 15 * (0.75 + 0.25 * Math.sin(u * 0.37)) * Math.sin(q) + 4 * Math.sin(q * 2 + 0.6) + 4 * p * B - gone;
-        top = mix(top, Math.max(roll, 121 * c.beside), w[WAVES] / low);
+        top = mix(top, Math.max(roll, 121 * c.beside - 34 * (1 - Math.min(1, low))), w[WAVES] / low);
       }
-      f = smin(top - y, y - (CLOUD_FLOOR + 1 + 8 * (1 - 0.5 * c.beside) * B * (PUFF_MOST - p)), 5);
+      f = smin(top - y, y - (CLOUD_FLOOR + 1 + 8 * (1 - 0.85 * c.beside) * B * (PUFF_MOST - p)), 5);
     }
     // the deck overhead: high over the road between two decks, low and heavy as a storm's ceiling
     const high = w[DECKS] + w[CEILING] + 0.75 * w[WAVES];

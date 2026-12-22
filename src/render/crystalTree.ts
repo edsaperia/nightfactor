@@ -120,7 +120,7 @@ function lean(d: V3, tilt: number, azimuth: number): V3 {
 }
 
 /** One piece to be built: a prism from `foot` along `d`, with a pointed end. */
-interface Piece {
+export interface Piece {
   foot: V3;
   d: V3;
   length: number;
@@ -134,6 +134,8 @@ interface Piece {
   glow: number;
   sides: number;
   twist: number;
+  /** it carries on the trunk's own line, each from the end of the last (lightning: src/render/lightningShape.ts) */
+  main?: boolean;
 }
 
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
@@ -173,8 +175,8 @@ function clusterPieces(o: TreeOptions, half: number): Piece[] {
   return pieces;
 }
 
-/** The pieces of a tree and when each grows, in the tree's own time (normalised to 0..1 at the end). */
-function plan(o: TreeOptions): Piece[] {
+/** The pieces of a tree and when each grows, in the tree's own time (normalised to 0..1 at the end). Lightning is drawn from them too, its own way (src/render/lightningShape.ts). */
+export function plan(o: TreeOptions): Piece[] {
   if (o.cluster) return clusterPieces(o, o.cluster);
   const k = { ...TREE_DEFAULTS, ...o };
   const rng: Rng = makeRng((o.seed * 2654435761) ^ 0x9e3779b9);
@@ -189,13 +191,13 @@ function plan(o: TreeOptions): Piece[] {
   /** growth rate: metres a unit of time; the tree is normalised afterwards, so only its shape matters */
   const rate = 1;
   const leaves: Piece[] = [];
-  const grow = (foot: V3, d: V3, length: number, r: number, level: number, t0: number, az: number, nominal = length): void => {
+  const grow = (foot: V3, d: V3, length: number, r: number, level: number, t0: number, az: number, nominal = length, main = true): void => {
     const dur = (length / rate) * (0.75 + 0.5 * rand(rng)) * (1 + level * 0.12);
     const last = level === levels - 1;
     const r1 = r * (last ? 0.55 : 0.78);
     const piece: Piece = {
       foot, d, length, r0: r, r1, point: last ? 2.2 : 1.4, t0, t1: t0 + dur,
-      thin0: Math.min(1, Math.max(0.12, (twigR * 1.6) / r)), glow: 0, sides: k.sides, twist: rand(rng) * Math.PI,
+      thin0: Math.min(1, Math.max(0.12, (twigR * 1.6) / r)), glow: 0, sides: k.sides, twist: rand(rng) * Math.PI, main,
     };
     pieces.push(piece);
     if (last) {
@@ -220,7 +222,7 @@ function plan(o: TreeOptions): Piece[] {
       const cr = r * k.thin * (leader ? 1.05 : 0.9) * (at < 1 ? 0.95 : 1);
       const childFoot = add(foot, d, length * at);
       // A child starts once its parent's tip has passed its fork.
-      grow(childFoot, cd, cl, Math.min(cr, piece.r0 * 0.95), level + 1, t0 + dur * at + 0.02 * length, azimuth, cn);
+      grow(childFoot, cd, cl, Math.min(cr, piece.r0 * 0.95), level + 1, t0 + dur * at + 0.02 * length, azimuth, cn, main && leader);
     }
   };
   const trunkDir = lean([0, 1, 0], range(rng, 0, 0.12), rand(rng) * Math.PI * 2);

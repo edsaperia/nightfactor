@@ -266,6 +266,35 @@ Then, of a sketch: "yes that looks good! It should work with splits in all phase
 
 **The rock is in the live palette's colours** (`caveColours.ts`; Ed: "Actually we have palette cycling still? how will that feature here?") and drifts with it: deep rock from prime 2, middle from 13, lit from 29. In every palette they are brought to the same three brightnesses, all dark, and turned to plum or amber as they near the hazard's red. The road's edges keep their level's colour.
 
+## Clouds and lightning
+
+**Not in the game yet**: a model, its drawing and a test page (`clouds.html`), stacked on the caves. Ed, 2026-12-22, of the caves' layers and the top level:
+
+> it would be cool to have clouds in the upper level that have the same kind of vibe, can you sketch some variations of what those might look like? You fly under, between, above, below, through them. Sometimes there's lightning, sometimes it looks like the clouds are glowing (orange in the first palette) from a sunset behind them, maybe you can think of some other cool effects. There won't always be clouds, sometimes there will be aurora. different types of clouds, close and far.
+
+Of the coordinator's sketches: "These look good! I don't like the way that the clouds are sliced by the road, but I assume that's a temporary thing. And we can do a better job with the lightning." And: "We will also see these clouds in the sky on the lower levels."
+
+**The clouds are one solid, and only the solid is drawn** (`src/render/cloudSolid.ts`), as the caves' rock is. It says whether a point in the world is cloud, and knows no camera, clock, lanes or frame.
+
+- **One sky for all three levels.** Which clouds stand where goes by the place in the world, not by a road, so the ones seen from under them are the ones climbed into. None is lower than 107 m; the middle's trees are at most about 105 m tall.
+- **The road never slices one.** Each road keeps a way clear, 14 m past its edges, 24 m over it and 7 m under, and the billows are put on after that, so a gap has the cloud's own folds. Roads part and join with no case of their own, as hollows do in the rock. Under a road the sea of cloud has no holes, since it is seen there through the glass.
+- **Eight kinds**, changing from one to the next over about 420 m: the sea below, towers, between two decks, through (banks with tunnels), storm ceiling, scattered, stacked discs, rolling waves. Left to the seed, each covers about 2 km and a third of the sky is clear (`CLOUDS`).
+
+**Nothing changes once it can be seen.** Tiles of 128 m, on a grid fixed in the world, are built in a worker 1,300 m ahead, faded into the sky until they are nearer, never changed, and dropped behind. A tile is fine (8 m) beside a road up among the clouds and coarse (16 m) elsewhere: that goes by the roads and never by the camera, so nothing is swapped for a finer thing as it nears. **Roads must be laid 1,669 m ahead** (`CLOUD_LAY`; the caves need 1,540).
+
+**The light is the whole sky's** (`cloudLight.ts`): sunset, moon, storm, aurora, or part way between. About nine flat tones, deep and cool in the folds, warm where light comes through a thin edge: for each point the mesh carries how open the sky is in six directions, so any light can be asked how thin the cloud is towards it. All colours are the live palette's, brought to the same four brightnesses in every one; the aurora's foot leans three quarters of the way to green (a slider). From below, the clouds are drawn at about half their brightness, so trees and mountains stand out.
+
+**Far clouds** are flat banks along the horizon, part of the sky behind (`cloudSky.ts`): as far off as the stars, so they never come, go or change.
+
+**Lightning is a crystal tree upside down** (Ed, the same day: "the lightning striking is similar to the trees growing, just different parameters?"): the trees' own branching and growth (`plan` in `crystalTree.ts`), growing from the cloud in three quarters of a second where a tree takes seconds of riding. Its drawing is its own: ribbons with a white core, kinked smaller than a branch is long. Two sorts, two rows of one table (`BOLTS` in `lightningShape.ts`):
+
+- **In the distance**, scenery: from cloud to ground, from cloud to cloud, or crawling under a deck. A faint leader grows, the stroke lights, flickers once or twice and fades, and cloud glows from where it is. Never within 130 m of a road, nor nearer than about 300 m.
+- **In a lane**, the obstacle: an arc that stands and writhes, with a bright foot on the glass, in the hazard colour when it is in your way. `bolts.ts`'s timing, whose place it could take. Forks, kinks and glow together cannot reach out of a 3 m lane (`arcReach`).
+
+**For photosensitive players, always**: no two flashes begin within 0.36 s of each other, whichever strokes they are of, so never more than three in any second; only cloud near the stroke is lit; none is red.
+
+**Offered, off until Ed chooses** (sliders on the page): shafts of sunlight, rain far off, the storm's glow on the beat. The ring of colour round your shadow (a glory) is not made: it stands opposite the light, and both lights are ahead of you.
+
 ## Splits and arches
 
 Since 2026-12-13 hyperspace is **the strip of splits and arches** for everyone (Ed, 2026-12-13, through the coordinator: "Works well on my phone, please put arches live with the performance improvements"; rules 23; designed with Ed in a builder's session, 2026-12-11 to 12, each step played in a test page). It was built on the puzzle field, a hyperspace before it, whose calm start, lane dots and light riders it keeps. It is the rules' own default: the page switches nothing on, and every test runs what players ride.

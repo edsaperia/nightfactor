@@ -15,7 +15,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { Caves, CAVE_BUILT } from '../render/caves';
 import { TILE } from '../render/caveMesh';
 import { CAVE_REACH, caveBow, caveHash, CAVES, smooth, STATION, type CaveRoad, type CaveSettings } from '../render/caveRock';
-import { CLOUD_LOOK, setLight, SKY_LIGHTS, updateSky, type SkyLight } from '../render/cloudLight';
+import { CLOUD_LOOK, setLight, SKY_LIGHTS, skyUniforms, updateSky, type SkyLight } from '../render/cloudLight';
 import { Clouds } from '../render/clouds';
 import { CLOUD_LAY } from '../render/cloudView';
 import { CloudSky } from '../render/cloudSky';
@@ -68,6 +68,18 @@ const clouds = new Clouds();
 const lightning = new Lightning(seed + 2);
 const caves = new Caves();
 scene.add(far, clouds.group, lightning.group, caves.group);
+/**
+ * The middle level's ground (Ed, 2026-12-22, of the levels: "Can you think about the horizon and how it relates to the road? It doesn't
+ * stay level how I expect, and I can see 'through the floor'"): dark and solid, level, running out to the mountains and hiding all
+ * that is under it. The caves have their own, cut open; this one is for the rides that never go under it.
+ */
+const ground = new THREE.Mesh(new THREE.CircleGeometry(6800, 64).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+  vertexShader: 'varying float vFar; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vFar = length(mv.xyz); gl_Position = projectionMatrix * mv; }',
+  fragmentShader: 'uniform vec3 uC0; varying float vFar; void main() { gl_FragColor = vec4(uC0 * mix(0.16, 0.34, smoothstep(200.0, 4000.0, vFar)) + vec3(0.0012, 0.001, 0.003), 1.0); }',
+  uniforms: { uC0: skyUniforms.uC0 },
+}));
+ground.renderOrder = -3;
+scene.add(ground);
 
 // --- The roads: the game's deck, laid along the map ---------------------------------------------------------------------
 
@@ -81,11 +93,15 @@ const deck = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial
     .replace('float far =', `vec2 dot2 = vec2((fract((vSide * vHalf + vHalf) / ${LANE.toFixed(1)} + 0.5) - 0.5) * ${LANE.toFixed(1)}, (fract(vAlong / 6.0) - 0.5) * 6.0);
   float dots = (1.0 - smoothstep(0.1, 0.1 + 1.5 * px, abs(dot2.x))) * (1.0 - smoothstep(0.5, 0.5 + fa, abs(dot2.y))) * step(1.0, e) * (1.0 - smoothstep(1.5, 5.0, fa));
   col += vEdge.rgb * dots * 0.9;
-  float far =`),
-  uniforms: { uDist: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+  float far =`)
+    // (what is not there hides nothing)
+    .replace('gl_FragColor = vec4(min', 'if (cover < 0.02) discard;\n  gl_FragColor = vec4(min'),
+  // (it hides what is under and behind it: drawn after the ground, the trees and the clouds, which show through the top level's glass
+  // alone; and its own nearer parts first, so that no road further on shows through a crest)
+  uniforms: { uDist: { value: 0 } }, transparent: true, depthWrite: true, side: THREE.DoubleSide,
 }));
 deck.frustumCulled = false;
-deck.renderOrder = 1.5;
+deck.renderOrder = 2.5;
 scene.add(deck);
 
 /** the place of a point on a road: s metres along it, u across, up over its surface; and its heading there */
@@ -115,7 +131,8 @@ function layDeck(m: SkyMap): void {
       half.push(w);
       along.push(r.d + i * STATION);
       for (let c = 0; c < 3; c++) body.push(a.body[c] + (b.body[c] - a.body[c]) * k2);
-      body.push(a.cover + (b.cover - a.cover) * k2);
+      // (solid on the ground and the middle, glass at the top)
+      body.push(l <= 1 ? 1 : 1 + (LEVEL_LOOK[2].cover - 1) * smooth(1, 1.9, l));
       for (let c = 0; c < 3; c++) edge.push(a.edge[c] + (b.edge[c] - a.edge[c]) * k2);
       // (a branch not taken fades out at its end, and a joining road in at its start)
       const left = (r.x.length - 1 - i) * STATION;
@@ -169,6 +186,7 @@ function standThings(m: SkyMap): void {
       const h = place(s.road, at, s.u, R / 3, v), from = Math.asin(-1 / 3);
       const ring = i ? new THREE.RingGeometry(R * 0.985, R, Math.max(3, 9 - i), 1, Math.PI / 2) : new THREE.RingGeometry(R * 0.965, R, 72, 1, from, Math.PI - 2 * from);
       const a = new THREE.Mesh(ring, archMaterial);
+      a.renderOrder = 2.7;
       a.position.copy(v);
       a.rotation.y = -h;
       put(a);
@@ -267,6 +285,8 @@ function lightHere(): void {
 }
 const stormy = () => (sky.mesh.material as THREE.ShaderMaterial).uniforms.uLight.value.z as number;
 
+/** how much of a climb's or a dive's slope the camera tilts by */
+const TILT = 0.6;
 let hx = 0, hz = -1, clock = 0;
 const seen = [0, 0, 0];
 const eye = () => camera.position.toArray(seen);
@@ -291,13 +311,16 @@ function look(dt: number): void {
   const yaw = h + (Math.atan2(A.x - P.x, -(A.z - P.z)) - h) * 0.5;
   hx = Math.sin(yaw);
   hz = -Math.cos(yaw);
-  camera.up.set(-Math.cos(yaw) * Math.sin(bank * 0.3), Math.cos(bank * 0.3), -Math.sin(yaw) * Math.sin(bank * 0.3));
-  camera.lookAt(camera.position.x + hx * 40, camera.position.y - 3.2 + slope * 38, camera.position.z + hz * 40);
+  // (the horizon is level and still: the camera never rolls, and tilts only part of the way with a climb or a dive)
+  camera.lookAt(camera.position.x + hx * 40, camera.position.y - 3.2 + slope * 40 * TILT, camera.position.z + hz * 40);
   camera.fov = tall ? 92 : 74;
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
   far.position.copy(camera.position);
-  range.mesh.position.y = -29 - Math.max(0, camera.position.y) * 0.1;
+  // (their feet at the horizon, by the camera alone: they are too far off for its height to matter)
+  range.mesh.position.y = -29;
+  ground.position.set(camera.position.x, 0, camera.position.z);
+  ground.visible = !caves.group.visible;
   recolour();
   range.update(d, 1);
   lightHere();

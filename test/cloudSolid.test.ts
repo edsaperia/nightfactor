@@ -37,7 +37,8 @@ describe('clear of the roads', () => {
         solid.column(x, z, col);
         let most = -1e9;
         for (let y = CLOUD_FLOOR; y < TOP_UP - 5; y += 1.5) most = Math.max(most, solid.field(col, x, y, z));
-        expect(most, `${kind} at ${s}, ${u}`).toBeGreaterThan(0);
+        // (and thick enough that the mesh's grid, 8 m, cannot miss it)
+        expect(most, `${kind} at ${s}, ${u}`).toBeGreaterThan(4);
       }
     }
   });

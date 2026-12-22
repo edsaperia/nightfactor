@@ -160,6 +160,16 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   caveColours.ts ...its colours from the live palette, as dark in every one and never near the hazard red. Pure
   caveRoads.ts   ...roads laid in space with the game's own shapes (a split's Y, a climb, a merge), for the test page and tests
   caves.ts       ...drawn: tiles from the worker (caves.worker.ts) in one mesh, and the dark beyond them (two draws, one program)
+  cloudSolid.ts  the clouds of hyperspace's sky as one solid (not in the game yet): what is cloud, by the place in the world and the roads near; its settings (CLOUDS). Pure
+  cloudMesh.ts   ...its mesh, in tiles of two grains, fine beside a road among the clouds, that meet without a crack. Pure
+  cloudView.ts   ...how far off cloud is built and seen, and how far ahead roads must be laid
+  clouds.ts      ...drawn in flat tones: tiles from the worker (clouds.worker.ts) in one mesh (two draws, one program)
+  cloudLight.ts  ...the one light of the whole sky: sunset, moon, storm, aurora; the uniforms all of it shares, and how it looks (CLOUD_LOOK)
+  cloudColours.ts ...its colours from the live palette, as dark in every one and never near the hazard red. Pure
+  cloudSky.ts    ...the sky behind: glow, moon and halo, stars, aurora, the far banks of cloud (one draw, one program)
+  lightningPlan.ts distant lightning: when it strikes, how it flickers (never more than three flashes a second), and where. Pure
+  lightningShape.ts ...a bolt's shape: a crystal tree (crystalTree.ts `plan`) upside down; the far sort and the lanes' two rows of one table (BOLTS). Pure
+  lightning.ts   ...both sorts drawn (two draws, one program)
   bolts.ts       the top level's lightning and its lanes' glows (one instanced draw)
   rowLanes.ts    the lane dots on hyperspace's floor, your road's and the side roads', and an arch's chevrons (two instanced draws)
   hyperspace.ts  hyperspace drawn: the critical strip as one flat floor, where the side roads are, the vortex and its stars ([HYPERSPACE](HYPERSPACE.md))

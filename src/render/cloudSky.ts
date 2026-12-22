@@ -64,15 +64,14 @@ void main() {
   float near = pow(sun, 4.0) * uLight.x, bright = 0.10 + 0.05 * uLight.y - 0.03 * uLight.z;
   for (int k = 0; k < 3; k++) {
     float f = float(k), top = 0.012 + heaps(a, 3.0 + f * 1.7) * (0.150 - 0.040 * f), d = top - y, w = max(fwidth(d), 1e-4) + 0.0006;
-    if (d < -w) continue;
     float inner = heaps(a + 0.03, 9.0 + f * 1.7) * 0.05;
     float t = bright + 0.05 * (2.0 - f) + near * (0.42 - 0.09 * f) + 0.13 * smoothstep(0.030, 0.0, d) * (0.4 + 2.2 * near + 0.5 * uLight.y) + 0.07 * step(d, 0.012 + inner);
     // (rain hanging from the furthest, slanting)
     if (k == 1 && uRain > 0.01) {
       float veil = smoothstep(0.55, 0.9, sin(a * 3.0 + 1.0) * 0.5 + 0.5) * (0.6 + 0.4 * sin((a + y * 0.35) * 160.0));
-      c = mix(c, ramp(band(bright + 0.12 + 0.25 * near, uTones)), uRain * 0.6 * veil * smoothstep(top, 0.0, y) * step(0.0, y));
+      c = mix(c, ramp(band(bright + 0.12 + 0.25 * near, uTones)), uRain * 0.8 * veil * smoothstep(max(top, 0.17), 0.02, y) * step(0.0, y));
     }
-    c = mix(c, ramp(band(t, uTones)), smoothstep(-w, w, d));
+    if (d > -w) c = mix(c, ramp(band(t, uTones)), smoothstep(-w, w, d));
   }
   if (uLight.w > 0.001) c += uLight.w * uAurora * 0.03 * low5;
   // under the horizon, night
