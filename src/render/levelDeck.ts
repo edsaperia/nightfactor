@@ -35,7 +35,7 @@ void main() {
   gl_Position = projectionMatrix * mvPosition;
 }
 `;
-const FRAG = /* glsl */ `
+export const DECK_FRAG = /* glsl */ `
 varying float vSide, vHalf, vAhead;
 varying vec4 vBody, vEdge;
 uniform float uDist;
@@ -85,7 +85,7 @@ export class LevelDeck {
       if (i < rows - 1) idx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
     }
     this.mat = quietly(() => new THREE.ShaderMaterial({
-      vertexShader: VERT, fragmentShader: FRAG, uniforms: { uDist: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      vertexShader: VERT, fragmentShader: DECK_FRAG, uniforms: { uDist: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
     }));
     this.mesh = quietly(() => {
       const g = new THREE.BufferGeometry();

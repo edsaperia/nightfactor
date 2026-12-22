@@ -224,6 +224,29 @@ To the rules everything is a pole. The wave that plants the trees plants whateve
 
 `node scripts/levels-page.cjs` makes one HTML file with a choice of the level to begin on, starting just before hyperspace (`?hyperspace=soon`). In the game's address, `?level=0`, `1` or `2` starts the road on that level.
 
+## Caves on the ground level
+
+**Not in the game yet**: a model, its drawing and a test page (`caves.html`), stacked on the three levels (Ed, 2026-12-22, with a photograph of a big cave whose roof opens in large holes between rock arches):
+
+> Let's think about how to draw the bottom level caves. Sometimes it will be the bottom of a narrow ravine, sometimes it'll be a wide cavern, sometimes a cave with arches like on the image. We should be able to suggest these features with just a few curvy lines. We can probably create a generator that can do all of these with a few parameters.
+
+Then, of a sketch: "yes that looks good! It should work with splits in all phases; the ravine splits into two branches etc. the road bow meets the sides smoothly. We see the sky and mountains and trees through the openings above. The splits that go up to the middle level may look like ravines that get shallower or cave tunnels that go up and meet the surface."
+
+**The rock is one solid, and only the solid is drawn** (Ed, the same day: "I worry that we're not actually modelling caves just trying to draw them, which might introduce strange visual errors that are hard to fix."). `src/render/caveRock.ts` says whether any point in the world is rock. It knows no camera, clock, lanes or frame.
+
+- **The rock** is everything under the ground surface (y = 0) less a hollow round every road below it. An opening is wherever a hollow comes up through the surface. A low roof is a cavern, a roof that rises and falls is arches with holes between, a high one is a ravine.
+- **Splits and merges need no case of their own.** Hollows run together by a smooth minimum. At a divide each half's hollow is the whole road's, so nothing steps there; past it the sides facing each other come in, and rock stands between the halves from floor to ground by 220 m on.
+- **A road that climbs takes its hollow with it**: an open one is a ravine getting shallower, a closed one a tunnel that comes out through a mouth. Dives are the same, downwards.
+- **The floor is the road's own curve running on** (the half-pipe's `bowRise`), 8 cm under the road at its edge so the road is drawn over it.
+- **Always clear**, whatever the settings: 8 m past the road's edges and 20 m up (`CAVE_CLEAR`), room for a seven-lane arch and the crystals beside the road.
+- **A density, not two heights over the plan.** Heights would stretch on a ravine's near-upright walls, and cannot have a wall that leans over, a tunnel under rock or a mouth with a lip.
+
+**Laid before it is seen, then left alone** (Ed: "We can throw away what's behind the camera. We don't need continuity; we just don't want things to change while we can see them / are heading towards them."). The solid is given roads as fixed curves in space (`CaveRoad`), a piece at a time. A piece shapes the rock only within 180 m of itself (`CAVE_REACH`), so laying one beyond sight or forgetting one behind changes nothing between. What kind of cave a place is goes by the seed and the distance along.
+
+**The settings are one table** (`CAVES` in `caveRock.ts`), a row a kind (ravine, arches, cavern, and an open cut and a tunnel between levels): floor beside the road, roof at an arch, roof between arches, how far the walls close in at an arch, how far they lean, roughness. Roof heights are shares of the depth, so a deeper level has taller caves. By default any kind comes anywhere, changing about every 900 m over 160 m.
+
+**The mesh** (`caveMesh.ts`) is built in tiles of 80 m on one grid fixed in the world, in a worker, and never changed. Tiles meet to the last bit. **The drawing** (`caves.ts`) is near-black rock with three sorts of line, all contours of numbers the solid gives, so they part and join as it does: dim violet ones along the walls, a bright pale one round every opening, a softer one on each rock arch's crest. Rock arches are violet and dim, scoring arches white.
+
 ## Splits and arches
 
 Since 2026-12-13 hyperspace is **the strip of splits and arches** for everyone (Ed, 2026-12-13, through the coordinator: "Works well on my phone, please put arches live with the performance improvements"; rules 23; designed with Ed in a builder's session, 2026-12-11 to 12, each step played in a test page). It was built on the puzzle field, a hyperspace before it, whose calm start, lane dots and light riders it keeps. It is the rules' own default: the page switches nothing on, and every test runs what players ride.

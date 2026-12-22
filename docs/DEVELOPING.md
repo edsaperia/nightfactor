@@ -371,6 +371,14 @@ The hyperspace music with the starfield lead over it and the whisper reading as 
 | `?palette=` | another palette | `rhythm/main.ts` | [HYPERSPACE](HYPERSPACE.md) |
 | `?starfield` | the starfield lead comes in 12 s after the music starts; `?starfield=20` after 20 s, `?starfield=12,60` out again at 60 s; `&lead=bright`, `harsh` or `raw` for its takes | `rhythm/main.ts` | [HYPERSPACE](HYPERSPACE.md#two-phases-mountains-and-starfield) |
 
+### The caves' test page (`/caves.html`)
+
+The ground level's caves ([HYPERSPACE](HYPERSPACE.md#caves-on-the-ground-level)) before they go into the game: `src/caves/main.ts`, on roads laid in space by `src/caves/maps.ts`. Buttons ride each kind on a straight, a split and a merge in each, a climb and a dive of each sort, and all of it; *Sliders* change the kind ridden through; *Copy settings* gives what was changed as text to paste. The deck, mountains, trees and crystals are the game's; the sky, riders and white scoring arches are stand-ins.
+
+- `?ride=split-arches` starts on that button (`ravine`, `arches`, `cavern`, `split-…` each, `climb-ravine`, `climb-tunnel`, `dive-ravine`, `dive-tunnel`, `all`), `&d=600` that far along, `&speed=`, `&depth=` (metres from the ground level to the surface), `&seed=`, `&stats` (pieces, triangles, times), `&bare` (no buttons), `&ratio=` (most pixels a CSS pixel), `&still` (no time passing, for frames).
+- `node scripts/caves-page.cjs` makes it one HTML file, for a phone.
+- `node scripts/caves-frames.cjs --shots split-arches:400` saves frames; `--cost` adds what the caves cost to draw.
+
 ### The crystal trees' test page (`/crystals.html`)
 
 | Switch | What it does | Read in | Described in |

@@ -1,0 +1,134 @@
+/**
+ * The caves page's roads (main.ts): a list of legs, each laid with the game's own shapes (caveRoads.ts), and the way ridden
+ * through them. Pure: the tests ride the same maps.
+ */
+import { CAVES, smooth, STATION, type CaveKind, type CaveRoad } from '../render/caveRock';
+import { climbLength, endOf, layJoin, layRoad, laySplit, MIDDLE_UP, startIds, type Leg, type RoadEnd } from '../render/caveRoads';
+
+export type LegKind = 'straight' | 'split' | 'climb' | 'dive';
+export interface MapLeg {
+  leg: LegKind;
+  kind: CaveKind;
+  /** a climb or a dive: by an open cut, or through a tunnel */
+  way?: 'ravine' | 'tunnel';
+  /** which half is ridden, and for a split the side a road comes in from at its merge */
+  side?: -1 | 1;
+  length?: number;
+}
+/** something standing on a road: a scoring arch, crystals */
+export interface Stand { road: CaveRoad; s: number; u: number; what: 'arch' | 'crystals'; lanes: number }
+export interface CaveMap {
+  roads: CaveRoad[];
+  /** the roads ridden, in order; each begins where the last ended */
+  route: CaveRoad[];
+  plan: { d: number; kind: CaveKind }[];
+  stands: Stand[];
+  /** where each leg's own business is (its divide), metres along the ride */
+  marks: { leg: MapLeg; d: number }[];
+}
+
+export const LANE = 3;
+/** metres of a branch not taken: by then it is far round behind rock */
+const BRANCH = 900;
+
+/** a bend: out one way and back, `most` radians at its furthest, over `length` metres */
+const bendOf = (most: number, length: number) => (s: number): number => most * Math.sin((Math.PI * 2 * s) / length) * smooth(0, 100, s) * (1 - smooth(length - 100, length, s));
+
+export function buildMap(legs: readonly MapLeg[], depth = CAVES.depth): CaveMap {
+  startIds();
+  const roads: CaveRoad[] = [], route: CaveRoad[] = [], stands: Stand[] = [], plan: CaveMap['plan'] = [], marks: CaveMap['marks'] = [];
+  const start = legs[0].leg === 'dive' ? MIDDLE_UP : -depth;
+  let at: RoadEnd = { x: 0, y: start, z: 0, heading: 0, d: 0, left: -4 * LANE, right: 4 * LANE };
+  let home = 0;
+  const ride = (r: CaveRoad) => { roads.push(r); route.push(r); at = endOf(r); };
+  /** straight on, turning back towards the way the whole map goes, so that it never winds round on itself */
+  const on = (length: number, bend: number, flat: Pick<Leg, 'flatStart' | 'flatEnd'> = {}) => {
+    const back = home - at.heading;
+    const r = layRoad(at, { length, turn: (s) => back * smooth(0, length, s) + bendOf(bend, length)(s), ...flat });
+    ride(r);
+    return r;
+  };
+  legs.forEach((leg, n) => {
+    const side = leg.side ?? (n % 2 ? 1 : -1);
+    if (plan[plan.length - 1]?.kind !== leg.kind) plan.push({ d: at.d, kind: leg.kind });
+    const lead = on(leg.length ?? (leg.leg === 'straight' ? 1500 : 480), n % 2 ? 0.16 : -0.16, { flatEnd: leg.leg !== 'straight' });
+    marks.push({ leg, d: at.d });
+    for (let s = 170, i = 0; s < (lead.x.length - 1) * STATION - 60; s += 62, i++) dress(stands, lead, s, i + n);
+    if (leg.leg === 'straight') return;
+    const whole = { left: at.left, right: at.right };
+    if (leg.leg === 'split') {
+      // the half ridden meets a road coming in on its outer side; the other goes on out of sight
+      const L = 560;
+      const pre = at;
+      const [mine, other] = [side, -side as -1 | 1];
+      const probe = laySplit(pre, 0, L)[mine];
+      const end = endOf(probe);
+      const join = layJoin(end, mine, 4 * LANE, 440);
+      const merged = join.into!;
+      const halves = laySplit(pre, 0, L, { into: { [mine]: merged } });
+      const away = laySplit(pre, 0, BRANCH)[other];
+      ride(halves[mine]);
+      roads.push(away, join);
+      at = { ...at, left: merged.left, right: merged.right };
+      for (let s = 210, i = 0; s < L - 80; s += 70, i++) { dress(stands, halves[mine], s, i + 3); dress(stands, away, s, i + 5); }
+      on(420, 0, { flatStart: true });
+    } else {
+      const to = leg.leg === 'climb' ? MIDDLE_UP : -depth;
+      const L = 45 + climbLength(depth) + 160;
+      const halves = laySplit(at, 0, Math.max(L, BRANCH), { change: { side, to, way: leg.way ?? 'ravine', depth } });
+      const mine = halves[side], away = halves[-side as -1 | 1];
+      ride(mine);
+      roads.push(away);
+      if (leg.leg === 'climb') for (let s = 210, i = 0; s < 700; s += 70, i++) dress(stands, away, s, i + 5);
+    }
+    // the road back to its whole width: the lanes it lost come in at its edges
+    const w = at.right - at.left;
+    if (w < whole.right - whole.left || at.left !== -12) {
+      const mid = (at.left + at.right) / 2;
+      // (its line moved over to its middle, so that it bends about itself)
+      at = { ...at, x: at.x + mid * Math.cos(at.heading), z: at.z + mid * Math.sin(at.heading), left: at.left - mid, right: at.right - mid };
+      const r = layRoad(at, { length: 280, turn: (s) => (home - at.heading) * smooth(0, 280, s) });
+      const n2 = r.x.length;
+      for (let i = 0; i < n2; i++) {
+        const k = smooth(40, 240, i * STATION);
+        r.left[i] += (-4 * LANE - at.left) * k;
+        r.right[i] += (4 * LANE - at.right) * k;
+      }
+      ride(r);
+    }
+  });
+  on(1500, 0);
+  return { roads, route, plan, stands, marks };
+}
+
+/** Crystals in an outer lane or beside the road, and now and then a scoring arch. */
+function dress(stands: Stand[], road: CaveRoad, s: number, i: number): void {
+  const k = Math.round(s / STATION);
+  if (road.y[k] > -20) return;
+  const l = road.left[k], r = road.right[k], lanes = Math.round((r - l) / LANE);
+  if (i % 7 === 4) {
+    const span = Math.min(lanes, 4 + (i % 3));
+    stands.push({ road, s, u: l + (span * LANE) / 2 + ((i >> 1) % (lanes - span + 1)) * LANE, what: 'arch', lanes: span });
+    return;
+  }
+  const right = i % 2 === 1, beside = i % 3 === 0;
+  // (two lanes wide; beside the road its near edge a metre off it)
+  const off = beside ? 4 : -LANE;
+  stands.push({ road, s, u: right ? r + off : l - off, what: 'crystals', lanes: 2 });
+}
+
+const KINDS: CaveKind[] = ['ravine', 'arches', 'cavern'];
+export const PRESETS: { id: string; name: string; legs: MapLeg[] }[] = [
+  ...KINDS.map((kind) => ({ id: kind, name: { ravine: 'Ravine', arches: 'Arches', cavern: 'Cavern' }[kind], legs: [{ leg: 'straight' as const, kind, length: 2600 }] })),
+  ...KINDS.map((kind) => ({ id: `split-${kind}`, name: `Split and merge: ${kind}`, legs: [{ leg: 'split' as const, kind }, { leg: 'split' as const, kind }] })),
+  { id: 'climb-ravine', name: 'Climb: shallowing ravine', legs: [{ leg: 'climb', kind: 'ravine', way: 'ravine' }] },
+  { id: 'climb-tunnel', name: 'Climb: tunnel', legs: [{ leg: 'climb', kind: 'arches', way: 'tunnel' }] },
+  { id: 'dive-ravine', name: 'Dive: deepening ravine', legs: [{ leg: 'dive', kind: 'arches', way: 'ravine' }, { leg: 'straight', kind: 'arches', length: 700 }] },
+  { id: 'dive-tunnel', name: 'Dive: tunnel', legs: [{ leg: 'dive', kind: 'cavern', way: 'tunnel' }, { leg: 'straight', kind: 'cavern', length: 700 }] },
+  { id: 'all', name: 'Ride through all', legs: [
+    { leg: 'straight', kind: 'ravine', length: 700 }, { leg: 'straight', kind: 'arches', length: 900 }, { leg: 'split', kind: 'arches' },
+    { leg: 'straight', kind: 'cavern', length: 800 }, { leg: 'split', kind: 'cavern' }, { leg: 'climb', kind: 'ravine', way: 'ravine' },
+    { leg: 'dive', kind: 'cavern', way: 'tunnel' }, { leg: 'split', kind: 'ravine' }, { leg: 'climb', kind: 'arches', way: 'tunnel' },
+    { leg: 'dive', kind: 'arches', way: 'ravine' }, { leg: 'straight', kind: 'arches', length: 900 },
+  ] },
+];
