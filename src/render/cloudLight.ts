@@ -21,10 +21,10 @@ export const CLOUD_LOOK = {
   /** flat tones from dark to light, and how soft their edges are (0 a pixel) */
   tones: 9, soft: 0.1,
   /** how bright the clouds are, up among them and from below */
-  bright: 1, below: 0.62,
+  bright: 1, below: 0.52,
   /** the small folds drawn on them */
   folds: 0.55,
-  green: 0.65,
+  green: 0.75,
   /** effects offered: shafts of sunlight, rain far off, the storm's glow on the beat */
   shafts: 0, rain: 0, beat: 0,
 };

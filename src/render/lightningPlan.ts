@@ -67,39 +67,53 @@ function underside(solid: CloudSolid, x: number, z: number, from: number, to: nu
   for (let y = from; y < to; y += 6) if (solid.value(x, y, z) > 0) return y;
   return NaN;
 }
+/** Whether nothing but air is between the camera and a place. */
+function inSight(solid: CloudSolid, eye: readonly number[], x: number, y: number, z: number): boolean {
+  for (let k = 0.08; k < 0.97; k += 0.045) if (solid.value(eye[0] + (x - eye[0]) * k, eye[1] + (y - eye[1]) * k, eye[2] + (z - eye[2]) * k) > 0) return false;
+  return true;
+}
 /**
- * Somewhere for a stroke, ahead of a camera at (x, z) looking (hx, hz) along the ground; null where the sky there has nowhere
- * for one. `level` 0 looks up at the clouds from below: more of them come to ground or crawl.
+ * Somewhere for a stroke, ahead of a camera at `eye` looking (hx, hz) along the ground; null where the sky there has nowhere
+ * for one. Its middle is in plain sight; its ends are in cloud, or on the ground. `level` 2 is up among the clouds.
  */
-export function placeStroke(solid: CloudSolid, seed: number, n: number, x: number, z: number, hx: number, hz: number, level: number): Pick<Stroke, 'kind' | 'a' | 'm' | 'b'> | null {
-  for (let i = 0; i < 26; i++) {
+export function placeStroke(solid: CloudSolid, seed: number, n: number, eye: readonly number[], hx: number, hz: number, level: number, only?: StrokeKind): Pick<Stroke, 'kind' | 'a' | 'm' | 'b'> | null {
+  for (let i = 0; i < 30; i++) {
     const h = (k: number) => caveHash(seed + 300 + k * 7 + i * 131, n);
-    const turn = (h(0) - 0.5) * 1.35, far = STRIKE_FAR[0] + (STRIKE_FAR[1] - STRIKE_FAR[0]) * h(1) ** 1.3;
-    const c = Math.cos(turn), s = Math.sin(turn), px = x + (hx * c - hz * s) * far, pz = z + (hz * c + hx * s) * far;
-    if (!offRoad(solid, px, pz)) continue;
-    const want: StrokeKind = h(2) < (level > 1.5 ? 0.3 : 0.5) ? 'ground' : h(2) < 0.72 ? 'across' : 'crawl';
-    const at = (d: number, way: number): [number, number] => [px + Math.cos(way) * d, pz + Math.sin(way) * d];
-    const way = h(3) * Math.PI * 2, d = 110 + 170 * h(4);
-    if (want === 'ground') {
-      const y = underside(solid, px, pz, CLOUD_FLOOR + 1, 300);
+    const turn = (h(0) - 0.5) * 1.35, far = STRIKE_FAR[0] + (STRIKE_FAR[1] - STRIKE_FAR[0]) * h(1) ** 1.6;
+    const c = Math.cos(turn), s = Math.sin(turn), x = eye[0] + (hx * c - hz * s) * far, z = eye[2] + (hz * c + hx * s) * far;
+    if (!offRoad(solid, x, z)) continue;
+    const kind: StrokeKind = only ?? (h(2) < (level > 1.5 ? 0.35 : 0.55) ? 'ground' : h(2) < 0.75 ? 'across' : 'crawl');
+    const way = h(3) * Math.PI * 2, cx = Math.cos(way), cz = Math.sin(way);
+    const ok = (px: number, pz: number) => offRoad(solid, px, pz) && Math.hypot(px - eye[0], pz - eye[2]) > STRIKE_FAR[0] * 0.9;
+    if (kind === 'ground') {
+      const y = underside(solid, x, z, CLOUD_FLOOR + 1, 300);
       if (Number.isNaN(y)) continue;
-      const [bx, bz] = at(30 * h(5), way);
-      // (from well inside, so it is seen to come out of the cloud)
-      return { kind: want, a: [px, y + 26, pz], m: [(px + bx) / 2 + 30 * (h(6) - 0.5), y * 0.55, (pz + bz) / 2 + 30 * (h(7) - 0.5)], b: [bx, 0, bz] };
+      // (from as far in as the cloud goes, so it is seen to come out of it)
+      let top = y;
+      while (top < y + 22 && solid.value(x, top + 3, z) > 0) top += 3;
+      const d = 34 * h(5), a = [x, top, z], m = [x + cx * d * 0.5 + 26 * (h(6) - 0.5), y * 0.55, z + cz * d * 0.5 + 26 * (h(7) - 0.5)], b = [x + cx * d, 0, z + cz * d];
+      if (!offRoad(solid, b[0], b[2]) || !inSight(solid, eye, m[0], m[1] + 20, m[2])) continue;
+      return { kind, a, m, b };
     }
-    const [bx, bz] = at(d, way), mx = (px + bx) / 2, mz = (pz + bz) / 2;
-    if (!offRoad(solid, bx, bz) || !offRoad(solid, mx, mz) || Math.hypot(bx - x, bz - z) < STRIKE_FAR[0]) continue;
-    if (want === 'crawl') {
-      // (under a high deck where there is one; up on the levels below, the lowest cloud's underside)
-      const from = level > 1.5 ? 165 : CLOUD_FLOOR + 1;
-      const [ya, ym, yb] = [underside(solid, px, pz, from, 320), underside(solid, mx, mz, from, 320), underside(solid, bx, bz, from, 320)];
-      if (Number.isNaN(ya + ym + yb) || ya === from || ym === from || yb === from) continue;
-      return { kind: want, a: [px, ya - 2, pz], m: [mx, ym - 5, mz], b: [bx, yb - 2, bz] };
+    if (kind === 'crawl') {
+      // (under a high deck where there is one; from the levels below, the lowest cloud's underside)
+      const from = level > 1.5 ? 160 : CLOUD_FLOOR + 1, d = 80 + 90 * h(4), at = (k: number) => underside(solid, x + cx * d * k, z + cz * d * k, from, 320);
+      if (!ok(x - cx * d, z - cz * d) || !ok(x + cx * d, z + cz * d)) continue;
+      const u = [-1, -0.5, 0, 0.5, 1].map(at);
+      if (u.some((y) => Number.isNaN(y) || y === from)) continue;
+      const low = Math.min(...u) - 5;
+      if (!inSight(solid, eye, x, low, z)) continue;
+      return { kind, a: [x - cx * d, u[0] + 8, z - cz * d], m: [x, low - 12, z], b: [x + cx * d, u[4] + 8, z + cz * d] };
     }
-    // from one cloud to another, through clear air
-    const y = 150 + 90 * h(5), y2 = y + 50 * (h(6) - 0.5);
-    if (solid.value(px, y, pz) < 1 || solid.value(bx, y2, bz) < 1 || solid.value(mx, (y + y2) / 2, mz) > 0) continue;
-    return { kind: want, a: [px, y, pz], m: [mx, (y + y2) / 2 + 24 * (h(7) - 0.4), mz], b: [bx, y2, bz] };
+    // from one cloud to another through clear air: from its middle, out each way to the first cloud there is
+    const y = 146 + 80 * h(5), rise = 0.7 * (h(6) - 0.5);
+    if (!inSight(solid, eye, x, y, z) || solid.value(x, y, z) > -8) continue;
+    const out = (g: number): number => { for (let d = 14; d < 170; d += 9) if (solid.value(x + g * cx * d, y + g * rise * d, z + g * cz * d) > 0) return d + 10; return NaN; };
+    const d1 = out(-1), d2 = out(1);
+    if (Number.isNaN(d1 + d2) || d1 + d2 < 90) continue;
+    const a = [x - cx * d1, y - rise * d1, z - cz * d1], b = [x + cx * d2, y + rise * d2, z + cz * d2];
+    if (!ok(a[0], a[2]) || !ok(b[0], b[2])) continue;
+    return { kind, a, m: [x, y + 18 * (h(7) - 0.4), z], b };
   }
   return null;
 }

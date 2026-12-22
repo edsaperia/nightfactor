@@ -13,16 +13,11 @@ import CloudWorker from './clouds.worker?worker&inline';
 import { Room } from './caves';
 import type { CaveRoad } from './caveRock';
 import { CLOUD_LOOK, skyUniforms, STRIKES, TONES_GLSL } from './cloudLight';
-import { CLOUD_TILE, CLOUD_TILE_REACH, type CloudTile } from './cloudMesh';
+import { CLOUD_TILE, type CloudTile } from './cloudMesh';
 import { CloudSolid, type CloudSettings } from './cloudSolid';
+import { CLOUD_BUILT, CLOUD_FAR, cloudWanted } from './cloudView';
 import { cloudWork, type CloudBuilt, type CloudJob } from './clouds.worker';
 
-/** Cloud is built this far ahead, and has faded into the sky by CLOUD_FAR, so none is seen to come. */
-export const CLOUD_BUILT = 1500;
-export const CLOUD_FAR = CLOUD_BUILT - CLOUD_TILE * 0.75;
-const BEHIND = 200;
-/** roads must be laid this far ahead */
-export const CLOUD_LAY = CLOUD_BUILT + CLOUD_TILE + CLOUD_TILE_REACH;
 /** room for this many points and corners at once */
 const POINTS = 170_000;
 const CORNERS = 960_000;
@@ -100,7 +95,7 @@ void main() {
   vec3 col = ramp(q);
   // (paler and cooler than the sun's)
   col = mix(col, vec3(dot(col, vec3(0.4))) * vec3(1.25, 1.3, 1.75), clamp(lit * 1.6, 0.0, 0.75));
-  if (uLight.w > 0.001) col += uLight.w * uAurora * band(max(0.0, n.y) * (0.3 + 0.7 * ao) * 0.9, 4.0) * 0.5;
+  if (uLight.w > 0.001) col += uLight.w * uAurora * band(max(0.0, n.y) * (0.2 + 0.8 * ao * ao) * 0.9, 4.0) * 0.30;
   gl_FragColor = vec4(col * uBright * uBelow, there);
   if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
 }
@@ -240,10 +235,7 @@ export class Clouds {
     this.x = x;
     this.z = z;
     const T = CLOUD_TILE;
-    const keep = (ix: number, iz: number, more: number) => {
-      const dx = (ix + 0.5) * T - x, dz = (iz + 0.5) * T - z;
-      return dx * hx + dz * hz > -BEHIND - more && dx * dx + dz * dz < (CLOUD_BUILT + more) ** 2;
-    };
+    const keep = (ix: number, iz: number, more: number) => cloudWanted((ix + 0.5) * T - x, (iz + 0.5) * T - z, hx, hz, more);
     for (const [key, p] of this.tiles) if (!keep(Math.floor(key / KEY) - KEY / 2, (key % KEY) - KEY / 2, T)) this.drop(key, p);
     this.want.length = 0;
     const r = Math.ceil(CLOUD_BUILT / T), cx = Math.floor(x / T), cz = Math.floor(z / T);

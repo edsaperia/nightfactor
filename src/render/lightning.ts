@@ -16,8 +16,10 @@ import { STRIKES, skyUniforms } from './cloudLight';
 import type { CloudSolid } from './cloudSolid';
 import { AFTER, FLASH_GAP, LEADER, placeStroke, strokeAfter, strokeLight, type Stroke } from './lightningPlan';
 
-/** the lane arc: metres it sways to a side, its forks reach on from there, and half its width at its thickest; how tall; with the most they come to inside half a lane */
-export const LANE_ARC = { sway: 0.5, fork: 0.55, half: 0.12, tall: 150, lane: 3 };
+/** the arc in a lane, metres: how far it sways each way, its forks lick out from there, their kinks and their own small forks; half its width, and its glow's; how tall; and the lane it keeps to */
+export const LANE_ARC = { sway: 0.36, fork: 0.38, kink: 0.12, small: 0.05, half: 0.12, glow: 0.28, tall: 150, lane: 3 };
+/** the furthest any of it can come from its lane's middle, everything leaning the same way at once */
+export const arcReach = (a = LANE_ARC): number => Math.SQRT2 * (a.sway + a.kink + a.kink / 2) + a.fork + a.small + a.glow;
 /** strands: the trunk, its forks, and forks of forks; and how many pieces each has */
 const TRUNK = 110, FORKS = 14, FORK = 12, SMALL = 16, SMALLER = 6;
 const MOST = 40;
@@ -27,7 +29,7 @@ const VERT = /* glsl */ `
 attribute vec4 aAt;    // along its own strand 0 to 1; side -1 or 1; where it leaves the one before, 0 to 1; which strand (0 the trunk, -1 the foot)
 attribute vec4 aWay;   // a fork: the way it goes round, how far it leans out, how long; where on it a smaller one leaves it (below 0: none)
 attribute vec3 iA, iM, iB;
-attribute vec4 iWhat;  // seed; 1 in a lane, 0 far off; how far it has reached, 0 to 1; how bright
+attribute vec4 iWhat;  // seed; 1 in a lane, 0 far off, -1 crawling under a deck; how far it has reached, 0 to 1; how bright
 attribute vec4 iTint;  // its colour; and how much of its core is white
 uniform float uTime, uPixel;
 varying vec2 vAt;
@@ -57,31 +59,33 @@ vec3 trunk(float t) {
   float hold = smoothstep(0.0, 0.05, t) * smoothstep(1.0, 0.94, t);
   float s = seed * 311.0;
   if (lane > 0.5) { float up = (1.0 - t) * tall; return curve(t) + (one * arc(up, s, time) + two * arc(up, s + 211.0, time)) * ${LANE_ARC.sway.toFixed(2)} * smoothstep(0.0, 3.0, up); }
-  return curve(t) + (one * jag(t, s, time) + two * jag(t, s + 211.0, time)) * tall * 0.17 * hold;
+  // (one crawling under a deck hangs below it, and does not run up into it)
+  float w = jag(t, s + 211.0, time);
+  return curve(t) + (one * jag(t, s, time) + two * (iWhat.y < -0.5 ? 0.3 * abs(w) : w)) * tall * 0.17 * hold;
 }
 vec3 place(float t) {
   if (aAt.w < 0.5) return trunk(t);
   float time = lane * uTime * 1.6 + seed * 5.0, s = aAt.w * 13.0 + seed * 97.0;
   float round_ = aWay.x + seed * 40.0, lean = aWay.y, len = aWay.z;
-  vec3 out_ = one * cos(round_) + two * sin(round_);
+  vec3 out_ = one * cos(round_) + two * (iWhat.y < -0.5 ? 0.25 * abs(sin(round_)) : sin(round_));
   // far off a fork strikes out and on; in a lane it licks out, no further than its room, and back along the arc
   vec3 way = mix((along * cos(lean) + out_ * sin(lean)) * len * tall, vec3(0.0), lane);
   float u = aWay.w < 0.0 ? t : aWay.w;
-  float size = mix(len * tall * 0.13, 0.12, lane);
+  float size = mix(len * tall * 0.13, ${LANE_ARC.kink.toFixed(2)}, lane);
   // (more of a lane arc's forks low down)
   vec3 p = trunk(lane > 0.5 ? 1.0 - (1.0 - aAt.z) * (1.0 - aAt.z) : aAt.z);
-  vec3 lick = along * len * tall * 0.16 * u + out_ * ${(LANE_ARC.fork - 0.17).toFixed(2)} * sin(min(1.0, u * 1.15) * 2.4);
+  vec3 lick = along * len * tall * 0.16 * u + out_ * ${LANE_ARC.fork.toFixed(2)} * sin(min(1.0, u * 1.15) * 2.4);
   p += way * u + lick * lane + (one * jag(u * 1.4, s, time) + two * jag(u * 1.4, s + 71.0, time)) * size * min(1.0, u * 4.0);
   if (aWay.w >= 0.0) {
     float r2 = round_ + 2.1 + 3.0 * h1(s);
     vec3 o2 = one * cos(r2) + two * sin(r2);
-    p += mix((along * 0.8 + o2 * 0.75) * len * tall * 0.42, along * len * tall * 0.05 + o2 * 0.05, lane) * t + (one * jag(t * 1.1, s + 131.0, time) + two * jag(t * 1.1, s + 171.0, time)) * size * 0.5 * min(1.0, t * 4.0);
+    p += mix((along * 0.8 + o2 * 0.75) * len * tall * 0.42, along * len * tall * 0.05 + o2 * ${LANE_ARC.small.toFixed(2)}, lane) * t + (one * jag(t * 1.1, s + 131.0, time) + two * jag(t * 1.1, s + 171.0, time)) * size * 0.5 * min(1.0, t * 4.0);
   }
   return p;
 }
 void main() {
   seed = iWhat.x;
-  lane = iWhat.y;
+  lane = max(0.0, iWhat.y);
   vTint = iTint;
   vBright = iWhat.w;
   vReach = iWhat.z;
@@ -112,18 +116,18 @@ void main() {
   vec2 way = mv2.xy / -mv2.z - mv1.xy / -mv1.z;
   way = length(way) > 1e-7 ? normalize(way) : vec2(0.0, -1.0);
   // thick, and thinning to its tips; far off never thinner than a pixel and a half, but fainter
-  float w = aAt.w < 0.5 ? 1.0 - 0.45 * t : (aWay.w < 0.0 ? 0.55 : 0.3) * (1.0 - 0.8 * t);
+  float w = aAt.w < 0.5 ? 1.0 - 0.45 * t : (aWay.w < 0.0 ? 0.42 : 0.24) * (1.0 - 0.8 * t);
   w *= mix(min(1.5, 0.45 + tall * 0.0035), ${LANE_ARC.half.toFixed(2)}, lane);
-  float least = -mv.z * uPixel * (aAt.w < 0.5 ? 1.5 : 1.0);
-  vThin = mix(min(1.0, w / least * 1.3), max(0.75, min(1.0, w / least * 1.3)), lane);
+  float least = -mv.z * uPixel * (aAt.w < 0.5 ? 2.0 - 0.8 * t : 0.8);
+  vThin = mix(max(0.55, min(1.0, w / least * 1.3)), max(0.75, min(1.0, w / least * 1.3)), lane);
   w = max(w, least);
   // (the ribbon is wide enough for its glow: in a lane no wider than the lane leaves it)
-  float wide = mix(w * 7.0, max(w * 2.2, 0.28), lane);
+  float wide = mix(w * 7.0, max(w * 2.2, ${LANE_ARC.glow.toFixed(2)}), lane);
   vAt = vec2(aAt.y * wide / w, t);
   mv.xy += vec2(-way.y, way.x) * aAt.y * wide;
   vOrder = aAt.w < 0.5 ? bent : aAt.z + (aWay.w < 0.0 ? t : aWay.w + t * 0.4) * aWay.z;
   // (its forks go out before it does)
-  if (aAt.w > 0.5) vBright *= mix(min(1.0, vBright * 1.3), 0.8, lane);
+  if (aAt.w > 0.5) vBright *= mix(0.72 * min(1.0, vBright * 1.3), 0.8, lane);
   gl_Position = projectionMatrix * mv;
 }
 `;
@@ -225,11 +229,11 @@ export class Lightning {
   /** The next stroke at once, but never sooner than the flashes' gap allows. */
   hurry(): void { const n = this.next; if (n) n.at = Math.max(this.time + LEADER, (this.last ? this.last.at + this.last.flashes[this.last.flashes.length - 1][0] : 0) + FLASH_GAP); }
   /** For a frame script: one stroke of a kind, held t seconds after it strikes, if there is somewhere near for it. */
-  hold(solid: CloudSolid, kind: Stroke['kind'] | null, x: number, z: number, hx: number, hz: number, level: number, t: number): Stroke | null {
+  hold(solid: CloudSolid, kind: Stroke['kind'] | null, eye: readonly number[], hx: number, hz: number, level: number, t: number): Stroke | null {
     this.clear();
-    for (let n = 0; n < 400; n++) {
-      const got = placeStroke(solid, this.seed, n, x, z, hx, hz, level);
-      if (!got || (kind && got.kind !== kind)) continue;
+    for (let n = 0; n < 60; n++) {
+      const got = placeStroke(solid, this.seed, n, eye, hx, hz, level, kind ?? undefined);
+      if (!got) continue;
       const s = { ...strokeAfter(this.seed, n, null), ...got };
       s.at = 0;
       this.alight[0] = s;
@@ -240,18 +244,18 @@ export class Lightning {
   }
 
   /**
-   * Each frame. `storm` is how much of the sky's light is a storm's: with none of it no stroke begins. The camera's place and the
+   * Each frame. `storm` is how much of the sky's light is a storm's: with none of it no stroke begins. The camera's place (x y z) and the
    * way it looks along the ground; its level (0 to 2); half a pixel's size a metre off; the arcs in the lanes; the hazard colour.
    */
-  update(dt: number, storm: number, solid: CloudSolid, x: number, z: number, hx: number, hz: number, level: number, pixel: number, arcs: readonly LaneArc[], hazard: THREE.Color): void {
+  update(dt: number, storm: number, solid: CloudSolid, eye: readonly number[], hx: number, hz: number, level: number, pixel: number, arcs: readonly LaneArc[], hazard: THREE.Color): void {
     this.time += dt;
     this.uniforms.uPixel.value = pixel;
     const next = this.next ?? (this.next = strokeAfter(this.seed, this.n, this.last, this.often));
     if (dt > 0 && this.time >= next.at - LEADER) {
       const slot = this.alight.findIndex((s) => !s || this.time > s.at + AFTER);
       if (storm > 0.4 && this.strength > 0 && slot >= 0) {
-        const where = placeStroke(solid, this.seed, this.n, x, z, hx, hz, level);
-        if (where) this.alight[slot] = { ...next, ...where };
+        const where = placeStroke(solid, this.seed, this.n, eye, hx, hz, level);
+        if (where) this.alight[slot] = { at: next.at, flashes: next.flashes, seed: next.seed, ...where };
       }
       this.last = { ...next, kind: 'ground', a: [], m: [], b: [] };
       this.n++;
@@ -274,7 +278,7 @@ export class Lightning {
       F.iA.setXYZ(n, s.a[0], s.a[1], s.a[2]);
       F.iM.setXYZ(n, s.m[0], s.m[1], s.m[2]);
       F.iB.setXYZ(n, s.b[0], s.b[1], s.b[2]);
-      F.iWhat.setXYZW(n, s.seed, 0, l.reach, l.line * 0.8 * much);
+      F.iWhat.setXYZW(n, s.seed, s.kind === 'crawl' ? -1 : 0, l.reach, l.line * 0.95 * much);
       F.iTint.setXYZW(n, this.far.r, this.far.g, this.far.b, 0.55);
       n++;
     }
@@ -291,7 +295,7 @@ export class Lightning {
       // (it comes down in 0.08 s and brightens once as it strikes, as bolts.ts's)
       iWhat.setXYZW(n, own, 1, Math.min(1, age / 0.08), a.fade * (1 + 0.6 * Math.exp((-age / 0.35) * 3)));
       const k = a.lit;
-      iTint.setXYZW(n, this.calm.r + (hazard.r - this.calm.r) * k, this.calm.g + (hazard.g - this.calm.g) * k, this.calm.b + (hazard.b - this.calm.b) * k, 0.7 * (1 - k * 0.75));
+      iTint.setXYZW(n, this.calm.r + (hazard.r - this.calm.r) * k, this.calm.g + (hazard.g - this.calm.g) * k, this.calm.b + (hazard.b - this.calm.b) * k, 0.5 * (1 - k * 0.6));
       n++;
     }
     this.show(this.lanes, n);

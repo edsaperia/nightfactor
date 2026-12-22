@@ -16,7 +16,8 @@ import { Caves, CAVE_BUILT } from '../render/caves';
 import { TILE } from '../render/caveMesh';
 import { CAVE_REACH, caveBow, caveHash, CAVES, smooth, STATION, type CaveRoad, type CaveSettings } from '../render/caveRock';
 import { CLOUD_LOOK, setLight, SKY_LIGHTS, updateSky, type SkyLight } from '../render/cloudLight';
-import { Clouds, CLOUD_LAY } from '../render/clouds';
+import { Clouds } from '../render/clouds';
+import { CLOUD_LAY } from '../render/cloudView';
 import { CloudSky } from '../render/cloudSky';
 import { CLOUDS, type CloudSettings, type Weather } from '../render/cloudSolid';
 import { currentPalette, drift, forceBlend, live, liveColorVersion, setPalette } from '../render/colors';
@@ -267,6 +268,8 @@ function lightHere(): void {
 const stormy = () => (sky.mesh.material as THREE.ShaderMaterial).uniforms.uLight.value.z as number;
 
 let hx = 0, hz = -1, clock = 0;
+const seen = [0, 0, 0];
+const eye = () => camera.position.toArray(seen);
 function look(dt: number): void {
   clock += dt;
   const r = roadAt(d), i = Math.min(r.x.length - 1, Math.round((d - r.d) / STATION));
@@ -315,7 +318,7 @@ function look(dt: number): void {
     a.lit += ((inWay(a.u) && a.d > d - 2 ? 1 : 0) - a.lit) * (STILL ? 1 : Math.min(1, dt * 10));
     near.push(a);
   }
-  lightning.update(dt, stormy(), clouds.solid, camera.position.x, camera.position.z, hx, hz, levelOf(P.y), 1 / px, near, live.hazard.color);
+  lightning.update(dt, stormy(), clouds.solid, eye(), hx, hz, levelOf(P.y), 1 / px, near, live.hazard.color);
 }
 
 function resize(): void {
@@ -445,7 +448,7 @@ const shot = async (s: Shot) => {
   was = now;
   do { layRoads(); look(0); await new Promise((r) => setTimeout(r, 4)); } while (!whole());
   let stroke = null;
-  if (s.stroke) stroke = lightning.hold(clouds.solid, s.stroke === 'any' ? null : s.stroke, camera.position.x, camera.position.z, hx, hz, levelOf(P.y), s.t ?? 0.06);
+  if (s.stroke) stroke = lightning.hold(clouds.solid, s.stroke === 'any' ? null : s.stroke, eye(), hx, hz, levelOf(P.y), s.t ?? 0.06);
   look(s.stroke ? 0 : 1 / 60);
   $('veil').style.display = 'none';
   renderer.info.autoReset = false;
@@ -453,4 +456,41 @@ const shot = async (s: Shot) => {
   composer.render();
   return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, programs: renderer.info.programs?.length, stroke: stroke?.kind, marks: map.marks.map((m) => [m.leg.leg, m.leg.kind, Math.round(m.d)]), length: Math.round(length), clouds: { ...clouds.stats } };
 };
-Object.assign(window, { cloudsShot: shot });
+/** What the clouds, the sky and the lightning cost here: milliseconds a frame drawn and waited for, with each and without; and, over 700 m of riding, the page's own work on them and any program made. */
+const cost = async (kind: Weather, light: SkyLight, level: Level) => {
+  await shot({ clouds: kind, light, level, d: 700, stroke: light === 'storm' ? 'any' : undefined });
+  const gl = renderer.getContext(), px = new Uint8Array(4);
+  const parts: Record<string, THREE.Object3D[]> = { clouds: [clouds.group], sky: [sky.mesh], lightning: [lightning.group], all: [clouds.group, sky.mesh, lightning.group] };
+  const time = (off: THREE.Object3D[]) => {
+    for (const o of off) o.visible = false;
+    renderer.info.reset();
+    const t0 = performance.now();
+    for (let i = 0; i < 6; i++) { composer.render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
+    const ms = (performance.now() - t0) / 6;
+    for (const o of off) o.visible = true;
+    return { ms: Math.round(ms * 10) / 10, calls: renderer.info.render.calls / 6, triangles: Math.round(renderer.info.render.triangles / 6) };
+  };
+  time([]);
+  const out: Record<string, unknown> = { with: time([]) };
+  for (const [k, o] of Object.entries(parts)) out[`without ${k}`] = time(o);
+  out.again = time([]);
+  const programs = renderer.info.programs!.length, work: number[] = [];
+  const old = clouds.update.bind(clouds), bolt = lightning.update.bind(lightning);
+  let spent = 0;
+  clouds.update = (...a) => { const t0 = performance.now(); old(...a); spent += performance.now() - t0; };
+  lightning.update = (...a) => { const t0 = performance.now(); bolt(...a); spent += performance.now() - t0; };
+  for (let i = 0; i < 350; i++) { d += 2; spent = 0; layRoads(); look(1 / 60); work.push(spent); if (i % 50 === 0) composer.render(); await new Promise((r) => setTimeout(r, 1)); }
+  Object.assign(clouds, { update: old });
+  Object.assign(lightning, { update: bolt });
+  work.sort((a, b) => a - b);
+  return { ...out, programs, programsAfter: renderer.info.programs!.length, work: { median: work[175], p95: work[332], most: work[349] }, clouds: { ...clouds.stats } };
+};
+/** Ride on `far` metres from where a shot left off, a step at a time, and draw where that comes to with no arcs, stands or trees, whose shapes go by the clock. */
+const rideOn = async (metres: number) => {
+  for (let i = 0; i < metres; i += 2) { d += 2; layRoads(); look(1 / 60); await new Promise((r) => setTimeout(r, 1)); }
+  do { layRoads(); look(0); await new Promise((r) => setTimeout(r, 4)); } while (!whole());
+  lightning.group.visible = stands.visible = false;
+  composer.render();
+  lightning.group.visible = stands.visible = true;
+};
+Object.assign(window, { cloudsShot: shot, cloudsCost: cost, cloudsRide: rideOn });

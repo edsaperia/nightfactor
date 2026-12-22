@@ -263,12 +263,13 @@ export class CloudSolid {
     if (low > 0.02) {
       // (thin at the edges of its weather, and with a hole here and there, but never under a road, where it is seen through the glass)
       const gone = 34 * (1 - Math.min(1, low)) + 17 * (1 - c.beside) * smooth(0.35, 1, Math.sin(x / 210 + 2 * Math.sin(z / 390)) * Math.sin(z / 170 + x / 520));
-      let top = 105 + 24 * p * B - gone;
+      // (nor does a crease run right through it there)
+      let top = 105 + 24 * smax(p, 0.62 * c.beside, 0.2) * B - gone;
       if (w[WAVES] > 0.01) {
         // rolling waves: long crests across the way, leaning over
         const u = z / 46 + x / 210 + 0.6 * Math.sin(x / 90), q = u - 0.03 * (y - 118) * (1 + 0.4 * Math.sin(u * 0.31));
         const roll = 108 + 12 + 15 * (0.75 + 0.25 * Math.sin(u * 0.37)) * Math.sin(q) + 4 * Math.sin(q * 2 + 0.6) + 4 * p * B - gone;
-        top = mix(top, roll, w[WAVES] / low);
+        top = mix(top, Math.max(roll, 121 * c.beside), w[WAVES] / low);
       }
       f = smin(top - y, y - (CLOUD_FLOOR + 1 + 8 * (1 - 0.5 * c.beside) * B * (PUFF_MOST - p)), 5);
     }
@@ -288,13 +289,13 @@ export class CloudSolid {
         // (a tower: wide at its foot and at its head, waisted between)
         const v = (y - CLOUD_FLOOR) / (l.ry - CLOUD_FLOOR), r = l.rx * (1.12 - 0.42 * smooth(0, 0.55, v) + 0.26 * smooth(0.5, 0.85, v));
         g = smin(smin(r - Math.hypot(dx, dz), (l.ry - y) * 0.9, 34), y - CLOUD_FLOOR - 3, 18);
-        if (g < -34) continue;
+        if (g < -44) continue;
         if (p2 < 0) p2 = puff(x * 1.45 + 50, y * 1.2, z * 1.45, true);
         g += B * (17 * (p - 1.12) + 19 * (p2 - 1.05));
         much = w[TOWERS];
       } else {
         const dy = y - l.y, e = Math.sqrt((dx / l.rx) ** 2 + (dy / l.ry) ** 2 + (dz / l.rz) ** 2);
-        if (e > 2.6) continue;
+        if (e > (l.kind === 3 ? 3.6 : 2.9)) continue;
         if (l.kind < 3 && p2 < 0) p2 = puff(x * 1.45 + 50, y * 1.2, z * 1.45, true);
         if (l.kind === 1) { g = (1 - e) * 44 + B * (18 * (p - 0.95) + 18 * (p2 - 0.95)); much = w[THROUGH]; }
         else if (l.kind === 2) { g = (1 - e) * 16 + B * (5 * (p - 1) + 11 * (p2 - 1)); much = w[SCATTERED]; }
@@ -307,7 +308,8 @@ export class CloudSolid {
     if (c.roadCount && f > EMPTY) {
       // Clear of the roads: further off here and there, and its folds go on round the gap, always away from the road.
       const stand = Math.max(w[TOWERS], w[THROUGH] * 0.25, w[SCATTERED] * 0.5);
-      const flat = low > 0.5 && y < TOP_UP - 4 ? 0.12 : 1;
+      // (the sea lies close under the road: no wider there than it must be)
+      const flat = 1 - 0.88 * smooth(0.2, 0.7, low) * (1 - smooth(TOP_UP - 10, TOP_UP + 8, y));
       const g = this.away(c, y) - CLOUD_CLEAR.side - (c.room + 22 * stand + 12 * B * (PUFF_MOST - p)) * flat;
       f = smin(f, g, 14);
     }
