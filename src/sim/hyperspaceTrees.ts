@@ -105,7 +105,7 @@ function plantTree(s: SimState, t: Tuning, roads: RoadSegment[], i: number, d: n
   // (on the levels, what stands here is the road's level's, and on a climb or a dive never a tree: hyperspaceLevels.ts standsAt)
   const level = t.hyperLevels ? standsAt(s, road.level, d, half) : null;
   const form = level ? { form: level.obstacle } : {};
-  const trunk = level?.oneLane ? 1 : trunkLanes(t, p, d, i);
+  const trunk = level?.wide ? widthOf(level.wide, d, i) : trunkLanes(t, p, d, i);
   const onRoad = (lo: number, hi: number) => roads.some((r) => hi > r.left - 0.5 && lo < r.right + 0.5);
   if (x < road.left - 0.5 || x > road.right + 0.5) {
     // Beside the road: scenery, unless it would stand on another road here (the other half of a split).
@@ -175,6 +175,14 @@ export function trunkLanes(t: Tuning, p: number, d: number, road: number): numbe
   h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
   h = (h ^ (h >>> 13)) >>> 0;
   return Math.max(1, Math.min(4, lo + (h / 4294967296 < w - lo ? 1 : 0)));
+}
+
+/** A whole number of lanes from the least to the most, by where it stands (no draw from the run's random numbers). */
+function widthOf([least, most]: readonly [number, number], d: number, road: number): number {
+  let h = (Math.round(d * 16) * 2654435761 + road * 40503) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
+  h = (h ^ (h >>> 13)) >>> 0;
+  return least + Math.floor((h / 4294967296) * (most - least + 1));
 }
 
 /** How far a trunk off the ribbon keeps from every lane the ribbon has there, in lanes past its edge (TREE_CLEAR). */

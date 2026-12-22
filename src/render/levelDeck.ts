@@ -14,6 +14,8 @@ import type { Strand } from './levelRoads';
 const ROADS = 20;
 /** rows along each road: every other one of the strip's own (hyperspaceParts.ts ALONG) */
 const STEP = 2;
+/** points across each road: in a half-pipe the glass follows the round of it (with two it lay flat across, and a hole showed where two roads run into one) */
+const ACROSS = 7;
 /** metres the deck lies under the lane dots */
 const UNDER = 0.1;
 
@@ -69,7 +71,7 @@ export class LevelDeck {
 
   constructor(private readonly aheads: Float32Array) {
     const rows = (this.rows = Math.ceil(aheads.length / STEP));
-    const n = ROADS * rows * 2;
+    const n = ROADS * rows * ACROSS;
     const attr = (size: number) => {
       const a = new THREE.BufferAttribute(new Float32Array(n * size), size);
       a.setUsage(THREE.DynamicDrawUsage);
@@ -79,10 +81,12 @@ export class LevelDeck {
     const side = new Float32Array(n);
     const idx: number[] = [];
     for (let r = 0; r < ROADS; r++) for (let i = 0; i < rows; i++) {
-      const v = (r * rows + i) * 2;
-      side[v] = -1;
-      side[v + 1] = 1;
-      if (i < rows - 1) idx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
+      const v = (r * rows + i) * ACROSS;
+      for (let k = 0; k < ACROSS; k++) {
+        side[v + k] = (2 * k) / (ACROSS - 1) - 1;
+        const a = v + k, b = a + ACROSS;
+        if (i < rows - 1 && k < ACROSS - 1) idx.push(a, a + 1, b, a + 1, b + 1, b);
+      }
     }
     this.mat = quietly(() => new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG, uniforms: { uDist: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
@@ -107,31 +111,30 @@ export class LevelDeck {
     if (!on) return;
     this.mat.uniforms.uDist.value = dist % 2400;
     const { position, aHalf, aBody, aEdge } = this.at;
-    for (let r = 0; r < ROADS; r++) {
-      const s: Strand | undefined = roads[r];
+    const n = Math.min(ROADS, roads.length);
+    this.mesh.geometry.setDrawRange(0, n * (this.rows - 1) * (ACROSS - 1) * 6);
+    for (let r = 0; r < n; r++) {
+      const s = roads[r];
       for (let i = 0; i < this.rows; i++) {
-        const v = (r * this.rows + i) * 2;
+        const v = (r * this.rows + i) * ACROSS;
         const ahead = this.aheads[Math.min(this.aheads.length - 1, i * STEP)];
-        if (!s) {
-          position.setXYZ(v, 0, 0, 0);
-          position.setXYZ(v + 1, 0, 0, 0);
-          aEdge.setXYZW(v, 0, 0, 0, 0);
-          aEdge.setXYZW(v + 1, 0, 0, 0, 0);
-          continue;
-        }
         // (a row before its road starts stands at its start, one past its end at its end)
         const d = Math.max(s.from, Math.min(s.to, dist + ahead));
-        const e = s.edges(d), shift = s.shift(d), y = s.y(d), [oL, oR] = s.over(d);
+        const e = s.edges(d), shift = s.shift(d), y = s.y(d) - UNDER, [oL, oR] = s.over(d);
         const xL = laneToX(e.left - 0.5) + shift - oL, xR = laneToX(e.right + 0.5) + shift + oR;
         const alpha = Math.max(0, Math.min(1, s.alpha(d) * (s.ghost ? 1 : voidAt(d))));
-        position.setXYZ(v, xL, y - UNDER, dist - d);
-        position.setXYZ(v + 1, xR, y - UNDER, dist - d);
         const [a, b, u] = levelAt(s.level(d));
         const mix = (p: number, q: number) => p + (q - p) * u;
-        for (const c of [v, v + 1]) {
-          aHalf.setX(c, Math.max(0.01, (xR - xL) / 2));
-          aBody.setXYZW(c, mix(a.body[0], b.body[0]), mix(a.body[1], b.body[1]), mix(a.body[2], b.body[2]), mix(a.cover, b.cover));
-          aEdge.setXYZW(c, ...roadEdgeColour(s, d, c === v ? 'left' : 'right'), alpha);
+        const r0 = mix(a.body[0], b.body[0]), g0 = mix(a.body[1], b.body[1]), b0 = mix(a.body[2], b.body[2]), cover = mix(a.cover, b.cover);
+        const half = Math.max(0.01, (xR - xL) / 2);
+        const L = roadEdgeColour(s, d, 'left'), R = roadEdgeColour(s, d, 'right');
+        for (let k = 0; k < ACROSS; k++) {
+          const c = v + k, w = k / (ACROSS - 1);
+          position.setXYZ(c, xL + (xR - xL) * w, y, dist - d);
+          aHalf.setX(c, half);
+          aBody.setXYZW(c, r0, g0, b0, cover);
+          // (each edge's own colour to the middle's mix)
+          aEdge.setXYZW(c, L[0] + (R[0] - L[0]) * w, L[1] + (R[1] - L[1]) * w, L[2] + (R[2] - L[2]) * w, alpha);
         }
       }
     }

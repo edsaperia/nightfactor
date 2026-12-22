@@ -21,15 +21,15 @@ export interface LevelRules {
   obstacle: LevelObstacle;
   /** the wave's points beside the road stand the same thing there, as scenery */
   scenery: boolean;
-  /** its obstacles are always one lane wide (a tree's trunk is as wide as trunkLanes says) */
-  oneLane: boolean;
+  /** how many lanes wide what stands there is, the least and the most, each its own; null: as wide as a tree's trunk is at that number (trunkLanes) */
+  wide: readonly [number, number] | null;
 }
 
 /** The levels, from the ground up: the one table of what each is. */
 export const LEVEL_RULES: readonly LevelRules[] = [
-  { name: 'ground', obstacle: 'crystals', scenery: true, oneLane: true },
-  { name: 'middle', obstacle: 'tree', scenery: true, oneLane: false },
-  { name: 'top', obstacle: 'bolt', scenery: false, oneLane: true },
+  { name: 'ground', obstacle: 'crystals', scenery: true, wide: [2, 4] },
+  { name: 'middle', obstacle: 'tree', scenery: true, wide: null },
+  { name: 'top', obstacle: 'bolt', scenery: false, wide: [1, 1] },
 ];
 /** the rules of a road's level */
 export const levelRules = (level: number): LevelRules => LEVEL_RULES[Math.max(0, Math.min(TOP_LEVEL, level))];

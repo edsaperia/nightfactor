@@ -1585,7 +1585,7 @@ export class View {
       // (placed as the poles are, by lane: the strip's swing at a split comes with the twist, for everything alike; once
       // placed a tree stays put, those beside a branch not taken going up it as it bends away, as its poles do)
       // (never an obstacle tree hidden; a scenery tree never on a side road: groveX.ts)
-      ...(levels ? { toY: (pl) => this.placeOf(pl)?.y ?? 0, trees: treesAt(this.levelNow), seen: (pl) => (pl.id < 0 ? Math.max(0, this.forestAt.get(pl.id)?.alpha ?? 0) : this.plantAt(pl)?.hidden ? 0 : 1) } : {}),
+      ...(levels ? { toY: (pl) => this.placeOf(pl)?.y ?? 0, trees: treesAt(this.levelNow), under: (pl) => pl.id < 0 || this.levelRoads.overhead(pl.d, (this.placeOf(pl)?.y ?? 0) + 12), seen: (pl) => (pl.id < 0 ? Math.max(0, this.forestAt.get(pl.id)?.alpha ?? 0) : this.plantAt(pl)?.hidden ? 0 : 1) } : {}),
       toX: levels ? (pl) => this.placeOf(pl)?.x ?? null
         : (pl) => groveX(pl, { forkD: state.fork ? state.fork.d : null, aux: roads.aux, awayShift: (a, d) => this.world.awayShift(a, d), laneToX: this.laneToX }),
     }, dt);

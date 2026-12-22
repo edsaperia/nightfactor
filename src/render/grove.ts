@@ -63,11 +63,11 @@ export const groveKnobs = {
   widthEnd: 0.6,
   /** a trunk on the ribbon: the share of its lanes it fills across (its branches, above head height, may reach over others) */
   trunkFill: 0.85,
-  /** a cluster of crystals (the ground level): its tallest as a share of a tree's height setting without the levels at the same number, so that it stands half as high as that tree does (trees grow past theirs, the more the straighter: test/hyperspaceLevels.test.ts); and how much of its lane it fills */
-  clusterFrom: 0.58,
-  clusterTo: 0.86,
-  clusterEnd: 0.86,
-  clusterFill: 0.94,
+  /** a cluster of crystals (the ground level): how high, metres, three times a bike with its rider (about 2.5 m), at every number; and how much of its lanes it fills across */
+  clusterHigh: 7.5,
+  clusterFill: 0.96,
+  /** ... and all grown this many metres ahead (short, they must be seen from far off) */
+  clusterGrown: 420,
   /** the trees fade out from here to `fogFar` metres from the camera */
   fogNear: 800,
   fogFar: 1400,
@@ -109,12 +109,11 @@ export interface GroveScene {
   toY?(pl: Planting): number;
   /** hyperspace's levels: how much of the trees (the middle level's) is there, 0 on the ground; without them undefined, and the trees as tall as ever */
   trees?: number;
+  /** on the levels: whether it stands under another road, well below it */
+  under?(pl: Planting): boolean;
   /** on the levels: how much of a planting is to be seen where it stands, 0 to 1 (never on another road, nor below a road not yet in) */
   seen?(pl: Planting): number;
 }
-
-/** metres below the bikes a tree's foot is where all of it is under them (groveKnobs.levelTo) */
-const BELOW = 108;
 
 /** seconds a tree or a crystal takes to come into view, or go, where the rules add it, take it away or put a road under it */
 const VIS = 0.6;
@@ -259,9 +258,10 @@ export class Grove {
       if (x === null) continue;
       const y = p.toY?.(pl) ?? 0;
       s.mesh.position.set(x, y, -ahead);
-      // (one below the top road, or wholly below the bikes, is seen through the road above it, never over it: before the levels' decks, 1.5)
-      s.mesh.renderOrder = pl.id < 0 || y < -BELOW ? 1.2 : 2;
-      s.setGrowth(Math.min(1, Math.max(0, (k.plantAt - ahead) / Math.max(1, k.plantAt - k.grownAt))));
+      // (one under a road is seen through it, never over it: before the levels' decks, 1.5)
+      s.mesh.renderOrder = (p.under ? p.under(pl) : false) ? 1.2 : 2;
+      const grown = pl.form === 'crystals' ? k.clusterGrown : k.grownAt;
+      s.setGrowth(Math.min(1, Math.max(0, (k.plantAt - ahead) / Math.max(1, k.plantAt - grown))));
       s.fade = Math.min(1, Math.max(0, (k.plantAt - ahead) / 90)) * Math.min(1, p.here * 1.5) * (pl.form === 'tree' ? p.trees ?? 1 : 1) * vis;
       if (s.fade <= 0.004) { s.mesh.visible = false; continue; }
       // (a tree off the road as backdrop: its light cut to groveDim.offRoad and its points unlit; one in the lanes, a pole
@@ -291,7 +291,6 @@ export class Grove {
     const k = groveKnobs;
     const u = pl.p;
     const levels = Math.round(at3(k.levelsFrom, k.levelsTo, k.levelsEnd, u));
-    // (a cluster of crystals is measured by the taller tree)
     const [tall, end] = pl.form === 'tree' ? [k.levelTo, k.levelTo] : [k.heightTo, k.heightEnd];
     const pick = pickTree(pl.id * 7919 + 17, levels, at3(k.heightFrom, tall, end, u), { ...TREE_RANGES, film: [groveGlass.film, Math.max(groveGlass.film, groveGlass.filmMax)] }, false);
     const o = pick.tree;
@@ -306,8 +305,10 @@ export class Grove {
     // ribbon's lanes, so its trunk never stands in the riders' way: Ed, 2026-12-13, "Trunks not destined to be obstacles
     // shouldn't need to be in the path of the ribbon"; from the transition a lane wide)
     o.girth = (k.trunkFill * (pl.lanes ?? 1) * lane * 0.5) / Math.max(1, o.height);
-    // (the ground's crystals: a cluster in one lane, of the trees' own glass)
-    const options = pl.form === 'crystals' ? { ...o, height: o.height * at3(k.clusterFrom, k.clusterTo, k.clusterEnd, u), cluster: (k.clusterFill * lane) / 2 } : o;
+    // (the ground's crystals: a cluster as many lanes wide as the rules made it, of the trees' own glass)
+    const lanes = pl.lanes ?? 1;
+    const own = 0.92 + 0.16 * (((pl.id * 2654435761) >>> 0) / 4294967296);
+    const options = pl.form === 'crystals' ? { ...o, height: k.clusterHigh * own, cluster: (k.clusterFill * lanes * lane) / 2, lanes } : o;
     const job = { ticket: ++this.serial, options };
     this.pending.set(pl.id, { ...job, film: pick.film });
     if (this.worker) this.worker.postMessage(job);

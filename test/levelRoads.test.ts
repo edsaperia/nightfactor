@@ -9,7 +9,7 @@ import { levelHeight, roadElevation, roadLevel, tallStrip } from '../src/render/
 import { groveKnobs } from '../src/render/grove';
 import { FOREST, mountainsAt, treesAt } from '../src/render/levelLook';
 import { LevelRoads, strandKey } from '../src/render/levelRoads';
-import { CLIMB_SIGHT, climbAt, createState, headingFor, LEVEL_RAMP_START, step, targetSpeed, type SimState } from '../src/sim/sim';
+import { CLIMB_SIGHT, climbAt, createState, headingFor, LEVEL_RAMP_START, levelRamp, step, targetSpeed, type SimState } from '../src/sim/sim';
 import { tuning as defaults, type Tuning } from '../src/sim/tuning';
 
 const LANE = 3;
@@ -136,7 +136,7 @@ describe('trees on the levels', () => {
           if (c && pl.d < c.end) { ramp++; expect(pl.form).not.toBe('tree'); }
           if (pl.form !== 'tree') continue;
           trees++;
-          if (pl.poles && c?.from === 0) expect(pl.d - (c.d + LEVEL_RAMP_START + 125)).toBeGreaterThanOrEqual(CLIMB_SIGHT * targetSpeed(s.score, t) - 1);
+          if (pl.poles && c?.from === 0) expect(pl.d - (c.d + LEVEL_RAMP_START + levelRamp(0, 1) / 2)).toBeGreaterThanOrEqual(CLIMB_SIGHT * targetSpeed(s.score, t) - 1);
         }
       });
     }
@@ -167,6 +167,8 @@ describe('trees on the levels', () => {
     expect(tallest).toBeGreaterThan(80);
     expect(tallest).toBeLessThan(108);
     expect(top).toBe(140);
+    // (and the ground as far below it: Ed, "The bottom level should be deeper")
+    expect(levelHeight(1, 5000) - levelHeight(0, 5000)).toBe(140);
     // and the forest drawn there keeps off any road that is not far above it
     let forest = 0;
     for (let seed = 1; seed <= 8; seed++) ride(seed, (s) => {

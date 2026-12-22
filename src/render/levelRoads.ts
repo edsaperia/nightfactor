@@ -347,6 +347,11 @@ export class LevelRoads {
     return out;
   }
 
+  /** Whether any road runs higher than `y` metres from the bikes at d. */
+  overhead(d: number, y: number): boolean {
+    return this.strands.some((r) => d >= r.from && d <= r.to && r.y(d) > y);
+  }
+
   /** Whether scenery at lane `x`, `shift` metres across, would stand on another road than its own. */
   onAnother(own: Strand, d: number, x: number, shift: number, laneToX: (lane: number) => number): boolean {
     const at = laneToX(x) + shift;

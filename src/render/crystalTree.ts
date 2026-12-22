@@ -58,11 +58,13 @@ export interface TreeOptions {
   stem?: number;
   /** not a tree but a cluster of fat hexagonal crystals standing out of the ground, their feet within this many metres either side (clusterPieces) */
   cluster?: number;
+  /** ... and how many lanes that is */
+  lanes?: number;
   /** grown downwards, as roots: the same branching, mirrored under the ground */
   down?: boolean;
 }
 
-export const TREE_DEFAULTS: Required<Omit<TreeOptions, 'seed' | 'levels' | 'height' | 'cluster'>> = {
+export const TREE_DEFAULTS: Required<Omit<TreeOptions, 'seed' | 'levels' | 'height' | 'cluster' | 'lanes'>> = {
   // Ed's settings on the test page, 2026-12-12
   spread: 0.61,
   shrink: 0.67,
@@ -137,34 +139,36 @@ interface Piece {
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 
 /**
- * The ground level's crystals (rules 31; Ed, 2026-12-22: "The underground crystal obstacles use the same material as the
- * trees, they're just fat, short, hexagonal crystals with points sticking out of the ground at slight angles", then
- * "Crystals are about 1/2 the height of trees, so not that short"): one tall crystal, `height` to its point, and five to seven
- * shorter ones round its foot, each its own size and lean, the shorter leaning more. All of it keeps within `half` metres
- * either side up to well over a rider's head (CLUSTER_CLEAR), so none seems to stand in the next lane.
+ * The ground level's crystals (rules 31; Ed, 2026-12-22: "they're just fat, short, hexagonal crystals with points sticking out
+ * of the ground at slight angles", then, having ridden them, "Crystals should be about 3x higher than a bike, and 2-4 lanes
+ * wide"): a fat crystal in the middle of each of its lanes (`o.lanes`), one of them the full `height`, and shorter ones between
+ * and round them. All of it keeps within `half` metres either side, from the ground to its points, so what is drawn is the
+ * lanes it stands in and no others.
  */
-export const CLUSTER_CLEAR = 6;
 function clusterPieces(o: TreeOptions, half: number): Piece[] {
   const rng: Rng = makeRng((o.seed * 2654435761) ^ 0x3c6ef372);
   const pieces: Piece[] = [];
-  const n = 6 + Math.floor(rand(rng) * 3);
-  for (let i = 0; i < n; i++) {
-    const tall = i === 0;
-    const r = half * (tall ? range(rng, 0.62, 0.72) : range(rng, 0.3, 0.5));
-    const point = range(rng, 1.6, 2.4);
-    const whole = o.height * (tall ? 1 : range(rng, 0.12, 0.55));
-    // across: the tall one near the middle, the others out to where their own side still fits
+  const lanes = Math.max(1, Math.round(o.lanes ?? 1));
+  const lane = (2 * half) / lanes;
+  const tallest = Math.floor(rand(rng) * lanes);
+  const add = (x: number, z: number, whole: number, r: number, lean: number, back: number, t0: number, t1: number) => {
+    // (leaning no further than keeps its side in, all the way up)
     const room = Math.max(0, half - r * 1.05);
-    const x = tall ? range(rng, -0.25, 0.25) * room : (i % 2 ? 1 : -1) * room * range(rng, 0.45, 1);
-    const z = tall ? 0 : range(rng, -1, 1) * half * 1.7;
-    // leaning at most as far as keeps its side in the lane up to CLUSTER_CLEAR (or its own top)
-    const lean0 = (room - Math.abs(x)) / Math.min(CLUSTER_CLEAR, whole);
-    const out = Math.sign(x) || 1;
-    const lx = tall ? range(rng, -1, 1) * Math.min(0.07, lean0) : out * Math.min(lean0, range(rng, 0.05, 0.3));
-    const d = norm([lx, 1, (tall ? range(rng, -0.06, 0.06) : Math.sign(z || 1) * range(rng, 0.05, 0.4))]);
-    const length = Math.max(0.5, whole / d[1] - r * point);
-    const t0 = tall ? 0 : range(rng, 0, 0.35);
-    pieces.push({ foot: [x, -0.05, z], d, length, r0: r * 0.96, r1: r * 0.86, point, t0, t1: tall ? 1 : Math.min(1, t0 + range(rng, 0.45, 0.6)), thin0: 0.7, glow: 0.45, sides: 6, twist: rand(rng) * Math.PI });
+    const at = Math.max(-room, Math.min(room, x));
+    const most = (lean < 0 ? room + at : room - at) / whole;
+    const d = norm([Math.sign(lean) * Math.min(Math.abs(lean), Math.max(0, most)), 1, back]);
+    const point = range(rng, 1.3, 1.9);
+    pieces.push({ foot: [at, -0.05, z], d, length: Math.max(0.4, whole / d[1] - r * point), r0: r * 0.96, r1: r * 0.84, point, t0, t1, thin0: 0.7, glow: 0.45, sides: 6, twist: rand(rng) * Math.PI });
+  };
+  for (let i = 0; i < lanes; i++) {
+    const mid = -half + (i + 0.5) * lane;
+    const full = i === tallest;
+    add(mid + range(rng, -0.08, 0.08) * lane, full ? 0 : range(rng, -1.2, 1.2), o.height * (full ? 1 : range(rng, 0.62, 0.9)), lane * range(rng, 0.36, 0.44), range(rng, -0.22, 0.22), range(rng, -0.12, 0.12), 0, 1);
+    // the shorter ones, before it and behind, leaning out from it
+    for (let k = 0; k < 2; k++) {
+      const side = k ? 1 : -1;
+      add(mid + side * range(rng, 0.2, 0.42) * lane, (k === i % 2 ? 1 : -1) * range(rng, 1.1, 2.4), o.height * range(rng, 0.25, 0.5), lane * range(rng, 0.17, 0.27), side * range(rng, 0.1, 0.4), range(rng, -0.35, 0.35), range(rng, 0, 0.3), 1);
+    }
   }
   return pieces;
 }
