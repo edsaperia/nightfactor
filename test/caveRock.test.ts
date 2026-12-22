@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { bowRise } from '../src/render/bend';
 import { buildCaveTile, TILE } from '../src/render/caveMesh';
-import { CAVE_CLEAR, CAVE_REACH, caveBow, CaveRock, CAVES, FLOOR_UNDER, STATION, type CaveRoad, type CaveSettings } from '../src/render/caveRock';
+import { archFrom, CAVE_CLEAR, CAVE_KINDS, CAVE_REACH, caveBow, CaveRock, CAVES, FLOOR_UNDER, STATION, type CaveKind, type CaveRoad, type CaveSettings } from '../src/render/caveRock';
 import { LANE } from '../src/caves/maps';
 import { get, IDS, on, same, SEED } from './cavesKit';
 
@@ -45,7 +45,7 @@ describe('the solid', () => {
     }
   });
 
-  it.each(['ravine', 'arches', 'cavern'])('has no jump where one road becomes two or two one: %s', (kind) => {
+  it.each(CAVE_KINDS)('has no jump where one road becomes two or two one: %s', (kind) => {
     const { map, rock } = get(`split-${kind}`);
     const ends = map.roads.flatMap((r) => [...(r.from ? [[r, 0]] : []), ...(r.into ? [[r, r.x.length - 1]] : [])] as [CaveRoad, number][]);
     expect(ends.length).toBeGreaterThan(5);
@@ -57,11 +57,12 @@ describe('the solid', () => {
     }
   });
 
-  it.each(['ravine', 'arches', 'cavern'])('stands between two branches once they have parted, floor to ground: %s', (kind) => {
+  it.each(CAVE_KINDS)('stands between two branches once they have parted, floor to ground: %s', (kind) => {
     const { map, rock } = get(`split-${kind}`);
     const halves = map.roads.filter((r) => r.from).slice(0, 2);
     const [l, r] = halves[0].right[0] <= 0 ? halves : [halves[1], halves[0]];
-    for (let s = 240; s < 520; s += 20) {
+    // (in a vast cavern the two are one space again before the merge, their roads far apart)
+    for (let s = 240; s < (kind.startsWith('hall') ? 440 : 520); s += 20) {
       const a = on(l, s, l.right[0], 0), b = on(r, s, r.left[0], 0);
       let whole = false;
       for (let k = 0.2; k <= 0.8 && !whole; k += 0.05) {
@@ -78,13 +79,31 @@ describe('the solid', () => {
       const { map, rock } = get(id);
       const r = map.route[0];
       let n = 0, all = 0;
-      for (let s = 400; s < 2300; s += 10) { const p = on(r, s, 0, 0); all++; if (!rock.solid(p[0], -0.5, p[2])) n++; }
+      for (let s = 400; s < 3400; s += 10) {
+        all++;
+        // (anywhere across: a slot winds)
+        for (let u = -40; u <= 40; u += 4) { const p = on(r, s, u, 0); if (!rock.solid(p[0], -0.5, p[2])) { n++; break; } }
+      }
       return n / all;
     };
-    expect(open('ravine')).toBe(1);
-    expect(open('cavern')).toBe(0);
+    // mostly open with the odd arch; mostly closed with the odd hole; and arches with holes between
+    for (const id of ['ravine', 'slot']) { expect(open(id)).toBeGreaterThan(0.85); expect(open(id)).toBeLessThan(1); }
+    for (const id of ['cavern', 'hall', 'hallLeft', 'hallRight']) { expect(open(id)).toBeGreaterThan(0); expect(open(id)).toBeLessThan(0.3); }
     expect(open('arches')).toBeGreaterThan(0.4);
-    expect(open('arches')).toBeLessThan(0.85);
+    expect(open('arches')).toBeLessThan(0.95);
+  });
+
+  it('spaces its arches and holes unevenly, the odd one alone and runs close together', () => {
+    const gaps = (kind: CaveKind) => {
+      const at = new Set<number>();
+      for (let d = 0; d < 60000; d += 20) { const a = archFrom(CAVES.kinds[kind], SEED, d); if (Number.isFinite(a)) at.add(Math.round(d + a)); }
+      const all = [...at].sort((a, b) => a - b);
+      return all.slice(1).map((v, i) => v - all[i]);
+    };
+    for (const kind of ['ravine', 'slot', 'cavern', 'hall'] as const) expect(Math.min(...gaps(kind))).toBeGreaterThan(400);
+    const g = gaps('arches');
+    expect(Math.min(...g)).toBeLessThan(230);
+    expect(Math.max(...g)).toBeGreaterThan(600);
   });
 
   it('is shaped by a road only within reach of it: laying one beyond, or forgetting one behind, changes nothing between', () => {

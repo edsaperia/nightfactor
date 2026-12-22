@@ -4,7 +4,7 @@
  *
  *   node scripts/caves-frames.cjs [--out DIR] [--size 1280x720] [--scale 2] [--shots ravine:600,split-arches:700] [--query 'depth=100'] [--cost]
  *
- * A shot is a preset's id and metres along it. Without --shots: every case Ed's brief asks for. Starts its own dev server.
+ * A shot is a preset's id and metres along it, then, if wanted, a palette (ink, or ink>steel>0.5 part way) and a fill (strata, bands, lines). Without --shots: every case Ed's brief asks for. Starts its own dev server.
  */
 'use strict';
 const fs = require('fs');
@@ -28,9 +28,9 @@ const ALL = 'ravine:700,arches:660,cavern:900,split-ravine:420,split-ravine:640,
     for (let i = 0; ; i++) try { await page.goto(url); break; } catch (e) { if (i > 40) throw e; await new Promise((r) => setTimeout(r, 250)); }
     await page.waitForFunction(() => window.cavesShot, null, { timeout: 60000 });
     for (const shot of arg('shots', ALL).split(',')) {
-      const [id, d] = shot.split(':');
-      const got = await page.evaluate(([a, b]) => window.cavesShot(a, b), [id, +d]);
-      await page.screenshot({ path: path.join(out, `${id}-${d}.png`) });
+      const [id, d, palette, fill] = shot.split(':');
+      const got = await page.evaluate((a) => window.cavesShot(...a), [id, +d, palette || undefined, fill || undefined]);
+      await page.screenshot({ path: path.join(out, `${[id, d, palette, fill].filter(Boolean).join('-').replace(/>/g, '_')}.png`) });
       console.log(shot, JSON.stringify(got));
     }
     if (process.argv.includes('--cost')) console.log('cost', JSON.stringify(await page.evaluate(() => window.cavesCost(20))));

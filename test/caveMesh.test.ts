@@ -7,7 +7,7 @@ import { CAVE_REACH, CAVES, type CaveRoad } from '../src/render/caveRock';
 import { get, on, SEED, same, tilesAlong } from './cavesKit';
 
 describe('the mesh', () => {
-  it.each(['split-arches', 'split-cavern', 'split-ravine', 'climb-ravine', 'climb-tunnel', 'dive-tunnel', 'dive-ravine'])('is closed, tile to tile, facing out, and all one piece: %s', (id) => {
+  it.each(['split-arches', 'split-cavern', 'split-slot', 'split-hall', 'climb-ravine', 'climb-tunnel', 'dive-tunnel', 'dive-ravine'])('is closed, tile to tile, facing out, and all one piece: %s', (id) => {
     const { map, rock } = get(id);
     const mark = map.marks[0].d;
     const tiles = tilesAlong(map, mark - 100, mark + 700, 2);

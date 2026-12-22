@@ -26,6 +26,6 @@ export function caveWork(send: (b: CaveBuilt) => void): (job: CaveJob) => void {
 
 declare const WorkerGlobalScope: unknown;
 if (typeof WorkerGlobalScope !== 'undefined') {
-  const work = caveWork((b) => self.postMessage(b, { transfer: [b.tile.position.buffer, b.tile.normal.buffer, b.tile.line.buffer, b.tile.index.buffer] }));
+  const work = caveWork((b) => self.postMessage(b, { transfer: [b.tile.position.buffer, b.tile.normal.buffer, b.tile.line.buffer, b.tile.bed.buffer, b.tile.index.buffer] }));
   self.onmessage = ({ data }: MessageEvent<CaveJob>) => work(data);
 }

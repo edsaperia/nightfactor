@@ -156,6 +156,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   levelDeck.ts   the levels' roads: every road a glass deck with lit edges (one draw)
   caveRock.ts    the caves of the ground level as one solid (not in the game yet): what is rock, from the roads near; the one table of kinds (CAVES). Pure
   caveMesh.ts    ...its mesh, in tiles on a grid fixed in the world. Pure
+  caveColours.ts ...its colours from the live palette, as dark in every one and never near the hazard red. Pure
   caveRoads.ts   ...roads laid in space with the game's own shapes (a split's Y, a climb, a merge), for the test page and tests
   caves.ts       ...drawn: tiles from the worker (caves.worker.ts) in one mesh, and the dark beyond them (two draws, one program)
   bolts.ts       the top level's lightning and its lanes' glows (one instanced draw)

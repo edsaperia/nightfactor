@@ -2,7 +2,7 @@
  * The caves page's roads (main.ts): a list of legs, each laid with the game's own shapes (caveRoads.ts), and the way ridden
  * through them. Pure: the tests ride the same maps.
  */
-import { CAVES, smooth, STATION, type CaveKind, type CaveRoad } from '../render/caveRock';
+import { CAVE_KINDS, CAVES, smooth, STATION, type CaveKind, type CaveRoad } from '../render/caveRock';
 import { climbLength, endOf, layJoin, layRoad, laySplit, MIDDLE_UP, startIds, type Leg, type RoadEnd } from '../render/caveRoads';
 
 export type LegKind = 'straight' | 'split' | 'climb' | 'dive';
@@ -118,18 +118,18 @@ function dress(stands: Stand[], road: CaveRoad, s: number, i: number): void {
   stands.push({ road, s, u: right ? r + off : l - off, what: 'crystals', lanes: wide });
 }
 
-const KINDS: CaveKind[] = ['ravine', 'arches', 'cavern'];
+export const KIND_NAMES: Record<CaveKind, string> = { slot: 'Slot canyon', ravine: 'Ravine', arches: 'Arches', cavern: 'Cavern', hall: 'Vast cavern', hallLeft: 'Vast to the left', hallRight: 'Vast to the right' };
 export const PRESETS: { id: string; name: string; legs: MapLeg[] }[] = [
-  ...KINDS.map((kind) => ({ id: kind, name: { ravine: 'Ravine', arches: 'Arches', cavern: 'Cavern' }[kind], legs: [{ leg: 'straight' as const, kind, length: 2600 }] })),
-  ...KINDS.map((kind) => ({ id: `split-${kind}`, name: `Split and merge: ${kind}`, legs: [{ leg: 'split' as const, kind }, { leg: 'split' as const, kind }] })),
+  { id: 'all', name: 'Ride through all', legs: [
+    { leg: 'straight', kind: 'slot', length: 1100 }, { leg: 'split', kind: 'slot' }, { leg: 'straight', kind: 'arches', length: 1000 }, { leg: 'split', kind: 'arches' },
+    { leg: 'straight', kind: 'hall', length: 1300 }, { leg: 'split', kind: 'hall' }, { leg: 'climb', kind: 'ravine', way: 'ravine' },
+    { leg: 'dive', kind: 'cavern', way: 'tunnel' }, { leg: 'split', kind: 'cavern' }, { leg: 'straight', kind: 'hallLeft', length: 1000 }, { leg: 'split', kind: 'ravine' }, { leg: 'climb', kind: 'arches', way: 'tunnel' },
+    { leg: 'dive', kind: 'arches', way: 'ravine' }, { leg: 'straight', kind: 'hallRight', length: 1100 }, { leg: 'straight', kind: 'slot', length: 900 },
+  ] },
+  ...CAVE_KINDS.map((kind) => ({ id: kind, name: KIND_NAMES[kind], legs: [{ leg: 'straight' as const, kind, length: 3600 }] })),
+  ...CAVE_KINDS.map((kind) => ({ id: `split-${kind}`, name: `Split: ${KIND_NAMES[kind].toLowerCase()}`, legs: [{ leg: 'split' as const, kind }, { leg: 'split' as const, kind }] })),
   { id: 'climb-ravine', name: 'Climb: shallowing ravine', legs: [{ leg: 'climb', kind: 'ravine', way: 'ravine' }] },
   { id: 'climb-tunnel', name: 'Climb: tunnel', legs: [{ leg: 'climb', kind: 'arches', way: 'tunnel' }] },
   { id: 'dive-ravine', name: 'Dive: deepening ravine', legs: [{ leg: 'dive', kind: 'arches', way: 'ravine' }, { leg: 'straight', kind: 'arches', length: 700 }] },
   { id: 'dive-tunnel', name: 'Dive: tunnel', legs: [{ leg: 'dive', kind: 'cavern', way: 'tunnel' }, { leg: 'straight', kind: 'cavern', length: 700 }] },
-  { id: 'all', name: 'Ride through all', legs: [
-    { leg: 'straight', kind: 'ravine', length: 700 }, { leg: 'straight', kind: 'arches', length: 900 }, { leg: 'split', kind: 'arches' },
-    { leg: 'straight', kind: 'cavern', length: 800 }, { leg: 'split', kind: 'cavern' }, { leg: 'climb', kind: 'ravine', way: 'ravine' },
-    { leg: 'dive', kind: 'cavern', way: 'tunnel' }, { leg: 'split', kind: 'ravine' }, { leg: 'climb', kind: 'arches', way: 'tunnel' },
-    { leg: 'dive', kind: 'arches', way: 'ravine' }, { leg: 'straight', kind: 'arches', length: 900 },
-  ] },
 ];

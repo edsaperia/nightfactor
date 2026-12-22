@@ -11,11 +11,12 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { CAVE_BUILT, CAVE_LOOK, Caves } from '../render/caves';
+import { CAVE_BUILT, CAVE_FILLS, CAVE_LOOK, Caves, type CaveFill } from '../render/caves';
 import { TILE } from '../render/caveMesh';
 import { CAVE_KINDS, CAVE_REACH, caveBow, caveHash, CaveRock, CAVES, kindAt, smooth, STATION, type CaveKind, type CaveRoad, type CaveSettings, type CaveShape } from '../render/caveRock';
 import { MIDDLE_UP } from '../render/caveRoads';
-import { currentPalette } from '../render/colors';
+import { currentPalette, drift, forceBlend, liveColorVersion, setPalette } from '../render/colors';
+import { PALETTES } from '../render/palettes';
 import { buildTree } from '../render/crystalTree';
 import { CrystalMesh, GLASS_DEFAULTS, makeCrystalMaterial, ringColours, setColours, setGlass, treeGeometry } from '../render/crystals';
 import { groveKnobs } from '../render/grove';
@@ -23,7 +24,7 @@ import { DECK_FRAG } from '../render/levelDeck';
 import { LEVEL_LOOK } from '../render/levelLook';
 import { NO_REFLECT } from '../render/world';
 import { ZetaRange } from '../render/zetaRange';
-import { buildMap, LANE, PRESETS, type CaveMap } from './maps';
+import { buildMap, KIND_NAMES, LANE, PRESETS, type CaveMap } from './maps';
 
 const $ = (id: string) => document.getElementById(id)!;
 const Q = new URLSearchParams(location.search);
@@ -35,6 +36,13 @@ const settings: CaveSettings = structuredClone(CAVES);
 settings.depth = num('depth', settings.depth);
 const seed = num('seed', 3);
 let speed = num('speed', 120);
+if (CAVE_FILLS.includes(Q.get('fill') as CaveFill)) CAVE_LOOK.fill = Q.get('fill') as CaveFill;
+/** seconds a step of the page's own drift takes (the game's: about a minute) */
+const DRIFT_STEP = 20;
+let drifting = Q.get('palette') === 'drift';
+setPalette(PALETTES.some((p) => p.id === Q.get('palette')) ? Q.get('palette')! : 'ink');
+// (?palette=ink,steel,0.5: held part way between two)
+if (Q.get('palette')?.includes(',')) { const [a, b, w] = Q.get('palette')!.split(','); forceBlend(a, b, +w); }
 
 // --- The picture ------------------------------------------------------------------------------------------------------
 
@@ -138,7 +146,13 @@ function layDeck(m: CaveMap): void {
 
 const glass = makeCrystalMaterial();
 setGlass(glass, { ...GLASS_DEFAULTS, ior: 1.61, facetShift: 1, reflect: 0.5, through: 0.35, edge: 0.25, body: 0.59, tipGlow: 1.25, growGlow: 0, drift: 0.235, bright: 0.7 });
-setColours(glass, ringColours(currentPalette(), 'spectral'), currentPalette().sky[3], currentPalette().sky[5]);
+let coloured = -1;
+/** the page's own things in the palette as it is now */
+function recolour(): void {
+  if (coloured === liveColorVersion()) return;
+  coloured = liveColorVersion();
+  setColours(glass, ringColours(currentPalette(), 'spectral'), currentPalette().sky[3], currentPalette().sky[5]);
+}
 glass.uniforms.uFogNear.value = 500;
 glass.uniforms.uFogFar.value = 1000;
 /** the game's crystals (grove.ts): by how many lanes wide, two of each */
@@ -183,6 +197,26 @@ function standThings(m: CaveMap, rock: CaveRock): void {
       a.position.copy(v);
       a.rotation.y = -h;
       put(a);
+    }
+  }
+  // In a vast cavern crystals stand far out on its floor too, smaller and smaller: they tell how far it goes.
+  for (const r of m.roads) for (let s = 30; s < (r.x.length - 1) * STATION; s += 52) {
+    const D = r.d + s, [a, b, k] = kindAt(settings, seed, D), kind = settings.kinds[k < 0.5 ? a : b];
+    if (r.y[Math.round(s / STATION)] > -100) continue;
+    for (const side of [-1, 1]) {
+      const room = side < 0 ? kind.left : kind.right, h = caveHash(seed + 20 + side, Math.round(D));
+      if (room < 150) continue;
+      const u = side * (45 + 150 * h);
+      place(r, s, u, 0, v);
+      const floor = rock.floorAt(v.x, v.z, v.y + 14);
+      if (Number.isNaN(floor)) continue;
+      const c = new CrystalMesh(glass, CRYSTALS[Math.floor(h * 97) % 3][Math.floor(h * 31) % 2]);
+      c.grow = 1;
+      c.filmShift = h;
+      c.dim = 0.75;
+      c.mesh.position.set(v.x, floor, v.z);
+      c.mesh.rotation.y = h * 50;
+      put(c.mesh);
     }
   }
   // Trees on the ground up at the middle's height, wherever there is ground for one.
@@ -231,7 +265,7 @@ const riders = new THREE.Group();
 
 // --- Riding ------------------------------------------------------------------------------------------------------------
 
-let preset = PRESETS.find((p) => p.id === Q.get('ride')) ?? PRESETS[PRESETS.length - 1];
+let preset = PRESETS.find((p) => p.id === Q.get('ride')) ?? PRESETS[0];
 let map: CaveMap;
 let rock: CaveRock;
 let length = 0;
@@ -303,6 +337,7 @@ function look(dt: number): void {
   far.position.copy(camera.position);
   // (the range was made for a camera three metres over its ground)
   range.mesh.position.y = -35 + Math.min(0, -camera.position.y * 0.1) + 6;
+  recolour();
   range.update(d, 1);
   glass.uniforms.uTime.value += dt;
   for (const t of things) {
@@ -328,6 +363,7 @@ function frame(now: number): void {
   const gone = (now - last) / 1000, dt = Math.min(0.05, gone);
   last = now;
   fps += (1 / Math.max(0.001, gone) - fps) * 0.05;
+  if (drifting) drift.advance(dt, 1, DRIFT_STEP);
   if (riding && shown > 0) d += dt * speed;
   if (d > length) { $('veil').style.opacity = '1'; shown = 0; rideFrom(0); }
   layRoads();
@@ -356,8 +392,16 @@ const button = (row: string, text: string, on: (b: HTMLButtonElement) => void) =
   $(row).append(b);
   return b;
 };
+const FILL_NAMES: Record<CaveFill, string> = { strata: 'Layers in the rock', bands: 'Bands round the road', lines: 'Lines' };
+const fills: CaveFill[] = ['strata', 'bands', 'lines'];
+const fillButtons = fills.map((f) => button('looks', FILL_NAMES[f], () => { CAVE_LOOK.fill = f; press(); }));
+const paletteButtons = PALETTES.map((p) => button('looks', p.name, () => { drifting = false; setPalette(p.id); press(); }));
+const driftButton = button('looks', 'Drift through them', () => { drifting = !drifting; press(); });
 const presetButtons = PRESETS.map((p) => button('presets', p.name, () => { preset = p; $('veil').style.opacity = '1'; shown = 0; begin(0); press(); }));
 function press(): void {
+  fillButtons.forEach((b, i) => b.setAttribute('aria-pressed', String(fills[i] === CAVE_LOOK.fill)));
+  paletteButtons.forEach((b, i) => b.setAttribute('aria-pressed', String(!drifting && PALETTES[i] === currentPalette())));
+  driftButton.setAttribute('aria-pressed', String(drifting));
   presetButtons.forEach((b, i) => b.setAttribute('aria-pressed', String(PRESETS[i] === preset)));
   presetButtons[PRESETS.indexOf(preset)].scrollIntoView({ block: 'nearest', inline: 'center' });
 }
@@ -384,9 +428,9 @@ function settingsText(): string {
   const out: Record<string, unknown> = {};
   const round = (v: number) => Math.round(v * 1000) / 1000;
   for (const k of CAVE_KINDS) for (const [f, v] of Object.entries(settings.kinds[k])) if (Math.abs(v - CAVES.kinds[k][f as keyof CaveShape]) > 1e-4) out[`${k}.${f}`] = round(v);
-  for (const f of ['depth', 'every'] as const) if (settings[f] !== CAVES[f]) out[f] = round(settings[f]);
-  for (const [f, v] of Object.entries(CAVE_LOOK)) if (v !== LOOK0[f as keyof typeof CAVE_LOOK]) out[`look.${f}`] = round(v);
-  return `Caves, ${preset.name}, ${Math.round(d)} m, ${Math.round(speed)} m/s: ${Object.keys(out).length ? JSON.stringify(out) : 'as built'}`;
+  if (settings.depth !== CAVES.depth) out.depth = round(settings.depth);
+  for (const [f, v] of Object.entries(CAVE_LOOK)) if (v !== LOOK0[f as keyof typeof CAVE_LOOK]) out[`look.${f}`] = typeof v === 'number' ? round(v) : v;
+  return `Caves, ${preset.name}, ${Math.round(d)} m, ${Math.round(speed)} m/s, ${drifting ? 'drifting' : currentPalette().id}: ${Object.keys(out).length ? JSON.stringify(out) : 'as built'}`;
 }
 const LOOK0 = { ...CAVE_LOOK };
 
@@ -400,15 +444,23 @@ const share = (v: number) => `${Math.round(v * 100)}%`;
 const metres = (v: number) => `${Math.round(v)} m`;
 const shape = (name: string, f: keyof CaveShape, lo: number, hi: number, show: (v: number) => string): Slider => ({ name, lo, hi, show, get: () => settings.kinds[kindNow()][f], set: (v) => { settings.kinds[kindNow()][f] = v; again(); } });
 const SLIDERS: Slider[] = [
-  shape('Floor beside the road', 'side', 9, 110, metres),
-  shape('Roof at an arch', 'roof', 0.2, 2.5, share),
-  shape('Roof between arches', 'open', 0.2, 2.5, share),
+  shape('Floor on the left', 'left', 15, 235, metres),
+  shape('Floor on the right', 'right', 15, 235, metres),
+  shape('Roof where closed', 'roof', 0.2, 2.5, share),
+  shape('Roof where open', 'open', 0.2, 2.5, share),
+  shape('Arch or hole every', 'every', 150, 2000, metres),
+  shape('Uneven spacing', 'loose', 0, 0.9, share),
+  shape('Length of each', 'long', 30, 250, metres),
   shape('Arch depth', 'pinch', 0, 0.5, share),
-  shape('Walls lean out', 'lean', -0.4, 0.6, share),
+  shape('Walls lean out', 'lean', -0.7, 0.6, share),
+  shape('Winding', 'sway', 0, 30, metres),
+  shape('Swelling walls', 'bulge', 0, 0.4, share),
   shape('Roughness', 'rough', 0, 1.5, share),
-  { name: 'Arch spacing', lo: 120, hi: 500, show: metres, get: () => settings.every, set: (v) => { settings.every = v; again(); } },
+  shape('Pillars', 'pillars', 0, 1, share),
   { name: 'Depth of the ground', lo: 50, hi: 180, show: metres, get: () => settings.depth, set: (v) => { settings.depth = v; again(); } },
-  { name: 'Lines', lo: 0, hi: 30, show: (v) => String(Math.round(v)), get: () => CAVE_LOOK.lines, set: (v) => { CAVE_LOOK.lines = Math.round(v); } },
+  { name: 'Layer thickness', lo: 2, hi: 30, show: metres, get: () => CAVE_LOOK.layer, set: (v) => { CAVE_LOOK.layer = v; } },
+  { name: 'Rock brightness', lo: 0.2, hi: 2, show: share, get: () => CAVE_LOOK.rock, set: (v) => { CAVE_LOOK.rock = v; } },
+  { name: 'Bands or lines', lo: 0, hi: 30, show: (v) => String(Math.round(v)), get: () => CAVE_LOOK.lines, set: (v) => { CAVE_LOOK.lines = Math.round(v); } },
   { name: 'Wall lines', lo: 0, hi: 1.5, show: share, get: () => CAVE_LOOK.line, set: (v) => { CAVE_LOOK.line = v; } },
   { name: 'Opening lines', lo: 0, hi: 1.5, show: share, get: () => CAVE_LOOK.rim, set: (v) => { CAVE_LOOK.rim = v; } },
   { name: 'Speed', lo: 20, hi: 270, show: (v) => `${Math.round(v)} m/s`, get: () => speed, set: (v) => { speed = v; } },
@@ -429,7 +481,7 @@ box.readOnly = true;
 box.hidden = true;
 $('sliders').append(box);
 function showSliders(): void {
-  title.textContent = `The first six change the ${kindNow()}s here; roof heights are shares of the depth, and over 100% is open sky.`;
+  title.textContent = `All to Pillars change this kind, ${KIND_NAMES[kindNow()].toLowerCase()}; roof heights are shares of the depth, and over 100% is open sky.`;
   SLIDERS.forEach((s, n) => { const { i, b } = inputs[n]; if (document.activeElement !== i || !i.matches(':active')) i.value = String(s.get()); b.textContent = s.show!(s.get()); });
 }
 
@@ -467,7 +519,9 @@ if (!STILL) renderer.setAnimationLoop(frame);
 };
 
 /** For frame scripts: a preset at a place, drawn once the rock there is in; and what it cost. */
-(window as unknown as { cavesShot: unknown }).cavesShot = async (id: string, at: number) => {
+(window as unknown as { cavesShot: unknown }).cavesShot = async (id: string, at: number, palette?: string, fill?: CaveFill) => {
+  if (fill) CAVE_LOOK.fill = fill;
+  if (palette?.includes('>')) { const [a, b, w] = palette.split('>'); forceBlend(a, b, +w); } else if (palette) { forceBlend(null); setPalette(palette); }
   if (id !== preset.id) { preset = PRESETS.find((p) => p.id === id)!; begin(at); } else rideFrom(at);
   do { layRoads(); look(0); await new Promise((r) => setTimeout(r, 4)); } while (!caves.whole);
   look(1 / 60);

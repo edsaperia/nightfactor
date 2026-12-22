@@ -234,18 +234,31 @@ Then, of a sketch: "yes that looks good! It should work with splits in all phase
 
 **The rock is one solid, and only the solid is drawn** (Ed, the same day: "I worry that we're not actually modelling caves just trying to draw them, which might introduce strange visual errors that are hard to fix."). `src/render/caveRock.ts` says whether any point in the world is rock. It knows no camera, clock, lanes or frame.
 
-- **The rock** is everything under the ground surface (y = 0) less a hollow round every road below it. An opening is wherever a hollow comes up through the surface. A low roof is a cavern, a roof that rises and falls is arches with holes between, a high one is a ravine.
-- **Splits and merges need no case of their own.** Hollows run together by a smooth minimum. At a divide each half's hollow is the whole road's, so nothing steps there; past it the sides facing each other come in, and rock stands between the halves from floor to ground by 240 m on.
+- **The rock** is everything under the ground surface (y = 0) less a hollow round every road below it. An opening is wherever a hollow comes up through the surface. A low roof is a cavern, a high one a ravine; where a high one dips there is a rock arch, where a low one rises a hole.
+- **Splits and merges need no case of their own.** Hollows run together by a smooth minimum. At a divide each half's hollow is the whole road's, so nothing steps there; past it the sides facing each other come in, and rock stands between the halves from floor to ground by 240 m on. (In a vast cavern the wall between ends before the merge, and the two are one space again, their roads far apart.)
 - **A road that climbs takes its hollow with it**: an open one is a ravine getting shallower, a closed one a tunnel that comes out through a mouth. Dives are the same, downwards.
 - **The floor is the road's own curve running on** (the half-pipe's `bowRise`), 8 cm under the road at its edge so the road is drawn over it.
 - **Always clear**, whatever the settings: 13 m past the road's edges and 20 m up (`CAVE_CLEAR`), room for a seven-lane arch and for crystals four lanes wide beside the road.
 - **A density, not two heights over the plan.** Heights would stretch on a ravine's near-upright walls, and cannot have a wall that leans over, a tunnel under rock or a mouth with a lip.
 
-**Laid before it is seen, then left alone** (Ed: "We can throw away what's behind the camera. We don't need continuity; we just don't want things to change while we can see them / are heading towards them."). The solid is given roads as fixed curves in space (`CaveRoad`), a piece at a time. A piece shapes the rock only within 180 m of itself (`CAVE_REACH`), so laying one beyond sight or forgetting one behind changes nothing between. What kind of cave a place is goes by the seed and the distance along.
+**Laid before it is seen, then left alone** (Ed: "We can throw away what's behind the camera. We don't need continuity; we just don't want things to change while we can see them / are heading towards them."). The solid is given roads as fixed curves in space (`CaveRoad`), a piece at a time. A piece shapes the rock only within 340 m of itself (`CAVE_REACH`), so laying one beyond sight or forgetting one behind changes nothing between. What kind of cave a place is goes by the seed and the distance along.
 
-**The settings are one table** (`CAVES` in `caveRock.ts`), a row a kind (ravine, arches, cavern, and an open cut and a tunnel between levels): floor beside the road, roof at an arch, roof between arches, how far the walls close in at an arch, how far they lean, roughness. Roof heights are shares of the depth, so a deeper level has taller caves. By default any kind comes anywhere, changing about every 900 m over 160 m.
+**The settings are one table** (`CAVES` in `caveRock.ts`), a row a kind. Roof heights are shares of the depth, so a deeper level has taller caves. By default any kind comes anywhere, changing about every 900 m over 160 m.
 
-**The mesh** (`caveMesh.ts`) is built in tiles of 80 m on one grid fixed in the world, in a worker, and never changed. Tiles meet to the last bit. **The drawing** (`caves.ts`) is near-black rock with three sorts of line, all contours of numbers the solid gives, so they part and join as it does: dim violet ones along the walls, a bright pale one round every opening, a softer one on each rock arch's crest. Rock arches are violet and dim, scoring arches white.
+| Kind | What it is |
+| --- | --- |
+| slot | after Antelope Canyon (Ed, 2026-12-22: "antelope slot canyon might be a good reference"): narrowing to a slit, winding from side to side higher up, its walls swelling out over you in long curves; the odd arch |
+| ravine | steep walls, open to the sky; the odd arch |
+| arches | wide, holes between arches at uneven distances, some close together, some left out |
+| cavern | closed; the odd hole |
+| hall, hallLeft, hallRight | a cavern too wide to see across: both walls out of sight, or only the left, or only the right. Pillars, hanging rock and crystals stand further and further off, until the light has gone |
+| cut, tunnel | a road between levels |
+
+**How far apart the arches and holes are** is each kind's own (Ed: "Sometimes arches should be far apart, i.e. mostly a cave with the occasional hole, or mostly a ravine with the occasional arch"): `every`, how uneven (`loose`), how many are left out (`miss`) and how long each is.
+
+**The mesh** (`caveMesh.ts`) is built in tiles of 80 m on one grid fixed in the world, in a worker, and never changed. Tiles meet to the last bit. **The drawing** (`caves.ts`) is **layers** (Ed, question 725, after "Instead of lines, maybe they should have fill inbetween": "layers!"): each one flat tone, deep and cool low down, warming towards the openings as if light fell in, and a bright edge round every opening. They are the rock's own beds (`strata`): gently tilted, warped sheets through the solid, which a curved wall cuts into sweeping curves. Bands that follow each hollow, and the first version's lines, are on the test page to compare (`CAVE_LOOK.fill`).
+
+**The rock is in the live palette's colours** (`caveColours.ts`; Ed: "Actually we have palette cycling still? how will that feature here?") and drifts with it: deep rock from prime 2, middle from 13, lit from 29. In every palette they are brought to the same three brightnesses, all dark, and turned to plum or amber as they near the hazard's red. The road's edges keep their level's colour.
 
 ## Splits and arches
 
