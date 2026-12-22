@@ -339,7 +339,7 @@ function look(dt: number): void {
   }
   const px = renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
   clouds.update(camera.position.x, camera.position.y, camera.position.z, hx, hz);
-  if (caves.group.visible) caves.update(camera.position.x, camera.position.z, hx, hz, px);
+  if (caves.group.visible) caves.update(camera.position.x, camera.position.y, camera.position.z, hx, hz, px);
   near.length = 0;
   for (const a of arcs) {
     if (!a.planted && a.d < d + 650) { a.planted = true; a.from = clouds.solid.source(a.x, a.z); }
