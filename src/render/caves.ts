@@ -74,9 +74,11 @@ void main() {
   bool ground = vLine.x < -0.5;
   float fog = pow(max(0.0, 1.0 - vFar / ${CAVE_FAR.toFixed(1)}), 1.3);
   vec3 n = normalize(vFace.xyz);
-  float open = vFace.w;
+  // (every one held to its range: a sample just outside a triangle seen edge on is given values far past it, and one such
+  // pixel, 170,000 times white, bloomed into a sun over the whole frame)
+  float open = clamp(vFace.w, 0.0, 1.0);
   float round_ = clamp(vLine.x, 0.0, 1.0);
-  float side = 1.0 - vBed.y;
+  float side = clamp(1.0 - vBed.y, 0.0, 1.0);
   float near = uPx / max(vFar, 1.0);
   vec3 dark = uCool * 0.05 + vec3(0.0006, 0.0006, 0.0012);
   vec3 col;
@@ -96,7 +98,7 @@ void main() {
       float x = vBed.x / uLayer, w = fwidth(x);
       // (how high the layer's middle is here, in the rock and in its own cave: a cavern is warmer at its roof than its floor)
       float off = (level(x, w) * uLayer - vBed.x);
-      h = clamp(mix(1.0 - vDown / uDepth, vBed.z, 0.45) + off / uDepth, 0.0, 1.0);
+      h = clamp(mix(1.0 - vDown / uDepth, clamp(vBed.z, 0.0, 1.0), 0.45) + off / uDepth, 0.0, 1.0);
       tone = bands(x, w) * 0.34;
       // the thin sheets in each, only near enough to be seen
       float y = vBed.x / (uLayer * 0.21);
@@ -123,7 +125,7 @@ void main() {
     col += vec3(0.254, 0.188, 1.0) * k * uLine * fog * side;
     // an arch's crest (among layers it is the layers that show it)
     float fc = max(fwidth(vLine.z), 1e-6);
-    float c = ink(abs(vLine.z) / fc, min(2.4, 0.7 + 0.08 * near)) * vLine.w * step(abs(vLine.z), 12.0) * (1.0 - smoothstep(6.0, 14.0, fc));
+    float c = ink(abs(vLine.z) / fc, min(2.4, 0.7 + 0.08 * near)) * clamp(vLine.w, 0.0, 1.0) * step(abs(vLine.z), 12.0) * (1.0 - smoothstep(6.0, 14.0, fc));
     col += vec3(0.305, 0.223, 1.0) * c * uCrest * fog;
   }
   // the edge of every opening, on the wall below it and on the ground round it
@@ -132,7 +134,8 @@ void main() {
   float fe = fwidth(e), most = ground ? 9.0 : 4.0;
   float r = ink(abs(e) / max(fe, 1e-6), min(3.0, 1.1 + 0.14 * near)) * (1.0 - smoothstep(0.5 * most, 1.6 * most, e)) * (1.0 - smoothstep(0.3 * most, most, fe));
   col = mix(col, uEdge * uRim, r * sqrt(fog) * min(1.0, uRim * 4.0));
-  gl_FragColor = vec4(col, 1.0);
+  // (nor is any of it ever brighter than white: rock does not bloom)
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
   if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
 }
 `;
@@ -163,9 +166,9 @@ uniform float uBright;
 varying vec2 vQ;
 varying float vK;
 void main() {
-  float a = 1.0 - abs(vQ.x), up = 1.0 - vQ.y;
+  float a = clamp(1.0 - abs(vQ.x), 0.0, 1.0), up = clamp(1.0 - vQ.y, 0.0, 1.0);
   // (soft at its foot too, so that it stands on no line)
-  float k = a * a * (3.0 - 2.0 * a) * up * up * up * smoothstep(0.0, 0.22, vQ.y) * vK * uBright;
+  float k = a * a * (3.0 - 2.0 * a) * up * up * up * smoothstep(0.0, 0.22, vQ.y) * clamp(vK, 0.0, 1.0) * uBright;
   gl_FragColor = vec4(mix(uMid * 2.0, uWarm, 0.45) * 6.0 * k, 1.0);
 }
 `;
