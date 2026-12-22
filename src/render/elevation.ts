@@ -32,7 +32,8 @@ const TOP_IN = 700;
  * (a wipeout's fade back to the city).
  */
 export const tallStrip: { now: { from: number; to: number; down: number; k: number; ending?: number } | null } = { now: null };
-const inStrip = (d: number): boolean => !!tallStrip.now && d >= tallStrip.now.from && d < tallStrip.now.to;
+// (for the second after its end is placed, a split called off beyond it keeps the climb it had while it fades out)
+const inStrip = (d: number): boolean => !!tallStrip.now && d >= tallStrip.now.from && (d < tallStrip.now.to || (tallStrip.now.ending ?? 1) < 1);
 
 /** How high level `level` (between two, on a climb) is at D. */
 export function levelHeight(level: number, D: number, z = tallStrip.now): number {

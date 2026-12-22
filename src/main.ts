@@ -31,7 +31,7 @@ import { SKIES } from './render/skyLook';
 import { cinematic, smashWeight } from './render/director';
 import { BURN_FROM, burnsThrough } from './render/burnHoles';
 import { withoutHeadlights } from './render/headlights';
-import { belowHyperspace, hyperspaceSoon, createState, forceCrossing, handOverOf, handOverState, MIXED_ROW_PRIMES, mixedRowPrimes, placeFootMech, placeGiant, placeMechArch, placeConeColumn, placeMarket0, placeMixedRow, placeRamp, placeStaged, placeTraffic, placeWall, targetSpeed, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
+import { belowHyperspace, createState, forceCrossing, handOverOf, handOverState, MIXED_ROW_PRIMES, mixedRowPrimes, placeFootMech, placeGiant, placeMechArch, placeConeColumn, placeMarket0, placeMixedRow, placeRamp, placeStaged, placeTraffic, placeWall, targetSpeed, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { prevPrime, primeAbove, primeIndex } from './sim/primes';
 import { holdRoad, Tutorial } from './tutorial';
@@ -60,7 +60,7 @@ import { CLASSIC, DEFAULT_SET, debugLine as mixLine, mixTuning, parseOptions, ty
 import { TunePanel } from './tunePanel';
 import { attachRibbonSliders } from './ribbonSliders';
 import { JumpWatch } from './render/jumpWatch';
-import { decodeReplay, encodeReplay, oldHyperspaceAt, olderRulesText, Recorder, replayFlags, Replayer, replayTuning, RULES, startPlay, stateCheck, TODAYS_HYPERSPACE, type Replay } from './replay';
+import { decodeReplay, encodeReplay, oldHyperspaceAt, olderRulesText, Recorder, replayFlags, Replayer, replayTuning, RULES, startPlay, startRide, stateCheck, TODAYS_HYPERSPACE, type Replay } from './replay';
 import { openGrovePanel, openLightsPanel, openPanel } from './debugPanels';
 import { battlebikeApi } from './debugApi';
 import { Lockstep } from './lockstep';
@@ -329,14 +329,15 @@ let state: SimState = createState(replay ? replay.seed : Number(params.get('seed
 /** The run so far, for the pause screen's replay code. */
 let recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount, mixNow);
 // Switches that change the road or the rules' settings cannot be replayed from the code alone.
-for (const k of ['skip', 'level', 'levels', 'ramp', 'wall', 'drop', 'river', 'trio', 'arch', 'mecharch', 'runupclear', 'join', 'walk', 'archclear', 'archmax']) if (params.has(k)) recorder.spoil(`?${k}`);
+// (`level` and `hyperspace=soon` can: the code says how the ride began, `rideStart`)
+for (const k of ['skip', 'levels', 'ramp', 'wall', 'drop', 'river', 'trio', 'arch', 'mecharch', 'runupclear', 'join', 'walk', 'archclear', 'archmax']) if (params.has(k)) recorder.spoil(`?${k}`);
 if (params.get('cones') === 'often' || params.get('cones')?.startsWith('near')) recorder.spoil('?cones');
 for (const k of ['jam', 'platoon']) if (params.get(k)?.startsWith('near')) recorder.spoil(`?${k}`);
 if (params.get('market') === 'near' || params.get('market') === 'often') recorder.spoil('?market');
 // Switches that place things on the road, or change it on every step, without changing any setting the pause screen
 // compares (issue #538, finding 6).
 for (const [k, values] of [
-  ['hyperspace', ['near', 'soon']], ['fork', ['split', 'splitup']], ['traffic', ['near', 'brake']], ['stage', ['near']],
+  ['hyperspace', ['near']], ['fork', ['split', 'splitup']], ['traffic', ['near', 'brake']], ['stage', ['near']],
   ['giant', ['near']], ['stomp', ['near']], ['lift', ['near']],
 ] as const) if ((values as readonly string[]).includes(params.get(k) ?? '')) recorder.spoil(`?${k}=${params.get(k)}`);
 if (endingNow) recorder.spoil('?ending=now');
@@ -347,6 +348,7 @@ if (replay) {
   recorder.title = replay.title;
   recorder.holdSteps = replay.holdSteps;
   recorder.from = replay.from;
+  recorder.start = replay.start;
   // `&replaylead=8` plays the last 8 s on screen instead of 2, to watch what led up to the pause.
   const lead = Math.round(60 * (Number(params.get('replaylead')) || 2));
   const quiet = Math.min(replay.steps - 1, Math.max(replay.steps - lead, replay.title ? replay.holdSteps + 1 : 0));
@@ -768,10 +770,12 @@ if (replaying) drift.advance(replaying.done * STEP, palettePinned ? 0 : look.pal
 // ?hyperspace=near: hyperspace starts 450 m down the road (with &score=10000000019 it stays; below 5e9 (tuning.hyperspaceLeave) its end is placed at once).
 if (params.get('hyperspace') === 'near') state.hyperspace = [{ from: state.dist + 450, to: Infinity }];
 // ?hyperspace=soon: as near, but with its own calm entry, three seconds of it, and the road widening over it.
-const waitsForLoading = params.get('hyperspace') === 'soon';
-if (waitsForLoading) hyperspaceSoon(state, tuning, 400, 3);
+const waitsForLoading = params.get('hyperspace') === 'soon' && !replay;
 // ?level=0, 1 or 2: the road starts on that level, the ground, the middle or the top (with hyperspace=near, to see that level's hyperspace).
-if (!replay && params.has('level')) for (const r of state.road) r.level = Math.max(0, Math.min(2, Math.round(Number(params.get('level')) || 0)));
+if (!replay && (waitsForLoading || params.has('level'))) {
+  recorder.start = { ...(waitsForLoading ? { soon: true } : {}), ...(params.has('level') ? { level: Math.max(0, Math.min(2, Math.round(Number(params.get('level')) || 0))) } : {}) };
+  startRide(state, tuning, recorder.start);
+}
 // ?jumps: the jump watcher (src/render/jumpWatch.ts): what jumps ahead in hyperspace, listed in the debug text.
 if (params.has('jumps')) view.jumps = new JumpWatch();
 if (params.has('zetat')) view.zeta.startAt(Number(params.get('zetat')) || 0);
@@ -1971,7 +1975,8 @@ function replayCode(): { code: string; inputs: number } | { off: string; code?: 
     return { off: `replay code failed: ${e instanceof Error ? e.message : String(e)}` };
   }
   // Past about ten minutes of play the code is too long to read off a screenshot.
-  if (code.length > REPLAY_SHOWN * 1.2) return { off: `run too long to show: ${r.inputs.length} inputs, ${code.replace(/ /g, '').length} characters`, code };
+  // (a ride begun from an address is reported by copying: whole, up to an hour or so of it)
+  if (code.length > REPLAY_SHOWN * (recorder.start ? 20 : 1.2)) return { off: `run too long to show: ${r.inputs.length} inputs, ${code.replace(/ /g, '').length} characters`, code };
   return { code, inputs: r.inputs.length };
 }
 
@@ -2007,7 +2012,7 @@ function debugLinesNow(camera: ReturnType<typeof view.cameraReport> | undefined,
       ...(replayStopped ? [`REPLAY STOPPED: ${replayStopped}`] : []),
     ],
     replay: replayCode(), near, replayCheck, load: loadLines(), mix: mixLine(mixNow), cruise: cruise?.status(state, tuning),
-  }).concat(endedText(crashes), [`offline: ${offlineStatus()}`]).join('\n');
+  }).concat(view.jumps?.lines() ?? [], endedText(crashes), [`offline: ${offlineStatus()}`]).join('\n');
 }
 
 document.addEventListener('visibilitychange', () => {

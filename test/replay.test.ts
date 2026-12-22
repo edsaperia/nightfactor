@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { makeRng, rand } from '../src/sim/rng';
-import { createState, handOverOf, handOverState, step, trafficSeed, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
+import { createState, handOverOf, handOverState, roadAt, step, trafficSeed, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
 import { TRILLION_LADDERS, tuning as base } from '../src/sim/tuning';
 import { holdRoad } from '../src/tutorial';
-import { ARCHES_RULES, CITY_ONLY, decodeReplay, encodeReplay, oldHyperspaceAt, olderRules, Recorder, replayFlags, Replayer, replayTuning, RULES, startPlay, stateCheck, type Replay } from '../src/replay';
+import { ARCHES_RULES, CITY_ONLY, decodeReplay, encodeReplay, oldHyperspaceAt, olderRules, Recorder, replayFlags, Replayer, replayTuning, RULES, startPlay, startRide, stateCheck, type Replay } from '../src/replay';
 
 const INTENTS: Intent[] = [
   { type: 'lane', dir: -1 }, { type: 'lane', dir: 1 },
@@ -472,5 +472,51 @@ describe('runs handed over from the tutorial (#538, finding 3)', () => {
     const r = new Replayer(replay, { ...base });
     r.advance(replay.steps);
     expect(JSON.parse(JSON.stringify(r.state))).toEqual(JSON.parse(JSON.stringify(run.s)));
+  });
+});
+
+describe('a ride begun from an address (?level=, ?hyperspace=soon; the levels\' page)', () => {
+  const ride = (start: { level?: number; soon?: boolean }, seed: number, steps: number) => {
+    const t = { ...base, startScore: 315000000210 };
+    const s = createState(seed, t);
+    const rec = new Recorder(seed, t.startScore, t.laneCount);
+    rec.start = start;
+    startRide(s, t, start);
+    const bot = makeRng(seed * 11 + 3);
+    const digests: unknown[][] = [], levels = new Set<number>(), kinds = new Set<string>();
+    let inside = 0;
+    for (let i = 0; i < steps; i++) {
+      const r = rand(bot);
+      const intents = r < 0.03 ? [r < 0.026 ? INTENTS[r < 0.013 ? 0 : 1] : INTENTS[2 + Math.floor(rand(bot) * 6)]] : [];
+      rec.step(intents);
+      for (const e of step(s, intents, t)) kinds.add(e.type);
+      digests.push(digest(s));
+      if (s.hyperspace.some((x) => x.from <= s.dist && s.dist < x.to)) { inside++; levels.add(roadAt(s, s.dist).level ?? 1); }
+    }
+    return { s, rec, digests, levels, kinds, inside };
+  };
+  it.each([0, 1, 2])('from level %i, with inputs, replays from its code step for step to the same state', (level) => {
+    const run = ride({ level, soon: true }, 900 + level, 60 * 90);
+    // (a good while of it in hyperspace, on more than one level)
+    expect(run.inside).toBeGreaterThan(60 * 25);
+    expect(run.kinds.has('fork')).toBe(true);
+    expect(run.levels.has(level)).toBe(true);
+    expect(run.levels.size).toBeGreaterThan(1);
+    expect(run.rec.inputs.length).toBeGreaterThan(80);
+    const code = encodeReplay(run.rec.replay(run.s), ' ');
+    expect(code.startsWith(`U${level + 4} `)).toBe(true);
+    const back = decodeReplay(code.toLowerCase());
+    expect(back.start).toEqual({ level, soon: true });
+    const t = { ...base, ...replayTuning(back) };
+    const re = new Replayer(back, t);
+    for (const want of run.digests) { re.stepOnce(); expect(digest(re.state)).toEqual(want); }
+    expect(re.state).toEqual(run.s);
+    expect(stateCheck(re.state)).toBe(back.check);
+  });
+  it('says only what was asked for, and nothing on a ride begun in the game\'s own way', () => {
+    for (const start of [{ level: 2 }, { soon: true }, { level: 0 }]) expect(decodeReplay(encodeReplay(ride(start, 7, 60).rec.replay(createState(7, base)))).start).toEqual(start);
+    const plain = encodeReplay(new Recorder(7, 2, 3).replay(createState(7, base)));
+    expect(plain).not.toContain('U');
+    expect(decodeReplay(plain).start).toBeUndefined();
   });
 });

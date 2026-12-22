@@ -137,6 +137,12 @@
       #hud.posed.paused .readout, #hud.posed.paused #dial, #hud.posed.paused #flash { visibility: hidden; }
       html.nf-posed #letterbox { visibility: hidden; }
       /* The logo, as on the title card (the same rules, below), smaller. */
+      /* the debug text to copy by hand, where the browser refuses (hud.ts showCopy) */
+      .copysheet { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; gap: 12px; padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); background: #05030df2; color: #efe9ff; font: 16px/1.4 system-ui, sans-serif; touch-action: auto; }
+      .copysheet p { margin: 0; }
+      .copysheet textarea { flex: 1; min-height: 0; padding: 10px; border: 1px solid #6a5aa8; border-radius: 4px; background: #110c22; color: inherit; font: 16px/1.35 ui-monospace, monospace; resize: none; -webkit-user-select: text; user-select: text; }
+      .copysheet div { display: flex; gap: 12px; }
+      .copysheet button { flex: 1; min-height: 48px; border: 1px solid #6a5aa8; border-radius: 4px; background: #17112e; color: inherit; font: inherit; }
       #paused .logo { position: relative; margin-top: 1.5vh; pointer-events: none; }
       #hud #paused .logo h1 { font-size: clamp(30px, min(9vw, 9.5vh), 70px); }
       #hud #paused .logo h2 { font-size: clamp(26px, min(7vw, 7.5vh), 50px); }

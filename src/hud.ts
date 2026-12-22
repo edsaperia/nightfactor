@@ -451,6 +451,7 @@ export class Hud {
    *              then shows the logo and the score (the peak) over it; otherwise it blurs the frame itself
    */
   showPaused(on: boolean, peak = 0, posed = false): void {
+    this.hideCopy();
     if (!on) {
       this.closeConfirm();
       this.closeQr();
@@ -487,7 +488,11 @@ export class Hud {
         button.classList.remove('done');
       }, 1600);
     };
-    const fallback = () => done(copyBySelection(text));
+    const fallback = () => {
+      const ok = copyBySelection(text);
+      done(ok);
+      if (!ok) this.showCopy(text);
+    };
     try {
       if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(() => done(true), fallback);
       else fallback();
@@ -495,6 +500,35 @@ export class Hud {
       fallback();
     }
   }
+
+  private copySheet: HTMLElement | null = null;
+  /**
+   * The debug text to copy by hand, where the browser refuses both ways (an iPhone, in a page inside another page): all
+   * selected, with a Copy button (a tap of its own, on text in sight, which some browsers allow where they refused before).
+   */
+  private showCopy(text: string): void {
+    this.hideCopy();
+    const sheet = document.createElement('div');
+    sheet.className = 'copysheet';
+    sheet.innerHTML = '<p>This browser would not copy it. Press Copy, or hold a finger on the text, choose Select All, then Copy.</p><textarea readonly></textarea><div><button type="button" class="again">Copy</button><button type="button" class="close">Close</button></div>';
+    const box = sheet.querySelector('textarea')!;
+    box.value = text;
+    const pick = () => { box.focus(); box.setSelectionRange(0, text.length); };
+    const again = sheet.querySelector<HTMLButtonElement>('.again')!;
+    again.addEventListener('click', () => {
+      pick();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch { ok = false; }
+      again.textContent = ok ? 'Copied \u2713' : 'Copy it by hand';
+    });
+    sheet.querySelector('.close')!.addEventListener('click', () => this.hideCopy());
+    // (nothing here reaches the game: a tap would resume it, a key steer it)
+    for (const k of ['pointerdown', 'click', 'touchstart', 'touchmove', 'keydown'] as const) sheet.addEventListener(k, (e) => { e.stopPropagation(); if ((e as KeyboardEvent).key === 'Escape') this.hideCopy(); });
+    document.body.appendChild(sheet);
+    this.copySheet = sheet;
+    pick();
+  }
+  private hideCopy(): void { this.copySheet?.remove(); this.copySheet = null; }
 
   /** The part of the screen the pause screen's riders stand in, between the logo and the score (0 top, 1 bottom). */
   pausedStage(): { top: number; bottom: number } {

@@ -13,7 +13,7 @@
  *
  * Recording costs one array push per input; nothing draws on Math.random.
  */
-import { createState, handOverState, step, trafficSeed, type HandOver, type Intent, type SimEvent, type SimState } from './sim/sim';
+import { createState, handOverState, hyperspaceSoon, step, trafficSeed, type HandOver, type Intent, type SimEvent, type SimState } from './sim/sim';
 import { BILLION_HYPERSPACE, BILLION_LADDERS, TRILLION_HYPERSPACE, TRILLION_LADDERS, tuning, type Tuning } from './sim/tuning';
 import { holdRoad } from './tutorial';
 import { CLASSIC, mixTuning, NAMED_SETS, sameOptions, type MixOptions } from './obstacleMix';
@@ -245,6 +245,21 @@ export interface Replay {
   options?: MixOptions;
   /** options changed while it was played: the step each reached the rules on (before that step ran), and the options */
   tunes?: { at: number; options: MixOptions }[];
+  /** how a ride started from an address began */
+  start?: RideStart;
+}
+
+/**
+ * How a ride started from an address began (`?level=`, `?hyperspace=soon`; the levels' page): on which level, and whether
+ * just before hyperspace with a short calm. Its code says so in front, as `U` and a digit (`U` is not in a code's alphabet,
+ * so an older build says it cannot read it), and a replay begins the same way.
+ */
+export interface RideStart { level?: number; soon?: boolean }
+
+/** Begin a fresh run as `start` says (the game, before the first step; a replay of it, the same). */
+export function startRide(s: SimState, t: Tuning, start: RideStart): void {
+  if (start.soon) hyperspaceSoon(s, t, 400, 3);
+  if (start.level !== undefined) for (const r of s.road) r.level = start.level;
 }
 
 /** Records a run as it is played. `spoilt` says why it cannot be replayed (null when it can). */
@@ -257,6 +272,8 @@ export class Recorder {
   spoilt: string | null = null;
   /** where a run handed over from the tutorial starts */
   from?: HandOver;
+  /** how a ride started from an address began (startRide) */
+  start?: RideStart;
   /** obstacle-mix options changed while playing (src/obstacleMix.ts) */
   readonly tunes: { at: number; options: MixOptions }[] = [];
   /** `options`: the obstacle-mix options the run starts with */
@@ -295,6 +312,7 @@ export class Recorder {
       seed: this.seed, startScore: this.startScore, laneCount: this.laneCount, title: this.title,
       holdSteps: this.holdSteps, steps: this.steps, inputs: this.inputs.slice(), check: stateCheck(state),
       ...(this.from ? { from: { ...this.from } } : {}),
+      ...(this.start ? { start: { ...this.start } } : {}),
       ...(replayFlags.puzzle ? { puzzle: true } : {}),
       ...(replayFlags.rules !== RULES ? { rules: replayFlags.rules } : {}),
       options: { ...this.options },
@@ -480,11 +498,16 @@ export function encodeReplay(r: Replay, sep = '-'): string {
   const check = codeCheck(values);
   values.push(check >> 5, check & 31);
   const text = values.map((v) => ALPHABET[v]).join('');
-  return text.match(/.{1,5}/g)!.join(sep);
+  const begun = r.start ? `U${(r.start.level ?? 3) + (r.start.soon ? 4 : 0)}${sep}` : '';
+  return begun + text.match(/.{1,5}/g)!.join(sep);
 }
 
 /** Read a code back (forgiving about case, O for 0, I or L for 1, and separators). Throws if it is wrong. */
-export function decodeReplay(code: string): Replay {
+export function decodeReplay(given: string): Replay {
+  const begun = /^\s*U([0-7])/i.exec(given);
+  const code = begun ? given.slice(begun[0].length) : given;
+  const begins = begun ? Number(begun[1]) : 0;
+  const start: RideStart | null = begun ? { ...(begins % 4 < 3 ? { level: begins % 4 } : {}), ...(begins >= 4 ? { soon: true } : {}) } : null;
   const values: number[] = [];
   for (const ch of code.toUpperCase()) {
     const c = ch === 'O' ? '0' : ch === 'I' || ch === 'L' ? '1' : ch;
@@ -545,7 +568,7 @@ export function decodeReplay(code: string): Replay {
   return {
     ...(options ? { options } : {}), ...(tunes.length ? { tunes } : {}),
     seed, startScore, laneCount, title, holdSteps, steps, inputs, check: stateChk, ...(from ? { from } : {}), ...(puzzle ? { puzzle } : {}),
-    ...(rules !== RULES ? { rules } : {}),
+    ...(rules !== RULES ? { rules } : {}), ...(start ? { start } : {}),
   };
 }
 
@@ -579,6 +602,7 @@ export class Replayer {
     // game plays it on Classic, src/main.ts, and the tuning given is left as it is).
     if (replay.options) Object.assign(tuning, mixTuning(replay.options));
     const start = replay.from ? handOverState(replay.seed, tuning, replay.from) : createState(replay.seed, tuning);
+    if (replay.start) startRide(start, tuning, replay.start);
     // Into the state given (the game's own), so everything holding it sees the replay.
     this.state = state ? Object.assign(state, start) : start;
     this.lookAhead();

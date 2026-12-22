@@ -41,14 +41,14 @@ const chooser = `
 </style>
 <div id="nf-levels"><h1>Hyperspace on three levels</h1><p>A first rough version. The ride starts in the city just before hyperspace; its first three seconds are calm.</p>
 ${LEVELS.map(([n, w, c], k) => `<button data-l="${k}" style="--c:${c}"><b>${n}</b><small>${w}</small></button>`).reverse().join('\n')}
-<p>Swipe or use the arrow keys, as in the game. To begin again on another level, reload the page.</p></div>
+<p>Swipe or use the arrow keys, as in the game. If something jumps or looks wrong, pause and tap <b style="display:inline;font-size:inherit">debug</b>, then paste the text to the coordinator. To begin again on another level, reload the page.</p></div>
 <script>
 document.getElementById('nf-levels').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   const s = document.createElement('script');
   s.type = 'module';
-  s.textContent = document.getElementById('nf-game').textContent.replaceAll('${HOLE.slice(0, 4)}' + '${HOLE.slice(4)}', 'score=${NUMBER}&notitle&hyperspace=soon&level=' + b.dataset.l);
+  s.textContent = document.getElementById('nf-game').textContent.replaceAll('${HOLE.slice(0, 4)}' + '${HOLE.slice(4)}', 'score=${NUMBER}&notitle&hyperspace=soon&jumps&level=' + b.dataset.l);
   document.getElementById('nf-levels').remove();
   document.body.append(s);
 });
