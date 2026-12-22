@@ -49,6 +49,15 @@ export interface CaveRoad {
   into?: { left: number; right: number };
   /** it leads from one level to another: up or down an open cut, or through a tunnel */
   way?: 'ravine' | 'tunnel';
+  /**
+   * No road at all: a hollow in the land by itself, open to the sky (a sinkhole, a ravine). Its line runs along its floor,
+   * coming up to the surface at both ends; `left` and `right` are its walls, and its rim is raised this much on each side, metres.
+   */
+  bare?: { left: number; right: number; rough: number };
+  /** where a ravine crosses it: no road from here to there, metres along; the bikes leap it (caveRoads.ts layLeap) */
+  gap?: { from: number; to: number };
+  /** metres the ground is raised with it (the lips of a gap) */
+  swell?: Float64Array;
 }
 
 /** What kind of cave: a row each in CAVES.kinds. Heights are shares of the level's depth, so a deeper level is a taller cave. */
@@ -206,6 +215,13 @@ export function strata(x: number, y: number, z: number): number {
   return y + 0.05 * x + 0.03 * z + 8 * Math.sin(z / 71 + 0.8 * Math.sin(x / 160)) + 6 * Math.sin(x / 57 + z / 190 + 1.3) + 2.2 * Math.sin(z / 27 - x / 33 + y / 60);
 }
 
+/** A surface road's hold on the land round it: flat within the first, as the land lies from the second, metres from its edges. (A tile's triangle is at most 113 m long, so none over a road has a raised corner.) */
+const FLAT: readonly [number, number] = [116, 270];
+/** the land's rises, metres, all of them under a rider's eye (6 m), so no hill stands over the horizon */
+const ROLL = 4.2;
+/** how far down the rock goes with the land's rise */
+const WARP = 50;
+
 /** What a road's hollow is at one place along it (a column, all the way up). */
 interface Section {
   road: number;
@@ -235,6 +251,9 @@ interface Section {
   pillarFar: number;
   pillarWide: number;
   hangs: boolean;
+  /** a hollow without a road; how far its walls are held true where a road leaps it, 0 to 1 */
+  bare: boolean;
+  calm: number;
   /** how far along, as the rules measure it */
   d: number;
   /** how much of a hollow it is where hollows run together: half at a divide or a merge, where two are one */
@@ -280,6 +299,20 @@ export class CaveRock {
     const c = this.settings;
     const L = (n - 1) * STATION;
     const far = new Float64Array(n);
+    if (r.bare) {
+      for (let i = 0; i < n; i++) {
+        const o = i * SHAPE;
+        out[o] = out[o + 11] = Math.max(-CAVE_REACH + 55, r.left[i]);
+        out[o + 1] = out[o + 12] = Math.min(CAVE_REACH - 55, r.right[i]);
+        out[o + 2] = 2.4 * Math.max(c.depth, -r.y[i]);
+        out[o + 4] = r.bare.rough;
+        out[o + 6] = 1e3;
+        out[o + 10] = 1;
+        far[i] = Math.max(-out[o], out[o + 1]) + 30;
+      }
+      this.far.set(r.id, far);
+      return out;
+    }
     for (let i = 0; i < n; i++) {
       const s = i * STATION, d = r.d + s;
       const [a, b, k] = kindAt(c, this.seed, d);
@@ -357,6 +390,8 @@ export class CaveRock {
       const p = CaveRock.place(r, x, z);
       if (!p) continue;
       const f = p.s / STATION, i = Math.min(r.x.length - 2, Math.floor(f)), t = f - i;
+      // (a road on the surface has no hollow: its verge is not a rim)
+      if (!r.bare && mix(r.y[i], r.y[i + 1], t) > 0.25) continue;
       const sh = this.shapes.get(r.id)!;
       const at = (k: number) => mix(sh[i * SHAPE + k], sh[(i + 1) * SHAPE + k], t);
       const of = (a: Float64Array) => mix(a[i], a[i + 1], t);
@@ -374,7 +409,7 @@ export class CaveRock {
       q.slope = (caveBow(off + 0.5) - caveBow(off - 0.5)) * bow;
       const eL = at(0), eR = at(1);
       q.mid = (eL + eR) / 2;
-      q.wide = (eR - eL) / 2;
+      q.wide = Math.max(1.5, (eR - eL) / 2);
       q.high = at(2);
       q.lean = at(3);
       q.rough = at(4);
@@ -385,6 +420,13 @@ export class CaveRock {
       q.glow = at(10);
       q.beyond = Math.max(at(11) - p.u, p.u - at(12));
       q.d = r.d + p.s;
+      q.bare = !!r.bare;
+      q.calm = 0;
+      if (r.bare) for (const o of this.roads) {
+        if (!o.gap) continue;
+        const w = CaveRock.place(o, x, z);
+        if (w) q.calm = Math.max(q.calm, 1 - smooth(6, 34, Math.max(o.left[0] - w.u, w.u - o.right[0])));
+      }
       this.pillar(q, at(9), x, z);
       q.share = (r.from ? 0.5 + 0.5 * smooth(0, 90, p.s) : 1) * (r.into ? 0.5 + 0.5 * smooth(0, 90, L - p.s) : 1);
       out.push(q);
@@ -413,8 +455,8 @@ export class CaveRock {
     const v = Math.max(0, y - q.y0);
     // the floor: the road's own curve, running on
     const o = Math.abs(q.off), out = o - q.half;
-    const w = q.half > 0 ? Math.max(0, 1 - (q.off / q.half) ** 2) : 0;
-    const bump = q.beyond > 3 ? q.rough * smooth(3, 22, q.beyond) * 1.6 * (Math.sin(x / 9.1 + z / 13.7 + this.noise[7]) + Math.sin(z / 8.3 - x / 17 + this.noise[8])) * 0.5 : 0;
+    const w = q.half > 0 && !q.bare ? Math.max(0, 1 - (q.off / q.half) ** 2) : 0;
+    const bump = q.bare ? (1 - q.calm) * 2 * Math.sin(x / 13 + z / 17 + this.noise[7]) : q.beyond > 3 ? q.rough * smooth(3, 22, q.beyond) * 1.6 * (Math.sin(x / 9.1 + z / 13.7 + this.noise[7]) + Math.sin(z / 8.3 - x / 17 + this.noise[8])) * 0.5 : 0;
     // (rising gently away from the road, so that the floor beside another road is that road's own)
     const rise = 0.12 * (q.beyond > 6 ? q.beyond - 6 - 5 * Math.tanh((q.beyond - 6) / 5) : 0);
     const floor = (q.surface + bump + rise - FLOOR_UNDER - FLOOR_SINK * w * w - y) / Math.sqrt(1 + q.slope * q.slope);
@@ -436,7 +478,7 @@ export class CaveRock {
     }
     if (wall > -22 && wall < 60) {
       const N = this.noise;
-      wall += q.rough * Math.min(7, 0.16 * Math.min(q.wide, q.high)) *
+      wall += (1 - q.calm) * q.rough * Math.min(7, 0.16 * Math.min(q.wide, q.high)) *
         (0.8 * Math.sin(z / 27 + 1.3 * Math.sin(y / 31 + N[4]) + x / 41 + N[5]) + 0.6 * Math.sin(y / 17 + x / 19 - z / 23 + N[6]) + 0.35 * Math.sin(y / 9.5 - z / 11 + x / 12 + N[3]));
     }
     if (q.pillarWide > 0) {
@@ -447,9 +489,11 @@ export class CaveRock {
         : q.pillarWide * (0.7 + 0.8 * Math.exp(-v / 9) + 1.1 * Math.exp(-Math.max(0, top - v) / 11));
       wall = -smin(-wall, -(girth - q.pillarFar - 40 * (1 - smooth(20, 38, q.beyond))), 5);
     }
+    const inside = -smin(-floor, -wall, CORNER);
+    if (q.bare) return inside;
     // (the clear way, cut whatever the rest says)
     const way = Math.max(out - CAVE_CLEAR.side, y - q.surface - CAVE_CLEAR.up, floor);
-    return Math.min(-smin(-floor, -wall, CORNER), way);
+    return Math.min(inside, way);
   }
 
   /** How far into the rock a place is, going by the hollows alone (above the surface too): 0 on a wall, below 0 in a hollow. */
@@ -471,9 +515,101 @@ export class CaveRock {
     return Math.min(DEEP, least - k * Math.log(sum));
   }
 
+  /**
+   * How high the land is over the level the roads are measured from: it rolls gently, a hollow's rim stands up a little (the
+   * far one, that the hollow is seen from a road beside it), and it rises with the lips of a gap. Flat wherever a road lies on it.
+   */
+  land(x: number, z: number): number {
+    // the nearest road on the surface, past its ends too, so that the land runs on where one piece meets the next
+    let near = 1e3, lift = 0, rim = 0;
+    for (const r of this.roads) {
+      if (r.bare) continue;
+      const n = r.x.length, first = (x - r.x[0]) * Math.sin(r.heading[0]) - (z - r.z[0]) * Math.cos(r.heading[0]);
+      const last = (x - r.x[n - 1]) * Math.sin(r.heading[n - 1]) - (z - r.z[n - 1]) * Math.cos(r.heading[n - 1]);
+      const p = first >= 0 && last <= 0 ? CaveRock.place(r, x, z) : null;
+      let over = 0, i = 0, u: number;
+      if (p) { i = Math.round(p.s / STATION); u = p.u; } else {
+        if (first >= 0 && last <= 0) continue;
+        i = first < 0 ? 0 : n - 1;
+        over = first < 0 ? -first : last;
+        u = (x - r.x[i]) * Math.cos(r.heading[i]) + (z - r.z[i]) * Math.sin(r.heading[i]);
+      }
+      if (over > FLAT[1]) continue;
+      const beyond = Math.max(0, r.left[i] - u, u - r.right[i]);
+      const f = p ? p.s / STATION - Math.floor(p.s / STATION) : 0, j = p ? Math.min(n - 2, Math.floor(p.s / STATION)) : i;
+      const y = p ? mix(r.y[j], r.y[j + 1], f) : r.y[i];
+      // (one deeper than the land's rise goes, or high over it, leaves the land alone)
+      const on = smooth(-WARP - 40, -WARP, y) * (1 - smooth(12, 34, y));
+      near = Math.min(near, Math.hypot(over, beyond) + (1 - on) * FLAT[1]);
+      if (r.swell && p) lift = Math.max(lift, mix(r.swell[j], r.swell[j + 1], f) * (1 - smooth(5, 40, beyond)));
+    }
+    const c = this.column(x, z);
+    for (let k = 0; k < c.length; k++) {
+      const q = c[k];
+      if (!q.bare) continue;
+      const r = this.roads.find((o) => o.id === q.road)!, L = (r.x.length - 1) * STATION;
+      const f = this.hollow(q, x, 0, z);
+      if (Math.abs(f) > DEEP) continue;
+      const high = mix(r.bare!.left, r.bare!.right, smooth(-0.7, 0.7, (q.u - q.mid) / q.wide));
+      rim = Math.max(rim, high * Math.exp(-((f / 15) ** 2)) * smooth(0, 0.18, q.s / L) * (1 - smooth(0.82, 1, q.s / L)));
+    }
+    const N = this.noise;
+    const roll = ROLL * (0.5 + 0.28 * Math.sin(x / 83 + 1.1 * Math.sin(z / 137 + N[0]) + N[1]) + 0.22 * Math.sin(z / 71 - x / 190 + N[2]));
+    return Math.max(lift, Math.min(5.4, roll * smooth(FLAT[0], FLAT[1], near) + rim * smooth(16, 60, near)));
+  }
+
+  /** Where a point of the rock is once the land is raised: the rock goes with it, less and less further down. */
+  static raise(y: number, land: number): number {
+    return y + land * smooth(-WARP, 0, y);
+  }
+
   /** Whether a point is rock. */
   solid(x: number, y: number, z: number): boolean {
-    return y < 0 && this.field(this.column(x, z), x, y, z) > 0;
+    const land = this.land(x, z);
+    if (y >= land) return false;
+    // (back to where it was before the land was raised)
+    let was = Math.min(0, y);
+    if (land > 0) { let lo = -WARP - 10, hi = 0; if (y > lo) { for (let i = 0; i < 24; i++) { was = (lo + hi) / 2; if (CaveRock.raise(was, land) > y) hi = was; else lo = was; } } }
+    return this.field(this.column(x, z), x, was, z) > 0;
+  }
+
+  /** Where the ground is open along a road at the surface, about s: from the first of its lanes to lose the ground to the last to find it again. */
+  openAlong(r: CaveRoad, s: number): { from: number; to: number } | null {
+    const at = (d: number) => {
+      const f = Math.min(r.x.length - 1.001, d / STATION), i = Math.floor(f), t = f - i, h = mix(r.heading[i], r.heading[i + 1], t);
+      for (let u = r.left[i]; u <= r.right[i] + 0.01; u += (r.right[i] - r.left[i]) / 8) {
+        const x = mix(r.x[i], r.x[i + 1], t) + u * Math.cos(h), z = mix(r.z[i], r.z[i + 1], t) + u * Math.sin(h);
+        if (this.field(this.column(x, z), x, 0, z) <= 0) return true;
+      }
+      return false;
+    };
+    if (!at(s)) return null;
+    let from = s, to = s;
+    const L = (r.x.length - 1) * STATION;
+    while (from > 0 && at(from)) from -= 0.5;
+    while (to < L && at(to)) to += 0.5;
+    return { from, to };
+  }
+
+  /** Places along a road's hollow, or a bare one, where the ground is open over it, every 36 m or so: where mist rises. x, z and half its width, in threes. */
+  openings(r: CaveRoad): number[] {
+    const out: number[] = [];
+    const sh = this.shapes.get(r.id)!;
+    for (let i = 4; i < r.x.length - 4; i += 9) {
+      if (r.y[i] > -25) continue;
+      const mid = (sh[i * SHAPE] + sh[i * SHAPE + 1]) / 2, half = (sh[i * SHAPE + 1] - sh[i * SHAPE]) / 2;
+      const x = r.x[i] + mid * Math.cos(r.heading[i]), z = r.z[i] + mid * Math.sin(r.heading[i]);
+      if (this.field(this.column(x, z), x, -1, z) < -2) out.push(x, z, half);
+    }
+    return out;
+  }
+
+  /** The rock overhead at a place, looked for up from `from`: where crystals hang. NaN where it is open to the sky, or nearly. */
+  roofAt(x: number, z: number, from: number): number {
+    const c = this.column(x, z);
+    if (this.field(c, x, from, z) > 0) return NaN;
+    for (let y = from; y < -14; y += 0.5) if (this.field(c, x, y, z) > 0) return y;
+    return NaN;
   }
 
   /** The rock's floor under a road at (x, z), looked for down from `from`: where crystals stand. NaN where there is none. */

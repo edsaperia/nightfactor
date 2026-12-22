@@ -249,6 +249,28 @@ Then, of a sketch: "yes that looks good! It should work with splits in all phase
 
 **Laid before it is seen, then left alone** (Ed: "We can throw away what's behind the camera. We don't need continuity; we just don't want things to change while we can see them / are heading towards them."). The solid is given roads as fixed curves in space (`CaveRoad`), a piece at a time. A piece shapes the rock only within 340 m of itself (`CAVE_REACH`), so laying one beyond sight or forgetting one behind changes nothing between. What kind of cave a place is goes by the seed and the distance along.
 
+### The land over the caves
+
+The ground surface is the middle level's land, dark and solid, and the horizon is level. Three things are cut into it or stand on it (Ed, 2026-12-22):
+
+> When on the middle level, you should sometimes see some holes / ravines, like the ones that you drive through in the bottom level. They won't always be lines or parallel to the road; Some will be deep and wide, or in the distance. Some might be ravines that cross the path, and you'll jump over them (similar to drawbridges).
+
+- **Hollows without a road** (`CaveRoad.bare`, laid by `layHollow`): sinkholes, ravines that wander alongside, a huge canyon. They are cut from the same solid as the caves, so they have its layers, rims and colours. Some of what is seen is the ground level's real ravine, with its road at the bottom.
+- **The land rolls** (`CaveRock.land`), 5.4 m at most, and a hollow's far rim stands up, so that it is seen from a road 6 m over flat ground. It is flat within 116 m of any road on it, and never as high as a rider's eye, so no hill crosses the horizon. The whole rock goes up with it, less and less to 50 m down.
+- **Thin mist, lit from below,** rises from every opening (`CAVE_MIST`), so far ones are seen. None within 45 m, nor from under the ground.
+
+**A ravine across the road is leapt** (`layLeap`). Ed: "it's just scenery. The edge of the ravine has a small upward lip with the road drawn up to it, and then a blank gap where you just see the ravine, and then you land on the other side where the road is drawn again." Always safe, nothing to aim for. The road ends where the solid says the rock does. The flight is a true parabola from lip to lip, sized to the speed when it is placed; the lips are 1.6 m high and curve up to the angle the bikes leave at. It is shorter than an open drawbridge's, whose 3.0 s would be 810 m at 270 m/s:
+
+| Placed at | In the air | Gap | Leaves at | Highest |
+| --- | --- | --- | --- | --- |
+| 120 m/s | 2.0 s | 240 m | 4.7° | 4.9 m |
+| 195 m/s | 1.7 s | 332 m | 2.5° | 3.5 m |
+| 270 m/s | 1.5 s | 405 m | 1.6° | 2.8 m |
+
+**Crystals hang from cavern roofs** (Ed: "(decorative) crystals will also grow from cavern ceilings"): the road's glass, points down, growing over the same approach, only where the roof is closed (`CaveRock.roofAt`) and never lower than the clear way, 20 m over the road. They are dimmer than the ones in the lanes, take only the palette's colours turned off red, and never glow red.
+
+### The caves' settings
+
 **The settings are one table** (`CAVES` in `caveRock.ts`), a row a kind. Roof heights are shares of the depth, so a deeper level has taller caves. By default any kind comes anywhere, changing about every 900 m over 160 m.
 
 | Kind | What it is |

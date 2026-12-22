@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { bowRise } from '../src/render/bend';
 import { buildCaveTile, TILE } from '../src/render/caveMesh';
 import { archFrom, CAVE_CLEAR, CAVE_KINDS, CAVE_REACH, caveBow, CaveRock, CAVES, FLOOR_UNDER, STATION, type CaveKind, type CaveRoad, type CaveSettings } from '../src/render/caveRock';
+import { flightOver, RIFT_LEAP, riftLeap } from '../src/render/caveRoads';
 import { LANE } from '../src/caves/maps';
 import { get, IDS, on, same, SEED } from './cavesKit';
 
@@ -14,7 +15,7 @@ describe('the solid', () => {
   it.each(IDS)('leaves every lane, crystal and scoring arch clear: %s', (id) => {
     const { map, rock } = get(id);
     let worst = '';
-    for (const r of map.roads) for (let s = 4; s < (r.x.length - 1) * STATION; s += 12) {
+    for (const r of map.roads) if (!r.bare) for (let s = 4; s < (r.x.length - 1) * STATION; s += 12) {
       const i = Math.round(s / STATION);
       for (let u = r.left[i] - CAVE_CLEAR.side + 1; u <= r.right[i] + CAVE_CLEAR.side - 1; u += 2) for (const up of [3, 8, 17]) {
         if (rock.solid(...on(r, s, u, up))) worst ||= `road ${r.id} at ${s}, ${u} across, ${up} up`;
@@ -32,7 +33,7 @@ describe('the solid', () => {
 
   it.each(IDS)('runs on from the road’s edge with no step: %s', (id) => {
     const { map, rock } = get(id);
-    for (const r of map.roads) for (let i = 3; i < r.x.length - 3; i += 5) {
+    for (const r of map.roads) if (!r.bare) for (let i = 3; i < r.x.length - 3; i += 5) {
       if (r.y[i] > -3) continue;
       for (const u of [r.left[i], r.right[i]]) {
         const [x, y, z] = on(r, i * STATION, u, 0);
@@ -121,5 +122,76 @@ describe('the solid', () => {
     const before = buildCaveTile(whole, ix, iz);
     for (const r of map.roads) if (!near.includes(r)) whole.forget(r.id);
     same(before, buildCaveTile(whole, ix, iz));
+  });
+
+  it.each(['sinkholes', 'ravines', 'canyon', 'below', 'land-top', 'land-climb'])('cuts hollows into the land well off every road on it: %s', (id) => {
+    const { map, rock } = get(id);
+    const hollows = map.roads.filter((r) => r.bare || (id === 'below' && r.y[0] < -100));
+    expect(hollows.length).toBeGreaterThan(0);
+    for (const h of hollows.filter((r) => r.bare)) {
+      const k = Math.floor(h.x.length / 2);
+      expect(rock.solid(h.x[k], -5, h.z[k])).toBe(false);
+      // (up through the ground at both ends)
+      expect(h.y[0]).toBeGreaterThan(0);
+      expect(h.y[h.y.length - 1]).toBeGreaterThan(0);
+    }
+    for (const r of map.route) for (let s = 0; s < (r.x.length - 1) * STATION; s += 16) {
+      const y = r.y[Math.round(s / STATION)];
+      if (y < 0 || y > 20) continue;
+      for (let u = -30; u <= 30; u += 5) { const p = on(r, s, u, 0); expect(rock.solid(p[0], -2, p[2])).toBe(true); }
+    }
+  });
+
+  it('rolls gently, flat under every road and never as high as a rider’s eye', () => {
+    for (const id of ['sinkholes', 'canyon', 'land-climb', 'leap-120', 'all']) {
+      const { map, rock } = get(id);
+      let most = 0;
+      for (const r of map.route) for (let s = 0; s < (r.x.length - 1) * STATION; s += 40) {
+        const y = r.y[Math.round(s / STATION)];
+        for (let u = -300; u <= 300; u += 20) { const p = on(r, s, u, 0); const g = rock.land(p[0], p[2]); expect(g).toBeGreaterThanOrEqual(0); most = Math.max(most, g); }
+        if (y > 0 && y < 20) for (const u of [-14, -6, 0, 6, 14]) { const p = on(r, s, u, 0); expect(rock.land(p[0], p[2])).toBeLessThan(y - 0.5); }
+      }
+      expect(most).toBeLessThan(5.5);
+      if (id === 'sinkholes') expect(most).toBeGreaterThan(2);
+    }
+  });
+
+  it.each([120, 195, 270])('is leapt at %i m/s: the road ends where the rock does, and nothing is in the way', (speed) => {
+    const { map, rock } = get(`leap-${speed}`);
+    const { road, from, to } = map.leaps[0];
+    const { air, gap } = riftLeap(speed);
+    expect(to - from).toBeGreaterThan(gap - 6);
+    expect(to - from).toBeLessThan(gap + 6);
+    const flight = flightOver(speed, to - from);
+    // down on the far lip, as high as it left the near one, and about as long in the air as it was made for
+    expect(flight.up(0)).toBeCloseTo(0, 6);
+    expect(flight.up(to - from)).toBeCloseTo(0, 2);
+    expect((to - from) / (speed * Math.cos(flight.angle))).toBeCloseTo(air, 1);
+    for (let u = -12; u <= 12; u += 3) {
+      // rock under the road right up to each lip
+      for (const s of [from - 1.5, from - 20, to + 1.5, to + 20]) { const p = on(road, s, u, 0); expect(rock.solid(p[0], p[1] - 2, p[2])).toBe(true); }
+      for (let s = from; s <= to; s += 6) expect(rock.solid(...on(road, s, u, flight.up(s - from) + 0.05))).toBe(false);
+      // and open over most of it to the bottom
+      for (let s = from + 30; s < to - 30; s += 10) expect(rock.solid(...on(road, s, u, -60))).toBe(false);
+    }
+    // the lips leave at the angle the bikes do
+    const i = Math.floor(from / STATION) - 1;
+    expect((road.y[i] - road.y[i - 1]) / STATION).toBeGreaterThan(0.6 * Math.tan(flight.angle));
+    expect((road.y[i] - road.y[i - 1]) / STATION).toBeLessThan(1.05 * Math.tan(flight.angle));
+    // clear before and after: no split, merge, climb, dive or arch
+    expect(map.stands.filter((x) => x.road === road && x.s > from - RIFT_LEAP.clearBefore && x.s < to + RIFT_LEAP.clearAfter)).toEqual([]);
+  });
+
+  it('has a roof for crystals only where it is closed', () => {
+    const { map, rock } = get('cavern');
+    const r = map.route[0];
+    let closed = 0, open = 0;
+    for (let s = 300; s < 3300; s += 25) {
+      const p = on(r, s, 0, 22), roof = rock.roofAt(...([p[0], p[2], p[1]] as [number, number, number]));
+      if (Number.isNaN(roof)) open++;
+      else { closed++; expect(rock.solid(p[0], roof + 3, p[2])).toBe(true); expect(rock.solid(p[0], roof - 2, p[2])).toBe(false); }
+    }
+    expect(closed).toBeGreaterThan(80);
+    expect(open).toBeGreaterThan(5);
   });
 });

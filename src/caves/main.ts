@@ -13,8 +13,9 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { CAVE_BUILT, CAVE_FILLS, CAVE_LOOK, Caves, type CaveFill } from '../render/caves';
 import { TILE } from '../render/caveMesh';
-import { CAVE_KINDS, CAVE_REACH, caveBow, caveHash, CaveRock, CAVES, kindAt, smooth, STATION, type CaveKind, type CaveRoad, type CaveSettings, type CaveShape } from '../render/caveRock';
-import { MIDDLE_UP } from '../render/caveRoads';
+import { CAVE_CLEAR, CAVE_KINDS, CAVE_REACH, caveBow, caveHash, CaveRock, CAVES, kindAt, smooth, STATION, type CaveKind, type CaveRoad, type CaveSettings, type CaveShape } from '../render/caveRock';
+import { tame, type RGB } from '../render/caveColours';
+import { flightOver, MIDDLE_UP } from '../render/caveRoads';
 import { currentPalette, drift, forceBlend, liveColorVersion, setPalette } from '../render/colors';
 import { PALETTES } from '../render/palettes';
 import { buildTree } from '../render/crystalTree';
@@ -68,7 +69,8 @@ const sky = new THREE.Mesh(new THREE.SphereGeometry(7000, 24, 16), new THREE.Sha
       float r = h(c);
       vec3 at = c + 0.3 + 0.4 * vec3(h(c + 1.0), h(c + 2.0), h(c + 3.0));
       col += vec3(0.7, 0.68, 0.95) * step(0.93, r) * smoothstep(0.09, 0.02, length(q - at)) * (0.3 + 0.7 * h(c + 5.0));
-      gl_FragColor = vec4(col, 1.0);
+      // (nothing but dark under the horizon, which is level whatever the road does)
+      gl_FragColor = vec4(d.y < 0.0 ? vec3(0.0012, 0.0011, 0.003) : col, 1.0);
     }`,
 }));
 sky.renderOrder = -20;
@@ -93,7 +95,7 @@ const deckMaterial = new THREE.ShaderMaterial({
   float dots = (1.0 - smoothstep(0.1, 0.1 + 1.5 * px, abs(dot2.x))) * (1.0 - smoothstep(0.5, 0.5 + fa, abs(dot2.y))) * step(1.0, e) * (1.0 - smoothstep(1.5, 5.0, fa));
   col += vEdge.rgb * dots * 0.9;
   float far =`),
-  uniforms: { uDist: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+  uniforms: { uDist: { value: 0 } }, transparent: true, depthWrite: true, side: THREE.DoubleSide,
 });
 const deck = new THREE.Mesh(new THREE.BufferGeometry(), deckMaterial);
 deck.frustumCulled = false;
@@ -109,25 +111,36 @@ function place(r: CaveRoad, s: number, u: number, up: number, out: THREE.Vector3
   return h;
 }
 
+/** where a road's deck has its rows, metres along, and whether each ends a stretch */
+function rowsOf(r: CaveRoad): [number, boolean][] {
+  const L = (r.x.length - 1) * STATION, out: [number, boolean][] = [];
+  const run = (a: number, b: number) => { for (let s = a; s < b; s = Math.floor(s / STATION + 1.0001) * STATION) out.push([s, false]); out.push([b, true]); };
+  if (r.gap) { run(0, r.gap.from); run(r.gap.to, L); } else run(0, L);
+  return out;
+}
+
 function layDeck(m: CaveMap): void {
   const N = 9; // points across: the half-pipe's curve
   const pos: number[] = [], side: number[] = [], half: number[] = [], along: number[] = [], body: number[] = [], edge: number[] = [], idx: number[] = [];
   const v = new THREE.Vector3();
-  const [g, mid] = LEVEL_LOOK;
-  for (const r of m.roads) for (let i = 0; i < r.x.length; i++) {
-    const up = smooth(-settings.depth, MIDDLE_UP, r.y[i]);
-    const last = i === r.x.length - 1;
+  const [g, mid, top] = LEVEL_LOOK;
+  // (a row at each lip of a gap, so that the road ends just there, and none between)
+  for (const r of m.roads) if (!r.bare) for (const [s, end] of rowsOf(r)) {
+    const i = Math.min(r.x.length - 1, Math.round(s / STATION));
+    const up = smooth(-settings.depth, MIDDLE_UP, r.y[i]), high = smooth(20, 130, r.y[i]);
+    const last = end;
     for (let k = 0; k < N; k++) {
       const q = (k / (N - 1)) * 2 - 1, w = (r.right[i] - r.left[i]) / 2;
-      place(r, i * STATION, (r.left[i] + r.right[i]) / 2 + q * w, 0, v);
+      place(r, s, (r.left[i] + r.right[i]) / 2 + q * w, 0, v);
       const n = pos.length / 3;
       pos.push(v.x, v.y, v.z);
       side.push(q);
       half.push(w);
-      along.push(r.d + i * STATION);
-      for (let c = 0; c < 3; c++) body.push(g.body[c] + (mid.body[c] - g.body[c]) * up);
-      body.push(g.cover);
-      for (let c = 0; c < 3; c++) edge.push(g.edge[c] + (mid.edge[c] - g.edge[c]) * up);
+      along.push(r.d + s);
+      const mix3 = (k: 'body' | 'edge', c: number) => { const low = g[k][c] + (mid[k][c] - g[k][c]) * up; return low + (top[k][c] - low) * high; };
+      for (let c = 0; c < 3; c++) body.push(mix3('body', c));
+      body.push(1 + (top.cover - 1) * high);
+      for (let c = 0; c < 3; c++) edge.push(mix3('edge', c));
       // (a branch not taken on the surface fades out at its end; the ends below are behind rock)
       const left = (r.x.length - 1 - i) * STATION;
       edge.push(m.route.includes(r) || r.into || r.y[r.y.length - 1] < 0 ? 1 : Math.min(1, left / 200));
@@ -146,21 +159,32 @@ function layDeck(m: CaveMap): void {
 
 const glass = makeCrystalMaterial();
 setGlass(glass, { ...GLASS_DEFAULTS, ior: 1.61, facetShift: 1, reflect: 0.5, through: 0.35, edge: 0.25, body: 0.59, tipGlow: 1.25, growGlow: 0, drift: 0.235, bright: 0.7 });
+/** the roof's crystals: the same glass, quieter, and only in the palette's colours, none of them near the hazard's red */
+const roofGlass = makeCrystalMaterial();
+setGlass(roofGlass, { ...GLASS_DEFAULTS, ior: 1.61, facetShift: 0.5, reflect: 0.35, through: 0.3, edge: 0.2, body: 0.59, tipGlow: 0.25, growGlow: 0, drift: 0.05, bright: 0.42 });
+roofGlass.uniforms.uFogNear.value = 350;
+roofGlass.uniforms.uFogFar.value = 850;
+/** a screen colour, kept off red */
+const unred = (hex: string): string => { const c = new THREE.Color(hex), l = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; const [r, g, b] = tame([c.r, c.g, c.b] as RGB, Math.min(0.3, l)); return `#${new THREE.Color(r, g, b).getHexString()}`; };
 let coloured = -1;
 /** the page's own things in the palette as it is now */
 function recolour(): void {
   if (coloured === liveColorVersion()) return;
   coloured = liveColorVersion();
   setColours(glass, ringColours(currentPalette(), 'spectral'), currentPalette().sky[3], currentPalette().sky[5]);
+  setColours(roofGlass, ringColours(currentPalette(), 'palette').map(unred), unred(currentPalette().sky[3]), unred(currentPalette().sky[4]));
 }
 glass.uniforms.uFogNear.value = 500;
 glass.uniforms.uFogFar.value = 1000;
 /** the game's crystals (grove.ts): by how many lanes wide, two of each */
 const CRYSTALS = [2, 3, 4].map((lanes) => [0, 1].map((i) => treeGeometry(buildTree({ seed: 11 + i + lanes * 4, levels: 1, height: groveKnobs.clusterHigh, cluster: (groveKnobs.clusterFill * lanes * LANE) / 2, lanes }))));
+/** ...and hanging from a roof, points down */
+const HANGING = [0, 1, 2, 3].map((i) => treeGeometry(buildTree({ seed: 71 + i, levels: 1, height: groveKnobs.clusterHigh * (0.8 + 0.25 * i), cluster: 3.4 + i, lanes: 2 + (i % 2), down: true })));
 const TREES = [0, 1, 2, 3].map((i) => treeGeometry(buildTree({ seed: 40 + i, levels: 5, height: 30, bushy: 0.7, lift: 0.4, spread: 0.8, width: 2.4, girth: 0.05 })));
 const stands = new THREE.Group();
 scene.add(stands);
-interface Thing { mesh: THREE.Object3D; x: number; z: number }
+/** `tree`: its glass, where it grows as the riders come */
+interface Thing { mesh: THREE.Object3D; x: number; z: number; tree?: CrystalMesh }
 let things: Thing[] = [];
 const archMaterial = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.8, 0.82, 0.85), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
 /** the seconds of riding before an arch its count-in shapes stand over (rings.ts) */
@@ -170,7 +194,7 @@ function standThings(m: CaveMap, rock: CaveRock): void {
   stands.clear();
   things = [];
   const v = new THREE.Vector3();
-  const put = (o: THREE.Object3D) => { stands.add(o); things.push({ mesh: o, x: o.position.x, z: o.position.z }); };
+  const put = (o: THREE.Object3D, tree?: CrystalMesh) => { stands.add(o); things.push({ mesh: o, x: o.position.x, z: o.position.z, tree }); };
   let n = 0;
   for (const st of m.stands) {
     if (st.what === 'crystals') {
@@ -182,7 +206,7 @@ function standThings(m: CaveMap, rock: CaveRock): void {
       const floor = rock.floorAt(v.x, v.z, v.y + 5);
       c.mesh.position.set(v.x, Number.isNaN(floor) ? v.y : floor, v.z);
       c.mesh.rotation.y = -h;
-      put(c.mesh);
+      put(c.mesh, c);
       continue;
     }
     const R = 1.0607 * (st.lanes * LANE) / 2;
@@ -200,7 +224,7 @@ function standThings(m: CaveMap, rock: CaveRock): void {
     }
   }
   // In a vast cavern crystals stand far out on its floor too, smaller and smaller: they tell how far it goes.
-  for (const r of m.roads) for (let s = 30; s < (r.x.length - 1) * STATION; s += 52) {
+  for (const r of m.roads) if (!r.bare) for (let s = 30; s < (r.x.length - 1) * STATION; s += 52) {
     const D = r.d + s, [a, b, k] = kindAt(settings, seed, D), kind = settings.kinds[k < 0.5 ? a : b];
     if (r.y[Math.round(s / STATION)] > -100) continue;
     for (const side of [-1, 1]) {
@@ -216,25 +240,43 @@ function standThings(m: CaveMap, rock: CaveRock): void {
       c.dim = 0.75;
       c.mesh.position.set(v.x, floor, v.z);
       c.mesh.rotation.y = h * 50;
-      put(c.mesh);
+      put(c.mesh, c);
     }
+  }
+  // Crystals from a cave's roof (Ed, 2026-12-22: "(decorative) crystals will also grow from cavern ceilings"): where it is
+  // closed, their points never lower than the way kept clear over the road.
+  for (const r of m.roads) if (!r.bare) for (let s = 24; s < (r.x.length - 1) * STATION; s += 38) {
+    const i = Math.round(s / STATION), h = caveHash(seed + 60, Math.round(r.d + s) + r.id * 7);
+    if (r.y[i] > -45 || h < 0.35) continue;
+    const u = (caveHash(seed + 61, Math.round(r.d + s) + r.id) - 0.5) * 2 * 62, turn = place(r, s, u, 0, v);
+    const roof = rock.roofAt(v.x, v.z, v.y + CAVE_CLEAR.up + 1), g = Math.floor(h * 71) % HANGING.length, long = groveKnobs.clusterHigh * (0.8 + 0.25 * g) * 1.25;
+    if (Number.isNaN(roof) || roof - long < v.y + CAVE_CLEAR.up) continue;
+    const c = new CrystalMesh(roofGlass, HANGING[g]);
+    c.filmShift = h * 0.4;
+    c.dim = 0.7;
+    c.tips = 0.3;
+    c.mesh.position.set(v.x, roof + 0.8, v.z);
+    c.mesh.rotation.y = -turn + h * 9;
+    c.mesh.name = 'roof crystals';
+    put(c.mesh, c);
   }
   // Trees on the ground up at the middle's height, wherever there is ground for one.
   const seen = new Set<string>();
-  for (const r of m.roads) for (let i = 0; i < r.x.length; i += 12) for (let k = -4; k <= 4; k++) {
+  for (const r of m.roads) for (let i = 0; i < r.x.length; i += 12) for (let k = -5; k <= 5; k++) {
+    if (r.bare) continue;
     const cx = Math.round((r.x[i] + k * 45) / 45), cz = Math.round(r.z[i] / 45), key = `${cx},${cz}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const id = cx * 7919 + cz;
     if (caveHash(seed + 9, id) > 0.42) continue;
     const x = (cx + 0.7 * (caveHash(seed + 10, id) - 0.5)) * 45, z = (cz + 0.7 * (caveHash(seed + 11, id) - 0.5)) * 45;
-    const ground = [[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5]].every(([a, b]) => rock.solid(x + a, -0.5, z + b) && rock.solid(x + a, -6, z + b));
-    const clear = m.roads.every((o) => { const p = CaveRock.place(o, x, z); if (!p) return true; const j = Math.round(p.s / STATION); return o.y[j] < -25 || p.u < o.left[j] - 14 || p.u > o.right[j] + 14; });
+    const ground = [[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5]].every(([a, b]) => rock.field(rock.column(x + a, z + b), x + a, 0, z + b) > 9);
+    const clear = m.roads.every((o) => { const p = CaveRock.place(o, x, z); if (!p) return true; const j = Math.round(p.s / STATION); return o.bare || o.y[j] < -25 || o.y[j] > 100 || p.u < o.left[j] - 14 || p.u > o.right[j] + 14; });
     if (!ground || !clear) continue;
     const t = new CrystalMesh(glass, TREES[Math.abs(id) % TREES.length]);
     t.grow = 1;
     t.filmShift = caveHash(seed + 12, id);
-    t.mesh.position.set(x, 0, z);
+    t.mesh.position.set(x, rock.land(x, z) - 0.2, z);
     t.mesh.rotation.y = caveHash(seed + 13, id) * 6.28;
     t.mesh.scale.setScalar(0.8 + 0.5 * caveHash(seed + 14, id));
     put(t.mesh);
@@ -278,11 +320,12 @@ let laid: CaveRoad[] = [];
 const LAY = CAVE_BUILT + CAVE_REACH + 2 * TILE;
 
 function begin(at: number): void {
-  map = buildMap(preset.legs, settings.depth);
+  map = buildMap(preset.legs, settings.depth, seed);
   settings.plan = map.plan;
   rock = new CaveRock(settings, seed, map.roads);
   const end = map.route[map.route.length - 1];
   length = end.d + (end.x.length - 1) * STATION - 1000;
+  if (map.leaps.length && preset.id !== 'all') speed = map.leaps[0].speed;
   layDeck(map);
   standThings(map, rock);
   rideFrom(at);
@@ -306,7 +349,13 @@ const roadAt = (D: number): CaveRoad => { for (const r of map.route) if (D < r.d
 /** the middle of the road ridden at D */
 function middle(D: number, up: number, out: THREE.Vector3, off = 0): number {
   const r = roadAt(D), s = Math.max(0, D - r.d), i = Math.min(r.x.length - 1, Math.round(s / STATION));
-  return place(r, s, (r.left[i] + r.right[i]) / 2 + off, up, out);
+  return place(r, s, (r.left[i] + r.right[i]) / 2 + off, up + flight(r, s), out);
+}
+/** how high over the road's line the bikes are, s metres along it: in the air over a gap (the flight it was made for, whatever they ride at) */
+function flight(r: CaveRoad, s: number): number {
+  if (!r.gap || s <= r.gap.from || s >= r.gap.to) return 0;
+  const l = map.leaps.find((x) => x.road === r)!;
+  return flightOver(l.speed, l.to - l.from).up(s - l.from);
 }
 
 function look(dt: number): void {
@@ -319,7 +368,7 @@ function look(dt: number): void {
   if (next?.from && left < 260) to += ((next.left[0] + next.right[0]) / 2 - to) * smooth(260, 60, left);
   if (Number.isNaN(across) || STILL) across = to;
   across += (to - across) * (1 - Math.exp(-dt * 3));
-  const h = place(r, d - r.d, across, 0, P);
+  const h = place(r, d - r.d, across, flight(r, d - r.d), P);
   riders.position.copy(P);
   riders.rotation.y = -h;
   const tall = camera.aspect < 0.8 ? 1 : 0;
@@ -330,22 +379,25 @@ function look(dt: number): void {
   middle(d + 70, 0, A);
   const turn = Math.atan2(A.x - P.x, -(A.z - P.z));
   const yaw = h + (turn - h) * 0.5;
-  camera.lookAt(camera.position.x + Math.sin(yaw) * 40, camera.position.y - 3.2 + slope * 38, camera.position.z - Math.cos(yaw) * 40);
+  camera.lookAt(camera.position.x + Math.sin(yaw) * 40, camera.position.y - 3.2 + slope * 30, camera.position.z - Math.cos(yaw) * 40);
   camera.fov = tall ? 92 : 74;
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
   far.position.copy(camera.position);
-  // (the range was made for a camera three metres over its ground)
-  range.mesh.position.y = -35 + Math.min(0, -camera.position.y * 0.1) + 6;
+  // (the mountains' feet at the horizon, which is level with the camera: a backdrop placed by the camera alone)
+  range.mesh.position.y = -35;
   recolour();
   range.update(d, 1);
   glass.uniforms.uTime.value += dt;
+  roofGlass.uniforms.uTime.value += dt;
   for (const t of things) {
     const x = t.x - camera.position.x, z = t.z - camera.position.z, on = x * Math.sin(yaw) - z * Math.cos(yaw);
     t.mesh.visible = on > -60 && x * x + z * z < 810000;
+    // (grown as the trees are: from 650 m off to 90, a few points after others)
+    if (t.tree) { t.tree.grow = Math.max(0, Math.min(1, (650 - on) / 560)); t.mesh.visible &&= t.tree.grow > 0; }
   }
   const px = renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
-  caves.update(camera.position.x, camera.position.z, Math.sin(yaw), -Math.cos(yaw), px);
+  caves.update(camera.position.x, camera.position.y, camera.position.z, Math.sin(yaw), -Math.cos(yaw), px);
 }
 
 function resize(): void {
@@ -490,8 +542,8 @@ begin(num('d', 0));
 press();
 if (!STILL) renderer.setAnimationLoop(frame);
 
-/** What the caves cost here: milliseconds a frame drawn and waited for, with them and without; and the page's own work on them. */
-(window as unknown as { cavesCost: unknown }).cavesCost = (frames: number) => {
+/** What the caves cost here: milliseconds a frame drawn and waited for, with them and without; and the page's own work on them over a real ride, tiles coming and going. */
+(window as unknown as { cavesCost: unknown }).cavesCost = async (frames: number, fast = 270) => {
   const gl = renderer.getContext(), px = new Uint8Array(4);
   const time = (on: boolean) => {
     caves.group.visible = on;
@@ -500,19 +552,14 @@ if (!STILL) renderer.setAnimationLoop(frame);
     return (performance.now() - t0) / frames;
   };
   time(true);
-  const out = { on: time(true), off: time(false), on2: time(true), off2: time(false), update: 0, updateMost: 0, programs: renderer.info.programs!.length, programsAfter: 0 };
+  const out = { on: time(true), off: time(false), on2: time(true), off2: time(false), update: 0, updateMost: [] as number[], programs: renderer.info.programs!.length, programsAfter: 0 };
   caves.group.visible = true;
-  // (a ride of ten seconds at 120 m/s: the tiles coming and going)
-  let sum = 0;
-  for (let i = 0; i < 600; i++) {
-    d += 2;
-    const t0 = performance.now();
-    caves.update(camera.position.x, camera.position.z - i * 2, 0, -1, 900);
-    const t = performance.now() - t0;
-    sum += t;
-    out.updateMost = Math.max(out.updateMost, t);
-  }
-  out.update = sum / 600;
+  const real = caves.update.bind(caves), took: number[] = [];
+  caves.update = (...a: Parameters<typeof real>) => { const t0 = performance.now(); real(...a); took.push(performance.now() - t0); };
+  for (let i = 0; i < 900 && d < length; i++) { d += fast / 60; layRoads(); look(1 / 60); await new Promise((r) => setTimeout(r, 3)); }
+  delete (caves as unknown as { update?: unknown }).update;
+  out.update = took.reduce((x, y) => x + y, 0) / took.length;
+  out.updateMost = took.sort((x, y) => y - x).slice(0, 5).map((x) => +x.toFixed(2));
   composer.render();
   out.programsAfter = renderer.info.programs!.length;
   return out;
