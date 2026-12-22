@@ -226,6 +226,9 @@ export function twistCamera(v: View, dt: number): boolean {
   return true;
 }
 
+/** metres the ground lies under the roads on it */
+const GROUND_UNDER = 0.6;
+
 /**
  * The same on hyperspace's levels: the roads lie where they were laid (levelRoads.ts), and the camera travels. Each road's
  * places near the bikes go into its own row of the shaders' table (bend.ts setRoadEntry) as the camera sees them: from where
@@ -256,13 +259,17 @@ function levelsCamera(v: View, dt: number): boolean {
   for (const r of roads.roads) if (r.row) row(r, r.row);
   roadTexture.needsUpdate = true;
   strip.far.rotation.z = -v.camRoll;
-  // (what is far beyond everything stands straight ahead, the way the camera heads)
-  const aim = v.aimV.set(cam.position.x, cam.position.y, -1e5);
+  // The ground lies level at its own height, and what is far beyond everything stands at the horizon: straight out from the
+  // camera's own height, turned by the way it heads and by nothing else.
   cam.updateMatrixWorld();
-  aim.applyMatrix4(cam.matrixWorldInverse).normalize();
+  const from = v.stateNow?.hyperspace.find((x) => x === strip.current)?.from ?? 0;
+  const under = roads.ground - y0 - ry - lift - GROUND_UNDER;
+  strip.deck.ground = under;
+  strip.ground.update(cam, { height: under, from: from - dist, to: strip.zone.y, fade: strip.fade, head: h, across: x0 - axisX + v.laneToX(0), dist }, roads.openings());
+  const aim = v.aimV.set(cam.position.x - h * 1e5, cam.position.y, -1e5).applyMatrix4(cam.matrixWorldInverse).normalize();
   if (v.jumps) v.horizonAim = (v.horizonAim ?? new THREE.Vector3()).copy(aim);
   strip.pinVortex(cam, v.camRoll, v.renderer.domElement.width, v.renderer.domElement.height, aim);
-  v.zeta.pin(cam, aim, strip.here);
+  v.zeta.stand(cam, h, strip.here);
   return true;
 }
 

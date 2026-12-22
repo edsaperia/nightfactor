@@ -152,25 +152,32 @@ function clusterPieces(o: TreeOptions, half: number): Piece[] {
   const lane = (2 * half) / lanes;
   const tallest = Math.floor(rand(rng) * lanes);
   const add = (x: number, z: number, whole: number, r: number, lean: number, back: number, t0: number, t1: number) => {
+    // (as wide as it will ever be from the moment it breaks the ground, so the lanes it shuts are plain from far off: Ed,
+    // 2026-12-22, "I think the crystals should grow as you approach in the same way that the trees do")
     // (leaning no further than keeps its side in, all the way up)
     const room = Math.max(0, half - r * 1.05);
     const at = Math.max(-room, Math.min(room, x));
     const most = (lean < 0 ? room + at : room - at) / whole;
     const d = norm([Math.sign(lean) * Math.min(Math.abs(lean), Math.max(0, most)), 1, back]);
     const point = range(rng, 1.3, 1.9);
-    pieces.push({ foot: [at, -0.05, z], d, length: Math.max(0.4, whole / d[1] - r * point), r0: r * 0.96, r1: r * 0.84, point, t0, t1, thin0: 0.7, glow: 0.45, sides: 6, twist: rand(rng) * Math.PI });
+    pieces.push({ foot: [at, -0.05, z], d, length: Math.max(0.4, whole / d[1] - r * point), r0: r * 0.96, r1: r * 0.84, point, t0, t1, thin0: 1, glow: 0.45, sides: 6, twist: rand(rng) * Math.PI });
   };
   for (let i = 0; i < lanes; i++) {
     const mid = -half + (i + 0.5) * lane;
     const full = i === tallest;
-    add(mid + range(rng, -0.08, 0.08) * lane, full ? 0 : range(rng, -1.2, 1.2), o.height * (full ? 1 : range(rng, 0.62, 0.9)), lane * range(rng, 0.36, 0.44), range(rng, -0.22, 0.22), range(rng, -0.12, 0.12), 0, 1);
+    add(mid + range(rng, -0.08, 0.08) * lane, full ? 0 : range(rng, -1.2, 1.2), o.height * (full ? 1 : range(rng, 0.62, 0.9)), lane * range(rng, 0.36, 0.44), range(rng, -0.22, 0.22), range(rng, -0.12, 0.12), full ? 0 : range(rng, 0, 0.12), full ? 1 : range(rng, 0.8, 1));
     // the shorter ones, before it and behind, leaning out from it
     for (let k = 0; k < 2; k++) {
       const side = k ? 1 : -1;
-      add(mid + side * range(rng, 0.2, 0.42) * lane, (k === i % 2 ? 1 : -1) * range(rng, 1.1, 2.4), o.height * range(rng, 0.25, 0.5), lane * range(rng, 0.17, 0.27), side * range(rng, 0.1, 0.4), range(rng, -0.35, 0.35), range(rng, 0, 0.3), 1);
+      add(mid + side * range(rng, 0.2, 0.42) * lane, (k === i % 2 ? 1 : -1) * range(rng, 1.1, 2.4), o.height * range(rng, 0.25, 0.5), lane * range(rng, 0.17, 0.27), side * range(rng, 0.1, 0.4), range(rng, -0.35, 0.35), range(rng, 0.12, 0.5), 1);
     }
   }
   return pieces;
+}
+
+/** How tall a cluster's tallest crystal, and the last to grow of those that fill its lanes, stand at `grown` (0 to 1) of the way to its full height, metres. */
+export function clusterHeights(grown: number, high = 7.5): [number, number] {
+  return [high * grown, high * 0.62 * Math.max(0, (grown - 0.12) / 0.88)];
 }
 
 /** The pieces of a tree and when each grows, in the tree's own time (normalised to 0..1 at the end). */

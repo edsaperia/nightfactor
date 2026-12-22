@@ -67,8 +67,6 @@ export const groveKnobs = {
   /** a cluster of crystals (the ground level): how high, metres, three times a bike with its rider (about 2.5 m), at every number; and how much of its lanes it fills across */
   clusterHigh: 7.5,
   clusterFill: 0.96,
-  /** ... and all grown this many metres ahead (short, they must be seen from far off) */
-  clusterGrown: 420,
   /** the trees fade out from here to `fogFar` metres from the camera */
   fogNear: 800,
   fogFar: 1400,
@@ -261,7 +259,8 @@ export class Grove {
       if (p.rowOf) standOn(s.mesh, p.rowOf(pl));
       // (one under a road is seen through it, never over it: before the levels' decks, 1.5)
       s.mesh.renderOrder = (p.under ? p.under(pl) : false) ? 1.2 : 2;
-      const grown = pl.form === 'crystals' ? k.clusterGrown : k.grownAt;
+      // (crystals too: Ed, 2026-12-22, "in the same way that the trees do"; how wide they are shows from the start)
+      const grown = k.grownAt;
       s.setGrowth(Math.min(1, Math.max(0, (k.plantAt - ahead) / Math.max(1, k.plantAt - grown))));
       s.fade = Math.min(1, Math.max(0, (k.plantAt - ahead) / 90)) * Math.min(1, p.here * 1.5) * (pl.form === 'tree' ? p.trees ?? 1 : 1) * vis;
       if (s.fade <= 0.004) { s.mesh.visible = false; continue; }

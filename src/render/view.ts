@@ -35,7 +35,7 @@ import { JUMP, jumpArc, landingBounce, trickFrame, trickPivot } from './jumpMoti
 import { Walls } from './walls';
 import { RunUps } from './runup';
 import { Bolts, type Bolt } from './bolts';
-import { mountainsAt, treesAt } from './levelLook';
+import { LEVELS } from './levelLook';
 import { levelled } from './viewRoad';
 import type { JumpWatch } from './jumpWatch';
 import { LevelRoads } from './levelRoads';
@@ -1122,6 +1122,9 @@ export class View {
   /** which level the bikes are on, between two on a climb or a dive */
   levelNow = 1;
   stateNow: SimState | null = null;
+  /** how much of the ride the mountains have stood still for, and the distance they were last told */
+  private zetaHeld = 0;
+  private zetaLast = 0;
   /** how high the way ahead is at d from where the bikes are: what the camera looks along (`lift` is what a thing there is lifted by) */
   rise = (d: number): number => this.lift(d) + (this.rings.levels && this.levelRoads.bent ? this.levelRoads.rise(d) : 0);
   /** Where the road an arch stands on is at d (rings.ts ArchPlace). */
@@ -1519,7 +1522,8 @@ export class View {
       if (!Number.isFinite(this.bendAlong) || !Number.isFinite(step) || Math.abs(step) >= 500) this.bendAlong = dist;
       this.bendLast = dist;
     }
-    updateBend(this.bendAlong, look.bend * (1 - (1 - look.ribbonShape.bend) * this.hyperspace.here));
+    // (none on hyperspace's levels: the roads there bend where they were laid to, and nothing else does)
+    updateBend(this.bendAlong, look.bend * (levels ? 1 - this.hyperspace.here : 1 - (1 - look.ribbonShape.bend) * this.hyperspace.here));
     this.rings.levels = levels;
     this.rowLanes.place = levels ? this.archPlace : null;
     this.rowLanes.strands = levels ? this.levelRoads.strands : null;
@@ -1537,7 +1541,7 @@ export class View {
       // (placed as the poles are, by lane: the strip's swing at a split comes with the twist, for everything alike; once
       // placed a tree stays put, those beside a branch not taken going up it as it bends away, as its poles do)
       // (never an obstacle tree hidden; a scenery tree never on a side road: groveX.ts)
-      ...(levels ? { rowOf: (pl) => this.placeOf(pl)?.row ?? 0, trees: treesAt(this.levelNow), under: (pl) => pl.id < 0 || this.underRoad(pl), seen: (pl) => (pl.id < 0 ? Math.max(0, this.forestAt.get(pl.id)?.alpha ?? 0) : this.plantAt(pl)?.hidden ? 0 : 1) } : {}),
+      ...(levels ? { rowOf: (pl) => this.placeOf(pl)?.row ?? 0, trees: 1, under: (pl) => pl.id < 0 || this.underRoad(pl), seen: (pl) => (pl.id < 0 ? Math.max(0, this.forestAt.get(pl.id)?.alpha ?? 0) : this.plantAt(pl)?.hidden ? 0 : 1) } : {}),
       toX: levels ? (pl) => this.placeOf(pl)?.x ?? null
         : (pl) => groveX(pl, { forkD: state.fork ? state.fork.d : null, aux: roads.aux, awayShift: (a, d) => this.world.awayShift(a, d), laneToX: this.laneToX }),
     }, dt);
@@ -1567,7 +1571,11 @@ export class View {
     // (on the levels, gone from the ground: the range sinks into the dark as the bikes dive. A trace of it is kept, unseen, so
     // its rows are ready as it comes back)
     const range = look.zetaRange * (1 - strip * this.backdropMix(state.speed));
-    this.zeta.update(dist, levels && range > 0 ? range * Math.max(0.002, 1 - strip * (1 - mountainsAt(this.levelNow))) : range);
+    // (on the levels it stands still, far off on the ground: only the way the camera heads moves it; elsewhere it goes by as you ride)
+    if (levels && Math.abs(dist - this.zetaLast) < 500) this.zetaHeld += (dist - this.zetaLast) * this.hyperspace.here;
+    else if (dist < this.zetaLast) this.zetaHeld = 0;
+    this.zetaLast = dist;
+    this.zeta.update(Math.max(0, dist - this.zetaHeld), range);
     pt = perfSlow(pt, 'zeta update');
     this.sky.update(dt, look.sky * (1 - strip), this.camera, this.renderer.domElement.height);
     this.lightFlash(Math.max(this.sky.flash, look.quality >= 3 ? 0 : this.punch));
@@ -2220,6 +2228,9 @@ export class View {
     if (drops.size || drawbridgeAt(dist, this.crossings, 20)) this.camSlope += (this.slope - this.camSlope) * Math.min(1, dt * 4);
     else this.camSlope = this.slope;
     const camSlope = this.camSlope;
+    // (on hyperspace's levels it looks only part of the way up a climb or down a dive, and never rolls: the horizon stays level)
+    const onLevels = this.rings.levels ? this.hyperspace.here : 0;
+    const look16 = 16 - (1 - LEVELS.tilt) * onLevels * (16 + camZ);
     // On a ramp the camera sits back down the slope and looks up it (or the reverse).
     // (A jump's landing dips the camera with the lead bike's suspension, harder the bigger the jump.)
     // In hyperspace it also sits higher (cinematic.hyperLift, Ed: "Raise it about 1 m"), by how far the city has sunk.
@@ -2232,7 +2243,7 @@ export class View {
     // Nearly straight down the road: turning or tilting with every lane change would swing the whole city.
     const aim = this.camAim.set(
       this.camX + this.camTurn - sw * 1.5,
-      THREE.MathUtils.lerp(1.3, 1.7, tall) * (1 - sw * 0.6) + camSlope * 16 * (1 - sw),
+      THREE.MathUtils.lerp(1.3, 1.7, tall) * (1 - sw * 0.6) + camSlope * look16 * (1 - sw),
       THREE.MathUtils.lerp(-16, -3, sw),
     );
     this.fovKick = Math.max(0, this.fovKick - dt * 6);
@@ -2266,19 +2277,19 @@ export class View {
     this.camera.lookAt(aim);
     const fadeFrom = Math.max(0, cinematic.nearFade);
     nearFade.value.set(fadeFrom * 0.4, fadeFrom);
-    this.camera.rotation.z += sway * CAMERA_ROLL;
+    this.camera.rotation.z += sway * CAMERA_ROLL * (1 - onLevels);
     // In hyperspace, over a dive the camera tilts down with the road, so the lanes beyond the crest stay in view (Ed,
     // 2026-12-09: "dives where the camera tilts"): by the road's drop DIVE_LOOK metres ahead (the strip's shape, as last
     // drawn), easing in and out.
     {
       const strip = this.hyperspace;
       const drop = strip.here > 0 ? strip.twistAt(DIVE_LOOK).w - strip.twistAt(-camPos.z * 0.5).w : 0;
-      const want = drop < 0 ? Math.atan2(drop, DIVE_LOOK + camPos.z) : 0;
+      const want = drop < 0 && !onLevels ? Math.atan2(drop, DIVE_LOOK + camPos.z) : 0;
       this.diveTilt += (want - this.diveTilt) * (1 - Math.exp(-dt / 0.35));
       this.camera.rotateX(this.diveTilt);
     }
     if (amount > 0) {
-      this.camera.rotation.z += k.roll * amount;
+      this.camera.rotation.z += k.roll * amount * (1 - onLevels);
       this.camera.rotateX(k.pitch * amount);
       this.camera.rotateY(k.yaw * amount);
     }

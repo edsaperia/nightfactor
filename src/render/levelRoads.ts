@@ -16,9 +16,10 @@
  * The bikes' own row, 0, is the way they ride: the road they are on, those behind it, and, where the rules end hyperspace (or a
  * crash does), a last piece laid from there, straightening out, that the city stands on.
  */
-import { LEVEL_RAMP_START, levelRamp } from '../sim/levelRamps';
+import { LEVEL_RAMP_START, levelRamp, OPEN_DEEP } from '../sim/levelRamps';
 import { forkBranches, type AuxRoad, type Fork, type RoadSegment, type SimState } from '../sim/sim';
 import { bowRise, GRID, ROWS } from './bend';
+import type { Opening } from './levelGround';
 import { yPart, ySlope } from './curveAway';
 import { JOIN_FADE, JOIN_FAR, JOIN_GAP, JOIN_SHOW, JOIN_SLIDE, SWEEP_TIGHT } from './hyperspaceParts';
 import { bankAlong, cupAlong, edgesAt } from './hyperspaceRibbon';
@@ -36,6 +37,8 @@ export const LAID = 1540;
 const BEHIND = 150;
 /** a half not taken, and what is known past it, ends past all that was in sight as it was left, fading over this many metres */
 const TAIL = 180;
+/** a road through the ground (OPEN_DEEP): open this far past its edges */
+const OPEN_WIDE = 7;
 /** metres the last piece takes to straighten out, where hyperspace ends */
 const STRAIGHTEN = 200;
 /** a split's two halves part, and the half-pipe and the roll ease away for it, over these metres from the divide, and come back over those */
@@ -82,6 +85,8 @@ export class Road {
   /** no road of its own, only what stands there: the middle's floor under a road above it (`floor`, that road's) */
   bare = false;
   floor: Road | null = null;
+  /** where it goes through the ground */
+  cut: { from: number; to: number; half: number } | null = null;
   /** the middle of the road it comes from, in lanes, where it begins */
   centre: number | null = null;
   /** hyperspace ended at `d` along it (or a crash did it), `at` this time: what of it is past there fades where it lies */
@@ -484,6 +489,29 @@ export class LevelRoads {
       const e = r.lanes(d), a = this.place(r, e.left - 1.5, d), b = this.place(r, e.right + 1.5, d);
       return p.x > a.x && p.x < b.x && Math.abs(p.y - (a.y + b.y) / 2) < 40;
     });
+  }
+
+  /** Where roads go down through the ground, or up: from where they are level with it to where they are deep enough for all that rides there to be well under it. */
+  openings(): Opening[] {
+    const out: Opening[] = [];
+    for (const r of this.roads) {
+      if (!r.row || r.bare) continue;
+      r.cut ??= this.cutOf(r);
+      if (r.cut.to > this.dist - BEHIND && r.cut.from < this.dist + SPAN) out.push({ row: r.row, from: r.cut.from - this.dist, to: r.cut.to - this.dist, half: r.cut.half });
+    }
+    return out;
+  }
+  private cutOf(r: Road): { from: number; to: number; half: number } {
+    const cut = { from: Infinity, to: -Infinity, half: 0 };
+    if (r.levels[0] !== r.levels[1] || r.own) for (let d = r.from; d <= Math.min(r.to, r.from + 700); d += 5) {
+      const deep = STOREY * (1 - r.level(d));
+      if (deep < 0.02 || deep > OPEN_DEEP) continue;
+      const e = r.lanes(d), c = r.making.axis(d);
+      cut.from = Math.min(cut.from, d);
+      cut.to = Math.max(cut.to, d);
+      cut.half = Math.max(cut.half, (Math.max(c - e.left, e.right - c) + 0.5) * this.lane + OPEN_WIDE);
+    }
+    return cut;
   }
 
   /** Whether any road runs more than `clear` metres higher than this one at d. */

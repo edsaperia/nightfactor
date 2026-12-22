@@ -23,11 +23,11 @@ export const LEVEL_LOOK: LevelLook[] = [
   { name: 'top', shape: { cup: 0, sweep: 0.3, bank: 1 }, body: [0.02, 0.025, 0.04], edge: [1.0, 0.85, 0.5], cover: 0.66 },
 ];
 
-/** metres from each level to the next (Ed, 2026-12-22: "When I go to the top level I should see trees below", "The bottom level should be deeper"): the middle's trees, about 105 m tall, stand well under the top road */
-export const STOREY = 140;
+/** (the middle's trees, about 105 m tall, stand well under the top road) */
+export { STOREY } from '../sim/levelRamps';
 
-/** hyperspace's levels, drawn: `floor` 1 brings the purple floor back under them (Ed, 2026-12-22: off "for now"); `follow` how much of the top's roll the camera follows */
-export const LEVELS = { floor: 0, follow: 0.3 };
+/** hyperspace's levels, drawn: `floor` 1 brings the purple floor back under them (Ed, 2026-12-22: off "for now"); `follow` how much of the top's roll the camera follows, and `tilt` how much of a climb's or a dive's slope it looks up or down (Ed, 2026-12-22, on the horizon: "It doesn't stay level how I expect": the road tips under you, the horizon does not) */
+export const LEVELS = { floor: 0, follow: 0, tilt: 0.5 };
 
 /**
  * A split ahead where one half climbs or dives (Ed, 2026-12-22: the player must see early which half goes where): `from`
@@ -35,15 +35,6 @@ export const LEVELS = { floor: 0, follow: 0.3 };
  * the road itself climbing or diving, is all that tells the halves apart (Ed, the same day: "Remove the up and down arrows from splits").
  */
 export const SPLIT_SIGN = { from: 500 };
-
-/**
- * What goes as the bikes leave the middle, by the level they are on (between two on a climb or a dive), 0 gone to 1 all
- * there: the mountains and the middle's trees, neither of them seen from the ground (Ed, 2026-12-22: "When I go to the
- * bottom level I should stop seeing the mountains").
- */
-const ease = (a: number, b: number, x: number) => { const k = Math.max(0, Math.min(1, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
-export const mountainsAt = (level: number): number => ease(0.08, 0.85, level);
-export const treesAt = (level: number): number => ease(0.1, 0.5, level);
 
 /**
  * The middle's trees below the top road, drawn only (the rules plant nothing there): one stand of them every `every`

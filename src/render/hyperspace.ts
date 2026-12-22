@@ -23,6 +23,7 @@ import { keepUntwisted, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
 import { voidAt, T0, METRES_PER_T, THIN_IN, THIN_OUT, COLS, ROWS, DT, AHEAD_MIN, AHEAD_MAX, ALONG, TUNNEL_FAR, TUNNEL_NEAR, RIBBON_HOT } from './hyperspaceParts';
 import { RIBBON_VERT, RIBBON_OUTER_FRAG, RIBBON_FRAG, PTS_VERT, PTS_FRAG } from './hyperspaceShaders';
 import { LevelDeck } from './levelDeck';
+import { LevelGround } from './levelGround';
 import type { LevelRoads, Strand } from './levelRoads';
 import { Ribbon, type RibbonShape, lerpTable } from './hyperspaceRibbon';
 import { VORTEX_P_MAX, primesTo } from './hyperspaceVortex';
@@ -125,6 +126,8 @@ export class Hyperspace {
   readonly main: Ribbon;
   /** the levels' roads (rules 31) */
   readonly deck: LevelDeck;
+  /** the levels' ground */
+  readonly ground = new LevelGround();
   /** by a fork's d: the side its branch not taken left by, and where that branch is out of sight */
   readonly branchGone = new Map<number, { side: number; d: number }>();
   /**
@@ -215,7 +218,7 @@ export class Hyperspace {
     });
     this.main = new Ribbon(this.mat, this.aheads, outerMat);
     this.deck = new LevelDeck(this.aheads);
-    this.group.add(this.main.mesh, this.main.outer, this.deck.mesh);
+    this.group.add(this.main.mesh, this.main.outer, this.deck.mesh, this.deck.glass, this.ground.mesh);
 
     const primes = primesTo(VORTEX_P_MAX);
     // one quad, x along the streak (0 tail, 1 head), y across; one instance a prime

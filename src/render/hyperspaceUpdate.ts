@@ -152,6 +152,7 @@ export function update(v: Hyperspace, p: HyperspaceScene): void {
   // The levels' roads as decks (levelDeck.ts); which there are, and where, is levelRoads.ts's.
   v.rollShare = p.strands ? LEVELS.follow : 1;
   if (p.strands) v.sides = [];
+  v.ground.mesh.visible = !!p.strands && !!p.levels?.way;
   v.deck.update(!!p.strands, dist, p.strands ?? [], p.laneToX, (d) => v.roadVoid(d));
 
   // colours, live from the palette (its drift carries through)

@@ -127,8 +127,11 @@ export function drawStrip(v: View, state: SimState, roads: ReturnType<typeof roa
   voidZone.value.copy(strip.zone);
   voidFade.value = strip.fade;
   const far = strip.group.visible ? 2400 : 900;
-  if (v.camera.far !== far) {
+  // (on the levels, whose roads and ground hide what is behind them, the depth of things far off told apart more finely)
+  const near = strip.group.visible && strip.here >= 1 && levelled(state, v) ? 0.4 : 0.1;
+  if (v.camera.far !== far || v.camera.near !== near) {
     v.camera.far = far;
+    v.camera.near = near;
     v.camera.updateProjectionMatrix();
   }
   const k = strip.here;

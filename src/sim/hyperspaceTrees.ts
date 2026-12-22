@@ -9,7 +9,7 @@ import { rand } from './rng';
 import { forkBranches, roadAt, type AuxRoad, type RoadSegment } from './road';
 import type { Tuning } from './tuning';
 import { sizeForLevel } from './sizeClasses';
-import { CLIMB_SIGHT, type LevelObstacle, standsAt } from './hyperspaceLevels';
+import { CLIMB_SIGHT, inPlainSight, type LevelObstacle, standsAt } from './hyperspaceLevels';
 import { climbAt, LEVEL_RAMP_START, levelRamp } from './levelRamps';
 import type { SimState } from './sim';
 
@@ -148,6 +148,8 @@ function plantTree(s: SimState, t: Tuning, roads: RoadSegment[], i: number, d: n
   // CLIMB_SIGHT seconds, from halfway up)
   const climb = level && road.level === 1 ? climbAt(s, d, half) : null;
   if (climb && climb.from === 0 && d < climb.d + LEVEL_RAMP_START + levelRamp(0, 1) / 2 + CLIMB_SIGHT * Math.max(s.speed, targetSpeed(s.score, t))) return;
+  // (nor past a crest that would hide it too long)
+  if (level && !inPlainSight(s, t, d, half, level.obstacle)) return;
   const poles = lanes.map((lane) => {
     const id = s.nextId++;
     s.obstacles.push({
