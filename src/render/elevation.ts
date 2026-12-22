@@ -2,6 +2,7 @@
  * How high the roads are: pure functions of the road the rules describe, kept
  * apart from the drawing so the tests can reach them without Three.js.
  */
+import { LEVEL_RAMP_START, levelRamp } from '../sim/levelRamps';
 import type { AuxRoad, RoadSegment } from '../sim/sim';
 import { DROP, fallHeight, type Drops } from './drops';
 
@@ -15,6 +16,53 @@ const smooth = (a: number, b: number, v: number) => {
   const k = Math.max(0, Math.min(1, (v - a) / (b - a)));
   return k * k * (3 - 2 * k);
 };
+
+/**
+ * Hyperspace's levels (rules 31): the top is TOP_RISE metres higher than a level of the city's is, so from it the middle's
+ * trees, which reach about 105 m, are all well below (Ed, 2026-12-22: "When I go to the top level I should see trees
+ * below"). The road goes up to that height over TOP_IN metres as a strip begins, and is back down to the city's by its end.
+ */
+export const TOP_RISE = 122;
+const TOP_IN = 700;
+/**
+ * The strip on levels being drawn, set each frame by the View (null: none, every level LEVEL_HEIGHT apart): from where to
+ * where, `down` where the bikes were when its end was placed (from there the road comes down), `k` how much of it there is
+ * (a wipeout's fade back to the city).
+ */
+export const tallStrip: { now: { from: number; to: number; down: number; k: number } | null } = { now: null };
+const inStrip = (d: number): boolean => !!tallStrip.now && d >= tallStrip.now.from && d < tallStrip.now.to;
+
+/** How high level `level` (between two, on a climb) is at D. */
+export function levelHeight(level: number, D: number): number {
+  const z = tallStrip.now;
+  if (!z || level <= 1) return level * LEVEL_HEIGHT;
+  const k = z.k * smooth(z.from, z.from + TOP_IN, D) * (z.to === Infinity ? 1 : 1 - smooth(z.down, Math.max(z.down + 1, z.to - 20), D));
+  return level * LEVEL_HEIGHT + TOP_RISE * (level - 1) * k;
+}
+
+/** How far along its climb or dive a road that changes level at the split at `forkD` is, D metres along, 0 to 1. */
+function rampShare(forkD: number, from: number, to: number, D: number): number {
+  const city = smooth(forkD + RAMP_START, forkD + RAMP_START + RAMP_LENGTH, D);
+  if (!inStrip(forkD)) return city;
+  // (a wipeout's fade eases it over to the city's too)
+  const at = forkD + LEVEL_RAMP_START;
+  return city + (smooth(at, at + levelRamp(from, to), D) - city) * tallStrip.now!.k;
+}
+
+/** Which level your road is on at D: between two on a climb or a dive. */
+export function roadLevel(road: readonly RoadSegment[], D: number, aux: readonly AuxRoad[] = []): number {
+  let level = road[0].level;
+  for (const a of aux) if (a.kind === 'split' && a.d === road[0].d) { level = a.fromLevel; break; }
+  let l = level;
+  for (const seg of road) {
+    if (seg.level !== level) l += (seg.level - level) * rampShare(seg.d, level, seg.level, D);
+    level = seg.level;
+  }
+  return l;
+}
+/** Which level a side road is on at D. */
+export const sideRoadLevel = (a: AuxRoad, D: number): number =>
+  a.kind === 'join' ? a.level : a.fromLevel + (a.level - a.fromLevel) * rampShare(a.d, a.fromLevel, a.level, D);
 
 /**
  * How far a road coming down from the fork at `forkD` has come down, 0..1, D metres along: a ramp,
@@ -31,6 +79,7 @@ function downShare(forkD: number, D: number, drops: Drops | undefined, jag: numb
 }
 
 function elevation(road: readonly RoadSegment[], D: number, aux: readonly AuxRoad[], drops: Drops | undefined, jag: number | ((forkD: number) => number)): number {
+  if (tallStrip.now && !drops?.size) return levelHeight(roadLevel(road, D, aux), D);
   // (a plain loop, not `find` with a closure: this runs many times a frame, and the closures were a sixth of the bytes
   // allocated in play: issue #494, REPORT 10)
   const d0 = road[0].d;
@@ -79,6 +128,7 @@ export function rideElevation(road: readonly RoadSegment[], D: number, aux: read
 
 /** How high a side road is above the ground, D metres along (the branch not taken may be a broken deck too). */
 export function sideRoadElevation(a: AuxRoad, D: number, drops?: Drops): number {
+  if (tallStrip.now && !drops?.size) return levelHeight(sideRoadLevel(a, D), D);
   if (a.kind === 'join') return a.level * LEVEL_HEIGHT;
   if (a.level < a.fromLevel && drops?.has(a.d)) return (a.fromLevel + (a.level - a.fromLevel) * downShare(a.d, D, drops, -1)) * LEVEL_HEIGHT;
   return (a.fromLevel + (a.level - a.fromLevel) * smooth(a.d + RAMP_START, a.d + RAMP_START + RAMP_LENGTH, D)) * LEVEL_HEIGHT;

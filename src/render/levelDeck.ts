@@ -1,21 +1,20 @@
 /**
  * The roads of hyperspace's levels (rules 31): with the floor off, each road is a deck of dark glass with lit edges, yours
- * and the side roads alike, over which the lane dots lie (rowLanes.ts), so it shows where a road goes and how high it is.
+ * and the side roads alike, over which the lane dots lie (rowLanes.ts), so it shows where a road goes and how high it is; which roads, and where, is levelRoads.ts's.
  * (From the `floor-road` branch's glass deck.) Its colours are the level's, by its height (levelLook.ts). Drawing only.
  *
  * One draw call: every road a strip of the one mesh, ROWS rows along; compiled at load (in the scene from the start).
  */
 import * as THREE from 'three';
 import { quietly } from './colors';
-import type { SideRoad } from './hyperspace';
-import { LEVEL_LOOK, levelAt, SPLIT_SIGN, type Turn } from './levelLook';
+import { LEVEL_LOOK, levelAt, SPLIT_SIGN } from './levelLook';
+import type { Strand } from './levelRoads';
 
-/** the most roads drawn at once: yours, and hyperspace.ts `sides` */
-const ROADS = 5;
+/** the most roads drawn at once (levelRoads.ts): yours from split to merge to split, a half not taken or two, both halves ahead, two merging in */
+const ROADS = 12;
 /** rows along each road: every other one of the strip's own (hyperspaceParts.ts ALONG) */
 const STEP = 2;
-/** metres the deck reaches past the outer lanes, and lies under the lane dots */
-const OVER = 0.5;
+/** metres the deck lies under the lane dots */
 const UNDER = 0.1;
 
 const VERT = /* glsl */ `
@@ -66,7 +65,6 @@ export class LevelDeck {
   readonly mesh: THREE.Mesh;
   private readonly mat: THREE.ShaderMaterial;
   private readonly rows: number;
-  private readonly row: (SideRoad | null)[] = [];
   private readonly at: Record<'position' | 'aHalf' | 'aBody' | 'aEdge', THREE.BufferAttribute>;
 
   constructor(private readonly aheads: Float32Array) {
@@ -103,42 +101,44 @@ export class LevelDeck {
     this.mesh.visible = false;
   }
 
-  /** Lay the decks: `main` your road and `sides` the others at each of the strip's samples, `up` how high the bikes are. */
-  update(on: boolean, dist: number, main: (i: number) => SideRoad | null, sides: readonly { vals: readonly (SideRoad | null)[]; other?: boolean }[], up: number, turn: Turn | null = null): void {
+  /** Lay the decks, one a road; each starts and ends just where its road does, so a split's halves start at one point. */
+  update(on: boolean, dist: number, roads: readonly Strand[], laneToX: (lane: number) => number, voidAt: (d: number) => number): void {
     this.mesh.visible = on;
     if (!on) return;
     this.mat.uniforms.uDist.value = dist % 2400;
     const { position, aHalf, aBody, aEdge } = this.at;
     for (let r = 0; r < ROADS; r++) {
-      // (a row where a road is not stands at the nearest one where it is, unlit, so no road stretches off to somewhere it never was)
-      const get = (k: number) => (r === 0 ? main(k) : sides[r - 1]?.vals[k] ?? null);
-      const row = this.row;
-      for (let i = 0; i < this.rows; i++) row[i] = get(Math.min(this.aheads.length - 1, i * STEP));
-      let kept: SideRoad | null = row.find((x) => x !== null) ?? null;
+      const s: Strand | undefined = roads[r];
       for (let i = 0; i < this.rows; i++) {
-        const k = Math.min(this.aheads.length - 1, i * STEP);
-        const now = row[i];
-        const s: SideRoad | null = now ?? kept;
-        kept = s;
         const v = (r * this.rows + i) * 2;
-        const [xL, xR, y] = s ?? [0, 0, 0];
-        const alpha = now ? now[4] : 0;
-        position.setXYZ(v, xL - OVER, y - UNDER, -this.aheads[k]);
-        position.setXYZ(v + 1, xR + OVER, y - UNDER, -this.aheads[k]);
-        const [a, b, u] = levelAt(up + y);
+        const ahead = this.aheads[Math.min(this.aheads.length - 1, i * STEP)];
+        if (!s) {
+          position.setXYZ(v, 0, 0, 0);
+          position.setXYZ(v + 1, 0, 0, 0);
+          aEdge.setXYZW(v, 0, 0, 0, 0);
+          aEdge.setXYZW(v + 1, 0, 0, 0, 0);
+          continue;
+        }
+        // (a row before its road starts stands at its start, one past its end at its end)
+        const d = Math.max(s.from, Math.min(s.to, dist + ahead));
+        const e = s.edges(d), shift = s.shift(d), y = s.y(d), [oL, oR] = s.over(d);
+        const xL = laneToX(e.left - 0.5) + shift - oL, xR = laneToX(e.right + 0.5) + shift + oR;
+        const alpha = Math.max(0, Math.min(1, s.alpha(d) * voidAt(d)));
+        position.setXYZ(v, xL, y - UNDER, dist - d);
+        position.setXYZ(v + 1, xR, y - UNDER, dist - d);
+        const [a, b, u] = levelAt(s.level(d));
         const mix = (p: number, q: number) => p + (q - p) * u;
-        // (a split ahead where a half changes level: that side's edge, and past the divide the whole of that half's, in the
-        // colour of the level it leads to)
-        const D = dist + this.aheads[k];
-        const changing = turn && D >= turn.d && (r === 0 ? turn.yours : !turn.yours && !!sides[r - 1]?.other);
-        const near = turn && r === 0 && D < turn.d ? Math.max(0, Math.min(1, (D - (turn.d - SPLIT_SIGN.from)) / 160)) : 0;
+        // (a split ahead where a half changes level: that side's edge goes over to the colour of the level it leads to, and
+        // the half is in it all along)
+        const near = s.sign ? Math.max(0, Math.min(1, (d - (s.sign.d - SPLIT_SIGN.from)) / 160)) : 0;
         for (const c of [v, v + 1]) {
-          aHalf.setX(c, (xR - xL) / 2 + OVER);
+          aHalf.setX(c, Math.max(0.01, (xR - xL) / 2));
           aBody.setXYZW(c, mix(a.body[0], b.body[0]), mix(a.body[1], b.body[1]), mix(a.body[2], b.body[2]), mix(a.cover, b.cover));
-          const to = changing ? 1 : (c === v) === (turn?.ramp === 'left') ? near : 0;
-          const go = turn ? LEVEL_LOOK[turn.to].edge : a.edge;
-          const e = (j: 0 | 1 | 2) => { const m = mix(a.edge[j], b.edge[j]); return m + (go[j] - m) * to; };
-          aEdge.setXYZW(c, e(0), e(1), e(2), alpha);
+          const own = (j: 0 | 1 | 2) => (s.tint !== undefined ? LEVEL_LOOK[s.tint].edge[j] : mix(a.edge[j], b.edge[j]));
+          const to = s.sign && (c === v) === (s.sign.side === 'left') ? near : 0;
+          const go = LEVEL_LOOK[s.sign?.to ?? 0].edge;
+          const col = (j: 0 | 1 | 2) => own(j) + (go[j] - own(j)) * to;
+          aEdge.setXYZW(c, col(0), col(1), col(2), alpha);
         }
       }
     }

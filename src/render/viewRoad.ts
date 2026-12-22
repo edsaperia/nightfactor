@@ -5,11 +5,11 @@
  */
 import * as THREE from 'three';
 import { APPROACH_TIME } from '../approach';
-import { headingFor, roadView, STEP, type AuxRoad, type RoadSegment, type SimState } from '../sim/sim';
+import { roadView, STEP, type AuxRoad, type RoadSegment, type SimState } from '../sim/sim';
 import { live } from './colors';
 import { sinkIntoVoid, voidFade, voidZone } from './bend';
 import { starStage } from './hyperspace';
-import { LEVELS, type Turn } from './levelLook';
+import { LEVELS } from './levelLook';
 import { roadElevation, sideRoadElevation } from './world';
 import { DROP, farSide, laneJag, type DropPlan } from './drops';
 import { type DropPlace } from './brokenDeck';
@@ -80,12 +80,6 @@ export function placeDrop(v: View, roads: { road: RoadSegment[]; aux: AuxRoad[] 
 /** Is this run's hyperspace on levels (rules 31)? */
 export const levelled = (state: SimState, v: View): boolean => v.t.hyperLevels && state.hyperspace.length > 0;
 
-/** The split ahead where a half climbs or dives to another level (levelLook.ts Turn), or null. */
-export function turnAhead(state: SimState): Turn | null {
-  const f = state.fork;
-  return f?.free && f.rampTo !== f.level ? { d: f.d, ramp: f.ramp, from: f.level, to: f.rampTo, yours: headingFor(state) === f.ramp } : null;
-}
-
 /**
  * Hyperspace (hyperspace.ts): the world sinks into the void where the rules' strip covers the road; the
  * floor, the side roads and the vortex of stars; the fog opens and the background deepens to space while the bikes
@@ -110,14 +104,14 @@ export function drawStrip(v: View, state: SimState, roads: ReturnType<typeof roa
     // (one field of the strip across the whole corridor, as wide as the most lanes a merge makes: Ed, 2026-12-11)
     field: stripField(state, v.t),
     // (rules 31: the road on three levels, each its own shape, as decks with the floor off: levelLook.ts)
-    ...(levelled(state, v) ? { levels: v.elevation, floor: LEVELS.floor > 0, shapeAt: v.levelShape, turn: turnAhead(state) } : {}),
+    ...(levelled(state, v) ? { strands: v.levelRoads.strands, floor: LEVELS.floor > 0, shapeAt: v.levelShape } : {}),
     floorToX: v.corridorToX,
     holdWipe: Math.abs(v.laneShift) > 0.05,
     // (the starfield is shown whole from the transition, its stars winking in one by one there, not faded
     // in as a field; only going back below it does it fade: Ed, 2026-12-13, STARS in hyperspace.ts)
     vortexShare: state.score >= v.t.starfieldAt ? 1 : v.backdropMix(state.speed),
     starStage: starStage(state.score, v.t.starfieldAt),
-    bendAt: v.splitBend,
+    bendAt: levelled(state, v) ? v.levelBend : v.splitBend,
     floorBendAt: v.floorBend,
     laneToX: v.laneToX,
     lift: v.lift,

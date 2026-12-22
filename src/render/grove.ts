@@ -37,6 +37,8 @@ export const groveKnobs = {
   heightFrom: 30,
   heightTo: 130,
   heightEnd: 130,
+  /** on hyperspace's levels (rules 31), a tree's instead, from entry to the transition: at most about 105 m tall in all, so the top road runs clear above every one (levelLook.ts FOREST, elevation.ts TOP_RISE) */
+  levelTo: 30,
   /** levels of branching */
   levelsFrom: 5,
   levelsTo: 4,
@@ -60,7 +62,7 @@ export const groveKnobs = {
   widthEnd: 0.6,
   /** a trunk on the ribbon: the share of its lanes it fills across (its branches, above head height, may reach over others) */
   trunkFill: 0.85,
-  /** a cluster of crystals (the ground level): its tallest as a share of a tree's own height setting at the same number, so that it stands half as high as the tree does (trees grow past theirs, the more the straighter: test/hyperspaceLevels.test.ts); and how much of its lane it fills */
+  /** a cluster of crystals (the ground level): its tallest as a share of a tree's height setting without the levels at the same number, so that it stands half as high as that tree does (trees grow past theirs, the more the straighter: test/hyperspaceLevels.test.ts); and how much of its lane it fills */
   clusterFrom: 0.58,
   clusterTo: 0.86,
   clusterEnd: 0.86,
@@ -104,7 +106,12 @@ export interface GroveScene {
   starfield: boolean;
   /** how high the road under a planting is, metres from the bikes' (undefined: level with them) */
   toY?(pl: Planting): number;
+  /** hyperspace's levels: how much of the trees (the middle level's) is there, 0 on the ground; without them undefined, and the trees as tall as ever */
+  trees?: number;
 }
+
+/** metres below the bikes a tree's foot is where all of it is under them (groveKnobs.levelTo) */
+const BELOW = 108;
 
 const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
 /** a knob's value at a planting's p: entry (0) to transition (1), then on to the ceiling (2) (Ed, 2026-12-13, end knobs) */
@@ -225,9 +232,13 @@ export class Grove {
       const x = p.toX(pl);
       s.mesh.visible = x !== null;
       if (x === null) continue;
-      s.mesh.position.set(x, p.toY?.(pl) ?? 0, -ahead);
+      const y = p.toY?.(pl) ?? 0;
+      s.mesh.position.set(x, y, -ahead);
+      // (one below the top road, or wholly below the bikes, is seen through the road above it, never over it: before the levels' decks, 1.5)
+      s.mesh.renderOrder = pl.id < 0 || y < -BELOW ? 1.2 : 2;
       s.setGrowth(Math.min(1, Math.max(0, (k.plantAt - ahead) / Math.max(1, k.plantAt - k.grownAt))));
-      s.fade = Math.min(1, Math.max(0, (k.plantAt - ahead) / 90)) * Math.min(1, p.here * 1.5);
+      s.fade = Math.min(1, Math.max(0, (k.plantAt - ahead) / 90)) * Math.min(1, p.here * 1.5) * (pl.form === 'tree' ? p.trees ?? 1 : 1);
+      if (s.fade <= 0.004) { s.mesh.visible = false; continue; }
       // (a tree off the road as backdrop: its light cut to groveDim.offRoad and its points unlit; one in the lanes, a pole
       // to the rules, as bright as ever)
       const off = !pl.poles?.length && groveDim.offRoad < 1;
@@ -254,7 +265,9 @@ export class Grove {
     const k = groveKnobs;
     const u = pl.p;
     const levels = Math.round(at3(k.levelsFrom, k.levelsTo, k.levelsEnd, u));
-    const pick = pickTree(pl.id * 7919 + 17, levels, at3(k.heightFrom, k.heightTo, k.heightEnd, u), { ...TREE_RANGES, film: [groveGlass.film, Math.max(groveGlass.film, groveGlass.filmMax)] }, false);
+    // (a cluster of crystals is measured by the taller tree)
+    const [tall, end] = pl.form === 'tree' ? [k.levelTo, k.levelTo] : [k.heightTo, k.heightEnd];
+    const pick = pickTree(pl.id * 7919 + 17, levels, at3(k.heightFrom, tall, end, u), { ...TREE_RANGES, film: [groveGlass.film, Math.max(groveGlass.film, groveGlass.filmMax)] }, false);
     const o = pick.tree;
     // (each tree a little its own: its picked spread and width against the middle of their ranges)
     const mid = (r: [number, number]) => (r[0] + r[1]) / 2;

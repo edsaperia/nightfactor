@@ -10,7 +10,7 @@ import { edgesAt, ROLL_RATE } from '../src/render/hyperspace';
 import { RING_SHOW } from '../src/render/rings';
 import { LEVEL_LOOK } from '../src/render/levelLook';
 import { olderRules } from '../src/replay';
-import { ARCH_OFF_DIVIDE, createState, forkBranches, inHyperspace, LEVEL_RULES, roadAt, step, type Intent, type SimState } from '../src/sim/sim';
+import { ARCH_OFF_DIVIDE, createState, forkBranches, inHyperspace, LEVEL_RULES, roadAt, standsAt, step, type Intent, type SimState } from '../src/sim/sim';
 import { tuning as defaults, type Tuning } from '../src/sim/tuning';
 
 const run = (seed: number, score: number, each: (s: SimState, t: Tuning) => void, over: Partial<Tuning> = {}, steps = 60 * 45) => {
@@ -126,7 +126,8 @@ describe('what stands in the lanes', () => {
           if (!lanes.length) continue;
           const on = roads.find((r) => lanes[0] >= r.left && lanes[0] <= r.right)!;
           kinds.add(pl.form!);
-          expect(pl.form).toBe(LEVEL_RULES[on.level].obstacle);
+          expect(pl.form).toBe(standsAt(s, on.level, pl.d, b ? (on === roads[0] ? 'left' : 'right') : undefined).obstacle);
+          if (pl.form === 'tree') expect(on.level).toBe(1);
           if (pl.form !== 'tree') expect(lanes.length).toBe(1);
           const inner = lanes.filter((l) => l > on.left + 1 && l < on.right - 1).length;
           if (score === EARLY) { early++; expect(inner).toBe(0); } else middle += inner;

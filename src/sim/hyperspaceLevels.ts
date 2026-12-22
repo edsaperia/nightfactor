@@ -5,6 +5,7 @@
  * LEVEL_RULES; how each is drawn is the drawing's table (src/render/levelLook.ts).
  */
 import { inArchClear, targetSpeed } from './hyperspace';
+import { climbAt } from './levelRamps';
 import { MAX_SCORE } from './primes';
 import { chance, rand, range } from './rng';
 import { forkBranches, roadAt, TOP_LEVEL, type RoadJoin, type RoadSegment } from './road';
@@ -32,6 +33,19 @@ export const LEVEL_RULES: readonly LevelRules[] = [
 ];
 /** the rules of a road's level */
 export const levelRules = (level: number): LevelRules => LEVEL_RULES[Math.max(0, Math.min(TOP_LEVEL, level))];
+
+/** seconds a tree in a lane is seen before it is reached, coming up from the ground, where no trees are in view (as long as lightning is at top speed) */
+export const CLIMB_SIGHT = 1.7;
+
+/**
+ * What stands at `d` on a road going to `level` (`half`: on that half of a split not yet taken). Trees are the middle's
+ * alone, so on a climb or a dive, which is no longer the middle or not yet, stands what the other level it joins has (Ed,
+ * 2026-12-22: "I saw trees on levels that weren't the middle one").
+ */
+export function standsAt(s: SimState, level: number, d: number, half?: 'left' | 'right'): LevelRules {
+  const c = climbAt(s, d, half);
+  return levelRules(c && c.to === level && d < c.end ? (c.from === 1 ? c.to : c.from) : level);
+}
 
 /** metres either side of a divide where no arch stands, so none is across it */
 export const ARCH_OFF_DIVIDE = 60;

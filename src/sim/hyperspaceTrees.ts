@@ -9,7 +9,8 @@ import { rand } from './rng';
 import { forkBranches, roadAt, type AuxRoad, type RoadSegment } from './road';
 import type { Tuning } from './tuning';
 import { sizeForLevel } from './sizeClasses';
-import { type LevelObstacle, levelRules } from './hyperspaceLevels';
+import { CLIMB_SIGHT, type LevelObstacle, standsAt } from './hyperspaceLevels';
+import { climbAt, LEVEL_RAMP_START, levelRamp } from './levelRamps';
 import type { SimState } from './sim';
 
 /** A pole's level: above any number, so nothing smashes it. */
@@ -101,8 +102,8 @@ function plantTree(s: SimState, t: Tuning, roads: RoadSegment[], i: number, d: n
   const mid = (road.left + road.right) / 2;
   const x = mid + ((road.right - road.left) / 2 + 0.5) * swing * Math.sin(phase);
   const half = roads.length > 1 ? (i === 0 ? 'left' : 'right') : undefined;
-  // (on the levels, what stands here is the road's level's: hyperspaceLevels.ts LEVEL_RULES)
-  const level = t.hyperLevels ? levelRules(road.level) : null;
+  // (on the levels, what stands here is the road's level's, and on a climb or a dive never a tree: hyperspaceLevels.ts standsAt)
+  const level = t.hyperLevels ? standsAt(s, road.level, d, half) : null;
   const form = level ? { form: level.obstacle } : {};
   const trunk = level?.oneLane ? 1 : trunkLanes(t, p, d, i);
   const onRoad = (lo: number, hi: number) => roads.some((r) => hi > r.left - 0.5 && lo < r.right + 0.5);
@@ -142,6 +143,10 @@ function plantTree(s: SimState, t: Tuning, roads: RoadSegment[], i: number, d: n
   // (room for the whole formation on one side of it, and none of it in an arch's clear stretch)
   const room = Math.max(lanes[0] - road.left, road.right - lanes[lanes.length - 1]) >= s.factors.length;
   if (!room || lanes.some((lane) => inArchClear(s, t, lane, d))) return;
+  // (climbing out of the ground the middle's trees come into view as you rise: none in a lane until each has been seen for
+  // CLIMB_SIGHT seconds, from halfway up)
+  const climb = level && road.level === 1 ? climbAt(s, d, half) : null;
+  if (climb && climb.from === 0 && d < climb.d + LEVEL_RAMP_START + levelRamp(0, 1) / 2 + CLIMB_SIGHT * Math.max(s.speed, targetSpeed(s.score, t))) return;
   const poles = lanes.map((lane) => {
     const id = s.nextId++;
     s.obstacles.push({
@@ -214,7 +219,10 @@ function plantBeside(s: SimState, roads: RoadSegment[], pl: Planting, side: numb
       // colour, that you pass through without crashing. I just passed one on the left": the right half's wave had planted
       // it far out on the left, and when the left branch was taken it went right with the other, across the riders.)
       const half = roads.length === 2 ? (x < (roads[0].right + roads[1].left) / 2 ? 'left' : 'right') : pl.half;
-      (s.plantings ??= []).push(push || half !== pl.half ? { ...pl, x, half } : pl);
+      // (and on the levels it is what stands on that half's own level, if anything does)
+      const other = pl.form && half !== pl.half && half ? standsAt(s, roads[half === 'left' ? 0 : 1].level, pl.d, half) : null;
+      if (other && !other.scenery) return;
+      (s.plantings ??= []).push(push || half !== pl.half ? { ...pl, x, half, ...(other ? { form: other.obstacle } : {}) } : pl);
       return;
     }
   }

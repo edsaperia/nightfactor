@@ -15,6 +15,7 @@ import type { Ramp, RoadSegment } from '../sim/sim';
 import { quietly } from './colors';
 import { THIN_IN, THIN_OUT } from './hyperspace';
 import { ARCH_POLY_SECONDS, PLUS_GREY, RING_SHOW, type ArchLight, type ArchPlace } from './rings';
+import type { Strand } from './levelRoads';
 import { NO_REFLECT } from './world';
 
 /** metres between beads along a lane line (the critical line's were 1.5 m) */
@@ -319,6 +320,8 @@ function toLum(out: THREE.Color, c: THREE.Color, lum: number): THREE.Color {
 export class RowLanes {
   /** the arches' states as the rings drew them this frame (rings.ts archLights; view.ts hands it over) */
   arches: ReadonlyMap<number, ArchLight> | null = null;
+  /** on hyperspace's levels, every road there (levelRoads.ts): the lane dots lie on them, not on `road` */
+  strands: readonly Strand[] | null = null;
   /** on hyperspace's levels, where an arch's road is (view.ts archPlace): its chevrons lie along it, and only where its lanes are */
   place: ArchPlace | null = null;
   private readonly tintTmp = new THREE.Color();
@@ -377,6 +380,10 @@ export class RowLanes {
       const fadeAt = end > x.to ? (d: number) => Math.max(0, Math.min(1, (end - d) / LANE_OUT_FADE)) : undefined;
       const b0 = Math.min(end, dist + LANE_SHOW);
       if (!(b0 > a0)) continue;
+      if (this.strands) {
+        for (const s of this.strands) this.strandLines(s, a0, b0, dist, fade, laneToX, fadeAt);
+        continue;
+      }
       for (let i = 0; i < road.length; i++) {
         const seg = road[i];
         // (the first stretch kept stands for the road before it too, as roadAt reads it)
@@ -396,6 +403,25 @@ export class RowLanes {
     // (forget strips long gone)
     for (const from of this.enteredAt.keys()) if (!strips.some((x) => x.from === from)) this.enteredAt.delete(from);
     finish(st);
+  }
+
+  /** The lane dots of one of the levels' roads, from `a0` to `b0`: shorter pieces where it curves or climbs. */
+  private strandLines(s: Strand, a0: number, b0: number, dist: number, fade: number, laneToX: (lane: number) => number, fadeAt?: (d: number) => number): void {
+    const alpha = (d: number) => s.alpha(d) * (fadeAt?.(d) ?? 1);
+    s.part.forEach((seg, i) => {
+      const a = Math.max(a0, s.from, i ? seg.d : -Infinity);
+      const b = Math.min(b0, s.to, s.part[i + 1]?.d ?? Infinity);
+      const prev = i ? s.part[i - 1] : null;
+      for (let near = a; near < b - 0.01;) {
+        // (pieces cut at the same places along the road every frame)
+        const far = Math.min(b, (Math.floor(near / SIDE_PIECE + 1e-6) + 1) * SIDE_PIECE);
+        if (alpha((near + far) / 2) > 0.01) for (const e of laneEdges(seg.left, seg.right)) {
+          const fresh = prev !== null && (e < prev.left || e > prev.right);
+          addLine(this.lanes, this.m4, laneToX(e), near, far, dist, fade, (d) => -(d % WRAP), lineSeed(e, s.own), fresh ? seg.d : NaN, s.y, (d) => laneToX(e) + s.shift(d), alpha);
+        }
+        near = far;
+      }
+    });
   }
 
   /**

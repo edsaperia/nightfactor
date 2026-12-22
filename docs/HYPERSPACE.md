@@ -175,15 +175,23 @@ The road runs on three levels, as the city's does. What each is to the rules is 
 | middle | crystal trees | curving left and right (`sweep`) | magenta |
 | top | lightning | rolling left and right (`bank`) | gold |
 
+**How high they are.** The ground is 18 m below the middle, and the top 140 m above it (`TOP_RISE` in `src/render/elevation.ts`; it was 18 m): Ed, 2026-12-22, after riding it, "When I go to the top level I should see trees below." A climb or a dive starts 45 m past its divide, once the halves are a metre and a half apart, and takes 250 m between the ground and the middle and 560 m between the middle and the top (`src/sim/levelRamps.ts`). A strip entered on the top climbs the rest of the way over its first 700 m, and comes back down to the city's height by its end.
+
 Setting a shape's number to 0 there turns it off on its own. Each eases into the next as the road climbs or dives. The half-pipe and the roll ease away where a split's halves part, and the camera follows only 0.3 of the roll (`LEVELS.follow`), so the horizon stays level and the road tips.
 
 ### The road, and the floor
 
-**The floor and the road are two things**: the *floor* is the purple surface, the *road* the lanes. The floor is off "for now" (`LEVELS.floor`, 1 brings it back); the zeta mountains and the starfield stay. Every road, yours and the side roads, is a deck of dark glass with lit edges in its level's colour (`src/render/levelDeck.ts`, from the `floor-road` branch), the lane dots on it as ever.
+**The floor and the road are two things**: the *floor* is the purple surface, the *road* the lanes. The floor is off "for now" (`LEVELS.floor`, 1 brings it back); the zeta mountains and the starfield stay. Every road, yours and the side roads, is a deck of dark glass with lit edges in its level's colour (`src/render/levelDeck.ts`, from the `floor-road` branch), the lane dots on it as ever. Which roads there are, and where, is one module, `src/render/levelRoads.ts`; the decks, the dots, the arches, the trees and the lightning are all placed by it.
+
+**The mountains are not seen from the ground** (Ed, 2026-12-22: "When I go to the bottom level I should stop seeing the mountains"): they fade as the bikes dive and come back as they climb out (`mountainsAt` in `levelLook.ts`), and behind the ground there is only the dark. Past the transition the starfield is still there.
 
 ### Splits
 
 A true Y as before. At three splits in four (`tuning.splitChange`; Ed: at most splits) one half climbs or dives to the next level, 18 m, and the other stays; the merge after it is from a road on the half's own level. This replaces Ed's of 2026-12-16, that both halves stay on the floor for now.
+
+**Two roads, coming apart** (Ed, 2026-12-22: "the way that lane splits were drawn was wrong - I saw lanes overlapping instead of two sides coming apart"). One road up to the divide; from there two, each its own lanes wide, their inner edges starting at one point and only ever moving apart. (An edge that narrows gently over 180 m, right where a lane leaves, had been used at splits too, on the half the bikes were lined up for.)
+
+**Nothing ahead depends on your lanes** (Ed, the same day: "The things ahead changed as I swapped lanes between two sides of a split"). Until you pass the divide both halves are drawn alike, each with its own height, colour, obstacles and arches, turning equally off the line you came along. They fade out short of their merges; what lies past yours comes in once you are through. The road's shape past the divide is the level's you arrive on, with no half-pipe or roll, and goes over to your half's once it is taken. Only the lights that answer to your own lanes change: the hazard colour on what you would hit, and an arch's sides as you fill it.
 
 **Which half goes where is told early.** A split is planned up to 950 m ahead (`tuning.splitAhead`; it was 620 m), or as soon as the last one is taken, never under 660 m. From then an arrow stands over the half that changes, up or down, in the colour of the level it leads to; from 500 m before the divide that side's edge of the road is in that colour too (`SPLIT_SIGN`).
 
@@ -200,9 +208,13 @@ Arches have a spacing of their own, 660 to 1,350 m from one to the next (`tuning
 
 To the rules everything is a pole. The wave that plants the trees plants whatever the level has.
 
+**Trees are the middle's alone** (Ed, 2026-12-22: "I saw trees on levels that weren't the middle one"). On a climb or a dive stands what the other level has (`standsAt` in `hyperspaceLevels.ts`), and from the ground no tree is in view: they fade as you dive (`treesAt`). Coming back up they come into view from the start of the climb, all there halfway, and none stands in a lane until it has been seen for 1.7 s (`CLIMB_SIGHT`).
+
+**From the top you look down on them.** The rules plant nothing there but lightning, so the trees below are drawn only (`FOREST` in `levelLook.ts`), a stand every 55 m, seen faintly through the road's glass. On the levels a tree is at most about 105 m tall in all (`groveKnobs.levelTo`; on one level they reach 430 m near the starfield), so every one is well under the top road, at every number.
+
 **In the outer two lanes until the starfield** (Ed, 2026-12-22: "Obstacles should stay in the outer two lanes before starfield"): the band no longer widens as the number climbs; from the starfield on, anywhere, as before, at once. On a half of four lanes or fewer the outer two each side are the whole of it. Ed on the clear middle of a wide road: "basically ok - note that splits interrupt this".
 
-**Crystals** (Ed, 2026-12-22: "The underground crystal obstacles use the same material as the trees, they're just fat, short, hexagonal crystals with points sticking out of the ground at slight angles."; then "Not sure about the starfield yet. Maybe it's just the skybox. Obstacles should stay in the outer two lanes before starfield. Crystals are about 1/2 the height of trees, so not that short."): a cluster of six to eight in one lane is one obstacle, the tallest about half as high as a tree at the same number, the rest shorter and leaning more, all of it inside its lane to 6 m up (`clusterPieces` in `src/render/crystalTree.ts`). The trees' own glass, growing as they do and lit in the hazard colour the same way; no shader of their own.
+**Crystals** (Ed, 2026-12-22: "The underground crystal obstacles use the same material as the trees, they're just fat, short, hexagonal crystals with points sticking out of the ground at slight angles."; then "Not sure about the starfield yet. Maybe it's just the skybox. Obstacles should stay in the outer two lanes before starfield. Crystals are about 1/2 the height of trees, so not that short."): a cluster of six to eight in one lane is one obstacle, the tallest about half as high as a tree at the same number on one level (so, near the starfield, taller than the trees are now), the rest shorter and leaning more, all of it inside its lane to 6 m up (`clusterPieces` in `src/render/crystalTree.ts`). The trees' own glass, growing as they do and lit in the hazard colour the same way; no shader of their own.
 
 **Lightning** (`src/render/bolts.ts`): its lane glows from the moment it is planted, 650 m ahead, and half to three quarters of a second later the bolt comes down and stands there, steady, 150 m tall. It creeps rather than flickers, brightens once as it strikes, and lights nothing but itself. None stands beside the road.
 

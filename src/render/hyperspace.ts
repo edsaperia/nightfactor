@@ -23,7 +23,7 @@ import { keepUntwisted, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
 import { T0, METRES_PER_T, THIN_IN, THIN_OUT, COLS, ROWS, DT, AHEAD_MIN, AHEAD_MAX, ALONG, TUNNEL_FAR, TUNNEL_NEAR, RIBBON_HOT } from './hyperspaceParts';
 import { RIBBON_VERT, RIBBON_OUTER_FRAG, RIBBON_FRAG, PTS_VERT, PTS_FRAG } from './hyperspaceShaders';
 import { LevelDeck } from './levelDeck';
-import type { Turn } from './levelLook';
+import type { Strand } from './levelRoads';
 import { Ribbon, type RibbonShape, lerpTable } from './hyperspaceRibbon';
 import { VORTEX_P_MAX, primesTo } from './hyperspaceVortex';
 import * as fieldParts from './hyperspaceField';
@@ -71,12 +71,10 @@ export interface HyperspaceScene {
   twistRate: number;
   rollTime: number;
   shape: RibbonShape;
-  /** on the levels: the shape at d (levelLook.ts shapeAtHeight), over `shape` */
+  /** on the levels: the shape at d (levelLook.ts shapeAtLevel), over `shape` */
   shapeAt?: (d: number) => RibbonShape;
-  /** on the levels: how high the bikes are, metres (undefined without them: one floor, no decks) */
-  levels?: number;
-  /** on the levels: the split ahead, where one of its halves changes level (levelLook.ts Turn) */
-  turn?: Turn | null;
+  /** on the levels: every road as drawn (levelRoads.ts; undefined without them: one floor, no decks) */
+  strands?: readonly Strand[];
   /** false: the floor is not drawn */
   floor?: boolean;
   /** look.hyperLead (view.ts): the lead-in's strength on the horizon, 0 to 1 (0: the horizon follows the void alone) */
@@ -133,7 +131,7 @@ export class Hyperspace {
    * The side roads this frame (the branches not taken and the roads merging in), sample by sample at each of `aheads`
    * metres ahead of `dist`, or null where there is none: for their lane dots.
    */
-  sides: { dist: number; aheads: Float32Array; vals: (SideRoad | null)[]; other?: boolean }[] = [];
+  sides: { dist: number; aheads: Float32Array; vals: (SideRoad | null)[] }[] = [];
   readonly vortex: THREE.Mesh;
   readonly vortexMat: THREE.ShaderMaterial;
   vortexGlow = 0.75;
@@ -168,7 +166,7 @@ export class Hyperspace {
   /** barrel rolls placed along the road: where each starts, how long it is, and how far it has eased in (0 to 1) */
   rolls: { d: number; full: number; length: number; dir: 1 | -1; morph: number }[] = [];
   /** the stretches round forks where the twist holds still, and how much twist distance is held behind them */
-  holds: { fork: number; a: number; b: number; morph: number }[] = [];
+  holds: { fork: number; a: number; b: number; morph: number; open?: number }[] = [];
   heldBehind = 0;
   /** dives placed along the road (Ed, 2026-12-07: "sometimes curve downwards"): where each starts, how long, how deep, eased in */
   dives: { d: number; length: number; depth: number; morph: number }[] = [];

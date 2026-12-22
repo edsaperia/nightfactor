@@ -32,6 +32,7 @@ export * from './road';
 export * from './hyperspace';
 export * from './hyperspaceTrees';
 export * from './hyperspaceLevels';
+export * from './levelRamps';
 export { crossingReach, sizeForLevel };
 
 export const STEP = 1 / 60;
@@ -1086,7 +1087,8 @@ function planRoad(s: SimState, t: Tuning): void {
   }
   // Forget stretches, side roads and stranded things that are well behind.
   while (s.road.length > 1 && s.road[1].d < s.dist - 200) s.road.shift();
-  if (s.aux.length && s.aux[0].d < s.dist - 500) s.aux.shift();
+  // (on hyperspace's levels a climb is longer, and is known from its split's side road)
+  if (s.aux.length && s.aux[0].d < s.dist - (t.hyperLevels && s.hyperspace.length ? 900 : 500)) s.aux.shift();
   if (s.offRoad.length) {
     for (const o of s.offRoad) o.d += o.v * STEP;
     if (s.offRoad.some((o) => o.d < s.dist - t.despawnBehind)) {

@@ -88,8 +88,8 @@ export function update(v: Hyperspace, p: HyperspaceScene): void {
   v.main.done(anyMain && p.floor !== false);
   // The side roads, sample by sample, for their lane dots (rowLanes.ts addSides): always as many, null where there is none.
   v.sides = [];
-  const side = (at: (d: number) => SideRoad | null, other = false): void => {
-    v.sides.push({ other, dist, aheads: v.aheads, vals: Array.from(v.aheads, (a) => at(dist + a)) });
+  const side = (at: (d: number) => SideRoad | null): void => {
+    v.sides.push({ dist, aheads: v.aheads, vals: Array.from(v.aheads, (a) => at(dist + a)) });
   };
   const splits = p.aux.filter((a) => a.kind === 'split' && a.d < dist + AHEAD_MAX && a.d > dist - 400).slice(0, SIDE_ROADS);
   for (let j = 0; j < SIDE_ROADS; j++) {
@@ -103,7 +103,7 @@ export function update(v: Hyperspace, p: HyperspaceScene): void {
       const away = Math.abs(at.shift) / Math.max(1, across);
       const alpha = voidAt(only, d, wipe) * (1 - Math.min(1, Math.max(0, (away - 1) / 2)) ** 2);
       return [p.laneToX(lanes.left - 0.5) + at.shift, p.laneToX(lanes.right + 0.5) + at.shift, at.y, lanes.right - lanes.left + 1, alpha, lanes.left - 0.5];
-    }, !!p.turn && a?.d === p.turn.d);
+    });
   }
   // The roads that merge in (Ed, 2026-12-11: "We don't see merging lanes"): each slides in from its side over the last
   // JOIN_SLIDE metres before it meets your road, coming out of the void (faded in over JOIN_FADE) from JOIN_SHOW before.
@@ -141,15 +141,10 @@ export function update(v: Hyperspace, p: HyperspaceScene): void {
     });
   }
 
-  // The levels' roads, yours and the side roads, as decks (levelDeck.ts).
-  v.rollShare = p.levels !== undefined ? LEVELS.follow : 1;
-  v.deck.update(p.levels !== undefined, dist, (i) => {
-    const d = dist + v.aheads[i];
-    const alpha = voidAt(only, d, wipe);
-    if (alpha <= 0) return null;
-    const e = edgesAt(p.road, d);
-    return [p.laneToX(e.left - 0.5), p.laneToX(e.right + 0.5), p.lift(d), e.right - e.left + 1, alpha, e.left - 0.5];
-  }, v.sides, p.levels ?? 0, p.turn);
+  // The levels' roads as decks (levelDeck.ts); which there are, and where, is levelRoads.ts's.
+  v.rollShare = p.strands ? LEVELS.follow : 1;
+  if (p.strands) v.sides = [];
+  v.deck.update(!!p.strands, dist, p.strands ?? [], p.laneToX, (d) => voidAt(only, d, wipe));
 
   // colours, live from the palette (its drift carries through)
   u.uC0.value.copy(primeColor(2));
@@ -283,7 +278,10 @@ export function shape(view: Hyperspace, p: HyperspaceScene, cur: Stretch, wipe: 
   const at = p.shapeAt ?? (() => g);
   // (a level's half-pipe and its roll ease away only where a split's halves are parting and both in sight; the wandering
   // twist's stretch, 900 m of every split, left hardly any road between splits to roll on)
-  const parting = (d: number) => Math.min(1, view.holds.reduce((w, z) => w + z.morph * smooth(z.fork - 130, z.fork - 30, d) * (1 - smooth(z.fork + 230, z.fork + 350, d)), 0));
+  // (and past a split still ahead there is none at all: the road there is not yet yours, and a half-pipe or a roll about one
+  // half would lift the other; it comes in once the split is taken)
+  for (const z of view.holds) z.open = p.fork?.d === z.fork ? 0 : Math.min(1, (z.open ?? 0) + p.dt / 1.5);
+  const parting = (d: number) => Math.min(1, view.holds.reduce((w, z) => w + z.morph * smooth(z.fork - 130, z.fork - 30, d) * (1 - (z.open ?? 0) * smooth(z.fork + 230, z.fork + 350, d)), 0));
   const envAt = (d: number) => {
     const envIn = smooth(cur.from + 150, cur.from + 450, d);
     const envOut = cur.to === Infinity ? 1 : 1 - smooth(cur.to - 450, cur.to - 150, d);

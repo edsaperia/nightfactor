@@ -21,7 +21,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { fillEdgeGaps } from './edgeFill';
 import { RAMP_LENGTH, RAMP_START, roadElevation, sideRoadElevation } from './elevation';
 import { DROP, farSide, NO_DROPS, type DropPlan, type Drops } from './drops';
-import { AWAY_CLEAR, awayBranch, awayDistance, AWAY_END, awayGone, awayShare, AWAY_START, IN_FROM, inShare, JOIN_LEAD, joinKind, joinsRoad, planJoin, type JoinPlan } from './curveAway';
+import { AWAY_CLEAR, awayBranch, awayDistance, AWAY_END, awayGone, awayShare, AWAY_START, IN_FROM, inShare, JOIN_LEAD, joinKind, joinsRoad, planJoin, type JoinPlan, yPart, ySlope } from './curveAway';
 import { farStubGeometry } from './brokenDeck';
 import { LEVEL_HEIGHT } from './elevation';
 import { Rivers } from './river';
@@ -147,6 +147,7 @@ const JOIN_OPEN = 100;
 const DECK_SLAB_BACK = 3.9;
 const DECK_GIRDERS_BACK = 24;
 
+export { yPart } from './curveAway';
 export { LEVEL_HEIGHT, roadElevation, sideRoadElevation } from './elevation';
 
 /** Whether a joining road on a broken deck's level runs over the branch that drops (it then starts beyond the landing). */
@@ -465,21 +466,6 @@ interface LampPart {
   halo: THREE.SpriteMaterial;
   poolMat: THREE.MeshBasicMaterial;
   colors: { head: THREE.Color; halo: THREE.Color; pool: THREE.Color };
-}
-
-/** A split's Y in the strip with arches: each half turns this far off the line they came along (metres sideways a metre on) ... */
-const Y_SLOPE = 0.15;
-/** ... over this many metres from the split, easing in and out, and holds that heading from there on */
-const Y_TURN = 120;
-/** how fast the two halves part x metres past the split (twice one half's turn) */
-function ySlope(x: number): number {
-  const u = Math.max(0, Math.min(1, x / Y_TURN));
-  return 2 * Y_SLOPE * u * u * (3 - 2 * u);
-}
-/** how far apart the two halves are x metres past the split (ySlope added up) */
-export function yPart(x: number): number {
-  const u = Math.max(0, Math.min(1, x / Y_TURN));
-  return 2 * Y_SLOPE * (Y_TURN * (u * u * u - (u * u * u * u) / 2) + Math.max(0, x - Y_TURN));
 }
 
 export class World {
