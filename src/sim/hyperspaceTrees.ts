@@ -9,6 +9,7 @@ import { rand } from './rng';
 import { forkBranches, roadAt, type AuxRoad, type RoadSegment } from './road';
 import type { Tuning } from './tuning';
 import { sizeForLevel } from './sizeClasses';
+import { type LevelObstacle, levelRules } from './hyperspaceLevels';
 import type { SimState } from './sim';
 
 /** A pole's level: above any number, so nothing smashes it. */
@@ -26,6 +27,8 @@ export interface Planting {
   poles?: number[];
   /** its trunk's width in lanes, on the ribbon or off it (off it, kept clear of the ribbon's lanes: treeClear) */
   lanes?: number;
+  /** on hyperspace's levels, what stands there (hyperspaceLevels.ts); without them, a tree */
+  form?: LevelObstacle;
   /** past a split not yet taken: the half it stands beside */
   half?: 'left' | 'right';
   /** beside the half not taken: that split's distance; it stays where it was planted, carried up that branch as it bends away */
@@ -98,18 +101,25 @@ function plantTree(s: SimState, t: Tuning, roads: RoadSegment[], i: number, d: n
   const mid = (road.left + road.right) / 2;
   const x = mid + ((road.right - road.left) / 2 + 0.5) * swing * Math.sin(phase);
   const half = roads.length > 1 ? (i === 0 ? 'left' : 'right') : undefined;
-  const trunk = trunkLanes(t, p, d, i);
+  // (on the levels, what stands here is the road's level's: hyperspaceLevels.ts LEVEL_RULES)
+  const level = t.hyperLevels ? levelRules(road.level) : null;
+  const form = level ? { form: level.obstacle } : {};
+  const trunk = level?.oneLane ? 1 : trunkLanes(t, p, d, i);
   const onRoad = (lo: number, hi: number) => roads.some((r) => hi > r.left - 0.5 && lo < r.right + 0.5);
   if (x < road.left - 0.5 || x > road.right + 0.5) {
     // Beside the road: scenery, unless it would stand on another road here (the other half of a split).
-    if (!roads.some((r) => x >= r.left - 0.5 && x <= r.right + 0.5) && !onJoiningRoad(s, x - 0.5, x + 0.5, d)) plantBeside(s, roads, { id: s.nextId++, d, x, p, half, lanes: trunk }, x < mid ? -1 : 1);
+    if (level && !level.scenery) return;
+    if (!roads.some((r) => x >= r.left - 0.5 && x <= r.right + 0.5) && !onJoiningRoad(s, x - 0.5, x + 0.5, d)) plantBeside(s, roads, { id: s.nextId++, d, x, p, half, lanes: trunk, ...form }, x < mid ? -1 : 1);
     return;
   }
   // A tree on the ribbon: its trunk `trunk` lanes wide, thinning as the number climbs, covering no more than `band`
   // lanes in from an edge, the band widening to the whole road by the transition (archTreeTrunk, archTreeEdge); a
   // trunk wider than the band overhangs the edge, the rest of it off the ribbon.
   const width = road.right - road.left + 1;
-  const band = Math.max(1, Math.min(width, Math.round(t.archTreeEdge + (width / 2 - t.archTreeEdge) * p)));
+  // (on the levels the band does not widen: the outer two lanes until the starfield, then anywhere; Ed, 2026-12-22,
+  // "Obstacles should stay in the outer two lanes before starfield")
+  const band = level ? (p < 1 ? Math.min(width, t.archTreeEdge) : width)
+    : Math.max(1, Math.min(width, Math.round(t.archTreeEdge + (width / 2 - t.archTreeEdge) * p)));
   const L = road.left - 0.5;
   const R = road.right + 0.5;
   const hw = trunk / 2;
@@ -125,7 +135,8 @@ function plantTree(s: SimState, t: Tuning, roads: RoadSegment[], i: number, d: n
   const lanes: number[] = [];
   for (let lane = road.left; lane <= road.right; lane++) if (lane + 0.5 > cx - hw + 0.2 && lane - 0.5 < cx + hw - 0.2) lanes.push(lane);
   if (!lanes.length) {
-    if (!onRoad(cx - hw, cx + hw) && !onJoiningRoad(s, cx - hw, cx + hw, d)) plantBeside(s, roads, { id: s.nextId++, d, x: cx, p, half, lanes: trunk }, cx < mid ? -1 : 1);
+    if (level && !level.scenery) return;
+    if (!onRoad(cx - hw, cx + hw) && !onJoiningRoad(s, cx - hw, cx + hw, d)) plantBeside(s, roads, { id: s.nextId++, d, x: cx, p, half, lanes: trunk, ...form }, cx < mid ? -1 : 1);
     return;
   }
   // (room for the whole formation on one side of it, and none of it in an arch's clear stretch)
@@ -139,7 +150,7 @@ function plantTree(s: SimState, t: Tuning, roads: RoadSegment[], i: number, d: n
     });
     return id;
   });
-  (s.plantings ??= []).push({ id: poles[0], d, x: cx, p, poles, lanes: trunk, half });
+  (s.plantings ??= []).push({ id: poles[0], d, x: cx, p, poles, lanes: trunk, half, ...form });
 }
 
 /**

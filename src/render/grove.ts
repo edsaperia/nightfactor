@@ -60,6 +60,11 @@ export const groveKnobs = {
   widthEnd: 0.6,
   /** a trunk on the ribbon: the share of its lanes it fills across (its branches, above head height, may reach over others) */
   trunkFill: 0.85,
+  /** a cluster of crystals (the ground level): its tallest as a share of a tree's own height setting at the same number, so that it stands half as high as the tree does (trees grow past theirs, the more the straighter: test/hyperspaceLevels.test.ts); and how much of its lane it fills */
+  clusterFrom: 0.58,
+  clusterTo: 0.86,
+  clusterEnd: 0.86,
+  clusterFill: 0.94,
   /** the trees fade out from here to `fogFar` metres from the camera */
   fogNear: 800,
   fogFar: 1400,
@@ -97,6 +102,8 @@ export interface GroveScene {
   hazard: THREE.Color;
   /** the number is at or past the transition (tuning.starfieldAt): the starfield's glass, and crossing to it, the flash */
   starfield: boolean;
+  /** how high the road under a planting is, metres from the bikes' (undefined: level with them) */
+  toY?(pl: Planting): number;
 }
 
 const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
@@ -205,6 +212,8 @@ export class Grove {
     // Start during the quiet entry. No worker for ordinary city runs.
     if (!this.worker && !this.fallback) this.startWorker();
     for (const pl of p.plantings) {
+      // (lightning is bolts.ts's)
+      if (pl.form === 'bolt') continue;
       const ahead = pl.d - p.dist;
       if (ahead > k.plantAt + 5 || ahead < -80) continue;
       wanted.add(pl.id);
@@ -216,7 +225,7 @@ export class Grove {
       const x = p.toX(pl);
       s.mesh.visible = x !== null;
       if (x === null) continue;
-      s.mesh.position.set(x, 0, -ahead);
+      s.mesh.position.set(x, p.toY?.(pl) ?? 0, -ahead);
       s.setGrowth(Math.min(1, Math.max(0, (k.plantAt - ahead) / Math.max(1, k.plantAt - k.grownAt))));
       s.fade = Math.min(1, Math.max(0, (k.plantAt - ahead) / 90)) * Math.min(1, p.here * 1.5);
       // (a tree off the road as backdrop: its light cut to groveDim.offRoad and its points unlit; one in the lanes, a pole
@@ -258,7 +267,9 @@ export class Grove {
     // ribbon's lanes, so its trunk never stands in the riders' way: Ed, 2026-12-13, "Trunks not destined to be obstacles
     // shouldn't need to be in the path of the ribbon"; from the transition a lane wide)
     o.girth = (k.trunkFill * (pl.lanes ?? 1) * lane * 0.5) / Math.max(1, o.height);
-    const job = { ticket: ++this.serial, options: o };
+    // (the ground's crystals: a cluster in one lane, of the trees' own glass)
+    const options = pl.form === 'crystals' ? { ...o, height: o.height * at3(k.clusterFrom, k.clusterTo, k.clusterEnd, u), cluster: (k.clusterFill * lane) / 2 } : o;
+    const job = { ticket: ++this.serial, options };
     this.pending.set(pl.id, { ...job, film: pick.film });
     if (this.worker) this.worker.postMessage(job);
     else this.defer(job);
@@ -299,7 +310,8 @@ export class Grove {
       const tree = this.spare.pop() ?? aside(() => new GroveMesh(this.material, this.gl));
       tree.upload(shape);
       tree.filmShift = job.film - this.material.uniforms.uFilm.value;
-      tree.mesh.rotation.y = ((id * 2654435761) % 6283) / 1000;
+      // (a cluster stands square to its lane: turned, its far crystals would reach over the lines)
+      tree.mesh.rotation.y = job.options.cluster ? 0 : ((id * 2654435761) % 6283) / 1000;
       this.shown.set(id, tree);
       this.group.add(tree.mesh);
       this.lastBuildMs = ms;

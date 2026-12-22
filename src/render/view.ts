@@ -15,7 +15,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { CA_GLSL, FlarePass, makeLensPass } from './lens';
-import { OBSTACLE_SCALE, roadView, speedFeel, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState } from '../sim/sim';
+import { OBSTACLE_SCALE, roadView, speedFeel, type AuxRoad, type Planting, type Obstacle, type RoadSegment, type SimEvent, type SimState } from '../sim/sim';
 import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
 import { ribbonLaneScale } from './ribbonWidth';
@@ -34,7 +34,11 @@ import { roadFloor, type Floor } from './sparkFloor';
 import { JUMP, jumpArc, landingBounce, trickFrame, trickPivot } from './jumpMotion';
 import { Walls } from './walls';
 import { RunUps } from './runup';
-import { ARCH_BLUE, RingRows } from './rings';
+import { Bolts, type Bolt } from './bolts';
+import { shapeAtHeight, SPLIT_SIGN } from './levelLook';
+import { levelled, turnAhead } from './viewRoad';
+import { type RibbonShape } from './hyperspaceRibbon';
+import { ARCH_BLUE, type ArchPlace, RingRows } from './rings';
 import { RowLanes } from './rowLanes';
 import { installBend, keepUntwisted, nearFade, setOnRoad, sinkIntoVoid, twistCam, updateBend, voidCam, voidFade, voidZone } from './bend';
 import { hideSunk, unhide } from './voidCull';
@@ -233,6 +237,9 @@ export class View {
   crossings: readonly Crossing[] = NO_CROSSINGS;
   /** the critical strip, drawn (hyperspace.ts) */
   readonly hyperspace = new Hyperspace();
+  /** the top level's lightning (bolts.ts), and this frame's */
+  private readonly bolts = new Bolts();
+  private readonly boltsNow: Bolt[] = [];
   voidMarked = 0;
   readonly spaceTint = new THREE.Color();
   private readonly noPoles = (o: Obstacle) => o.kind !== 'pole';
@@ -620,7 +627,7 @@ export class View {
     }
     this.sky = new SkyDome();
     this.scene.add(this.sky.mesh, this.sky.light, this.sky.light.target);
-    this.scene.add(this.hyperspace.group, this.hyperspace.skyGroup);
+    this.scene.add(this.hyperspace.group, this.hyperspace.skyGroup, this.bolts.mesh);
     this.veil.frustumCulled = false;
     this.veil.renderOrder = 1000;
     this.veil.visible = false;
@@ -1104,6 +1111,43 @@ export class View {
     if (k && this.splitCommit < 1) x += (1 - this.splitCommit) * 0.5 * k.sign * (yPart(Math.max(0, d - k.d)) - yPart(Math.max(0, this.bendDist - k.d)));
     return x;
   };
+  private readonly levelOut: RibbonShape = { sweep: 0, bow: 0, twist: 0, roll: 0, dive: 0 };
+  /** on hyperspace's levels, the shape of your road at d, by its height there (levelLook.ts) */
+  levelShape = (d: number): RibbonShape => shapeAtHeight(this.lift(d) + this.elevation, look.ribbonShape, this.levelOut);
+  /** the roads as drawn this frame, for archPlace and plantY */
+  private roadsNow: ReturnType<typeof roadView> | null = null;
+  /** which side road a thing past the coming split is on, or gone up with: the split's other half, or null for your road */
+  private otherHalf(away: number | undefined, half: 'left' | 'right' | undefined): AuxRoad | null | undefined {
+    const v = this.roadsNow;
+    if (!v || (away === undefined && (half === undefined || !v.fork))) return null;
+    const d = away ?? v.fork!.d;
+    const a = v.aux.find((r) => r.kind === 'split' && r.d === d);
+    if (away !== undefined) return a;
+    return a && (a.side < 0 ? 'left' : 'right') === half ? a : null;
+  }
+  private auxY = (a: AuxRoad, d: number): number => sideRoadElevation(a, d, this.drops) - this.elevation;
+  /** Where the road an arch stands on is at d (rings.ts ArchPlace). */
+  private archPlace: ArchPlace = (r, d) => {
+    const v = this.roadsNow;
+    if (!v) return null;
+    const hi = r.lane + (r.span ?? 1) - 1;
+    const f = v.fork;
+    const half = f && r.d > f.d ? (r.lane > f.boundary ? 'right' as const : 'left' as const) : undefined;
+    const a = this.otherHalf(r.away, half);
+    if (a === undefined) return null;
+    if (a && d >= a.d) {
+      const shift = this.world.awayShift(a, d);
+      return shift === null ? null : { shift, y: this.auxY(a, d) };
+    }
+    let seg = v.road[0];
+    for (const x of v.road) if (x.d <= d) seg = x;
+    return r.lane >= seg.left && hi <= seg.right ? { shift: 0, y: this.lift(d) } : null;
+  };
+  /** How high the road a planting stands on, or beside, is (grove.ts, bolts.ts). */
+  private plantY = (pl: Planting): number => {
+    const a = this.otherHalf(pl.away, pl.half);
+    return a ? this.auxY(a, pl.d) : this.lift(pl.d);
+  };
   /** where a lane of the corridor itself lies (the strip's floor, the city's frame): laneToX less the shift still easing out */
   corridorToX = (lane: number): number => (lane - this.roadCentre) * this.lane;
 
@@ -1417,6 +1461,10 @@ export class View {
       this.bendLast = dist;
     }
     updateBend(this.bendAlong, look.bend * (1 - (1 - look.ribbonShape.bend) * this.hyperspace.here));
+    this.roadsNow = roads;
+    const levels = levelled(state, this);
+    this.rings.levels = levels;
+    this.rowLanes.place = levels ? this.archPlace : null;
     this.drawStrip(state, roads, dist, dt);
     // (the trees the rules planted, beside the road and in its lanes, never on a side road)
     this.grove?.update({
@@ -1430,8 +1478,37 @@ export class View {
       // (placed as the poles are, by lane: the strip's swing at a split comes with the twist, for everything alike; once
       // placed a tree stays put, those beside a branch not taken going up it as it bends away, as its poles do)
       // (never an obstacle tree hidden; a scenery tree never on a side road: groveX.ts)
+      ...(levels ? { toY: this.plantY } : {}),
       toX: (pl) => groveX(pl, { forkD: state.fork ? state.fork.d : null, aux: roads.aux, awayShift: (a, d) => this.world.awayShift(a, d), laneToX: this.laneToX }),
     }, dt);
+    // The top level's lightning (rules 31; bolts.ts): only what stands in a lane.
+    this.boltsNow.length = 0;
+    if (levels && this.hyperspace.here > 0) {
+      const split = { forkD: state.fork ? state.fork.d : null, aux: roads.aux, awayShift: (a: AuxRoad, d: number) => this.world.awayShift(a, d), laneToX: this.laneToX };
+      for (const pl of state.plantings ?? []) {
+        if (pl.form !== 'bolt' || !pl.poles?.length || pl.d < dist - 20) continue;
+        const x = groveX(pl, split);
+        if (x === null) continue;
+        const lit = state.obstacles.some((o) => o.id === pl.poles![0] && state.factors.some((_, i) => Math.abs(o.lane - (state.lead + state.facing * i)) < 0.5));
+        this.boltsNow.push({ id: pl.id, x, y: this.plantY(pl), ahead: pl.d - dist, lit, fade: Math.min(1, this.hyperspace.here * 1.5) });
+      }
+    }
+    // (the arrow over the coming split's half that climbs or dives, just past the divide)
+    const turn = levels ? turnAhead(state) : null;
+    let arrow: Parameters<Bolts['update']>[1] = null;
+    if (turn && state.fork) {
+      const f = state.fork;
+      const d = turn.d + 12;
+      const other = this.otherHalf(undefined, turn.ramp);
+      const mid = turn.ramp === 'left' ? (f.left + f.boundary) / 2 : (f.boundary + 1 + f.right) / 2;
+      const shift = other ? this.world.awayShift(other, d) ?? 0 : 0;
+      const ahead = d - dist;
+      arrow = {
+        x: this.laneToX(mid) + shift, y: (other ? this.auxY(other, d) : this.lift(d)) + SPLIT_SIGN.high, ahead, way: turn.to > turn.from ? 1 : -1, to: turn.to,
+        fade: this.hyperspace.here * Math.min(1, Math.max(0, (930 - ahead) / 120)) * Math.min(1, Math.max(0, (ahead - 4) / 30)),
+      };
+    }
+    this.bolts.update(this.boltsNow, arrow, live.hazard.color, (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.renderer.domElement.height), dt);
     // (the transition: below tuning.starfieldAt the mountains alone, from it the Dirichlet dots, eased over a couple of
     // seconds: Ed, 2026-12-12, "Before the transition there's no starfield at all. When the transition happens, the
     // mountains fade away and the sky fills with dirichlet dots")
@@ -1481,7 +1558,7 @@ export class View {
     this.rings.update(
       state.ramps, dist, state.speed, dt, state.factors.map((_, i) => state.leadX + state.facing * i),
       (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.renderer.domElement.height),
-      this.laneToX, this.lift,
+      this.laneToX, this.lift, levels ? this.archPlace : undefined,
     );
     // (your road as you are lined up for it, past a fork not yet taken, as the strip draws it)
     this.rowLanes.update(roads.road, state.hyperspace, state.ramps, dist, state.speed, dt, this.lane, this.laneToX, this.lift, this.exitRowAt);

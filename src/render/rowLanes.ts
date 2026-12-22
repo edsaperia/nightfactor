@@ -14,7 +14,7 @@ import * as THREE from 'three';
 import type { Ramp, RoadSegment } from '../sim/sim';
 import { quietly } from './colors';
 import { THIN_IN, THIN_OUT } from './hyperspace';
-import { ARCH_POLY_SECONDS, PLUS_GREY, RING_SHOW, type ArchLight } from './rings';
+import { ARCH_POLY_SECONDS, PLUS_GREY, RING_SHOW, type ArchLight, type ArchPlace } from './rings';
 import { NO_REFLECT } from './world';
 
 /** metres between beads along a lane line (the critical line's were 1.5 m) */
@@ -319,6 +319,8 @@ function toLum(out: THREE.Color, c: THREE.Color, lum: number): THREE.Color {
 export class RowLanes {
   /** the arches' states as the rings drew them this frame (rings.ts archLights; view.ts hands it over) */
   arches: ReadonlyMap<number, ArchLight> | null = null;
+  /** on hyperspace's levels, where an arch's road is (view.ts archPlace): its chevrons lie along it, and only where its lanes are */
+  place: ArchPlace | null = null;
   private readonly tintTmp = new THREE.Color();
   // Three.js ids draw on Math.random: everything here is made quietly, so a seeded run is otherwise unchanged.
   readonly group = quietly(() => new THREE.Group());
@@ -468,7 +470,15 @@ export class RowLanes {
       if (look.state === 'dim') c.copy(PLUS_GREY).multiplyScalar(ARCHCHEV.dim);
       else if (look.state === 'flare') c.copy(WHITE).multiplyScalar(ARCHCHEV_FLARE * (1 + 0.5 * look.flash));
       else toLum(c, this.tintTmp.copy(light?.color ?? WHITE).lerp(WHITE, 0.35), ARCHCHEV_LIT * (1 + ARCHCHEV_FLASH * look.flash));
-      addLine(st, this.m4, laneToX(lane), near, far, dist, fade, (d) => r.d - d, before, NaN, lift, undefined, undefined, c);
+      const at = this.place;
+      if (!at) addLine(st, this.m4, laneToX(lane), near, far, dist, fade, (d) => r.d - d, before, NaN, lift, undefined, undefined, c);
+      else {
+        // (back from the arch as far as its lanes run unbroken)
+        let from = far;
+        while (from > near && at(r, from)) from -= 10;
+        from = Math.max(near, from < far && !at(r, Math.max(near, from)) ? from + 10 : from);
+        if (from < far) addLine(st, this.m4, laneToX(lane), from, far, dist, fade, (d) => r.d - d, before, NaN, (d) => at(r, d)?.y ?? lift(d), (d) => laneToX(lane) + (at(r, d)?.shift ?? 0), undefined, c);
+      }
     }
   }
 }

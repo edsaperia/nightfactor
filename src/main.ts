@@ -326,7 +326,7 @@ let state: SimState = createState(replay ? replay.seed : Number(params.get('seed
 /** The run so far, for the pause screen's replay code. */
 let recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount, mixNow);
 // Switches that change the road or the rules' settings cannot be replayed from the code alone.
-for (const k of ['skip', 'ramp', 'wall', 'drop', 'river', 'trio', 'arch', 'mecharch', 'runupclear', 'join', 'walk', 'archclear', 'archmax']) if (params.has(k)) recorder.spoil(`?${k}`);
+for (const k of ['skip', 'level', 'ramp', 'wall', 'drop', 'river', 'trio', 'arch', 'mecharch', 'runupclear', 'join', 'walk', 'archclear', 'archmax']) if (params.has(k)) recorder.spoil(`?${k}`);
 if (params.get('cones') === 'often' || params.get('cones')?.startsWith('near')) recorder.spoil('?cones');
 for (const k of ['jam', 'platoon']) if (params.get(k)?.startsWith('near')) recorder.spoil(`?${k}`);
 if (params.get('market') === 'near' || params.get('market') === 'often') recorder.spoil('?market');
@@ -764,6 +764,8 @@ if (replaying) drift.advance(replaying.done * STEP, palettePinned ? 0 : look.pal
 // ?zetat=1000 starts the zeta range in the sky that far up the strip (t = 1,000, about three hours' riding at 40 m/s), drawing only.
 // ?hyperspace=near: hyperspace starts 450 m down the road (with &score=10000000019 it stays; below 5e9 (tuning.hyperspaceLeave) its end is placed at once).
 if (params.get('hyperspace') === 'near') state.hyperspace = [{ from: state.dist + 450, to: Infinity }];
+// ?level=0, 1 or 2: the road starts on that level, the ground, the middle or the top (with hyperspace=near, to see that level's hyperspace).
+if (!replay && params.has('level')) for (const r of state.road) r.level = Math.max(0, Math.min(2, Math.round(Number(params.get('level')) || 0)));
 if (params.has('zetat')) view.zeta.startAt(Number(params.get('zetat')) || 0);
 if (nearDrop) view.forceDrop();
 if (skyParam in SKIES) view.sky.preset = skyParam;

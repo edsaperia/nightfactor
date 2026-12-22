@@ -742,6 +742,26 @@ export const tuning = {
    */
   archMergeMin: 450,
   archMergeMax: 650,
+  /**
+   * Hyperspace on three levels (Ed, 2026-12-22; rules 31; hyperspaceLevels.ts): the road on the ground, the middle or the
+   * top, each with its own obstacle; at most splits one half climbs or dives a level; and arches on their own spacing,
+   * over random lanes, apart from the splits. Off: one level, an arch over each split's wider half (rules 23 to 30).
+   */
+  hyperLevels: true,
+  /**
+   * metres from one split to the next on the levels, least and most; and, drawn apart from it, from one arch to the next
+   * (the least further than an arch is seen from, RING_SHOW, so only one is ever on screen; the most set so that about as
+   * many come a minute as when each split had one)
+   */
+  splitGapMin: 660,
+  splitGapMax: 1800,
+  levelArchGap: [660, 1350] as [number, number],
+  /** the share of splits where one half climbs or dives a level (Ed: "at most splits") */
+  splitChange: 0.75,
+  /** metres ahead a split on the levels is planned, so which half goes where is seen early (without them, spawnAhead + 300) */
+  splitAhead: 950,
+  /** how many lanes an arch on the levels spans, least and most */
+  archWidths: [4, 7] as [number, number],
   hyperspaceAhead: 720,
   hyperspaceMinLength: 600,
   /**

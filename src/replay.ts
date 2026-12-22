@@ -76,9 +76,12 @@ const VERSION_PUZZLE = 2;
  * (BRIDGE_LEAP_RULES). 28: fighting pairs down the road from each other or with one at the roadside, far fewer side by
  * side (tuning.duelDown, duelBeside; Ed, 2026-12-13; DUEL_PLACE_RULES). 29: a giant always keeps one foot down
  * (GIANT_FOOT_RULES). 30: at a fork, the branch not taken's joining road on the side of yours has your branch's lanes
- * (tuning.joinsFromBranch; Ed, 2026-12-15, question 648; JOINS_RULES).
+ * (tuning.joinsFromBranch; Ed, 2026-12-15, question 648; JOINS_RULES). 31: hyperspace on three levels, its arches apart from its splits
+ * (tuning.hyperLevels; Ed, 2026-12-22; LEVELS_RULES).
  */
-export const RULES = 30;
+export const RULES = 31;
+/** The rules from which hyperspace is on three levels, its arches apart from its splits (tuning.hyperLevels; Ed, 2026-12-22). */
+export const LEVELS_RULES = 31;
 /** The rules from which the branch not taken's inner joining road has your branch's lanes (tuning.joinsFromBranch; Ed, 2026-12-15, question 648). */
 export const JOINS_RULES = 30;
 /**
@@ -170,6 +173,8 @@ export function olderRules(rules: number): Partial<Tuning> {
   if (rules < GIANT_FOOT_RULES) Object.assign(noFeet, { giantOneFootDown: false });
   // (before rules 30: the branch not taken's inner joining road as wide as the fork drew it, sometimes wider than yours)
   if (rules < JOINS_RULES) Object.assign(noFeet, { joinsFromBranch: false });
+  // (before rules 31: hyperspace on one level, an arch over each split's wider half)
+  if (rules < LEVELS_RULES) Object.assign(noFeet, { hyperLevels: false });
   const was = rules < 2 ? BILLION_LADDERS : rules < 4 ? TRILLION_LADDERS : null;
   return was ? { ...was, twoLaneByNumber: was.twoLaneByNumber.map((p) => [...p] as [number, number]), ...noFeet, ...noDiagonals } : { ...noFeet, ...noDiagonals };
 }

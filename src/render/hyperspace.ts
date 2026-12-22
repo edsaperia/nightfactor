@@ -22,6 +22,8 @@ import type { AuxRoad, RoadSegment, Stretch } from '../sim/sim';
 import { keepUntwisted, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
 import { T0, METRES_PER_T, THIN_IN, THIN_OUT, COLS, ROWS, DT, AHEAD_MIN, AHEAD_MAX, ALONG, TUNNEL_FAR, TUNNEL_NEAR, RIBBON_HOT } from './hyperspaceParts';
 import { RIBBON_VERT, RIBBON_OUTER_FRAG, RIBBON_FRAG, PTS_VERT, PTS_FRAG } from './hyperspaceShaders';
+import { LevelDeck } from './levelDeck';
+import type { Turn } from './levelLook';
 import { Ribbon, type RibbonShape, lerpTable } from './hyperspaceRibbon';
 import { VORTEX_P_MAX, primesTo } from './hyperspaceVortex';
 import * as fieldParts from './hyperspaceField';
@@ -69,6 +71,14 @@ export interface HyperspaceScene {
   twistRate: number;
   rollTime: number;
   shape: RibbonShape;
+  /** on the levels: the shape at d (levelLook.ts shapeAtHeight), over `shape` */
+  shapeAt?: (d: number) => RibbonShape;
+  /** on the levels: how high the bikes are, metres (undefined without them: one floor, no decks) */
+  levels?: number;
+  /** on the levels: the split ahead, where one of its halves changes level (levelLook.ts Turn) */
+  turn?: Turn | null;
+  /** false: the floor is not drawn */
+  floor?: boolean;
   /** look.hyperLead (view.ts): the lead-in's strength on the horizon, 0 to 1 (0: the horizon follows the void alone) */
   lead?: number;
 }
@@ -115,13 +125,15 @@ export class Hyperspace {
   paletteNear(hue: number, lum: number, out: THREE.Color): THREE.Color { return fieldParts.paletteNear(this, hue, lum, out); }
   readonly aheads = new Float32Array(ALONG);
   readonly main: Ribbon;
+  /** the levels' roads (rules 31) */
+  readonly deck: LevelDeck;
   /** by a fork's d: the side its branch not taken left by, and where that branch is out of sight */
   readonly branchGone = new Map<number, { side: number; d: number }>();
   /**
    * The side roads this frame (the branches not taken and the roads merging in), sample by sample at each of `aheads`
    * metres ahead of `dist`, or null where there is none: for their lane dots.
    */
-  sides: { dist: number; aheads: Float32Array; vals: (SideRoad | null)[] }[] = [];
+  sides: { dist: number; aheads: Float32Array; vals: (SideRoad | null)[]; other?: boolean }[] = [];
   readonly vortex: THREE.Mesh;
   readonly vortexMat: THREE.ShaderMaterial;
   vortexGlow = 0.75;
@@ -200,7 +212,8 @@ export class Hyperspace {
       uniforms: this.mat.uniforms,
     });
     this.main = new Ribbon(this.mat, this.aheads, outerMat);
-    this.group.add(this.main.mesh, this.main.outer);
+    this.deck = new LevelDeck(this.aheads);
+    this.group.add(this.main.mesh, this.main.outer, this.deck.mesh);
 
     const primes = primesTo(VORTEX_P_MAX);
     // one quad, x along the streak (0 tail, 1 head), y across; one instance a prime

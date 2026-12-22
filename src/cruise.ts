@@ -596,7 +596,7 @@ export class CruiseBot {
     // In hyperspace the arches pay every bike at once; in the city a ramp pays one.
     // An arch pays only a formation exactly as wide as it (as many bikes as its lanes): aim at the next one's width; with
     // none in sight, at any arch width.
-    const arch = s.ramps.filter((r) => r.arch && r.span && !r.passed && r.d > s.dist).sort((a, b) => a.d - b.d)[0];
+    const arch = s.ramps.filter((r) => r.arch && r.span && !r.passed && r.away === undefined && r.d > s.dist).sort((a, b) => a.d - b.d)[0];
     if (arch || (t.hyperspace && n >= t.hyperspaceEnter)) {
       const fits = arch ? bikes.length === arch.span : bikes.length >= 4 && bikes.length <= 7;
       if (fits) g = Math.max(g, now - miss(jumpAll(bikes), this.band, t));

@@ -7,7 +7,7 @@ import type { Stretch } from '../sim/sim';
 import { TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
 import { live, primeColor } from './colors';
 import { ribbonCool, T0, THIN_IN, THIN_OUT, ROWS, DT, AHEAD_MAX, JOIN_SHOW, SWEEP_TIGHT, BRANCH_GONE_MOST, FLOOR_MARGIN, JOIN_FADE, JOIN_SLIDE, JOIN_FAR, JOIN_GAP, ALONG, ROLL_AHEAD, ROLL_MIN, voidAt } from './hyperspaceParts';
-import { bowAlong, besideRoad, edgesAt } from './hyperspaceRibbon';
+import { bankAlong, bowAlong, cupAlong, besideRoad, edgesAt } from './hyperspaceRibbon';
 import type { Hyperspace, HyperspaceScene, SideRoad } from './hyperspace';
 
 /** how many branches, and how many roads merging in, are followed at once (addSides) */
@@ -83,11 +83,12 @@ export function update(v: Hyperspace, p: HyperspaceScene): void {
     v.main.set(i, p.floorToX(left - 0.5) + fb, p.floorToX(right + 0.5) + fb, p.lift(d) - 0.02, -a, right - left + 1, alpha, left - 0.5,
       [p.laneToX(r.left - 3.5), p.laneToX(r.right + 3.5)]);
   }
-  v.main.done(anyMain);
+  // (off on the levels, whose roads are decks of their own: levelLook.ts LEVELS.floor)
+  v.main.done(anyMain && p.floor !== false);
   // The side roads, sample by sample, for their lane dots (rowLanes.ts addSides): always as many, null where there is none.
   v.sides = [];
-  const side = (at: (d: number) => SideRoad | null): void => {
-    v.sides.push({ dist, aheads: v.aheads, vals: Array.from(v.aheads, (a) => at(dist + a)) });
+  const side = (at: (d: number) => SideRoad | null, other = false): void => {
+    v.sides.push({ other, dist, aheads: v.aheads, vals: Array.from(v.aheads, (a) => at(dist + a)) });
   };
   const splits = p.aux.filter((a) => a.kind === 'split' && a.d < dist + AHEAD_MAX && a.d > dist - 400).slice(0, SIDE_ROADS);
   for (let j = 0; j < SIDE_ROADS; j++) {
@@ -101,7 +102,7 @@ export function update(v: Hyperspace, p: HyperspaceScene): void {
       const away = Math.abs(at.shift) / Math.max(1, across);
       const alpha = voidAt(only, d, wipe) * (1 - Math.min(1, Math.max(0, (away - 1) / 2)) ** 2);
       return [p.laneToX(lanes.left - 0.5) + at.shift, p.laneToX(lanes.right + 0.5) + at.shift, at.y, lanes.right - lanes.left + 1, alpha, lanes.left - 0.5];
-    });
+    }, !!p.turn && a?.d === p.turn.d);
   }
   // The roads that merge in (Ed, 2026-12-11: "We don't see merging lanes"): each slides in from its side over the last
   // JOIN_SLIDE metres before it meets your road, coming out of the void (faded in over JOIN_FADE) from JOIN_SHOW before.
@@ -138,6 +139,15 @@ export function update(v: Hyperspace, p: HyperspaceScene): void {
       return [p.laneToX(a.left - 0.5) + shift, p.laneToX(a.right + 0.5) + shift, p.lift(d), a.right - a.left + 1, alpha, a.left - 0.5];
     });
   }
+
+  // The levels' roads, yours and the side roads, as decks (levelDeck.ts).
+  v.deck.update(p.levels !== undefined, dist, (i) => {
+    const d = dist + v.aheads[i];
+    const alpha = voidAt(only, d, wipe);
+    if (alpha <= 0) return null;
+    const e = edgesAt(p.road, d);
+    return [p.laneToX(e.left - 0.5), p.laneToX(e.right + 0.5), p.lift(d), e.right - e.left + 1, alpha, e.left - 0.5];
+  }, v.sides, p.levels ?? 0, p.turn);
 
   // colours, live from the palette (its drift carries through)
   u.uC0.value.copy(primeColor(2));
@@ -267,6 +277,8 @@ export function shape(view: Hyperspace, p: HyperspaceScene, cur: Stretch, wipe: 
   const twistS = (d: number) => d - cur.from - held(d);
   // Out of hyperspace it eases to the whole turn nearest where it is as it starts to leave, so it never unwinds.
   const level = cur.to === Infinity ? 0 : Math.PI * 2 * Math.round((turned(twistS(cur.to - 450)) * g.twist) / (Math.PI * 2));
+  // (on the levels the shape is the level's, by the road's height there: levelLook.ts)
+  const at = p.shapeAt ?? (() => g);
   const envAt = (d: number) => {
     const envIn = smooth(cur.from + 150, cur.from + 450, d);
     const envOut = cur.to === Infinity ? 1 : 1 - smooth(cur.to - 450, cur.to - 150, d);
@@ -276,7 +288,8 @@ export function shape(view: Hyperspace, p: HyperspaceScene, cur: Stretch, wipe: 
     const { envIn, envOut } = envAt(d);
     let roll = 0;
     for (const r of view.rolls) roll += r.dir * r.morph * Math.PI * 2 * smooth(r.d, r.d + r.length, d);
-    const inside = envIn * (turned(twistS(d)) * g.twist + roll);
+    const bank = at(d).bank ?? 0;
+    const inside = envIn * (turned(twistS(d)) * g.twist + roll + (bank ? bank * bankAlong(d - cur.from) * (1 - holding(d)) : 0));
     return wipe * (inside + (level - inside) * (1 - envOut));
   };
   // A dive drops away beneath the bikes whichever way up the strip is: down in the strip's own frame where it falls,
@@ -307,7 +320,8 @@ export function shape(view: Hyperspace, p: HyperspaceScene, cur: Stretch, wipe: 
     const d = dist + TWIST_FROM + TWIST_STEP * i;
     const { env } = envAt(d);
     const s0 = d - cur.from;
-    view.bowTable[i] = env * bowAlong(s0) * (1 - holding(d)) * g.bow;
+    const h = at(d);
+    view.bowTable[i] = env * (1 - holding(d)) * (bowAlong(s0) * h.bow + (h.cup ? h.cup * cupAlong(s0) : 0));
     const angle = angleAt(d);
     // Long turns through space, side to side and up and down, and a gentle ripple on them; and the dives.
     const [fx, fy] = diveAt(d);
@@ -315,8 +329,8 @@ export function shape(view: Hyperspace, p: HyperspaceScene, cur: Stretch, wipe: 
     // (the side-to-side turns come twice as often: at their old length, a swing over three
     // kilometres, the camera following, they could not be seen at all; Ed, 2026-12-12, "Sweeps don't seem to do anything")
     const sw = s0 * SWEEP_TIGHT;
-    const rx = env * g.sweep * (24 * Math.sin(sw / 520 + 1) + 7 * Math.sin(sw / 170) + 0.7 * Math.sin(sw / 95 + 1.3)) + fx + wipe * (p.bendAt?.(d) ?? 0);
-    const ry = env * updown * g.sweep * (14 * Math.sin(s0 / 430) + 4 * Math.sin(s0 / 120 + 0.5) + 1.2 * Math.sin(s0 / 48)) + fy;
+    const rx = env * h.sweep * (24 * Math.sin(sw / 520 + 1) + 7 * Math.sin(sw / 170) + 0.7 * Math.sin(sw / 95 + 1.3)) + fx + wipe * (p.bendAt?.(d) ?? 0);
+    const ry = env * updown * h.sweep * (14 * Math.sin(s0 / 430) + 4 * Math.sin(s0 / 120 + 0.5) + 1.2 * Math.sin(s0 / 48)) + fy;
     any ||= Math.abs(view.bowTable[i]) > 1e-6 || Math.abs(angle) > 1e-4 || Math.abs(rx) > 1e-3 || Math.abs(ry) > 1e-3;
     view.shapeTable[i].set(angle, p.lift(d), rx, ry);
   }

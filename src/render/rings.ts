@@ -70,7 +70,7 @@ export function rowMid(r: Pick<Ramp, 'lane' | 'span'>): number {
 const RISE = String(Math.SQRT1_2);
 
 const VERT = /* glsl */ `
-uniform float uR, uPixel;
+uniform float uR, uPixel, uUp;
 attribute vec4 aRing; // metres before the arch, flare, fade, 1 for the arch itself, 2 for a burst
 attribute vec2 aShape; // -2 the arch, -(10 + n) a polygon of n sides; its size (times a one-lane arch's)
 attribute float aFill; // how the bikes fill it (ArchLight)
@@ -100,7 +100,8 @@ void main() {
   vFar = smoothstep(80.0, 400.0, depth);
   vQ = position.xy * 2.0 * 1.25;
   vec4 local = vec4(position.x * 2.0 * 1.25 * uR, uR * ${RISE} + position.y * 2.0 * 1.25 * uR, 0.0, 1.0);
-  vUp = (instanceMatrix * local).y - (instanceMatrix[3].y + uR * ${RISE} * aShape.y);
+  // (raised on the levels: the floor is uUp of its radius below its centre)
+  vUp = (instanceMatrix * local).y - (instanceMatrix[3].y + uR * ${RISE} * aShape.y) + uR * uUp * aShape.y;
   mvPosition = modelViewMatrix * instanceMatrix * local;
   vDepth = -mvPosition.z;
   gl_Position = projectionMatrix * mvPosition;
@@ -225,7 +226,23 @@ const ARCH_POLY_GONE = 6;
  */
 export interface ArchLight { fill: number; flashL: number; flashR: number; color: THREE.Color }
 
+/**
+ * On hyperspace's levels an arch and its polygons stand two thirds of their height above the road (Ed, 2026-12-22, question
+ * 721: "Okay, 2/3."): the centre a third of the radius up, and the radius this much more, so each still meets the road at
+ * the outer edges of its lanes. (Without the levels, half of it is below the floor.)
+ */
+const RAISED = 1 / 3;
+const RAISED_SCALE = 1 / Math.sqrt(1 - RAISED * RAISED);
+
+/** Where an arch's road is at d: how far aside of your road's lanes, and how high; null where its lanes are not on it. */
+export type ArchPlace = (r: Ramp, d: number) => { shift: number; y: number } | null;
+
 export class RingRows {
+  /**
+   * On hyperspace's levels (rules 31): arches raised (RAISED), and never red: a side is lit when it is filled and unlit when
+   * it is not (Ed, 2026-12-22: "I don't think we need red lights on arches anymore, since they don't line up with splits").
+   */
+  levels = false;
   /** each arch ahead's state as last drawn, by its ramp's id (ArchLight) */
   readonly archLights = new Map<number, ArchLight>();
   /** the count-in of polygons before each arch (look.polys, ?polys=1; archPolySides) */
@@ -267,7 +284,7 @@ export class RingRows {
 
   /** The bikes went through an arch they filled (its middle at x, `scale` its size): its light bursts round them. */
   burst(x: number, scale: number): void {
-    this.bursts.push({ x, at: this.time, scale });
+    this.bursts.push({ x, at: this.time, scale: scale * (this.levels ? RAISED_SCALE : 1) });
   }
 
   /** metres a lane is drawn: the tuning's, widened in hyperspace (ribbonWidth.ts; view.ts sets it every frame) */
@@ -300,6 +317,7 @@ export class RingRows {
         uTime: { value: 0 },
         uR: { value: RING_RADIUS * laneWidth },
         uPixel: { value: 0.001 },
+        uUp: { value: 0 },
       },
     }));
     this.mesh = quietly(() => new THREE.InstancedMesh(geo, this.mat, MAX_RINGS));
@@ -345,14 +363,16 @@ export class RingRows {
    */
   update(
     ramps: readonly Ramp[], dist: number, speed: number, dt: number, bikeLanes: readonly number[], pixel: number,
-    laneToX: (lane: number) => number, lift: (d: number) => number,
+    laneToX: (lane: number) => number, lift: (d: number) => number, place: ArchPlace = (_r, d) => ({ shift: 0, y: lift(d) }),
   ): void {
     this.time += dt;
+    const up = this.levels ? RAISED : 0;
     const u = this.mat.uniforms;
     u.uColorBase.value.copy(this.color);
     u.uHazard.value.copy(live.hazard.color);
     u.uTime.value = this.time;
     u.uPixel.value = pixel;
+    u.uUp.value = up;
     u.uR.value = RING_RADIUS * this.laneWidth;
     const info = this.info.array as Float32Array;
     const shape = this.shape.array as Float32Array;
@@ -366,7 +386,7 @@ export class RingRows {
       seenNow.set(r.id, first);
       const timeFade = Math.min(1, (this.time - first) / RING_FADE_IN);
       let through = false;
-      for (const lane of bikeLanes) if (inRampLanes(r, lane, 0.5)) through = true;
+      if (r.away === undefined) for (const lane of bikeLanes) if (inRampLanes(r, lane, 0.5)) through = true;
       // (an arch: 3, plus 1 while a bike is in its left edge lane and none beyond it, plus 2 likewise on the right)
       const archFill = () => {
         const hi = r.lane + (r.span ?? 1) - 1;
@@ -375,7 +395,8 @@ export class RingRows {
         const pastR = bikeLanes.some((l) => l > hi + 0.5);
         // (the formation overlaps an edge of the arch, across the split: that side glows in the hazard colour, plus 4 the
         // left and plus 8 the right, and nothing of the arch is lit)
-        if (inside && (pastL || pastR)) return 3 + (pastL ? 4 : 0) + (pastR ? 8 : 0);
+        if (r.away !== undefined) return 3;
+        if (!this.levels && inside && (pastL || pastR)) return 3 + (pastL ? 4 : 0) + (pastR ? 8 : 0);
         const L = bikeLanes.some((l) => Math.abs(l - r.lane) < 0.5) && !pastL;
         const R = bikeLanes.some((l) => Math.abs(l - hi) < 0.5) && !pastR;
         return 3 + (L ? 1 : 0) + (R ? 2 : 0);
@@ -399,7 +420,7 @@ export class RingRows {
       this.archLights.set(r.id, light);
       // (an arch bursts only when it pays, filled exactly: the rules' +1 bursts it, burst(); Ed, 2026-12-12)
       const x = laneToX(rowMid(r));
-      const scale = ringScale(r.span);
+      const scale = ringScale(r.span) * (this.levels ? RAISED_SCALE : 1);
       // (with the count-in, archPolys: as many shapes as the arch has lanes, the arch its last; its polygons stand before
       // it over its lanes, spread by time over ARCH_POLY_SECONDS of riding, so the same rhythm at any speed)
       const countIn = this.archPolys ? archPolySides(r.span ?? 1) : [];
@@ -413,12 +434,16 @@ export class RingRows {
         // circle"; and gone within a few metres once passed, with no burst)
         const passed = k > 0 ? Math.max(0, Math.min(1, 1 + ahead / ARCH_POLY_GONE)) : 1;
         const fade = far * far * (3 - 2 * far) * timeFade * timeFade * (3 - 2 * timeFade) * passed;
-        const y = lift(r.d - s);
-        this.m4.makeScale(scale, scale, 1).setPosition(x, y - RING_RADIUS * this.laneWidth * Math.SQRT1_2 * scale, -ahead);
+        // (on its own road, wherever that is; a polygon only where the arch's lanes are on the road there)
+        const at = place(r, r.d - s);
+        if (!at) continue;
+        const y = at.y + RING_RADIUS * this.laneWidth * scale * up;
+        this.m4.makeScale(scale, scale, 1).setPosition(x + at.shift, y - RING_RADIUS * this.laneWidth * Math.SQRT1_2 * scale, -ahead);
         this.mesh.setMatrixAt(n, this.m4);
         // (its middle on the arch's top, where the arch's line would run if it did not fade out there: Ed, 2026-12-12;
         // the arch alone has it: its polygons have no +1)
-        if (k === 0) this.archLabel(x, y + RING_RADIUS * this.laneWidth * scale, -ahead, fade, fillState);
+        // (raised, it would pass through the camera, a grey slab over half the screen: gone as the bikes reach it)
+        if (k === 0) this.archLabel(x + at.shift, y + RING_RADIUS * this.laneWidth * scale, -ahead, fade * (this.levels ? Math.min(1, Math.max(0, (ahead + 2) / 14)) : 1), fillState);
         info[n * 4] = s;
         // (it hardly flares: a branch's width of white-hot light by the camera washed the view out through the bloom)
         info[n * 4 + 1] = through && k === 0 ? ringFlare(ahead) * ARCH_FLARE : 0;
@@ -442,7 +467,7 @@ export class RingRows {
       const k = (this.time - b.at) / RING_BURST_TIME;
       const g = b.scale * (1 + (ARCH_BURST_GROW - 1) * (1 - (1 - k) * (1 - k)));
       const R = RING_RADIUS * this.laneWidth;
-      this.m4.makeScale(g, g, 1).setPosition(b.x, lift(dist + BURST_AHEAD) - (g - b.scale) * R * Math.SQRT1_2 - b.scale * R * Math.SQRT1_2, -BURST_AHEAD);
+      this.m4.makeScale(g, g, 1).setPosition(b.x, lift(dist + BURST_AHEAD) + b.scale * R * up - (g - b.scale) * R * Math.SQRT1_2 - b.scale * R * Math.SQRT1_2, -BURST_AHEAD);
       this.mesh.setMatrixAt(n, this.m4);
       info[n * 4] = 0;
       info[n * 4 + 1] = (1 - k) * (1 - k) * ARCH_BURST;

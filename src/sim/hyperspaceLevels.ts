@@ -1,0 +1,121 @@
+/**
+ * Hyperspace on three levels (rules 31, tuning.hyperLevels; docs/HYPERSPACE.md, "Three levels"): the road runs on the
+ * ground, the middle or the top as the city's does, each level with its own obstacle; at most splits one half climbs or
+ * dives to the next; and arches stand anywhere, apart from the splits. What each level is to the rules is one table,
+ * LEVEL_RULES; how each is drawn is the drawing's table (src/render/levelLook.ts).
+ */
+import { inArchClear, targetSpeed } from './hyperspace';
+import { MAX_SCORE } from './primes';
+import { chance, rand, range } from './rng';
+import { forkBranches, roadAt, TOP_LEVEL, type RoadJoin, type RoadSegment } from './road';
+import type { Tuning } from './tuning';
+import type { SimState } from './sim';
+
+/** what stands in the lanes on a level: each a pole to the rules (no number, unsmashable) */
+export type LevelObstacle = 'crystals' | 'tree' | 'bolt';
+
+export interface LevelRules {
+  name: string;
+  /** what stands in its lanes */
+  obstacle: LevelObstacle;
+  /** the wave's points beside the road stand the same thing there, as scenery */
+  scenery: boolean;
+  /** its obstacles are always one lane wide (a tree's trunk is as wide as trunkLanes says) */
+  oneLane: boolean;
+}
+
+/** The levels, from the ground up: the one table of what each is. */
+export const LEVEL_RULES: readonly LevelRules[] = [
+  { name: 'ground', obstacle: 'crystals', scenery: true, oneLane: true },
+  { name: 'middle', obstacle: 'tree', scenery: true, oneLane: false },
+  { name: 'top', obstacle: 'bolt', scenery: false, oneLane: true },
+];
+/** the rules of a road's level */
+export const levelRules = (level: number): LevelRules => LEVEL_RULES[Math.max(0, Math.min(TOP_LEVEL, level))];
+
+/** metres either side of a divide where no arch stands, so none is across it */
+export const ARCH_OFF_DIVIDE = 60;
+/** metres before a merge, and after it (its new lanes taper in: EDGE_TAPER), where no arch stands */
+export const ARCH_OFF_MERGE: readonly [number, number] = [60, 190];
+/** an arch is placed this far ahead (past the trees already planted and its own clear stretch), and never nearer than the second */
+export const ARCH_PLACED: readonly [number, number] = [1200, 500];
+
+/**
+ * A split on the levels, `d` metres along `road`: a true Y anywhere across the road, both halves two lanes or more. At most
+ * splits (tuning.splitChange) one half climbs or dives to the next level and the other stays; the merge after it is from a
+ * road on the half's own level, and brings it back to archMergeTo lanes.
+ */
+export function planLevelSplit(s: SimState, t: Tuning, road: RoadSegment, d: number): void {
+  const boundary = road.left + 1 + Math.floor(rand(s.rng) * (road.right - road.left - 2));
+  const gap = range(s.rng, t.splitGapMin, t.splitGapMax);
+  const joinD = d + Math.min(range(s.rng, t.archMergeMin, t.archMergeMax), gap - 200);
+  s.forkGap = d + gap - joinD;
+  const change = chance(s.rng, t.splitChange);
+  const ramp = chance(s.rng, 0.5) ? 'left' as const : 'right' as const;
+  const up = road.level <= 0 || (road.level < TOP_LEVEL && chance(s.rng, 0.5));
+  const joinFor = (width: number): RoadJoin => {
+    const side: -1 | 1 = chance(s.rng, 0.5) ? -1 : 1;
+    const least = Math.max(t.archMergeTo[0], width + 1);
+    const to = least + Math.floor(rand(s.rng) * (Math.max(least, t.archMergeTo[1]) - least + 1));
+    return { side, lanes: to - width };
+  };
+  s.fork = {
+    d, joinD, left: road.left, right: road.right, boundary, level: road.level, ramp,
+    rampTo: change ? road.level + (up ? 1 : -1) : road.level,
+    joins: { left: joinFor(boundary - road.left + 1), right: joinFor(road.right - boundary) }, free: true, byLarger: true,
+  };
+}
+
+/**
+ * The arches, on their own spacing (tuning.levelArchGap from one to the next, so only one is ever on screen) whatever
+ * the splits do (Ed, 2026-12-22: "I think we should disassociate splits from arches; arches are just placed in random lanes,
+ * not necessarily near or far from splits"): any run of archWidths lanes on the road, never the width last scored, and
+ * wholly on one road: off every divide and merge (ARCH_OFF_DIVIDE, ARCH_OFF_MERGE), on one half where it falls between a
+ * split and its merge. Where the road is not yet known (past a split not yet planned, or a merge whose split is not yet
+ * taken) it waits.
+ */
+export function planArches(s: SimState, t: Tuning): void {
+  const x = s.hyperspace[s.hyperspace.length - 1];
+  if (!x || !s.alive || x.wipe || x.to <= s.dist || s.score >= MAX_SCORE) return;
+  const start = x.quietTo ?? x.from;
+  if (s.nextArchD === undefined || s.nextArchD < start) s.nextArchD = start + range(s.rng, 0, t.levelArchGap[1] - t.levelArchGap[0]);
+  for (let guard = 0; guard < 6; guard++) {
+    let d = Math.max(s.nextArchD, s.dist + ARCH_PLACED[1]);
+    // off the merges and the divides of the road ahead
+    for (const r of s.road) {
+      if (r.d <= x.from || s.aux.some((a) => a.kind === 'split' && a.d === r.d)) continue;
+      if (d > r.d - ARCH_OFF_MERGE[0] && d < r.d + ARCH_OFF_MERGE[1]) d = r.d + ARCH_OFF_MERGE[1];
+    }
+    if (s.fork && Math.abs(d - s.fork.d) < ARCH_OFF_DIVIDE) d = s.fork.d + ARCH_OFF_DIVIDE;
+    s.nextArchD = d;
+    if (d > s.dist + ARCH_PLACED[0]) return;
+    if (x.calmFrom !== undefined && d >= x.calmFrom) return;
+    if (s.fork ? d > s.fork.joinD - ARCH_OFF_MERGE[0] : t.forks && d > s.nextForkD - ARCH_OFF_DIVIDE) return;
+    const [least, most] = t.archWidths;
+    const widthsOn = (r: { left: number; right: number }) => {
+      const out: number[] = [];
+      for (let w = least; w <= Math.min(most, r.right - r.left + 1); w++) if (w !== s.archScored) out.push(w);
+      return out;
+    };
+    const b = s.fork && d > s.fork.d ? forkBranches(s.fork) : null;
+    const roads = (b ? [b.left.road, b.right.road] : [roadAt(s, d)]).filter((r) => widthsOn(r).length);
+    if (!roads.length) {
+      // (no road here is wide enough: a little further on)
+      s.nextArchD = d + 150;
+      continue;
+    }
+    const road = roads[Math.floor(rand(s.rng) * roads.length)];
+    const widths = widthsOn(road);
+    const span = widths[Math.floor(rand(s.rng) * widths.length)];
+    const lane = road.left + Math.floor(rand(s.rng) * (road.right - road.left + 2 - span));
+    s.ramps.push({ id: s.nextId++, lane, d, runup: 0, passed: false, span, arch: true, pace: Math.max(s.speed, targetSpeed(s.score, t)) });
+    s.ramps.sort((p, q) => p.d - q.d);
+    // (one placed late, once a split was taken: what was already planted in its clear stretch goes)
+    const gone = new Set(s.obstacles.filter((o) => o.kind === 'pole' && inArchClear(s, t, o.lane, o.d)).map((o) => o.id));
+    if (gone.size) {
+      s.obstacles = s.obstacles.filter((o) => !gone.has(o.id));
+      s.plantings = s.plantings?.filter((pl) => !pl.poles?.some((id) => gone.has(id)));
+    }
+    s.nextArchD = d + range(s.rng, t.levelArchGap[0], t.levelArchGap[1]);
+  }
+}

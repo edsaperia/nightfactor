@@ -9,6 +9,7 @@ import { crossingReach } from './crossings';
 import { MAX_SCORE } from './primes';
 import { chance, rand, range } from './rng';
 import { roadAt, TOP_LEVEL, type RoadJoin, type RoadSegment } from './road';
+import { ARCH_OFF_MERGE } from './hyperspaceLevels';
 import { inRampLanes } from './rampLanes';
 import { tuning as defaultTuning, type Tuning } from './tuning';
 import type { Obstacle, Ramp, SimState } from './sim';
@@ -110,8 +111,9 @@ export function planHyperspace(s: SimState, t: Tuning): void {
       const soon = s.dist + ARCH_MERGE_SOON;
       let merge = -Infinity;
       if (s.fork?.free && s.fork.d > s.dist + ARCH_SPLIT_KEEP) {
-        const at = s.fork.d - t.archBefore;
-        s.ramps = s.ramps.filter((r) => !(r.arch && !r.passed && Math.abs(r.d - at) < 1e-6));
+        const f = s.fork;
+        // (its arch with it; on the levels, any beyond it, which stood on one of its halves)
+        s.ramps = s.ramps.filter((r) => !(r.arch && !r.passed && (t.hyperLevels ? r.d > f.d : Math.abs(r.d - (f.d - t.archBefore)) < 1e-6)));
         s.fork = null;
       }
       if (s.fork) {
@@ -139,6 +141,8 @@ export function planHyperspace(s: SimState, t: Tuning): void {
       // Poles already placed beyond the end would stand in the city, where nothing draws them: they are taken away (the
       // drawing fades them out), and the city's rows are placed afresh from the end on.
       dropStrayArches(s);
+      // (and on the levels none in the calm exit, nor over a merge brought nearer)
+      if (t.hyperLevels) s.ramps = s.ramps.filter((r) => !r.arch || r.passed || (r.d < last.calmFrom! && !(r.d > merge - ARCH_OFF_MERGE[0] && r.d < merge + ARCH_OFF_MERGE[1])));
       const beyond = (o: Obstacle) => o.kind === 'pole' && o.d >= last.calmFrom!;
       if (s.obstacles.some(beyond)) s.obstacles = s.obstacles.filter((o) => !beyond(o));
       if (s.offRoad.some(beyond)) s.offRoad = s.offRoad.filter((o) => !beyond(o));
@@ -296,7 +300,7 @@ export function splitTaken(s: SimState, joined: RoadSegment): void {
  */
 export function inArchClear(s: SimState, t: Tuning, lane: number, d: number): boolean {
   for (const r of s.ramps) {
-    if (!r.arch || !inRampLanes(r, lane, 0.6)) continue;
+    if (!r.arch || r.away !== undefined || !inRampLanes(r, lane, 0.6)) continue;
     const v = Math.max(r.pace ?? 0, s.speed, targetSpeed(s.score, t));
     const pad = POLE_HALF_LENGTH + 1;
     if (d > r.d - t.archClearBeforeSeconds * v - pad && d < r.d + t.archClearSeconds * v + pad) return true;
