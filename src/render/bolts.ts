@@ -5,11 +5,10 @@
  * strikes, itself and nothing else, and no light of it falls on the screen as a whole. In the hazard colour while a bike
  * of yours is in its lane, as every obstacle there.
  *
- * One draw call and one program for bolts, glows and the arrow over a split's half that changes level (levelLook.ts SPLIT_SIGN), compiled at load (in the scene from the start, empty).
+ * One draw call and one program for bolts and glows, compiled at load (in the scene from the start, empty).
  */
 import * as THREE from 'three';
 import { quietly } from './colors';
-import { LEVEL_LOOK, SPLIT_SIGN } from './levelLook';
 
 /** seconds from a bolt's glow showing to its striking: the least, and up to this much more, each its own */
 export const BOLT_GLOW: readonly [number, number] = [0.45, 0.3];
@@ -26,12 +25,12 @@ const WIDE = 3;
 const GLOW_LONG = 46;
 
 const VERT = /* glsl */ `
-attribute vec4 aBolt; // 0 the glow, 1 the bolt, 2 an arrow over a split's half (its number 1 up, -1 down); seconds since it struck (below 0 not yet); how far faded in; its own number
+attribute vec4 aBolt; // 0 the glow, 1 the bolt; seconds since it struck (below 0 not yet); how far faded in; its own number
 attribute vec4 aTint;
 varying vec2 vP;
 varying float vKind, vAge, vFade, vSeed, vWide;
 varying vec4 vTint;
-uniform float uPixel, uArrow;
+uniform float uPixel;
 void main() {
   vKind = aBolt.x;
   vAge = aBolt.y;
@@ -43,11 +42,6 @@ void main() {
   vec4 mvPosition;
   if (aBolt.x < 0.5) {
     mvPosition = modelViewMatrix * instanceMatrix * vec4(position.x * ${WIDE.toFixed(1)}, 0.06, position.y * ${GLOW_LONG.toFixed(1)}, 1.0);
-  } else if (aBolt.x > 1.5) {
-    mvPosition = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-    // (never under about 26 pixels across, so it reads from as far as the split is seen)
-    float size = max(uArrow, max(1.0, -mvPosition.z) * uPixel * 26.0);
-    mvPosition.xy += position.xy * size;
   } else {
     float h = (position.y + 0.5) * ${TALL.toFixed(1)};
     mvPosition = modelViewMatrix * instanceMatrix * vec4(0.0, h, 0.0, 1.0);
@@ -79,16 +73,6 @@ void main() {
     float body = (1.0 - smoothstep(0.0, 1.0, along)) * (1.0 - smoothstep(0.72, 1.0, across));
     float rim = smoothstep(0.72, 0.9, across) * (1.0 - smoothstep(0.94, 1.0, across)) * (1.0 - along);
     col = vTint.rgb * (body * 0.4 + rim * 0.7) * vFade * (vAge < 0.0 ? 1.0 : mix(0.4, 1.0, exp(-vAge * 6.0)));
-  } else if (vKind > 1.5) {
-    // two chevrons one over the other, pointing the way the half goes
-    float y = vP.y * vSeed + 0.5, x = abs(vP.x) * 2.0;
-    float px = max(fwidth(y), 1e-4);
-    float col_ = 0.0;
-    for (int i = 0; i < 2; i++) {
-      float e = abs(y - (0.86 - 0.4 * float(i)) + x * 0.42);
-      col_ = max(col_, (1.0 - smoothstep(0.075, 0.075 + 1.5 * px, e)) * (1.0 - smoothstep(0.84, 0.9, x)));
-    }
-    col = vTint.rgb * col_ * 1.3 * vFade;
   } else {
     if (vAge < 0.0) discard;
     float y = (vP.y + 0.5) * ${TALL.toFixed(1)};
@@ -131,7 +115,7 @@ export class Bolts {
     this.bolt = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 8), 4);
     this.tint = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 8), 4);
     this.mat = quietly(() => new THREE.ShaderMaterial({
-      vertexShader: VERT, fragmentShader: FRAG, uniforms: { uTime: { value: 0 }, uCore: { value: BOLT_CORE }, uPixel: { value: 0.001 }, uArrow: { value: SPLIT_SIGN.arrow } },
+      vertexShader: VERT, fragmentShader: FRAG, uniforms: { uTime: { value: 0 }, uCore: { value: BOLT_CORE }, uPixel: { value: 0.001 } },
       transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
     }));
     this.mesh = quietly(() => {
@@ -146,8 +130,7 @@ export class Bolts {
     this.mesh.name = 'lightning';
   }
 
-  /** `arrow`: the one over a split's half that changes level: where, up (1) or down (-1), the level it leads to, how far faded in */
-  update(bolts: readonly Bolt[], arrow: { x: number; y: number; ahead: number; way: 1 | -1; to: number; fade: number } | null, hazard: THREE.Color, pixel: number, dt: number): void {
+  update(bolts: readonly Bolt[], hazard: THREE.Color, pixel: number, dt: number): void {
     this.time += dt;
     this.mat.uniforms.uTime.value = this.time;
     this.mat.uniforms.uPixel.value = pixel;
@@ -169,14 +152,6 @@ export class Bolts {
         this.tint.setXYZW(n, this.col.r, this.col.g, this.col.b, s.lit);
         n++;
       }
-    }
-    if (arrow) {
-      this.m4.makeTranslation(arrow.x, arrow.y, -arrow.ahead);
-      this.mesh.setMatrixAt(n, this.m4);
-      this.bolt.setXYZW(n, 2, 0, arrow.fade, arrow.way);
-      const [r, g, b] = LEVEL_LOOK[arrow.to].edge;
-      this.tint.setXYZW(n, r, g, b, 0);
-      n++;
     }
     this.seen = now;
     this.mesh.count = n;

@@ -154,7 +154,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   levelLook.ts   hyperspace's three levels as drawn: one table of each level's shape and colours (LEVEL_LOOK), eased by height; the sign of a split's half that changes level
   levelRoads.ts  the levels' roads, which there are and where: yours, both halves of the split ahead (the same whichever lanes the bikes are in), the half not taken, the roads merging in; and where the trees below the top road stand. Pure
   levelDeck.ts   the levels' roads: every road a glass deck with lit edges (one draw)
-  bolts.ts       the top level's lightning, its lanes' glows and the arrow over a split's half (one instanced draw)
+  bolts.ts       the top level's lightning and its lanes' glows (one instanced draw)
   rowLanes.ts    the lane dots on hyperspace's floor, your road's and the side roads', and an arch's chevrons (two instanced draws)
   hyperspace.ts  hyperspace drawn: the critical strip as one flat floor, where the side roads are, the vortex and its stars ([HYPERSPACE](HYPERSPACE.md))
   hyperspaceShaders.ts hyperspace's shaders: the floor, the surface beyond it, the vortex's stars

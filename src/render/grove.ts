@@ -23,6 +23,7 @@ import { GroveMesh } from './groveMesh';
 import { aside } from './colors';
 import { buildGroveShape, pickTree, TREE_RANGES } from './crystalTree';
 import { CrystalTree, GLASS_DEFAULTS, makeCrystalMaterial, ringColours, setColours, setGlass, type ColourRing } from './crystals';
+import { FOREST } from './levelLook';
 import type { Palette } from './palettes';
 import type { Planting } from '../sim/sim';
 
@@ -242,7 +243,7 @@ export class Grove {
       // (a tree off the road as backdrop: its light cut to groveDim.offRoad and its points unlit; one in the lanes, a pole
       // to the rules, as bright as ever)
       const off = !pl.poles?.length && groveDim.offRoad < 1;
-      s.dim = off ? Math.max(0, groveDim.offRoad) : 1;
+      s.dim = pl.id < 0 ? FOREST.light : off ? Math.max(0, groveDim.offRoad) : 1;
       s.tips = off ? 0 : 1;
       const lit = pl.poles?.some((id) => p.threats.has(id)) ? 1 : 0;
       s.hazard += (lit - s.hazard) * Math.min(1, dt * 10);

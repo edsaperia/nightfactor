@@ -193,7 +193,7 @@ A true Y as before. At three splits in four (`tuning.splitChange`; Ed: at most s
 
 **Nothing ahead depends on your lanes** (Ed, the same day: "The things ahead changed as I swapped lanes between two sides of a split"). Until you pass the divide both halves are drawn alike, each with its own height, colour, obstacles and arches, turning equally off the line you came along. They fade out short of their merges; what lies past yours comes in once you are through. The road's shape past the divide is the level's you arrive on, with no half-pipe or roll, and goes over to your half's once it is taken. Only the lights that answer to your own lanes change: the hazard colour on what you would hit, and an arch's sides as you fill it.
 
-**Which half goes where is told early.** A split is planned up to 950 m ahead (`tuning.splitAhead`; it was 620 m), or as soon as the last one is taken, never under 660 m. From then an arrow stands over the half that changes, up or down, in the colour of the level it leads to; from 500 m before the divide that side's edge of the road is in that colour too (`SPLIT_SIGN`).
+**Which half goes where is told early.** A split is planned up to 950 m ahead (`tuning.splitAhead`; it was 620 m), or as soon as the last one is taken, never under 660 m. From 500 m before the divide that side's edge of the road goes over to the colour of the level it leads to (`SPLIT_SIGN`); that, and the road itself climbing or diving, tells the halves apart. (There were arrows over them for a day: Ed, 2026-12-22, "Remove the up and down arrows from splits.")
 
 ### Arches, apart from the splits
 
@@ -210,7 +210,7 @@ To the rules everything is a pole. The wave that plants the trees plants whateve
 
 **Trees are the middle's alone** (Ed, 2026-12-22: "I saw trees on levels that weren't the middle one"). On a climb or a dive stands what the other level has (`standsAt` in `hyperspaceLevels.ts`), and from the ground no tree is in view: they fade as you dive (`treesAt`). Coming back up they come into view from the start of the climb, all there halfway, and none stands in a lane until it has been seen for 1.7 s (`CLIMB_SIGHT`).
 
-**From the top you look down on them.** The rules plant nothing there but lightning, so the trees below are drawn only (`FOREST` in `levelLook.ts`), a stand every 55 m, seen faintly through the road's glass. On the levels a tree is at most about 105 m tall in all (`groveKnobs.levelTo`; on one level they reach 430 m near the starfield), so every one is well under the top road, at every number.
+**From the top you look down on them.** The rules plant nothing there but lightning, so the trees below are drawn only (`FOREST` in `levelLook.ts`), a stand every 50 m, lit brighter than the trees beside a road and seen through the top road's glass, which is thinner than the others'. They are drawn under the road, never over it, so they do not look like something to hit. On the levels a tree is at most about 105 m tall in all (`groveKnobs.levelTo`; on one level they reach 430 m near the starfield), so every one is well under the top road, at every number.
 
 **In the outer two lanes until the starfield** (Ed, 2026-12-22: "Obstacles should stay in the outer two lanes before starfield"): the band no longer widens as the number climbs; from the starfield on, anywhere, as before, at once. On a half of four lanes or fewer the outer two each side are the whole of it. Ed on the clear middle of a wide road: "basically ok - note that splits interrupt this".
 

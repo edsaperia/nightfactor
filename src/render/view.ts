@@ -35,7 +35,7 @@ import { JUMP, jumpArc, landingBounce, trickFrame, trickPivot } from './jumpMoti
 import { Walls } from './walls';
 import { RunUps } from './runup';
 import { Bolts, type Bolt } from './bolts';
-import { mountainsAt, shapeAtLevel, SPLIT_SIGN, treesAt } from './levelLook';
+import { mountainsAt, shapeAtLevel, treesAt } from './levelLook';
 import { levelled } from './viewRoad';
 import { LevelRoads, strandKey } from './levelRoads';
 import { ySlope } from './curveAway';
@@ -1550,20 +1550,7 @@ export class View {
         this.boltsNow.push({ id: pl.id, ...at, ahead: pl.d - dist, lit, fade: Math.min(1, this.hyperspace.here * 1.5) });
       }
     }
-    // (the arrow over the coming split's half that climbs or dives, just past the divide)
-    const f = levels && state.fork?.free && state.fork.rampTo !== state.fork.level ? state.fork : null;
-    let arrow: Parameters<Bolts['update']>[1] = null;
-    if (f) {
-      const d = f.d + SPLIT_SIGN.past;
-      const mid = f.ramp === 'left' ? (f.left + f.boundary) / 2 : (f.boundary + 1 + f.right) / 2;
-      const at = this.levelRoads.at(strandKey(f.d, f.ramp), d);
-      const ahead = d - dist;
-      if (at) arrow = {
-        x: this.laneToX(mid) + at.shift, y: at.y + SPLIT_SIGN.high, ahead, way: f.rampTo > f.level ? 1 : -1, to: f.rampTo,
-        fade: this.hyperspace.here * Math.min(1, Math.max(0, (930 - ahead) / 120)) * Math.min(1, Math.max(0, (ahead - 4) / 30)),
-      };
-    }
-    this.bolts.update(this.boltsNow, arrow, live.hazard.color, (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.renderer.domElement.height), dt);
+    this.bolts.update(this.boltsNow, live.hazard.color, (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.renderer.domElement.height), dt);
     // (the transition: below tuning.starfieldAt the mountains alone, from it the Dirichlet dots, eased over a couple of
     // seconds: Ed, 2026-12-12, "Before the transition there's no starfield at all. When the transition happens, the
     // mountains fade away and the sky fills with dirichlet dots")

@@ -21,7 +21,7 @@ export const LEVEL_LOOK: LevelLook[] = [
   // the middle: curving left and right
   { name: 'middle', shape: { cup: 0, sweep: 1.5, bank: 0 }, body: [0.035, 0.012, 0.06], edge: [0.85, 0.25, 1.0], cover: 0.7 },
   // the top: rolling left and right
-  { name: 'top', shape: { cup: 0, sweep: 0.3, bank: 1 }, body: [0.02, 0.025, 0.04], edge: [1.0, 0.85, 0.5], cover: 0.78 },
+  { name: 'top', shape: { cup: 0, sweep: 0.3, bank: 1 }, body: [0.02, 0.025, 0.04], edge: [1.0, 0.85, 0.5], cover: 0.66 },
 ];
 
 /** hyperspace's levels, drawn: `floor` 1 brings the purple floor back under them (Ed, 2026-12-22: off "for now"); `follow` how much of the top's roll the camera follows */
@@ -29,10 +29,10 @@ export const LEVELS = { floor: 0, follow: 0.3 };
 
 /**
  * A split ahead where one half climbs or dives (Ed, 2026-12-22: the player must see early which half goes where): `from`
- * metres before the divide the edge on that half's side goes over to the colour of the level it leads to, and an arrow
- * stands over it, up or down (bolts.ts), `arrow` metres across and `high` over the road, `past` the divide, where the halves have parted.
+ * metres before the divide the edge on that half's side goes over to the colour of the level it leads to. That, and
+ * the road itself climbing or diving, is all that tells the halves apart (Ed, the same day: "Remove the up and down arrows from splits").
  */
-export const SPLIT_SIGN = { from: 500, arrow: 13, high: 11, past: 60 };
+export const SPLIT_SIGN = { from: 500 };
 
 /**
  * What goes as the bikes leave the middle, by the level they are on (between two on a climb or a dive), 0 gone to 1 all
@@ -45,10 +45,10 @@ export const treesAt = (level: number): number => ease(0.1, 0.5, level);
 
 /**
  * The middle's trees below the top road, drawn only (the rules plant nothing there): one stand of them every `every`
- * metres, `each` trees, up to `out` lanes to either side of the road; none where a road there is under `clear` metres above
+ * metres, `each` trees, up to `out` lanes to either side of the road, `light` times a tree's usual light, to be plain to see through the road's glass; none where a road there is under `clear` metres above
  * the middle, or within `beside` lanes of one that is.
  */
-export const FOREST = { every: 55, each: 2, out: 34, clear: 130, beside: 6, from: 1.35 };
+export const FOREST = { every: 50, each: 3, out: 42, light: 2.2, clear: 130, beside: 6, from: 1.35 };
 
 /** The two levels a road at `level` is between, and how far from the first to the second. */
 export function levelAt(level: number): [LevelLook, LevelLook, number] {
