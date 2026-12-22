@@ -228,7 +228,7 @@ describe('the hazard colour mid-blend', () => {
       expect(driftPairAllowed(a, b)).toBe(false);
       expect(driftPairAllowed(b, a)).toBe(false);
     }
-    expect(allowed.length).toBe(2 * (21 - DRIFT_AVOID.length));
+    expect(allowed.length).toBe(2 * (55 - DRIFT_AVOID.length));
   });
 
   // Until 2026-12-14 each allowed pair also kept the blended hazard ΔE 10 from every blended prime and city light, and the

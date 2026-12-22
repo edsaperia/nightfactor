@@ -185,6 +185,86 @@ export const PALETTES: readonly Palette[] = [
     road: '#f8eee4',
     hazard: '#ff0000', // pure red, every palette (Ed, 2026-12-14, question 641)
   },
+  {
+    // (from a photograph Ed chose, 2026-12-22: burnt orange poppies on deep teal, a bronze seed head)
+    id: 'poppy',
+    name: 'Poppy and verdigris',
+    primes: ['#0b545c', '#127072', '#1c8b8b', '#5ba98a', '#418c69', '#a0925a', '#b87230', '#df5d0b', '#f07a14', '#fb9a2a', '#ffbe58', '#ffe2a6'],
+    beyond: '#fff6e4',
+    sky: ['#021114', '#032025', '#053137', '#084249', '#0d595f', '#b04a14'],
+    night: '#03181c',
+    haze: '#083439',
+    ground: '#010708',
+    steel: '#06191c',
+    roof: '#030e10',
+    windows: ['#ffc070', '#ff9440', '#9fd8cc', '#ffe6bc', '#4fb0ac'],
+    neon: ['#ff7a1a', '#2fb8b4', '#ff7a1a', '#ffb35c', '#7fd8cc'],
+    edge: ['#ff7a1a', '#2fb8b4'],
+    sodium: '#ff9a3c',
+    hemi: ['#1f6066', '#140c08'],
+    road: '#e4f0ee',
+    hazard: '#ff0000', // pure red, every palette (Ed, 2026-12-14, question 641)
+  },
+  {
+    // (from a photograph Ed chose, 2026-12-22: an aurora, violet through blue to mint)
+    id: 'violet',
+    name: 'Violet and aurora',
+    primes: ['#692190', '#6a4e9d', '#4e5ebd', '#2f74ae', '#2585a9', '#0f9aa8', '#04b2ac', '#09cbb1', '#05ecb4', '#36dc7c', '#94fcb2', '#d8ffd8'],
+    beyond: '#ffffff',
+    sky: ['#0a0518', '#120a2a', '#1a1240', '#1c2354', '#17406a', '#0f7a7c'],
+    night: '#100a26',
+    haze: '#1b1f4c',
+    ground: '#05030c',
+    steel: '#120e24',
+    roof: '#0a0816',
+    windows: ['#a8ffe0', '#90c8ff', '#c8a4ff', '#e8fff4', '#40d8b8'],
+    neon: ['#01efac', '#9a5cff', '#01efac', '#40a8e8', '#b884ff'],
+    edge: ['#01efac', '#9a5cff'],
+    sodium: '#8cf4d4',
+    hemi: ['#4a3a90', '#0a1014'],
+    road: '#e8e8f8',
+    hazard: '#ff0000', // pure red, every palette (Ed, 2026-12-14, question 641)
+  },
+  {
+    // (from a photograph Ed chose, 2026-12-22: pink cloud over a blue lake at dusk)
+    id: 'lake',
+    name: 'Still water and rose',
+    primes: ['#0a4582', '#2a5fa4', '#3f7cc0', '#6e7fb8', '#8b74a3', '#a7799b', '#bd8690', '#cf9186', '#e6af9a', '#fbbc8c', '#eed2ae', '#fff2dc'],
+    beyond: '#ffffff',
+    sky: ['#020a18', '#041530', '#08244a', '#123a68', '#3c4a7c', '#b06a7c'],
+    night: '#04132a',
+    haze: '#17305a',
+    ground: '#02060e',
+    steel: '#0a1426',
+    roof: '#060c18',
+    windows: ['#ffd0b4', '#a0c8f8', '#ffaeb0', '#e8dcf4', '#b494cc'],
+    neon: ['#ff93a4', '#4a9cf0', '#ff93a4', '#ffc49c', '#a98ad8'],
+    edge: ['#4a9cf0', '#ff93a4'],
+    sodium: '#ffb09c',
+    hemi: ['#3a5a9c', '#1a1018'],
+    road: '#ece8f4',
+    hazard: '#ff0000', // pure red, every palette (Ed, 2026-12-14, question 641)
+  },
+  {
+    // (from a film's title card Ed chose, 2026-12-22: one signal orange over a grey city in fog)
+    id: 'signal',
+    name: 'Signal and slate',
+    primes: ['#3f4d58', '#526672', '#66808c', '#8c9a98', '#7d7468', '#a0604a', '#c04c34', '#ec4a29', '#f7744c', '#ffa27c', '#ffc8ac', '#fff0e4'],
+    beyond: '#ffffff',
+    sky: ['#05080b', '#0b1115', '#131b20', '#1e282c', '#2f3b3d', '#58635f'],
+    night: '#0b1115',
+    haze: '#26312f',
+    ground: '#040608',
+    steel: '#0d1317',
+    roof: '#080b0e',
+    windows: ['#b4c0c0', '#8a9aa0', '#d8dcd4', '#6c7c84', '#ff6a3c'],
+    neon: ['#ff5a2c', '#8fa0a6', '#ff5a2c', '#c4ccc8', '#ff7a4c'],
+    edge: ['#ff5a2c', '#aebabc'],
+    sodium: '#d4dcd4',
+    hemi: ['#4c5a60', '#101214'],
+    road: '#e4e8e8',
+    hazard: '#ff0000', // pure red, every palette (Ed, 2026-12-14, question 641)
+  },
 ];
 
 /** The colours of the city's light: windows, neon, barrier strips, streetlights, the sky's glow, and the accent if any. */

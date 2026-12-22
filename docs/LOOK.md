@@ -235,7 +235,7 @@ Cost: each kind of bridge is one mesh per material (structure above the road, st
 
 ## Palettes
 
-A palette (`src/render/palettes.ts`) is the colours of the primes and the light of the city (sky, haze, windows, neon, streetlights, signs). A page load always starts in **Ink and vermilion**, and from there the palette only drifts (below): it never jumps, not even at a wipeout (Ed, 2026-12-06; it used to jump to another palette on each restart). The others are Steel to ember, Sodium and jade, Dusk to dawn, Acid on graphite, Moonlight and ice, and Paper lantern.
+A palette (`src/render/palettes.ts`) is the colours of the primes and the light of the city (sky, haze, windows, neon, streetlights, signs). A page load always starts in **Ink and vermilion**, and from there the palette only drifts (below): it never jumps, not even at a wipeout (Ed, 2026-12-06; it used to jump to another palette on each restart). The others are Steel to ember, Sodium and jade, Dusk to dawn, Acid on graphite, Moonlight and ice, Paper lantern, and four from pictures Ed chose (2026-12-22): Poppy and verdigris (orange poppies on deep teal), Violet and aurora (northern lights), Still water and rose (pink cloud over a blue lake), and Signal and slate (one signal orange over a grey city in fog).
 
 | Palette | `?palette=` | Sky ([RULES](RULES.md#the-sky)) | Hazard colour (below) |
 | --- | --- | --- | --- |
@@ -246,6 +246,10 @@ A palette (`src/render/palettes.ts`) is the colours of the primes and the light 
 | Acid on graphite | `acid` | a green aurora | rose red (`#ee677b`) |
 | Moonlight and ice | `moon` | night: stars, the Milky Way, a full moon, the galaxy made of zeta | hot coral |
 | Paper lantern | `lantern` | a warm haze, a big low amber moon | electric blue |
+| Poppy and verdigris | `poppy` | petals: an orange aurora in a deep teal sky | pure red (it came after 2026-12-14) |
+| Violet and aurora | `violet` | a bright aurora, mint low down and violet above, among sharp stars | pure red |
+| Still water and rose | `lake` | dusk: rose cloud over the range | pure red |
+| Signal and slate | `signal` | smog: a pale grey-green light behind fog, no stars | pure red |
 
 ### Palette drift
 

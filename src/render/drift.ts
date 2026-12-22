@@ -141,7 +141,7 @@ export function applyRemap(m: readonly number[], c: RGB): RGB {
 export const DRIFT_AVOID: readonly (readonly [string, string])[] = [
   ['ink', 'steel'], ['ink', 'moon'], ['ink', 'acid'],
   ['steel', 'jade'], ['steel', 'dusk'], ['steel', 'acid'], ['steel', 'moon'],
-  ['jade', 'dusk'], ['dusk', 'acid'], ['moon', 'lantern'],
+  ['jade', 'dusk'], ['dusk', 'acid'], ['moon', 'lantern'], ['steel', 'poppy'],
 ];
 
 /** May the drift blend from palette a into palette b? */

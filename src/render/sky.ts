@@ -531,10 +531,10 @@ export class SkyDome {
     u.uPix.value = (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / Math.max(1, heightPx);
 
     // Lightning, while there is a storm.
-    const thunder = this.lightning.update(dt, s.storm);
+    const thunder = this.lightning.update(dt, s.storm * s.bolts);
     if (thunder > 0 && this.onThunder) this.onThunder(thunder * k);
     const bolt = this.lightning.bolt;
-    const flash = s.storm > 0 ? this.lightning.flash * Math.min(1, s.storm) : 0;
+    const flash = s.storm * s.bolts > 0 ? this.lightning.flash * Math.min(1, s.storm * s.bolts) : 0;
     u.uFlash.value = flash;
     skyLight.uSkyFlash.value = flash * k;
     if (bolt && flash > 0) {
