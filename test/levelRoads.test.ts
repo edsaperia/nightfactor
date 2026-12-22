@@ -130,7 +130,7 @@ describe('the roads', () => {
         r.update(s, s.dist, DT, true, LANE);
         const out = r.strands.flatMap((x) => [0, 40, 90, 200, 350, 600, 900].map((a) => s.dist + a).filter((d) => d >= x.from && d <= x.to)
           .map((d) => [x.key, d, x.edges(d), r.place(x.road, 0, d), x.level(d), x.alpha(d), x.tint, x.sign]));
-        const all = JSON.stringify([out, r.forest(645)]);
+        const all = JSON.stringify([out, r.forest(645).map((f) => [f.id, f.d, f.x, f.alpha])]);
         s.lead = was;
         return { side, all };
       };
@@ -233,7 +233,7 @@ describe('trees on the levels', () => {
       if (s.time % 1 > DT || !inside(s)) return;
       for (const f of r.forest(645)) {
         forest++;
-        const floor = r.roads.find((x) => x.bare && x.row === f.row)!, p = r.place(floor, f.x, f.d);
+        const floor = f.on, p = r.place(floor, f.x, f.d);
         expect(p.y).toBeCloseTo(r.ground, 6);
         for (const x of r.strands) {
           if (x.own || f.d < x.from || f.d > x.to || STOREY * (x.level(f.d) - 1) > FOREST.clear) continue;

@@ -236,6 +236,7 @@ export class LevelRoads {
       const at = s.fork?.free && s.fork.d < this.ended && x && !x.wipe ? Infinity : this.time;
       for (const r of this.roads) if (!r.over || r.over.at === Infinity) r.over = { d: this.ended, at };
     }
+    for (const r of this.roads) r.row = 0;
     this.roads = this.roads.filter((r) => r === this.on || Math.min(r.to, r.over?.d ?? Infinity) > dist - BEHIND);
     for (const r of this.roads) r.forget(dist - BEHIND - 4 * GRID);
     for (let r = this.way; r; r = r.parent) if (r.parent && r.from < dist - BEHIND - 4 * GRID) { r.parent = null; break; }
@@ -407,6 +408,9 @@ export class LevelRoads {
     this.way = last;
   }
 
+  /** How much is left of what was laid past hyperspace's end, fading where it lies. */
+  private lasts(r: Road): number { return r.over ? 1 - smooth(0, ENDING, this.time - r.over.at) : 1; }
+
   /** A road's stretches as drawn: up to its merge, on from it, and to its end. */
   private stretches(r: Road): Strand[] {
     const out: Strand[] = [];
@@ -419,7 +423,7 @@ export class LevelRoads {
     const c = r.split;
     const sign = c && c.to !== c.from ? { d: c.d, side: c.side, to: c.to } : undefined;
     const tint = r.levels[0] !== r.levels[1] ? r.levels[1] : undefined;
-    const past = r.over ? 1 - smooth(0, ENDING, this.time - r.over.at) : 1;
+    const past = this.lasts(r);
     if (r.over && r.from >= r.over.d && past <= 0) return out;
     const own = r.own ? (d: number) => Math.max(0, Math.min(1, (d - r.from) / JOIN_FADE)) * gone(r, d)
       : (d: number) => gone(r, d);
@@ -521,8 +525,8 @@ export class LevelRoads {
   }
 
   /** The middle's trees below the top road (levelLook.ts FOREST), within `reach` metres ahead: each stand worked out once, by its road. */
-  forest(reach: number): { id: number; d: number; x: number; row: number; alpha: number }[] {
-    const out: { id: number; d: number; x: number; row: number; alpha: number }[] = [];
+  forest(reach: number): { id: number; d: number; x: number; on: Road; alpha: number }[] {
+    const out: { id: number; d: number; x: number; on: Road; alpha: number }[] = [];
     for (let i = Math.floor((this.dist - 60) / FOREST.every); i * FOREST.every < this.dist + reach; i++) {
       for (const r of this.roads.slice()) {
         const d0 = i * FOREST.every;
@@ -543,7 +547,10 @@ export class LevelRoads {
           }
           this.woods.set(key, w);
         }
-        for (const t of w) out.push({ id: t.id, d: t.d, x: t.x, row: this.floorOf(r).row, alpha: gone(r, t.d) });
+        for (const t of w) {
+          const alpha = gone(r, t.d) * (r.over && t.d >= r.over.d ? this.lasts(r) : 1);
+          if (alpha > 0) out.push({ id: t.id, d: t.d, x: t.x, on: this.floorOf(r), alpha });
+        }
       }
     }
     return out;

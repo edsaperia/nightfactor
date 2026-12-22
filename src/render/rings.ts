@@ -444,10 +444,11 @@ export class RingRows {
       const x = laneToX(rowMid(r));
       const scale = ringScale(r.span) * (this.levels ? RAISED_SCALE : 1);
       // (with the count-in, archPolys: as many shapes as the arch has lanes, the arch its last; its polygons stand before
-      // it over its lanes, spread by time over ARCH_POLY_SECONDS of riding, so the same rhythm at any speed)
+      // it over its lanes, spread by time over ARCH_POLY_SECONDS of riding, so the same rhythm at any speed; on the levels by
+      // the speed it was placed for, so they stand still as the speed changes)
       const countIn = this.archPolys ? archPolySides(r.span ?? 1) : [];
       for (let k = 0; k <= countIn.length; k++) {
-        const s = k === 0 ? 0 : (speed * ARCH_POLY_SECONDS * k) / countIn.length;
+        const s = k === 0 ? 0 : ((this.levels ? r.pace ?? speed : speed) * ARCH_POLY_SECONDS * k) / countIn.length;
         if (n >= MAX_RINGS) break;
         const ahead = r.d - s - dist;
         if (ahead > RING_SHOW || ahead < -30) continue;

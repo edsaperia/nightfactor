@@ -38,7 +38,7 @@ import { Bolts, type Bolt } from './bolts';
 import { LEVELS } from './levelLook';
 import { levelled } from './viewRoad';
 import type { JumpWatch } from './jumpWatch';
-import { LevelRoads } from './levelRoads';
+import { LevelRoads, type Road } from './levelRoads';
 import { ARCH_BLUE, type ArchPlace, RingRows } from './rings';
 import { RowLanes } from './rowLanes';
 import { installBend, keepUntwisted, nearFade, setOnRoad, sinkIntoVoid, twistCam, updateBend, voidCam, voidFade, voidZone } from './bend';
@@ -1143,7 +1143,7 @@ export class View {
   /** Where a planting stands (grove.ts, bolts.ts): on or beside the road it was first seen by, ever after; or null, its road behind and forgotten. */
   private plantAt = (pl: Planting): { x: number; row: number; hidden?: boolean } | null => {
     const at = this.levelRoads.standsOn(pl.id, pl.d, pl.half, pl.away, pl.x, !pl.poles?.length);
-    return at && { x: this.laneToX(pl.x), row: at.road.row, hidden: at.hidden };
+    return at?.road.row ? { x: this.laneToX(pl.x), row: at.road.row, hidden: at.hidden } : null;
   };
   private underRoad(pl: Planting): boolean {
     const at = this.levelRoads.standsOn(pl.id, pl.d, pl.half, pl.away, pl.x, !pl.poles?.length);
@@ -1157,10 +1157,10 @@ export class View {
   private placeOf(pl: Planting): { x: number; row: number } | null {
     if (pl.id >= 0) return this.plantAt(pl);
     const f = this.forestAt.get(pl.id);
-    return f ? { x: this.laneToX(f.lane), row: f.row } : null;
+    return f?.on.row ? { x: this.laneToX(f.lane), row: f.on.row } : null;
   }
   private readonly forestNow: Planting[] = [];
-  private readonly forestAt = new Map<number, { lane: number; d: number; row: number; alpha: number }>();
+  private readonly forestAt = new Map<number, { lane: number; d: number; on: Road; alpha: number }>();
   /** where a lane of the corridor itself lies (the strip's floor, the city's frame): laneToX less the shift still easing out */
   corridorToX = (lane: number): number => (lane - this.roadCentre) * this.lane;
 
@@ -1172,7 +1172,7 @@ export class View {
     if (this.hyperspace.here > 0) {
       const p = Math.min(1, towardsStarfield(state.score, this.t));
       for (const f of this.levelRoads.forest(FOREST_REACH)) {
-        this.forestAt.set(f.id, { lane: f.x, d: f.d, row: f.row, alpha: f.alpha });
+        this.forestAt.set(f.id, { lane: f.x, d: f.d, on: f.on, alpha: f.alpha });
         this.forestNow.push({ id: f.id, d: f.d, x: f.x, p, lanes: 1, form: 'tree' });
       }
     }
@@ -1184,7 +1184,15 @@ export class View {
   get jumps(): JumpWatch | null { return this.jumpsOn; }
   set jumps(w: JumpWatch | null) { this.jumpsOn = w; this.rings.watched = this.rowLanes.watched = !!w; }
   /** what a planting is, for it */
-  plantKind(id: number): string { return id < 0 ? 'tree below' : this.stateNow?.plantings?.find((p) => p.id === id)?.form ?? 'tree'; }
+  plantKind(id: number): string {
+    if (id < 0) return 'tree below';
+    // (one the rules have taken away is still what it was as it fades)
+    const form = this.stateNow?.plantings?.find((p) => p.id === id)?.form ?? this.plantKinds.get(id) ?? 'tree';
+    if (this.plantKinds.size > 400) this.plantKinds.clear();
+    this.plantKinds.set(id, form);
+    return form;
+  }
+  private readonly plantKinds = new Map<number, string>();
   /** where the horizon was centred this frame (viewCamera.ts) */
   horizonAim: THREE.Vector3 | null = null;
 

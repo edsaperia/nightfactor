@@ -496,7 +496,8 @@ export class RowLanes {
   /** An arch's chevrons, on its two outer lanes (ARCHCHEV, archChevronLook), over the count-in's span before it. */
   private archChevrons(r: Ramp, dist: number, speed: number, laneToX: (lane: number) => number, lift: (d: number) => number, seenNow: Map<number, number>): void {
     const st = this.chevrons;
-    const before = Math.max(20, speed * ARCH_POLY_SECONDS);
+    // (on the levels by the speed it was placed for, as its polygons: rings.ts)
+    const before = Math.max(20, (this.place ? r.pace ?? speed : speed) * ARCH_POLY_SECONDS);
     // (fading once passed, as the polygons do: the shader ends them at the arch)
     if (r.d - before - dist > RING_SHOW || r.d - dist < -BEHIND) return;
     const first = this.seen.get(r.id) ?? this.time;
@@ -519,9 +520,10 @@ export class RowLanes {
       if (!at) addLine(st, this.m4, laneToX(lane), near, far, dist, fade, (d) => r.d - d, before, NaN, lift, undefined, undefined, c);
       else {
         // (back from the arch as far as its lanes run unbroken)
-        let from = far;
+        // (looked for at places fixed from the arch, whatever of them is in sight yet, so their near end stands still)
+        let from = r.d;
         while (from > near && at(r, from)) from -= 10;
-        from = Math.max(near, from < far && !at(r, Math.max(near, from)) ? from + 10 : from);
+        from = Math.max(near, from < r.d && !at(r, Math.max(near, from)) ? from + 10 : from);
         if (this.watched && from < far) this.chevEnds.push({ id: r.id, side, x: laneToX(lane), row: at(r, from)?.row ?? 0, ahead: from - dist, fade });
         if (from < far) this.chevLast.set(`${r.id}${side}`, { row: at(r, from)?.row ?? 0, from, at: this.time });
         else this.chevGone(r, side, lane, far, before, dist, fade, laneToX, c);
