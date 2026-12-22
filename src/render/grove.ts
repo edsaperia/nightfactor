@@ -109,10 +109,15 @@ export interface GroveScene {
   toY?(pl: Planting): number;
   /** hyperspace's levels: how much of the trees (the middle level's) is there, 0 on the ground; without them undefined, and the trees as tall as ever */
   trees?: number;
+  /** on the levels: how much of a planting is to be seen where it stands, 0 to 1 (never on another road, nor below a road not yet in) */
+  seen?(pl: Planting): number;
 }
 
 /** metres below the bikes a tree's foot is where all of it is under them (groveKnobs.levelTo) */
 const BELOW = 108;
+
+/** seconds a tree or a crystal takes to come into view, or go, where the rules add it, take it away or put a road under it */
+const VIS = 0.6;
 
 const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
 /** a knob's value at a planting's p: entry (0) to transition (1), then on to the ceiling (2) (Ed, 2026-12-13, end knobs) */
@@ -135,6 +140,8 @@ export class Grove {
   private serial = 0;
   private pending = new Map<number, RequestTree & { film: number }>();
   private spare: GroveMesh[] = [];
+  /** on the levels: each one up, its planting, and how far it has come into view or gone out of it (VIS seconds each way), so none is there or gone at once */
+  private readonly vis = new Map<number, { pl: Planting; k: number }>();
   lastUploadMs = 0;
   /** For fixed-step frame capture, where the browser otherwise gets no turns between frames. */
   get building(): number { return this.pending.size; }
@@ -174,6 +181,9 @@ export class Grove {
     this.setPalette(this.palette);
   }
 
+  /** the trees and crystals up now, by their plantings' ids (jumpWatch.ts) */
+  drawn(): Iterable<[number, GroveMesh]> { return this.shown; }
+
   get planted(): number {
     return this.shown.size;
   }
@@ -188,6 +198,7 @@ export class Grove {
       s.dispose();
     }
     this.shown.clear();
+    this.vis.clear();
     for (const tree of this.spare) tree.dispose();
     this.spare.length = 0;
   }
@@ -219,7 +230,11 @@ export class Grove {
     const wanted = new Set<number>();
     // Start during the quiet entry. No worker for ordinary city runs.
     if (!this.worker && !this.fallback) this.startWorker();
-    for (const pl of p.plantings) {
+    const levels = p.trees !== undefined;
+    const listed = levels ? new Set(p.plantings.map((pl) => pl.id)) : null;
+    // (on the levels one the rules have taken away stays until it has faded)
+    const gone = levels ? [...this.vis].filter(([id, v]) => !listed!.has(id) && v.k > 0 && v.pl.d > p.dist).map(([, v]) => v.pl) : [];
+    for (const pl of gone.length ? [...p.plantings, ...gone] : p.plantings) {
       // (lightning is bolts.ts's)
       if (pl.form === 'bolt') continue;
       const ahead = pl.d - p.dist;
@@ -230,6 +245,15 @@ export class Grove {
         if (!this.pending.has(pl.id)) this.request(pl, p.lane);
         continue;
       }
+      let vis = 1;
+      if (levels) {
+        const v = this.vis.get(pl.id) ?? { pl, k: 0 };
+        this.vis.set(pl.id, v);
+        v.pl = pl;
+        const to = listed!.has(pl.id) ? p.seen?.(pl) ?? 1 : 0;
+        v.k = to > v.k ? Math.min(to, v.k + dt / VIS) : Math.max(to, v.k - dt / VIS);
+        vis = v.k * v.k * (3 - 2 * v.k);
+      }
       const x = p.toX(pl);
       s.mesh.visible = x !== null;
       if (x === null) continue;
@@ -238,7 +262,7 @@ export class Grove {
       // (one below the top road, or wholly below the bikes, is seen through the road above it, never over it: before the levels' decks, 1.5)
       s.mesh.renderOrder = pl.id < 0 || y < -BELOW ? 1.2 : 2;
       s.setGrowth(Math.min(1, Math.max(0, (k.plantAt - ahead) / Math.max(1, k.plantAt - k.grownAt))));
-      s.fade = Math.min(1, Math.max(0, (k.plantAt - ahead) / 90)) * Math.min(1, p.here * 1.5) * (pl.form === 'tree' ? p.trees ?? 1 : 1);
+      s.fade = Math.min(1, Math.max(0, (k.plantAt - ahead) / 90)) * Math.min(1, p.here * 1.5) * (pl.form === 'tree' ? p.trees ?? 1 : 1) * vis;
       if (s.fade <= 0.004) { s.mesh.visible = false; continue; }
       // (a tree off the road as backdrop: its light cut to groveDim.offRoad and its points unlit; one in the lanes, a pole
       // to the rules, as bright as ever)
@@ -258,6 +282,7 @@ export class Grove {
       if (this.spare.length < 4) this.spare.push(s);
       else s.dispose();
       this.shown.delete(id);
+      this.vis.delete(id);
     }
   }
 

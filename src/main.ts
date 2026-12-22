@@ -59,6 +59,7 @@ import { switches, type Switches } from './urlParams';
 import { CLASSIC, DEFAULT_SET, debugLine as mixLine, mixTuning, parseOptions, type MixOptions } from './obstacleMix';
 import { TunePanel } from './tunePanel';
 import { attachRibbonSliders } from './ribbonSliders';
+import { JumpWatch } from './render/jumpWatch';
 import { decodeReplay, encodeReplay, oldHyperspaceAt, olderRulesText, Recorder, replayFlags, Replayer, replayTuning, RULES, startPlay, stateCheck, TODAYS_HYPERSPACE, type Replay } from './replay';
 import { openGrovePanel, openLightsPanel, openPanel } from './debugPanels';
 import { battlebikeApi } from './debugApi';
@@ -771,6 +772,8 @@ const waitsForLoading = params.get('hyperspace') === 'soon';
 if (waitsForLoading) hyperspaceSoon(state, tuning, 400, 3);
 // ?level=0, 1 or 2: the road starts on that level, the ground, the middle or the top (with hyperspace=near, to see that level's hyperspace).
 if (!replay && params.has('level')) for (const r of state.road) r.level = Math.max(0, Math.min(2, Math.round(Number(params.get('level')) || 0)));
+// ?jumps: the jump watcher (src/render/jumpWatch.ts): what jumps ahead in hyperspace, listed in the debug text.
+if (params.has('jumps')) view.jumps = new JumpWatch();
 if (params.has('zetat')) view.zeta.startAt(Number(params.get('zetat')) || 0);
 if (nearDrop) view.forceDrop();
 if (skyParam in SKIES) view.sky.preset = skyParam;

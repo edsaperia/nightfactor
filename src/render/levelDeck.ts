@@ -7,11 +7,11 @@
  */
 import * as THREE from 'three';
 import { quietly } from './colors';
-import { LEVEL_LOOK, levelAt, SPLIT_SIGN } from './levelLook';
+import { levelAt, roadEdgeColour } from './levelLook';
 import type { Strand } from './levelRoads';
 
-/** the most roads drawn at once (levelRoads.ts): yours from split to merge to split, a half not taken or two, both halves ahead, two merging in */
-const ROADS = 12;
+/** the most roads drawn at once (levelRoads.ts): yours from split to merge to split, a half not taken or two, both halves ahead, two merging in, and as many again going out where the rules change the road */
+const ROADS = 20;
 /** rows along each road: every other one of the strip's own (hyperspaceParts.ts ALONG) */
 const STEP = 2;
 /** metres the deck lies under the lane dots */
@@ -123,22 +123,15 @@ export class LevelDeck {
         const d = Math.max(s.from, Math.min(s.to, dist + ahead));
         const e = s.edges(d), shift = s.shift(d), y = s.y(d), [oL, oR] = s.over(d);
         const xL = laneToX(e.left - 0.5) + shift - oL, xR = laneToX(e.right + 0.5) + shift + oR;
-        const alpha = Math.max(0, Math.min(1, s.alpha(d) * voidAt(d)));
+        const alpha = Math.max(0, Math.min(1, s.alpha(d) * (s.ghost ? 1 : voidAt(d))));
         position.setXYZ(v, xL, y - UNDER, dist - d);
         position.setXYZ(v + 1, xR, y - UNDER, dist - d);
         const [a, b, u] = levelAt(s.level(d));
         const mix = (p: number, q: number) => p + (q - p) * u;
-        // (a split ahead where a half changes level: that side's edge goes over to the colour of the level it leads to, and
-        // the half is in it all along)
-        const near = s.sign ? Math.max(0, Math.min(1, (d - (s.sign.d - SPLIT_SIGN.from)) / 160)) : 0;
         for (const c of [v, v + 1]) {
           aHalf.setX(c, Math.max(0.01, (xR - xL) / 2));
           aBody.setXYZW(c, mix(a.body[0], b.body[0]), mix(a.body[1], b.body[1]), mix(a.body[2], b.body[2]), mix(a.cover, b.cover));
-          const own = (j: 0 | 1 | 2) => (s.tint !== undefined ? LEVEL_LOOK[s.tint].edge[j] : mix(a.edge[j], b.edge[j]));
-          const to = s.sign && (c === v) === (s.sign.side === 'left') ? near : 0;
-          const go = LEVEL_LOOK[s.sign?.to ?? 0].edge;
-          const col = (j: 0 | 1 | 2) => own(j) + (go[j] - own(j)) * to;
-          aEdge.setXYZW(c, col(0), col(1), col(2), alpha);
+          aEdge.setXYZW(c, ...roadEdgeColour(s, d, c === v ? 'left' : 'right'), alpha);
         }
       }
     }

@@ -218,6 +218,7 @@ export function twistCamera(v: View, dt: number): boolean {
   // The void wheels round instead: the vortex and the stars turned against the roll.
   strip.far.rotation.z = -v.camRoll;
   const aim1 = v.roadAim(true);
+  if (v.jumps) v.horizonAim = aim1 ? (v.horizonAim ?? new THREE.Vector3()).copy(aim1) : null;
   strip.pinVortex(v.camera, v.camRoll, v.renderer.domElement.width, v.renderer.domElement.height, aim1);
   v.zeta.pin(v.camera, aim1, strip.here);
   return true;

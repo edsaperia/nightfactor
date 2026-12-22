@@ -96,7 +96,7 @@ void main() {
 }
 `;
 
-export interface Bolt { id: number; x: number; y: number; ahead: number; lit: boolean; fade: number }
+export interface Bolt { id: number; d: number; x: number; y: number; ahead: number; lit: boolean; fade: number }
 
 export class Bolts {
   readonly mesh: THREE.InstancedMesh;
@@ -107,9 +107,15 @@ export class Bolts {
   /** when each was first drawn, by its planting's id, and how far it is lit in the hazard colour */
   private seen = new Map<number, { at: number; lit: number }>();
   private time = 0;
+  /** those the rules have taken away, fading out where they stood */
+  private readonly leaving = new Map<number, { b: Bolt; k: number }>();
+  private last: Bolt[] = [];
   private readonly col = new THREE.Color();
   /** its colour out of danger */
   readonly calm = new THREE.Color(0.55, 0.6, 1.0);
+
+  /** how far one has come in since it was first drawn, 0 to 1 */
+  shownOf(id: number): number { const s = this.seen.get(id); return s ? Math.min(1, (this.time - s.at) / 0.3) : 0; }
 
   constructor() {
     this.bolt = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 8), 4);
@@ -130,13 +136,18 @@ export class Bolts {
     this.mesh.name = 'lightning';
   }
 
-  update(bolts: readonly Bolt[], hazard: THREE.Color, pixel: number, dt: number): void {
+  update(bolts: readonly Bolt[], hazard: THREE.Color, pixel: number, dist: number, dt: number): void {
     this.time += dt;
     this.mat.uniforms.uTime.value = this.time;
     this.mat.uniforms.uPixel.value = pixel;
     const now = new Map<number, { at: number; lit: number }>();
     let n = 0;
-    for (const b of bolts) {
+    const there = new Set(bolts.map((b) => b.id));
+    for (const b of this.last) if (!there.has(b.id) && b.ahead > 8) this.leaving.set(b.id, { b: { ...b }, k: 1 });
+    this.last = bolts.map((b) => ({ ...b }));
+    for (const [id, x] of this.leaving) if ((x.k -= dt / 0.4) <= 0 || there.has(id) || x.b.d < dist) this.leaving.delete(id);
+    const going = [...this.leaving.values()].map((x) => ({ ...x.b, ahead: x.b.d - dist, fade: x.b.fade * x.k }));
+    for (const b of going.length ? [...bolts, ...going] : bolts) {
       if (n >= MOST * 2 - 2) break;
       const s = this.seen.get(b.id) ?? { at: this.time, lit: b.lit ? 1 : 0 };
       now.set(b.id, s);

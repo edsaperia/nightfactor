@@ -20,7 +20,7 @@
 import * as THREE from 'three';
 import type { AuxRoad, RoadSegment, Stretch } from '../sim/sim';
 import { keepUntwisted, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
-import { T0, METRES_PER_T, THIN_IN, THIN_OUT, COLS, ROWS, DT, AHEAD_MIN, AHEAD_MAX, ALONG, TUNNEL_FAR, TUNNEL_NEAR, RIBBON_HOT } from './hyperspaceParts';
+import { voidAt, T0, METRES_PER_T, THIN_IN, THIN_OUT, COLS, ROWS, DT, AHEAD_MIN, AHEAD_MAX, ALONG, TUNNEL_FAR, TUNNEL_NEAR, RIBBON_HOT } from './hyperspaceParts';
 import { RIBBON_VERT, RIBBON_OUTER_FRAG, RIBBON_FRAG, PTS_VERT, PTS_FRAG } from './hyperspaceShaders';
 import { LevelDeck } from './levelDeck';
 import type { Strand } from './levelRoads';
@@ -75,6 +75,8 @@ export interface HyperspaceScene {
   shapeAt?: (d: number) => RibbonShape;
   /** on the levels: every road as drawn (levelRoads.ts; undefined without them: one floor, no decks) */
   strands?: readonly Strand[];
+  /** on the levels: the middle of your road at d, in lanes (levelRoads.ts) */
+  centreAt?: (d: number) => number;
   /** false: the floor is not drawn */
   floor?: boolean;
   /** look.hyperLead (view.ts): the lead-in's strength on the horizon, 0 to 1 (0: the horizon follows the void alone) */
@@ -168,6 +170,11 @@ export class Hyperspace {
   /** the stretches round forks where the twist holds still, and how much twist distance is held behind them */
   holds: { fork: number; a: number; b: number; morph: number; open?: number }[] = [];
   heldBehind = 0;
+  /** how far the strip's end, once placed, has come over the shape ahead, 0 to 1 (on the levels) */
+  endK = 1;
+  /** the stretch the shape was last laid for, by its start, and how far that has come in */
+  shapedFrom = NaN;
+  startK = 1;
   /** dives placed along the road (Ed, 2026-12-07: "sometimes curve downwards"): where each starts, how long, how deep, eased in */
   dives: { d: number; length: number; depth: number; morph: number }[] = [];
   /** how much of the strip's roll the camera follows (1 all of it; levelLook.ts LEVELS.follow on the levels) */
@@ -288,6 +295,8 @@ export class Hyperspace {
     this.dives = [];
     this.holds = [];
     this.heldBehind = 0;
+    this.shapedFrom = NaN;
+    this.ends.clear();
     this.twisting = false;
     this.here = 0;
     this.horizon = 0;
@@ -304,7 +313,26 @@ export class Hyperspace {
 
   update(p: HyperspaceScene): void { return updateParts.update(this, p); }
 
-  wipeLeft(): number { return fieldParts.wipeLeft(this); }
+  /** where a strip's end was placed, by its start, kept through a crash (which opens it again for its fade) */
+  readonly ends = new Map<number, number>();
+  /** On the levels: how much of the void there is at d for the roads: as voidAt, but an end just placed comes in with endK. */
+  roadVoid(d: number): number {
+    let most = 0;
+    for (const x of this.strips) {
+      const now = x === this.current;
+      if (x.wipe && !now) continue;
+      const to = x.wipe ? this.ends.get(x.from) ?? Infinity : x.to;
+      const e = now ? this.endK : 1;
+      const u = Math.max(0, Math.min(1, (d - to) / THIN_OUT));
+      most = Math.max(most, voidAt([{ from: x.from, to: Infinity }], d, 1) * (x.wipe ? this.fade : 1) * (to === Infinity ? 1 : 1 - e * e * (3 - 2 * e) * u * u * (3 - 2 * u)));
+    }
+    return most;
+  }
+  /** every stretch the rules have now */
+  strips: readonly Stretch[] = [];
+
+  /** what is left of a wipeout's fade back to the city, 1 to 0 (`of`: that stretch's, all of it before its first frame) */
+  wipeLeft(of?: Stretch): number { return of && `${of.from}:${of.to}` !== this.wipeKey ? 1 : fieldParts.wipeLeft(this); }
 
   fillRows(cur: Stretch, dist: number): void { return fieldParts.fillRows(this, cur, dist); }
 

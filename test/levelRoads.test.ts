@@ -107,8 +107,8 @@ describe('a split on the levels', () => {
         if (d0 === null) { before = null; return; }
         const at = new Map<string, [number, number]>();
         for (const side of ['left', 'right'] as const) for (const a of [60, 150, 300]) {
-          const p = r.at(strandKey(d0, side), d0 + a);
-          if (p) at.set(`${side}${a}`, [p.shift + r.bend(d0 + a), p.y]);
+          const p = r.strands.find((x) => x.key === strandKey(d0, side) && d0 + a >= x.from && d0 + a <= x.to);
+          if (p) at.set(`${side}${a}`, [p.shift(d0 + a) + r.bend(d0 + a), p.y(d0 + a)]);
         }
         if (before && before.dist < d0 && s.dist >= d0) {
           passed++;
@@ -176,7 +176,7 @@ describe('trees on the levels', () => {
         forest++;
         for (const x of r.strands) {
           if (x.own || f.d < x.from || f.d > x.to || x.y(f.d) - f.y > FOREST.clear) continue;
-          const e = x.edges(f.d), across = laneToX(f.x) + f.shift - x.shift(f.d);
+          const e = x.edges(f.d), across = laneToX(f.x) + r.shiftOf(f.key, f.d) - x.shift(f.d);
           expect(across < laneToX(e.left - 0.5) - 15 || across > laneToX(e.right + 0.5) + 15).toBe(true);
         }
       }
