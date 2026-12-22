@@ -9,7 +9,7 @@ export const sky = (ride: RideId, kind: Weather, level: Level = ride === 'climb'
   const key = [ride, kind, level].join();
   if (!kept.has(key)) {
     const map = buildSky(legsOf(ride, kind), level);
-    kept.set(key, { map, solid: new CloudSolid({ ...CLOUDS, plan: map.plan }, SEED, map.roads) });
+    kept.set(key, { map, solid: under(map, new CloudSolid({ ...CLOUDS, plan: map.plan }, SEED, map.roads)) });
   }
   return kept.get(key)!;
 };
@@ -20,3 +20,9 @@ export const on = (r: CaveRoad, s: number, u: number, up: number): [number, numb
   const h = of(r.heading), off = u - (of(r.left) + of(r.right)) / 2;
   return [of(r.x) + u * Math.cos(h), of(r.y) + 26 * Math.tanh(off / 26) * of(r.bank) + up, of(r.z) + u * Math.sin(h)];
 };
+/** a solid told of a map's fronts */
+export function under(map: SkyMap, solid: CloudSolid): CloudSolid {
+  solid.start = map.skies[0].cloudy;
+  for (const f of map.skies.slice(1)) solid.front({ x: f.x, z: f.z, hx: Math.sin(f.heading), hz: -Math.cos(f.heading), cloudy: f.cloudy });
+  return solid;
+}

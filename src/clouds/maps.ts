@@ -6,7 +6,7 @@ import { CAVES, smooth, STATION, type CaveRoad } from '../render/caveRock';
 import { climbLength, endOf, layJoin, layRoad, laySplit, MIDDLE_UP, startIds, type RoadEnd } from '../render/caveRoads';
 import { LANE_ARC } from '../render/lightning';
 import type { SkyLight } from '../render/cloudLight';
-import { CLOUD_KINDS, TOP_UP, type CloudKind, type Weather } from '../render/cloudSolid';
+import { CLOUD_KINDS, CLOUDS, TOP_UP, type CloudKind, type Weather } from '../render/cloudSolid';
 
 export type Level = 0 | 1 | 2;
 export const LEVEL_UP: readonly number[] = [-CAVES.depth, MIDDLE_UP, TOP_UP];
@@ -17,7 +17,9 @@ export interface SkyMap {
   roads: CaveRoad[];
   /** the roads ridden, in order */
   route: CaveRoad[];
-  plan: { at: number; kind: Weather }[];
+  plan: { at: number; kind: CloudKind }[];
+  /** cloudy or clear from each distance along on: a stand-in for what the rules will say. The first is what the ride begins in */
+  skies: { d: number; x: number; z: number; heading: number; cloudy: boolean }[];
   lights: { d: number; light: SkyLight }[];
   stands: SkyStand[];
   marks: { leg: SkyLeg; d: number }[];
@@ -28,7 +30,7 @@ const bendOf = (most: number, length: number) => (s: number): number => most * M
 
 export function buildSky(legs: readonly SkyLeg[], level: Level): SkyMap {
   startIds();
-  const roads: CaveRoad[] = [], route: CaveRoad[] = [], stands: SkyStand[] = [], plan: SkyMap['plan'] = [], lights: SkyMap['lights'] = [], marks: SkyMap['marks'] = [];
+  const roads: CaveRoad[] = [], route: CaveRoad[] = [], stands: SkyStand[] = [], plan: SkyMap['plan'] = [], lights: SkyMap['lights'] = [], marks: SkyMap['marks'] = [], skies: SkyMap['skies'] = [];
   let up = level as number;
   let at: RoadEnd = { x: 0, y: LEVEL_UP[level], z: 0, heading: 0, d: 0, left: -4 * LANE, right: 4 * LANE };
   const ride = (r: CaveRoad) => { roads.push(r); route.push(r); at = endOf(r); };
@@ -43,7 +45,9 @@ export function buildSky(legs: readonly SkyLeg[], level: Level): SkyMap {
   legs.forEach((leg, n) => {
     const side = leg.side ?? (n % 2 ? 1 : -1);
     // (the weather changes with the place: by how far north it is)
-    if (plan[plan.length - 1]?.kind !== leg.kind) plan.push({ at: -at.z, kind: leg.kind });
+    if (leg.kind !== 'clear' && plan[plan.length - 1]?.kind !== leg.kind) plan.push({ at: -at.z, kind: leg.kind });
+    const cloudy = leg.kind !== 'clear';
+    if (skies[skies.length - 1]?.cloudy !== cloudy) skies.push({ d: at.d, x: at.x, z: at.z, heading: at.heading, cloudy });
     if (leg.light && lights[lights.length - 1]?.light !== leg.light) lights.push({ d: at.d, light: leg.light });
     const lead = on(leg.length ?? (leg.leg === 'straight' ? 1500 : 560), n % 2 ? 0.15 : -0.15);
     marks.push({ leg, d: at.d });
@@ -52,8 +56,10 @@ export function buildSky(legs: readonly SkyLeg[], level: Level): SkyMap {
       for (let s = from, i = k; s < to; s += 85, i++) {
         const j = Math.round(s / STATION), l = road.left[j], r = road.right[j], lanes = Math.round((r - l) / LANE);
         if (road.y[j] < TOP_UP - 1) continue;
+        // (lightning only where it is wholly cloudy)
+        const now = skies[skies.length - 1], stormy = now.cloudy && (skies.length === 1 || road.d + s > now.d + CLOUDS.change);
         if (i % 5 === 2) { const span = Math.min(lanes, 4 + (i % 3)); stands.push({ road, s, u: l + (span * LANE) / 2 + ((i >> 1) % (lanes - span + 1)) * LANE, what: 'arch', lanes: span }); }
-        else stands.push({ road, s, u: i % 2 ? r - LANE * (0.5 + (i % 3 === 0 ? 1 : 0)) : l + LANE * (0.5 + (i % 3 === 1 ? 1 : 0)), what: 'arc', lanes: 1 });
+        else if (stormy) stands.push({ road, s, u: i % 2 ? r - LANE * (0.5 + (i % 3 === 0 ? 1 : 0)) : l + LANE * (0.5 + (i % 3 === 1 ? 1 : 0)), what: 'arc', lanes: 1 });
       }
     };
     dress(lead, 180, (lead.x.length - 1) * STATION - 60, n);
@@ -92,7 +98,8 @@ export function buildSky(legs: readonly SkyLeg[], level: Level): SkyMap {
     }
   });
   on(1900, 0);
-  return { roads, route, plan, lights, stands, marks };
+  if (!plan.length) plan.push({ at: 0, kind: 'sea' });
+  return { roads, route, plan, skies, lights, stands, marks };
 }
 
 export const CLOUD_NAMES: Record<Weather, string> = {

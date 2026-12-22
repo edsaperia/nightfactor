@@ -90,23 +90,53 @@ describe('the solid itself', () => {
 
 describe('the weather, left to the seed', () => {
   const solid = new CloudSolid(CLOUDS, 11), w = new Float64Array(CLOUD_KINDS.length), v = new Float64Array(CLOUD_KINDS.length);
-  it('has every kind, and clear sky about a third of the time', () => {
+  it('has every kind, and is never clear of itself', () => {
     const seen = new Set<number>();
-    let clear = 0, n = 0;
     for (let x = -60_000; x < 60_000; x += 900) for (let z = -60_000; z < 60_000; z += 900) {
       solid.weather(x, z, w);
-      n++;
-      const all = w.reduce((a, b) => a + b, 0);
-      expect(all).toBeLessThan(1.0001);
-      if (all < 0.1) clear++;
+      expect(w.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 6);
       w.forEach((q, i) => { if (q > 0.9) seen.add(i); });
     }
     expect(seen.size).toBe(CLOUD_KINDS.length);
-    expect(clear / n).toBeGreaterThan(0.2);
-    expect(clear / n).toBeLessThan(0.45);
   });
   it('changes smoothly: never by more than a fiftieth in 5 m', () => {
     solid.weather(0, 0, w);
     for (let z = -5; z > -40_000; z -= 5) { solid.weather(z * 0.13, z, v); v.forEach((q, i) => expect(Math.abs(q - w[i])).toBeLessThan(0.02)); w.set(v); }
+  });
+});
+
+describe('cloudy or clear is given, and lightning needs cloud', () => {
+  it('beyond a front to clear sky there is no cloud, before it nothing is changed, and beyond the next it is cloudy again', () => {
+    const all = new CloudSolid(CLOUDS, 11), told = new CloudSolid(CLOUDS, 11), C = CLOUDS.change;
+    told.front({ x: 0, z: -2000, hx: 0, hz: -1, cloudy: false });
+    told.front({ x: 0, z: -4000, hx: 0, hz: -1, cloudy: true });
+    let cloud = 0;
+    for (let i = 0; i < 6000; i++) {
+      const x = ((i * 53) % 2400) - 1200, y = 108 + ((i * 29) % 180), z = -((i * 7) % 6000), v = told.value(x, y, z);
+      if (z > -2000 || z < -4000 - C) { expect(v).toBe(all.value(x, y, z)); if (v > 0) cloud++; } else if (z < -2000 - C && z > -4000) expect(v).toBeLessThan(-50);
+    }
+    expect(cloud).toBeGreaterThan(300);
+    // (and a front passed and forgotten leaves what is beyond it as it was)
+    const v = told.value(100, 230, -5200);
+    told.passFront();
+    expect(told.value(100, 230, -5200)).toBe(v);
+  });
+  it('under every kind of cloud, a bolt anywhere on the road has cloud to come from; under a clear sky it has none', () => {
+    for (const kind of CLOUD_KINDS) {
+      const { map, solid } = sky('split', kind);
+      for (const r of map.route) for (let s = 20; s < (r.x.length - 1) * STATION; s += 170) {
+        const [x, y, z] = on(r, s, 6, 0), from = solid.source(x, z);
+        if (!from) throw new Error(`${kind}: nothing for a bolt at ${s} m of road ${r.id}`);
+        expect(from[1]).toBeGreaterThan(y + 20);
+        expect(solid.value(from[0], from[1] - 5, from[2])).toBeGreaterThan(0);
+      }
+    }
+    const clear = sky('straight', 'clear');
+    expect(clear.solid.source(0, -900)).toBeNull();
+    expect(clear.map.stands.some((q) => q.what === 'arc')).toBe(false);
+    const { map, solid } = sky('all', 'sea');
+    const arcs = map.stands.filter((q) => q.what === 'arc');
+    expect(arcs.length).toBeGreaterThan(10);
+    for (const q of arcs) { const [x, , z] = on(q.road, q.s, q.u, 0); expect(solid.cover(x, z)).toBeGreaterThan(0.95); expect(solid.source(x, z)).not.toBeNull(); }
   });
 });

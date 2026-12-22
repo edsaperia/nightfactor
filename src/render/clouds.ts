@@ -14,7 +14,7 @@ import { Room } from './caves';
 import type { CaveRoad } from './caveRock';
 import { CLOUD_LOOK, skyUniforms, STRIKES, TONES_GLSL } from './cloudLight';
 import { CLOUD_TILE, type CloudTile } from './cloudMesh';
-import { CloudSolid, type CloudSettings } from './cloudSolid';
+import { CloudSolid, type CloudSettings, type Front } from './cloudSolid';
 import { CLOUD_BUILT, CLOUD_FAR, cloudWanted } from './cloudView';
 import { cloudWork, type CloudBuilt, type CloudJob } from './clouds.worker';
 
@@ -185,11 +185,12 @@ export class Clouds {
     };
   }
 
-  /** Begin again: other settings, or another ride. */
-  start(settings: CloudSettings, seed: number): void {
+  /** Begin again: other settings, or another ride. `cloudy` is what the sky is before the first front. */
+  start(settings: CloudSettings, seed: number, cloudy = true): void {
     this.turn++;
     this.solid = new CloudSolid(structuredClone(settings), seed);
-    this.post({ do: 'start', settings, seed });
+    this.solid.start = cloudy;
+    this.post({ do: 'start', settings, seed, cloudy });
     this.at.index.array.fill(0);
     this.at.index.needsUpdate = true;
     this.points = new Room(POINTS);
@@ -203,6 +204,10 @@ export class Clouds {
   /** A road, before it is within CLOUD_LAY of the camera (a road under the clouds is no use here, and no harm); and one wholly behind it. */
   lay(road: CaveRoad): void { this.solid.lay(road); this.post({ do: 'lay', road }); }
   forget(id: number): void { this.solid.forget(id); this.post({ do: 'forget', id }); }
+
+  /** Where the sky goes over to cloudy or to clear, before it is within CLOUD_LAY of the camera; and the first of them, once its change is wholly behind. */
+  front(front: Front): void { this.solid.front(front); this.post({ do: 'front', front }); }
+  passFront(): void { this.solid.passFront(); this.post({ do: 'pass' }); }
 
   /** Whether all the cloud wanted here is in. */
   get whole(): boolean { return !this.want.length && !this.asked.size && !this.ready.length; }

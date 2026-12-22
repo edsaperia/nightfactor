@@ -18,10 +18,12 @@ import type { CloudSolid } from './cloudSolid';
 import { BOLTS, boltShape } from './lightningShape';
 import { AFTER, FLASH_GAP, LEADER, placeStroke, strokeAfter, strokeLight, type Stroke } from './lightningPlan';
 
-/** the arc in a lane, metres: how far out its forks go, how far its kinks move it, half its width at its thickest and its glow's; how tall; and the lane it keeps to */
-export const LANE_ARC = { wide: 0.4, kink: 0.6, half: 0.12, glow: 0.2, tall: 150, lane: 3 };
-/** the furthest any of it can come from its lane's middle, everything leaning the same way at once */
+/** the arc in a lane, metres: how far out its forks go, how far its kinks move it, half its width at its thickest and its glow's; and the lane it keeps to */
+export const LANE_ARC = { wide: 0.4, kink: 0.6, half: 0.12, glow: 0.2, lane: 3 };
+/** the furthest any of it can come from its lane's middle below ARC_CLEAR, everything leaning the same way at once */
 export const arcReach = (a = LANE_ARC): number => a.wide + Math.SQRT2 * a.kink + a.glow;
+/** metres over the glass within which it keeps to its lane whatever its cloud's place: far over any rider or arch */
+export const ARC_CLEAR = 30;
 const MOST = 40;
 
 const VERT = /* glsl */ `
@@ -64,6 +66,12 @@ vec3 at(vec3 p) {
   side += vec2(kinks(q, seed * 311.0, t), kinks(q, seed * 311.0 + 211.0, t)) * hold * mix(1.0, ${LANE_ARC.kink.toFixed(2)}, lane);
   // (one crawling under a deck hangs below it, and does not run up into it)
   if (iWhat.y < -0.5) side.y = abs(side.y) * 0.3;
+  // (a lane's stands straight up in its lane, and only from ARC_CLEAR over the glass slants off to the cloud it comes from, its kinks growing)
+  if (lane > 0.5) {
+    float up = (1.0 - p.x) * tall, off = max(0.0, up - ${ARC_CLEAR.toFixed(1)}), k = off / max(tall - ${ARC_CLEAR.toFixed(1)}, 1.0), big = 7.0 * smoothstep(0.0, 25.0, off) * smoothstep(1.0, 0.9, k);
+    side += vec2(kink(up / 21.0, seed * 91.0, t * 0.6) + 0.5 * kink(up / 8.0, seed * 91.0 + 31.0, t * 0.8), kink(up / 21.0, seed * 91.0 + 57.0, t * 0.6)) * big;
+    return vec3(mix(iB.x, iA.x, k), iB.y + up, mix(iB.z, iA.z, k)) + one * side.x + two * side.y;
+  }
   return mix(mix(iA, iM, p.x), mix(iM, iB, p.x), p.x) + one * side.x + two * side.y;
 }
 void main() {
@@ -77,6 +85,7 @@ void main() {
   vAt = vec2(0.0);
   if (vBright < 0.002) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   vec3 end = iB - iA;
+  if (lane > 0.5) end.xz = vec2(0.0);
   tall = length(end);
   along = end / max(tall, 1e-3);
   one = normalize(cross(along, abs(along.y) > 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0)));
@@ -136,8 +145,8 @@ void main() {
 }
 `;
 
-/** an arc standing in a lane: its foot's place; seconds since it was planted; in the way or not, 0 to 1; how far faded in */
-export interface LaneArc { x: number; y: number; z: number; id: number; age: number; lit: number; fade: number }
+/** an arc standing in a lane: its foot's place; the place in cloud it comes from (CloudSolid.source; none stands without one); seconds since it was planted; in the way or not, 0 to 1; how far faded in */
+export interface LaneArc { x: number; y: number; z: number; from: readonly number[] | null; id: number; age: number; lit: number; fade: number }
 
 type Own = Record<'iA' | 'iM' | 'iB' | 'iWhat' | 'iTint', THREE.InstancedBufferAttribute>;
 interface Drawn { mesh: THREE.Mesh; geometry: THREE.InstancedBufferGeometry; at: Own }
@@ -256,9 +265,9 @@ export class Lightning {
     for (const a of arcs) {
       if (n >= MOST) break;
       const own = ((a.id * 2654435761) >>> 0) / 4294967296, age = a.age - BOLT_GLOW[0] - BOLT_GLOW[1] * own;
-      if (age < 0 || a.fade < 0.002) continue;
-      iA.setXYZ(n, a.x, a.y + LANE_ARC.tall, a.z);
-      iM.setXYZ(n, a.x, a.y + LANE_ARC.tall / 2, a.z);
+      if (age < 0 || a.fade < 0.002 || !a.from) continue;
+      iA.setXYZ(n, a.from[0], a.from[1], a.from[2]);
+      iM.setXYZ(n, a.x, a.y, a.z);
       iB.setXYZ(n, a.x, a.y + 0.05, a.z);
       // (it comes down in 0.08 s and brightens once as it strikes, as bolts.ts's)
       iWhat.setXYZW(n, own, 1, Math.min(1, age / 0.08), a.fade * (1 + 0.6 * Math.exp((-age / 0.35) * 3)));

@@ -35,9 +35,8 @@ export const CLOUD_KINDS: readonly CloudKind[] = ['sea', 'towers', 'decks', 'thr
 export type Weather = CloudKind | 'clear';
 
 export interface CloudSettings {
-  /** metres across, about, that one weather covers; and how much of the sky is clear, a share */
+  /** metres across, about, that one kind covers */
   spread: number;
-  clear: number;
   /** how far apart towers, banks, puffs and discs stand, a share of their usual spacing; how many places have one; how large they are; how deep the folds */
   spacing: number;
   many: number;
@@ -46,10 +45,17 @@ export interface CloudSettings {
   /** how much wider than CLOUD_CLEAR the gaps round roads open here and there, metres */
   room: number;
   /** the weather by how far north (-z) a place is, for a test page: from each distance on, over `change` metres (none: anything anywhere, by the seed) */
-  plan?: { at: number; kind: Weather }[];
+  plan?: { at: number; kind: CloudKind }[];
   change: number;
 }
-export const CLOUDS: CloudSettings = { spread: 2100, clear: 0.34, spacing: 1, many: 1, size: 1, billow: 1, room: 20, change: 420 };
+export const CLOUDS: CloudSettings = { spread: 2100, spacing: 1, many: 1, size: 1, billow: 1, room: 20, change: 420 };
+
+/**
+ * Where the sky goes over from clear to cloudy, or back: a line across the way ridden at (x, z), and all there is beyond it along
+ * (hx, hz). Given, never decided here: lightning stands in the lanes only under cloud (Ed, 2026-12-22: "We can just not have lightning when
+ * there are no clouds around"), so where it is cloudy is the rules' to say. The change begins at the line and is done `change` metres on.
+ */
+export interface Front { x: number; z: number; hx: number; hz: number; cloudy: boolean }
 
 /** most `puff` can be: three waves at each of three sizes */
 export const PUFF_MOST = 1.08 * (1 + 0.42 + 0.07);
@@ -85,7 +91,7 @@ const smin = (a: number, b: number, k: number): number => {
 const smax = (a: number, b: number, k: number): number => -smin(-a, -b, k);
 
 /** a cloud standing by itself: its middle and its size each way */
-interface Lump { x: number; y: number; z: number; rx: number; ry: number; rz: number; kind: 0 | 1 | 2 | 3 }
+interface Lump { x: number; y: number; z: number; rx: number; ry: number; rz: number; kind: 0 | 1 | 2 | 3 | 4 }
 /** what is over one place on the plan */
 export interface CloudColumn {
   /** how much of each kind's weather is here, in CLOUD_KINDS' order */
@@ -101,13 +107,17 @@ export interface CloudColumn {
 }
 /** nothing here: this far from any cloud */
 const EMPTY = -60;
-/** the lumps' own shapes: 0 a tower, 1 a bank to ride through, 2 a puff, 3 a disc of a stack; each kind's own grid, metres, how many squares have one, and which weather it is */
-const GRIDS: { cell: number; cellZ: number; many: number; kind: CloudKind }[] = [
+/** the lumps' own shapes: 0 a tower, 1 a bank to ride through, 2 a puff, 3 a disc of a stack, 4 a small high cloud; each kind's own grid, metres, how many squares have one, and which weather it is */
+const GRIDS: { cell: number; cellZ: number; many: number; kind: CloudKind | 'any' }[] = [
   { cell: 165, cellZ: 165, many: 0.74, kind: 'towers' },
   { cell: 250, cellZ: 230, many: 0.8, kind: 'through' },
   { cell: 125, cellZ: 125, many: 0.55, kind: 'scattered' },
   { cell: 230, cellZ: 270, many: 0.66, kind: 'discs' },
+  // (one in every square, whatever the weather: wherever it is cloudy at all, a bolt in a lane has a cloud to come down out of)
+  { cell: 200, cellZ: 200, many: 9, kind: 'any' },
 ];
+/** a bolt's cloud: no further off than this, metres to a side, no lower than this over the top road, and never so low for how far off it is that the bolt would lie flatter than this slope */
+const SOURCE = { far: 260, up: 48, slope: 0.42 };
 const at = (k: CloudKind) => CLOUD_KINDS.indexOf(k);
 const SEA = at('sea'), TOWERS = at('towers'), DECKS = at('decks'), THROUGH = at('through'), CEILING = at('ceiling'), SCATTERED = at('scattered'), DISCS = at('discs'), WAVES = at('waves');
 
@@ -136,11 +146,25 @@ export class CloudSolid {
     this.boxes.delete(id);
   }
 
-  /** How much of each weather there is at a place (CLOUD_KINDS' order; what is wanting is clear sky). By the seed and the place alone. */
+  /** Lay a front, before anything beyond it is wanted: in the order they are ridden through. `start` is what the sky is before the first. */
+  readonly fronts: Front[] = [];
+  start = true;
+  front(f: Front): void { this.fronts.push(f); }
+  /** Forget the first front, once nothing on the near side of where its change ends will be wanted. */
+  passFront(): void { const f = this.fronts.shift(); if (f) this.start = f.cloudy; }
+  /** How cloudy a place is, 0 clear to 1, by the fronts alone. */
+  cover(x: number, z: number): number {
+    let c = this.start ? 1 : 0;
+    for (const f of this.fronts) c += ((f.cloudy ? 1 : 0) - c) * smooth(0, this.settings.change, (x - f.x) * f.hx + (z - f.z) * f.hz);
+    return c;
+  }
+
+  /** How much of each weather there is at a place (CLOUD_KINDS' order; what is wanting is clear sky). By the seed, the place and the fronts alone. */
   weather(x: number, z: number, out: Float64Array): void {
     out.fill(0);
-    const s = this.settings;
-    const add = (k: Weather, w: number) => { if (k !== 'clear') out[at(k)] += w; };
+    const s = this.settings, cover = this.cover(x, z);
+    if (cover <= 0) return;
+    const add = (k: CloudKind, w: number) => { out[at(k)] += w * cover; };
     if (s.plan?.length) {
       let i = 0;
       while (i + 1 < s.plan.length && s.plan[i + 1].at <= -z) i++;
@@ -163,14 +187,14 @@ export class CloudSolid {
     for (let i = 0; i < 25; i++) {
       if (far[i] <= 0) continue;
       const n = Math.imul(a - 2 + (i % 5), 73856093) ^ Math.imul(b - 2 + Math.floor(i / 5), 19349663), h = caveHash(this.seed + 63, n);
-      add(h < s.clear ? 'clear' : CLOUD_KINDS[Math.floor(((h - s.clear) / (1 - s.clear)) * CLOUD_KINDS.length)], far[i] / sum);
+      add(CLOUD_KINDS[Math.floor(h * CLOUD_KINDS.length)], far[i] / sum);
     }
   }
   private readonly far = new Float64Array(25);
 
   /** The lumps of one square of one kind's grid (kept: a square is asked about thousands of times). */
   private square(g: number, ix: number, iz: number): Lump[] {
-    const key = ((ix + 0x8000) * 0x10000 + (iz + 0x8000)) * 4 + g;
+    const key = ((ix + 0x8000) * 0x10000 + (iz + 0x8000)) * 8 + g;
     let got = this.squares.get(key);
     if (got) return got;
     if (this.squares.size > 6000) this.squares.clear();
@@ -187,6 +211,7 @@ export class CloudSolid {
         for (let i = 0; i < 4; i++) got.push({ x: x + i * lean, z, y: y + i * 17 * k, rx: (74 - Math.abs(i - 1.2) * 18) * k * z0, ry: 8.5 * k, rz: (62 - Math.abs(i - 1.2) * 15) * k * z0, kind: 3 });
       }
     }
+    if (g === 4) got.push({ x: (ix + 0.5 + 0.4 * (h(1) - 0.5)) * cell, z: (iz + 0.5 + 0.4 * (h(2) - 0.5)) * cellZ, y: 240 + 26 * h(4), rx: 24 + 22 * h(3) ** 2, ry: 11 + 6 * h(6), rz: 22 + 20 * h(7) ** 2, kind: 4 });
     this.squares.set(key, got);
     return got;
   }
@@ -199,9 +224,11 @@ export class CloudSolid {
     for (const w of out.w) if (w > 0.001) out.some = true;
     if (!out.some) return out;
     const s = this.settings;
-    for (let g = 0; g < 4; g++) {
-      if (out.w[at(GRIDS[g].kind)] < 0.02) continue;
-      const cx = GRIDS[g].cell * s.spacing, cz = GRIDS[g].cellZ * s.spacing, a = Math.floor(x / cx), b = Math.floor(z / cz);
+    for (let g = 0; g < GRIDS.length; g++) {
+      const { kind, cell, cellZ } = GRIDS[g];
+      if (kind !== 'any' && out.w[at(kind)] < 0.02) continue;
+      // (the high ones where the sliders cannot thin them out)
+      const space = kind === 'any' ? 1 : s.spacing, cx = cell * space, cz = cellZ * space, a = Math.floor(x / cx), b = Math.floor(z / cz);
       for (let i = a - 1; i <= a + 1; i++) for (let k = b - 1; k <= b + 1; k++) for (const l of this.square(g, i, k)) out.lumps.push(l);
     }
     out.room = s.room * (0.5 + 0.5 * Math.sin(x / 83 + 1.7 * Math.sin(z / 131)) * Math.sin(z / 67 + 0.9)) ** 1.5;
@@ -281,7 +308,8 @@ export class CloudSolid {
       f = smax(f, y - under, 10);
     }
     // the clouds that stand by themselves, heaped in smaller lumps
-    let p2 = -1;
+    let p2 = -1, all = 0;
+    for (const q of w) all += q;
     for (const l of c.lumps) {
       const dx = x - l.x, dz = z - l.z;
       let g: number, much: number;
@@ -296,9 +324,9 @@ export class CloudSolid {
       } else {
         const dy = y - l.y, e = Math.sqrt((dx / l.rx) ** 2 + (dy / l.ry) ** 2 + (dz / l.rz) ** 2);
         if (e > (l.kind === 3 ? 3.6 : 2.9)) continue;
-        if (l.kind < 3 && p2 < 0) p2 = puff(x * 1.45 + 50, y * 1.2, z * 1.45, true);
+        if (l.kind !== 3 && p2 < 0) p2 = puff(x * 1.45 + 50, y * 1.2, z * 1.45, true);
         if (l.kind === 1) { g = (1 - e) * 44 + B * (18 * (p - 0.95) + 18 * (p2 - 0.95)); much = w[THROUGH]; }
-        else if (l.kind === 2) { g = (1 - e) * 16 + B * (5 * (p - 1) + 11 * (p2 - 1)); much = w[SCATTERED]; }
+        else if (l.kind === 2 || l.kind === 4) { g = (1 - e) * 16 + B * (5 * (p - 1) + 11 * (p2 - 1)); much = l.kind === 4 ? all : w[SCATTERED]; }
         else { g = (1 - e) * 10 + 1.6 * B * (p - 1); much = w[DISCS]; }
       }
       f = smax(f, g - 60 * (1 - Math.min(1, much * 1.4)), l.kind === 3 ? 2 : 9);
@@ -314,6 +342,20 @@ export class CloudSolid {
       f = smin(f, g, 14);
     }
     return Math.max(EMPTY, f);
+  }
+
+  /** Where a bolt standing at (x, z) comes down from: the nearest cloud over the road or up beside it, a little way in; null where there is none (clear sky). */
+  source(x: number, z: number): [number, number, number] | null {
+    if (this.cover(x, z) <= 0) return null;
+    for (let far = 0; far <= SOURCE.far; far += 22) {
+      const n = Math.max(1, Math.round((far * Math.PI * 2) / 40));
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2, px = x + far * Math.cos(a), pz = z + far * Math.sin(a), c = this.column(px, pz, this.own);
+        if (!c.some) continue;
+        for (let y = TOP_UP + Math.max(SOURCE.up, far * SOURCE.slope); y < CLOUD_LID - 30; y += 6) if (this.field(c, px, y, pz) > 0) return [px, y + 5, pz];
+      }
+    }
+    return null;
   }
 
   /** Whether a point is in cloud. */

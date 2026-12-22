@@ -178,7 +178,7 @@ function standThings(m: SkyMap): void {
   const v = new THREE.Vector3();
   const put = (o: THREE.Object3D) => { stands.add(o); things.push({ mesh: o, x: o.position.x, z: o.position.z }); };
   m.stands.forEach((s: SkyStand, n) => {
-    if (s.what === 'arc') { place(s.road, s.s, s.u, 0, v); arcs.push({ x: v.x, y: v.y, z: v.z, id: n + 1, age: 0, lit: 0, fade: 1, d: s.road.d + s.s, u: s.u, planted: false }); return; }
+    if (s.what === 'arc') { place(s.road, s.s, s.u, 0, v); arcs.push({ x: v.x, y: v.y, z: v.z, from: null, id: n + 1, age: 0, lit: 0, fade: 1, d: s.road.d + s.s, u: s.u, planted: false }); return; }
     const R = 1.0607 * (s.lanes * LANE) / 2;
     for (let i = 0; i < s.lanes; i++) {
       const at = s.s - (i * COUNT_IN * 120) / s.lanes;
@@ -238,6 +238,8 @@ let map: SkyMap;
 let length = 0, d = 0, across = 0, riding = !STILL, shown = 0;
 /** the roads laid with the clouds and the rock so far, and those not yet: each laid before it could be seen, forgotten once behind */
 let ahead: CaveRoad[] = [], laid: CaveRoad[] = [];
+/** where the sky changes, still to come; and those the clouds have been told of, by their distance along */
+let fronts: SkyMap['skies'] = [], passed: number[] = [];
 const LAY = Math.max(CLOUD_LAY, CAVE_BUILT + CAVE_REACH + 2 * TILE);
 const caveSettings: CaveSettings = { ...structuredClone(CAVES), plan: [{ d: -1e9, kind: 'arches' }, { d: 900, kind: 'ravine' }, { d: 1900, kind: 'arches' }] };
 /** the way through a frame as the riders' lanes go: lit in the hazard colour if an arc is in one of them */
@@ -254,7 +256,9 @@ function begin(at: number): void {
 }
 function rideFrom(at: number): void {
   d = at;
-  clouds.start(settings, seed);
+  clouds.start(settings, seed, map.skies[0].cloudy);
+  fronts = map.skies.slice(1);
+  passed = [];
   lightning.clear();
   caves.group.visible = map.roads.some((r) => r.y[0] < -20);
   if (caves.group.visible) caves.start(caveSettings, seed);
@@ -263,9 +267,12 @@ function rideFrom(at: number): void {
   across = NaN;
   for (const a of arcs) { a.planted = a.d < at + 650; a.age = a.planted ? 9 : 0; }
   layRoads();
+  for (const a of arcs) if (a.planted) a.from = clouds.solid.source(a.x, a.z);
 }
 function layRoads(): void {
   ahead = ahead.filter((r) => { if (r.d > d + LAY) return true; laid.push(r); clouds.lay(r); if (caves.group.visible) caves.lay(r); return false; });
+  while (fronts.length && fronts[0].d <= d + LAY) { const f = fronts.shift()!; passed.push(f.d); clouds.front({ x: f.x, z: f.z, hx: Math.sin(f.heading), hz: -Math.cos(f.heading), cloudy: f.cloudy }); }
+  while (passed.length && passed[0] + settings.change < d - 900) { passed.shift(); clouds.passFront(); }
   laid = laid.filter((r) => { if (r.d + (r.x.length - 1) * STATION > d - 900) return true; clouds.forget(r.id); if (caves.group.visible) caves.forget(r.id); return false; });
 }
 
@@ -335,8 +342,8 @@ function look(dt: number): void {
   if (caves.group.visible) caves.update(camera.position.x, camera.position.z, hx, hz, px);
   near.length = 0;
   for (const a of arcs) {
-    if (!a.planted && a.d < d + 650) a.planted = true;
-    if (!a.planted || a.d < d - 12) continue;
+    if (!a.planted && a.d < d + 650) { a.planted = true; a.from = clouds.solid.source(a.x, a.z); }
+    if (!a.planted || !a.from || a.d < d - 12) continue;
     a.age += dt;
     a.lit += ((inWay(a.u) && a.d > d - 2 ? 1 : 0) - a.lit) * (STILL ? 1 : Math.min(1, dt * 10));
     near.push(a);
