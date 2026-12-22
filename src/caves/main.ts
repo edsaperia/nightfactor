@@ -18,6 +18,7 @@ import { MIDDLE_UP } from '../render/caveRoads';
 import { currentPalette } from '../render/colors';
 import { buildTree } from '../render/crystalTree';
 import { CrystalMesh, GLASS_DEFAULTS, makeCrystalMaterial, ringColours, setColours, setGlass, treeGeometry } from '../render/crystals';
+import { groveKnobs } from '../render/grove';
 import { DECK_FRAG } from '../render/levelDeck';
 import { LEVEL_LOOK } from '../render/levelLook';
 import { NO_REFLECT } from '../render/world';
@@ -140,8 +141,8 @@ setGlass(glass, { ...GLASS_DEFAULTS, ior: 1.61, facetShift: 1, reflect: 0.5, thr
 setColours(glass, ringColours(currentPalette(), 'spectral'), currentPalette().sky[3], currentPalette().sky[5]);
 glass.uniforms.uFogNear.value = 500;
 glass.uniforms.uFogFar.value = 1000;
-// (crystals about three times a bike and its rider, two lanes wide: the levels' builder's brief, 2026-12-22)
-const CRYSTALS = [0, 1, 2, 3].map((i) => treeGeometry(buildTree({ seed: 11 + i, levels: 1, height: 6.6, cluster: 0.94 * LANE })));
+/** the game's crystals (grove.ts): by how many lanes wide, two of each */
+const CRYSTALS = [2, 3, 4].map((lanes) => [0, 1].map((i) => treeGeometry(buildTree({ seed: 11 + i + lanes * 4, levels: 1, height: groveKnobs.clusterHigh, cluster: (groveKnobs.clusterFill * lanes * LANE) / 2, lanes }))));
 const TREES = [0, 1, 2, 3].map((i) => treeGeometry(buildTree({ seed: 40 + i, levels: 5, height: 30, bushy: 0.7, lift: 0.4, spread: 0.8, width: 2.4, girth: 0.05 })));
 const stands = new THREE.Group();
 scene.add(stands);
@@ -160,7 +161,7 @@ function standThings(m: CaveMap, rock: CaveRock): void {
   for (const st of m.stands) {
     if (st.what === 'crystals') {
       const h = place(st.road, st.s, st.u, 0, v);
-      const c = new CrystalMesh(glass, CRYSTALS[n++ % CRYSTALS.length]);
+      const c = new CrystalMesh(glass, CRYSTALS[st.lanes - 2][n++ % 2]);
       c.grow = 1;
       c.filmShift = caveHash(seed, n) * 0.5;
       // (standing on the rock where it is beside the road)

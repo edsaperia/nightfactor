@@ -88,27 +88,27 @@ export const CAVES: CaveSettings = {
   lasts: 900,
   change: 160,
   kinds: {
-    ravine: { side: 13, roof: 2.4, open: 2.4, pinch: 0.1, lean: 0.12, rough: 0.8 },
+    ravine: { side: 18, roof: 2.4, open: 2.4, pinch: 0.1, lean: 0.12, rough: 0.8 },
     arches: { side: 58, roof: 0.72, open: 1.7, pinch: 0.3, lean: 0, rough: 0.6 },
     cavern: { side: 70, roof: 0.42, open: 0.52, pinch: 0.12, lean: 0, rough: 0.75 },
     // a road between levels: an open cut, and a tunnel
-    cut: { side: 13, roof: 2.4, open: 2.4, pinch: 0.05, lean: 0.12, rough: 0.6 },
-    tunnel: { side: 11, roof: 0.21, open: 0.21, pinch: 0, lean: 0, rough: 0.4 },
+    cut: { side: 17, roof: 2.4, open: 2.4, pinch: 0.05, lean: 0.12, rough: 0.6 },
+    tunnel: { side: 15, roof: 0.21, open: 0.21, pinch: 0, lean: 0, rough: 0.4 },
   },
 };
 
 /**
  * Always clear of rock, whatever the settings: `side` metres past the road's edges, `up` metres above it. (A scoring arch over
- * seven lanes, raised two thirds, reaches 15 m up; the crystals beside the road stand within `side`.)
+ * seven lanes, raised two thirds, reaches 15 m up; crystals beside the road, four lanes wide at most and 7.5 m high, stand within `side`.)
  */
-export const CAVE_CLEAR = { side: 8, up: 20 };
+export const CAVE_CLEAR = { side: 13, up: 20 };
 /** the floor lies this far under the road at its edges (nothing to see, but the road is drawn over it), and this much more under its middle */
 export const FLOOR_UNDER = 0.08;
 const FLOOR_SINK = 0.3;
 /** a road's hollow is the whole road's at a divide, its own this many metres past it */
 const PART = 130;
 /** the wall between two branches stands this near their edges at first, and as far as its kind's from the second distance to the third */
-const INNER = 10;
+const INNER = 14.5;
 const WIDEN: readonly [number, number] = [400, 760];
 /** no line runs along the rock lower than this over the road: the floor has none */
 const LINES_FROM = 7;

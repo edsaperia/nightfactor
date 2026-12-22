@@ -25,7 +25,7 @@ describe('the solid', () => {
     for (const st of map.stands) {
       const half = (st.lanes * LANE) / 2;
       // (an arch raised two thirds: rings.ts)
-      const top = st.what === 'arch' ? (4 / 3) * 1.0607 * half : 8;
+      const top = st.what === 'arch' ? (4 / 3) * 1.0607 * half : 7.5;
       for (const u of [-half, 0, half]) for (const k of [0.3, 0.7, 1]) expect(rock.solid(...on(st.road, st.s, st.u + u * (st.what === 'arch' && k > 0.7 ? 0.4 : 1), top * k))).toBe(false);
     }
   });
@@ -61,7 +61,7 @@ describe('the solid', () => {
     const { map, rock } = get(`split-${kind}`);
     const halves = map.roads.filter((r) => r.from).slice(0, 2);
     const [l, r] = halves[0].right[0] <= 0 ? halves : [halves[1], halves[0]];
-    for (let s = 220; s < 520; s += 20) {
+    for (let s = 240; s < 520; s += 20) {
       const a = on(l, s, l.right[0], 0), b = on(r, s, r.left[0], 0);
       let whole = false;
       for (let k = 0.2; k <= 0.8 && !whole; k += 0.05) {

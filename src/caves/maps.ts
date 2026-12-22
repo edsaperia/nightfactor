@@ -112,9 +112,10 @@ function dress(stands: Stand[], road: CaveRoad, s: number, i: number): void {
     return;
   }
   const right = i % 2 === 1, beside = i % 3 === 0;
-  // (two lanes wide; beside the road its near edge a metre off it)
-  const off = beside ? 4 : -LANE;
-  stands.push({ road, s, u: right ? r + off : l - off, what: 'crystals', lanes: 2 });
+  // (two to four lanes wide; in the road's outer two lanes at most, the rest of it past the edge)
+  const wide = 2 + (i % 5) % 3;
+  const off = (wide * LANE) / 2 + (beside ? 0.5 : -2 * LANE);
+  stands.push({ road, s, u: right ? r + off : l - off, what: 'crystals', lanes: wide });
 }
 
 const KINDS: CaveKind[] = ['ravine', 'arches', 'cavern'];
