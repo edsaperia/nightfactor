@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { bowRise } from '../src/render/bend';
 import { buildCaveTile, TILE } from '../src/render/caveMesh';
-import { archFrom, CAVE_CLEAR, CAVE_KINDS, CAVE_REACH, caveBow, CaveRock, CAVES, FLOOR_UNDER, STATION, type CaveKind, type CaveRoad, type CaveSettings } from '../src/render/caveRock';
+import { archFrom, pillarOf, CAVE_CLEAR, CAVE_KINDS, CAVE_REACH, caveBow, CaveRock, CAVES, FLOOR_UNDER, STATION, type CaveKind, type CaveRoad, type CaveSettings } from '../src/render/caveRock';
 import { flightOver, RIFT_LEAP, riftLeap } from '../src/render/caveRoads';
 import { LANE } from '../src/caves/maps';
 import { get, IDS, on, same, SEED } from './cavesKit';
@@ -193,5 +193,42 @@ describe('the solid', () => {
     }
     expect(closed).toBeGreaterThan(80);
     expect(open).toBeGreaterThan(5);
+  });
+
+  it('has as many pillars as it is told, a few together and then none', () => {
+    const N = 120, all = Array.from({ length: N * N }, (_, i) => pillarOf(SEED, i % N, Math.floor(i / N)));
+    for (const many of [0, 0.05, 0.18, 0.5, 0.8, 1]) expect(Math.abs(all.filter((p) => p.rank < many).length / all.length - many)).toBeLessThan(0.035);
+    // seen from a road through a vast cavern (each side, as far as there is light), over many seeds: groups of one to
+    // three or so, and a long way with none
+    const many = CAVES.kinds.hall.pillars, gaps: number[] = [], crowds: number[] = [];
+    expect(many).toBeGreaterThan(0.05);
+    let now = 0, before = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      const lit = Array.from({ length: 6 * 34 }, (_, i) => pillarOf(seed, (i % 6) - 3, Math.floor(i / 6))).filter((p) => Math.abs(p.x) > 37 && Math.abs(p.x) < 200);
+      const at = lit.filter((p) => p.rank < many).map((p) => p.z).sort((a, b) => a - b);
+      now += at.length;
+      before += lit.length * 0.55;
+      gaps.push(Math.max(...at.map((z, i) => z - (i ? at[i - 1] : 0)), 3570 - (at[at.length - 1] ?? 0)));
+      crowds.push(Math.max(0, ...at.map((z) => at.filter((y) => y >= z && y < z + 300).length)));
+    }
+    const mid = (a: number[]) => a.sort((x, y) => x - y)[30];
+    expect(now / before).toBeGreaterThan(0.2);
+    expect(now / before).toBeLessThan(0.36);
+    expect(mid(gaps)).toBeGreaterThan(550);
+    expect(mid(crowds)).toBeLessThanOrEqual(4);
+  });
+
+  it('never leaves a pillar thin but where one kind gives way to another', () => {
+    const c: CaveSettings = { ...CAVES, plan: [{ d: 0, kind: 'cavern' }, { d: 900, kind: 'hall' }], kinds: { ...CAVES.kinds, hall: { ...CAVES.kinds.hall, pillars: 0.5 } } };
+    const map = get('hall').map, rock = new CaveRock(c, SEED, map.roads), r = map.route[0];
+    let full = 0;
+    for (let s = 40; s < 3000; s += 8) for (let u = -200; u <= 200; u += 12) {
+      const [x, , z] = on(r, s, u, 0), q = rock.column(x, z)[0];
+      if (!q.pillarWide) continue;
+      const whole = q.pillarWide >= 8;
+      if (s < 900) expect(q.pillarWide).toBe(0);
+      if (s > 900 + CAVES.change + 8) { expect(whole).toBe(true); full++; }
+    }
+    expect(full).toBeGreaterThan(50);
   });
 });

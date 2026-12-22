@@ -85,7 +85,7 @@ export interface CaveShape {
   bulge: number;
   /** 0 smooth to 1 rough */
   rough: number;
-  /** pillars and hanging rock, well off the road: how many there are, 0 to 1 */
+  /** pillars and hanging rock, well off the road: how many there are, as the share of the land's squares (PILLAR_SQUARE) with one, 0 to 1 */
   pillars: number;
 }
 export type CaveKind = 'slot' | 'ravine' | 'arches' | 'cavern' | 'hall' | 'hallLeft' | 'hallRight';
@@ -106,7 +106,7 @@ const RAVINE: CaveShape = { left: 18, right: 18, roof: 0.74, open: 2.4, holes: 0
 const CAVERN: CaveShape = { left: 70, right: 70, roof: 0.42, open: 2.1, holes: 1, every: 950, loose: 0.5, miss: 0, long: 175, pinch: 0, lean: 0, sway: 0, bulge: 0, rough: 0.75, pillars: 0 };
 /** a side wall this far off is past seeing: the light has gone by SIDE_DARK */
 const OUT_OF_SIGHT = 235;
-const HALL: CaveShape = { ...CAVERN, left: OUT_OF_SIGHT, right: OUT_OF_SIGHT, roof: 0.5, every: 1300, pillars: 0.55 };
+const HALL: CaveShape = { ...CAVERN, left: OUT_OF_SIGHT, right: OUT_OF_SIGHT, roof: 0.5, every: 1300, pillars: 0.15 };
 
 /** The one table of the caves. */
 export const CAVES: CaveSettings = {
@@ -222,6 +222,33 @@ const ROLL = 4.2;
 /** how far down the rock goes with the land's rise */
 const WARP = 50;
 
+/** metres across a square of the world, which may have one pillar or hanging rock in it; and how many squares across a patch, which has one group of them */
+const PILLAR_SQUARE = 105;
+const PATCH = 4;
+/** the share of the squares that are in a group: one to three to a patch, two on average */
+const GROUPED = 2 / (PATCH * PATCH);
+export interface Pillar { x: number; z: number; wide: number; hangs: boolean; /** it stands where a kind's `pillars` is over this, 0 to 1 */ rank: number }
+/**
+ * The pillar of square (a, b) of the world, wherever the roads go. Its rank is even over all squares, so `pillars` 0.1 stands one
+ * in ten of them, and raising it only adds. The groups come first, a whole one at a time (one alone, or two or three side by
+ * side), so that a few pillars stand together and then none for a long way; the squares between fill only past GROUPED.
+ */
+export function pillarOf(seed: number, a: number, b: number): Pillar {
+  const id = (i: number, k: number) => Math.imul(i, 73856093) ^ Math.imul(k, 19349663);
+  const n = id(a, b), pa = Math.floor(a / PATCH), pb = Math.floor(b / PATCH), patch = id(pa, pb);
+  // the group: from one square of the patch on along it, or across to the next
+  const many = 1 + Math.floor(caveHash(seed + 37, patch) * 3), across = caveHash(seed + 38, patch) < 0.4;
+  const ga = Math.floor(caveHash(seed + 39, patch) * PATCH), gb = Math.floor(caveHash(seed + 40, patch) * (PATCH + 1 - many));
+  const i = a - pa * PATCH, k = b - pb * PATCH, step = k - gb;
+  const side = across && step === 1 ? (ga + 1) % PATCH : ga;
+  const grouped = step >= 0 && step < many && i === side;
+  return {
+    x: (a + 0.2 + 0.6 * caveHash(seed + 32, n)) * PILLAR_SQUARE, z: (b + 0.2 + 0.6 * caveHash(seed + 33, n)) * PILLAR_SQUARE,
+    wide: 8 + 9 * caveHash(seed + 34, n), hangs: caveHash(seed + 35, n) < 0.35,
+    rank: grouped ? GROUPED * caveHash(seed + 36, patch) : GROUPED + (1 - GROUPED) * caveHash(seed + 31, n),
+  };
+}
+
 /** What a road's hollow is at one place along it (a column, all the way up). */
 interface Section {
   road: number;
@@ -263,8 +290,8 @@ interface Section {
 }
 export type Column = Section[];
 
-/** per station: the hollow's left and right edge, roof, lean, rough, crest, metres to it, sway, bulge, pillars, light, and the road's edges as its pillars see them */
-const SHAPE = 13;
+/** per station: the hollow's left and right edge, roof, lean, rough, crest, metres to it, sway, bulge, the pillars of the kind before, light, the road's edges as its pillars see them, the pillars of the kind after, how far over to it, and how much of either there is */
+const SHAPE = 16;
 
 export class CaveRock {
   roads: CaveRoad[] = [];
@@ -355,7 +382,11 @@ export class CaveRock {
       out[o + 6] = (k < 0.5 ? ra : rb).at;
       out[o + 7] = get('sway');
       out[o + 8] = get('bulge');
-      out[o + 9] = get('pillars');
+      // (not a number between the two kinds': at a change, each pillar only one has thins away as a whole)
+      out[o + 9] = A.pillars;
+      out[o + 13] = B.pillars;
+      out[o + 14] = k;
+      out[o + 15] = 1 - w;
       out[o + 10] = roof('glow');
       out[o + 11] = oL;
       out[o + 12] = oR;
@@ -427,27 +458,35 @@ export class CaveRock {
         const w = CaveRock.place(o, x, z);
         if (w) q.calm = Math.max(q.calm, 1 - smooth(6, 34, Math.max(o.left[0] - w.u, w.u - o.right[0])));
       }
-      this.pillar(q, at(9), x, z);
+      const j = i * SHAPE, before = sh[j + 9], after = sh[j + 13], same = before === sh[j + SHAPE + 9] && after === sh[j + SHAPE + 13];
+      this.pillar(q, before, after, same ? at(14) : sh[j + 14], at(15), x, z);
       q.share = (r.from ? 0.5 + 0.5 * smooth(0, 90, p.s) : 1) * (r.into ? 0.5 + 0.5 * smooth(0, 90, L - p.s) : 1);
       out.push(q);
     }
     return out;
   }
 
-  /** The pillar or hanging rock nearest a place: each has a square of the world to itself, wherever the roads go. */
-  private pillar(q: Section, many: number, x: number, z: number): void {
+  /** The pillar or hanging rock nearest a place, going over from one kind's number of them to the next's. */
+  private pillar(q: Section, before: number, after: number, over: number, much: number, x: number, z: number): void {
     q.pillarWide = 0;
     q.pillarFar = 1e3;
-    if (many < 0.01 || q.beyond < 20) return;
-    const S = 105, i = Math.floor(x / S), k = Math.floor(z / S);
+    if ((before <= 0 && after <= 0) || much < 0.01 || q.beyond < 20) return;
+    const i = Math.floor(x / PILLAR_SQUARE), k = Math.floor(z / PILLAR_SQUARE);
     for (let a = i - 1; a <= i + 1; a++) for (let b = k - 1; b <= k + 1; b++) {
-      const n = Math.imul(a, 73856093) ^ Math.imul(b, 19349663);
-      if (caveHash(this.seed + 31, n) > 0.55) continue;
-      const px = (a + 0.2 + 0.6 * caveHash(this.seed + 32, n)) * S, pz = (b + 0.2 + 0.6 * caveHash(this.seed + 33, n)) * S;
-      // (fewer: thinner, and gone, so that none comes or goes at once)
-      const wide = (8 + 9 * caveHash(this.seed + 34, n)) * smooth(0, 0.5, many), far = Math.hypot(x - px, z - pz);
-      if (far - wide < q.pillarFar - q.pillarWide) { q.pillarFar = far; q.pillarWide = wide; q.hangs = caveHash(this.seed + 35, n) < 0.35; }
+      const p = this.pillarAt(a, b);
+      const wide = p.wide * much * ((p.rank < before ? 1 - over : 0) + (p.rank < after ? over : 0));
+      if (wide < 0.5) continue;
+      const far = Math.hypot(x - p.x, z - p.z);
+      if (far - wide < q.pillarFar - q.pillarWide) { q.pillarFar = far; q.pillarWide = wide; q.hangs = p.hangs; }
     }
+  }
+  /** (kept: a tile asks for the same nine thousands of times; forgotten when there are many) */
+  private readonly pillars = new Map<number, Pillar>();
+  private pillarAt(a: number, b: number): Pillar {
+    const key = a * 1048576 + b;
+    let p = this.pillars.get(key);
+    if (!p) { if (this.pillars.size > 4000) this.pillars.clear(); this.pillars.set(key, (p = pillarOf(this.seed, a, b))); }
+    return p;
   }
 
   /** How far into the rock (x, y, z) is, about, from one road's hollow: below 0 in the hollow. */
