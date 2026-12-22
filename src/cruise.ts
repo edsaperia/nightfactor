@@ -510,8 +510,10 @@ export class CruiseBot {
     const now = miss(n, band, t);
     // A fork coming: the nearby number that leaves the best number after it (bikes split across the divide, or all on one
     // branch if they fit it), set up once per fork. Holding or climbing that is the number kept whole; coming down, a split.
+    // (on hyperspace's levels an arch may stand well before the split: the arch first, then the split)
     const f = s.fork;
-    if (f && f.d !== this.forkPlanned && f.d - s.dist > s.speed * 0.6 && f.d - s.dist < s.speed * 12) {
+    const archFirst = t.hyperLevels && f && s.ramps.some((r) => r.arch && !r.passed && r.away === undefined && r.d > s.dist && r.d < f.d - s.speed * 1.5);
+    if (f && !archFirst && f.d !== this.forkPlanned && f.d - s.dist > s.speed * 0.6 && f.d - s.dist < s.speed * 12) {
       this.forkPlanned = f.d;
       const seconds = (f.d - s.dist) / Math.max(1, s.speed) - 0.5;
       let best = n;

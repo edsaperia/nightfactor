@@ -274,7 +274,7 @@ describe('codes made before moving traffic (rules 4 and older, before 2026-12-10
     expect(olderRules(28)).toEqual({ giantOneFootDown: false, joinsFromBranch: false, hyperLevels: false });
     expect(olderRules(29)).toEqual({ joinsFromBranch: false, hyperLevels: false });
     expect(olderRules(30)).toEqual({ hyperLevels: false });
-    expect(olderRules(30)).toEqual({});
+    expect(olderRules(31)).toEqual({});
     expect(olderRules(6)).toEqual({ ...CITY_ONLY, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false, hyperLevels: false });
     expect(olderRules(7)).toEqual({ ...CITY_ONLY, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false, hyperLevels: false });
     for (const [code, rules] of [[RULES_FOUR, 4], [RULES_TWO, 2]] as const) {
