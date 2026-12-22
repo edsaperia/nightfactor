@@ -168,7 +168,7 @@ function aheadLine(s: SimState): string {
       return `${m(o.d - s.dist)} ${lane} ${what} #${o.id}`;
     });
   const ramp = s.ramps.find((r) => r.d > s.dist);
-  if (ramp) ahead.push(`${ramp.ring ? 'rings' : 'ramp'} ${m(ramp.d - s.dist)} lane ${ramp.lane}`);
+  if (ramp) ahead.push(`${ramp.arch ? 'arch' : 'ramp'} ${m(ramp.d - s.dist)} lane ${ramp.lane}`);
   return ahead.length ? `ahead: ${ahead.join(' · ')}` : 'ahead: nothing';
 }
 
@@ -191,31 +191,17 @@ export function changedSettings(prefix: string, base: Record<string, unknown>, n
 /** A plain copy of the settings, numbers, flags and words only, to compare against later. */
 /**
  * The rules settings that stop a run having a replay code: any changed from the build's defaults but the starting
- * number and road width (recorded in the code) and the puzzle field's switch (recorded in the code too: #287 made it
- * on for everyone, and while it counted as a change no run had a replay; the coordinator, 2026-12-09).
+ * number and road width (recorded in the code).
  */
 export function replayBlockers(defaults: Record<string, unknown>, now: Record<string, unknown>): string[] {
   // (the obstacle-mix options are in the code too, from replay rules 6: src/obstacleMix.ts; bigVariety only as on or off)
-  const out = changedSettings('', defaults, now, ['startScore', 'laneCount', 'hyperspacePuzzle', 'hyperspaceArches', ...MIX_KEYS]);
+  const out = changedSettings('', defaults, now, ['startScore', 'laneCount', ...MIX_KEYS]);
   if (now.bigVariety !== 0 && now.bigVariety !== 1) out.push(`.bigVariety ${String(now.bigVariety)}`);
   return out;
 }
 
 /** The tuning the obstacle-mix options set (src/obstacleMix.ts): listed on their own line, not as settings changed. */
 export const MIX_KEYS = ['overLevelChance', 'spreadChance', 'overLevelReach', 'spreadTop', 'minLanes', 'maxLanes', 'bigVariety', 'stages', 'stageFrom', 'midShare', 'coneEvery', 'marketEvery'] as const;
-
-/**
- * The build's defaults as a player gets them, taken before the page sets them: the puzzle field on for everyone, and
- * with it hyperspace's lanes at the city's width (look.ribbonWidth 1). So a default run's debug text lists nothing
- * as changed, while `?puzzle=0` or a `?ribbonwidth=` still shows.
- */
-export function buildDefaults(defaults: { tuning: Record<string, unknown>; look: Record<string, unknown> }): void {
-  defaults.tuning.hyperspacePuzzle = true;
-  // (and hyperspace its splits and arches, from rules 23: Ed, 2026-12-13; they go with the puzzle field and the rules a
-  // code was made on, so they are in the code, and `?arches=0` spoils the replay itself, main.ts)
-  defaults.tuning.hyperspaceArches = true;
-  defaults.look.ribbonWidth = 1;
-}
 
 export function snapshotSettings<T extends object>(o: T): Record<string, unknown> {
   return JSON.parse(JSON.stringify(o)) as Record<string, unknown>;

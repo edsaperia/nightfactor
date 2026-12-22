@@ -121,13 +121,13 @@ export function ringFlare(ahead: number): number {
  */
 export { ROW_SHAPES, rowSides } from '../sim/shapeRows';
 /** A row's shape as drawn: the rules' (Ramp.sides, the puzzle field), else picked from its id the same way. */
-export function sidesOf(r: Pick<Ramp, 'id' | 'sides' | 'span' | 'arch'>): number {
+export function sidesOf(r: Pick<Ramp, 'id' | 'span' | 'arch'>): number {
   // (an arch, tuning.hyperspaceArches: a half gate of light, passed as -2)
   if (r.arch) return -2;
   // (the puzzle field: every row one circle round its lanes, with no disc inside, passed as -1: Ed, 2026-12-09, "Jump
   // shapes should all be circles", then "remove the concentric circles on jumps - just one circle")
   if (r.span && r.span > 1) return -1;
-  return r.sides ?? rowSides(r.id);
+  return rowSides(r.id);
 }
 /**
  * How many times a one-lane ring's size a row's rings are: a shape row of the puzzle field spanning `span` lanes is
@@ -543,7 +543,7 @@ export class RingRows {
     const lightsNow = new Set<number>();
     let n = 0;
     for (const r of ramps) {
-      if (!r.ring || r.d - dist > RING_SHOW + 20 || r.d - dist < -30) continue;
+      if (!r.arch || r.d - dist > RING_SHOW + 20 || r.d - dist < -30) continue;
       const first = this.seen.get(r.id) ?? this.time;
       seenNow.set(r.id, first);
       const timeFade = Math.min(1, (this.time - first) / RING_FADE_IN);

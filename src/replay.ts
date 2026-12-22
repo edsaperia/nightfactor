@@ -14,7 +14,7 @@
  * Recording costs one array push per input; nothing draws on Math.random.
  */
 import { createState, handOverState, step, trafficSeed, type HandOver, type Intent, type SimEvent, type SimState } from './sim/sim';
-import { BILLION_RULES, TRILLION_RULES, type Tuning } from './sim/tuning';
+import { BILLION_HYPERSPACE, BILLION_LADDERS, TRILLION_HYPERSPACE, TRILLION_LADDERS, tuning, type Tuning } from './sim/tuning';
 import { holdRoad } from './tutorial';
 import { CLASSIC, mixTuning, NAMED_SETS, sameOptions, type MixOptions } from './obstacleMix';
 
@@ -23,8 +23,8 @@ const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const VERSION = 1;
 const VERSION_FROM = 2;
 /**
- * The puzzle field (`?puzzle=1`, tuning.hyperspacePuzzle; the coordinator, 2026-12-09: "make ?puzzle runs replayable"):
- * a run with it on is written as version 1 or 2 plus this, so every other code is as it was.
+ * The puzzle field, a hyperspace before today's (docs/HYPERSPACE-IDEAS.md), or what was built on it: a run with it on is
+ * written as version 1 or 2 plus this. Today's hyperspace was, so every code written now has it (`Replay.puzzle`).
  */
 const VERSION_PUZZLE = 2;
 /**
@@ -100,13 +100,33 @@ export const LOWER_MECH_RULES = 24;
 /** 25: the city's top speed flattened about 10% above 1,000 (tuning.speedTopFactor; Ed, 2026-12-13, question 626). */
 export const CITY_SPEED_RULES = 25;
 /**
- * the first rules on which hyperspace is the strip of splits and arches (tuning.hyperspaceArches; Ed, 2026-12-13: "Works
- * well on my phone, please put arches live"), wherever the puzzle field is on, ridden at hyperspace's own speed
- * (tuning.hyperspaceSpeed: Ed, the same day, "Own speed curve on", as the arches were tuned)
+ * the first rules on which hyperspace is the strip of splits and arches (Ed, 2026-12-13: "Works well on my phone, please
+ * put arches live"), ridden at its own speed: today's hyperspace, the only one this build has (oldHyperspaceAt)
  */
 export const ARCHES_RULES = 23;
-/** Whether a run on these rules, with the puzzle field on or off, has hyperspace as splits and arches, at its own speed. */
-export const archesOn = (rules: number, puzzle: boolean): boolean => rules >= ARCHES_RULES && puzzle;
+/** Today's hyperspace, as the build has it (taken here, before a replay's rules are put into the page's tuning). */
+export const TODAYS_HYPERSPACE = { hyperspace: tuning.hyperspace, hyperspaceEnter: tuning.hyperspaceEnter, hyperspaceEaseOver: tuning.hyperspaceEaseOver };
+/**
+ * The number at which a replay rides into a hyperspace this build no longer has, or null if there is none: a code made
+ * before rules 23, or since then with `?puzzle=0` (which had the puzzle field, and so the splits and arches, off). Such a
+ * code plays exactly as it was made for as long as its run is in the city, with nothing kept for it but where that
+ * hyperspace began: a billion (rules 1), a trillion (rules 2 and 3), or ten billion. The moment its number gets there the
+ * replay stops and says so (Replayer.stopped), rather than play on wrongly.
+ */
+export function oldHyperspaceAt(r: Pick<Replay, 'rules' | 'puzzle'>): number | null {
+  const rules = r.rules ?? RULES;
+  if (rules >= ARCHES_RULES && r.puzzle) return null;
+  return rules < 2 ? BILLION_HYPERSPACE : rules < 4 ? TRILLION_HYPERSPACE : TODAYS_HYPERSPACE.hyperspaceEnter;
+}
+/** What a run that rode an old hyperspace changes in the tuning: the city alone, on for ever, at the city's speeds. */
+const CITY_ONLY: Partial<Tuning> = { hyperspace: false, hyperspaceEnter: 2 ** 53, hyperspaceEaseOver: Infinity };
+/** The rules a replay plays with, over the build's: its start, its road's width, and what its older rules change. */
+export function replayTuning(r: Pick<Replay, 'rules' | 'puzzle' | 'startScore' | 'laneCount'>): Partial<Tuning> {
+  return {
+    startScore: r.startScore, laneCount: r.laneCount,
+    ...(r.rules !== undefined ? olderRules(r.rules) : {}), ...(oldHyperspaceAt(r) !== null ? CITY_ONLY : {}),
+  };
+}
 /** Rules 26: every crystal tree's trunk a whole number of lanes, 1 to 4 (tuning.archTreeWhole; Ed, 2026-12-13). */
 export const TRUNK_RULES = 26;
 /** The rules from which the branch taken at a fork is the side leaving the larger number (older codes: the majority's). */
@@ -126,14 +146,12 @@ export const STAGE_RULES = 8;
 /** The rules from which a code carries its obstacle-mix options (older codes: Classic, and no changes). */
 export const MIX_RULES = 6;
 const ESCAPE = 7;
-/** What a code made on older rules changes in the tuning so it plays back as it was made. */
+/** What a code made on older rules changes in the tuning so it plays back as it was made (its hyperspace apart: replayTuning). */
 export function olderRules(rules: number): Partial<Tuning> {
   // (no moving traffic before rules 5)
   const noFeet: Partial<Tuning> = { ...(rules < 3 ? { mechStomp: 0, mechLift: 0 } : {}), ...(rules < 5 ? { carTraffic: 0 } : {}) };
   // (Before rules 7 no long vehicle lay on a diagonal across two lanes, nor across three or four.)
   const noDiagonals: Partial<Tuning> = { ...(rules < 7 ? { diagonalPairs: 0, wideVehicles: 0 } : {}), ...(rules < 9 ? { duelPairs: 0 } : {}), ...(rules < 10 ? { mechGiants: 0, liftOpens: false } : {}), ...(rules < 11 ? { mergeFair: false } : {}), ...(rules < 13 ? { mechStandFoot: 1 } : rules < STOMPER_RULES ? { mechStandFoot: 0.2 } : {}), ...(rules < 12 ? { mechWalk: 0 } : {}), ...(rules < 14 ? { riderKeepsWay: false } : {}), ...(rules < CONE_RULES ? { coneEvery: 0 } : {}), ...(rules < 16 ? { mechPairs: 0 } : {}), ...(rules < MARKET_RULES ? { marketEvery: 0 } : {}), ...(rules < 18 ? { wayFeet: false } : {}), ...(rules < PASS_RULES ? { passable: false, wideKeepsOpen: false } : {}), ...(rules < LARGER_RULES ? { forkLarger: false } : {}), ...(rules < MECH_LANES_RULES ? { mechLanes: false, mechArches: 0 } : {}) };
-  // (before rules 23: hyperspace without its splits and arches, at the speed of the number)
-  if (rules < ARCHES_RULES) Object.assign(noFeet, { hyperspaceArches: false, hyperspaceSpeed: false });
   // (before rules 24: giant mechs only among the colossi, and a walker lifts a foot only where a stomp would not do)
   if (rules < LOWER_MECH_RULES) Object.assign(noFeet, { mechGiantsLow: 0, mechLiftShare: 0 });
   // (before rules 25: the city's speed curve unflattened)
@@ -147,7 +165,7 @@ export function olderRules(rules: number): Partial<Tuning> {
   if (rules < GIANT_FOOT_RULES) Object.assign(noFeet, { giantOneFootDown: false });
   // (before rules 30: the branch not taken's inner joining road as wide as the fork drew it, sometimes wider than yours)
   if (rules < JOINS_RULES) Object.assign(noFeet, { joinsFromBranch: false });
-  const was = rules < 2 ? BILLION_RULES : rules < 4 ? TRILLION_RULES : null;
+  const was = rules < 2 ? BILLION_LADDERS : rules < 4 ? TRILLION_LADDERS : null;
   return was ? { ...was, twoLaneByNumber: was.twoLaneByNumber.map((p) => [...p] as [number, number]), ...noFeet, ...noDiagonals } : { ...noFeet, ...noDiagonals };
 }
 /** In words, for the pause screen: what an older code's rules were. */
@@ -173,7 +191,7 @@ export function olderRulesText(rules: number): string {
   if (rules < PASS_RULES) return 'made on an older build (before the one fairness check)';
   if (rules < LARGER_RULES) return 'made on an older build (the branch at a fork the majority of riders\' side)';
   if (rules < MECH_LANES_RULES) return 'made on an older build (mechs in one lane, three-lane mechs solid across)';
-  if (rules < ARCHES_RULES) return 'made on an older build (hyperspace before its splits and arches)';
+  if (rules < ARCHES_RULES) return 'made on an older build (hyperspace before its splits and arches, which this build cannot replay)';
   if (rules < LOWER_MECH_RULES) return 'made on an older build (giant mechs only from 211, walkers mostly stomping)';
   if (rules < CITY_SPEED_RULES) return 'made on an older build (the city\'s top speed before it was flattened)';
 
@@ -183,8 +201,11 @@ export function olderRulesText(rules: number): string {
   if (rules < GIANT_FOOT_RULES) return 'made on an older build (a giant mech could lift both feet)';
   return rules < JOINS_RULES ? 'made on an older build (the branch not taken\'s joining road as wide as the fork drew it)' : '';
 }
-/** Whether runs recorded now have the puzzle field on (main.ts sets it from the tuning), and the rules they are made on. */
-export const replayFlags = { puzzle: false, rules: RULES };
+/**
+ * What runs recorded now are written with: the rules they are made on, and whether hyperspace is today's (the code's
+ * puzzle flag: false only while a code from an older hyperspace is carried on from, so its code stays its own).
+ */
+export const replayFlags = { puzzle: true, rules: RULES };
 
 /** What starts a run, and what the player did. Steps count every call of `step` since the run was made. */
 export interface Replay {
@@ -206,7 +227,7 @@ export interface Replay {
    * fresh run at the start of the road; then, as after the title card, `holdSteps` held while the last card is up.
    */
   from?: HandOver;
-  /** the puzzle field was on (tuning.hyperspacePuzzle) */
+  /** the puzzle field, or today's hyperspace, which was built on it, was on (oldHyperspaceAt) */
   puzzle?: boolean;
   /** the rules it was made on (RULES); absent, this build's */
   rules?: number;
@@ -538,6 +559,11 @@ export class Replayer {
   /** the last change of options this replay made (to record again), taken by `takeTune` */
   private tuned: MixOptions | null = null;
   private nextTune = 0;
+  /**
+   * Why the replay stopped before its end, or null: its run went on into a hyperspace this build no longer has
+   * (oldHyperspaceAt). Its city up to there was replayed exactly; there is no state to check, and nothing more to play.
+   */
+  stopped: string | null = null;
   constructor(readonly replay: Replay, readonly tuning: Tuning, state?: SimState) {
     // The obstacle-mix options it started with, before the road is made (a code from before MIX_RULES has none: the
     // game plays it on Classic, src/main.ts, and the tuning given is left as it is).
@@ -545,6 +571,14 @@ export class Replayer {
     const start = replay.from ? handOverState(replay.seed, tuning, replay.from) : createState(replay.seed, tuning);
     // Into the state given (the game's own), so everything holding it sees the replay.
     this.state = state ? Object.assign(state, start) : start;
+    this.lookAhead();
+  }
+
+  /** Stop where the number has reached an old hyperspace's start (called once each step has run). */
+  lookAhead(): void {
+    const at = oldHyperspaceAt(this.replay);
+    if (at === null || this.stopped || this.state.score < at) return;
+    this.stopped = `this run went on into an older hyperspace that this build no longer has (rules ${this.replay.rules ?? RULES}, ${this.done} of ${this.replay.steps} steps replayed)`;
   }
 
   /** Apply any change of options due before the step about to run. */
@@ -599,7 +633,7 @@ export class Replayer {
 
   /** Run steps (quietly, no drawing) until `upTo` steps have run. */
   advance(upTo: number): SimState {
-    while (this.done < upTo) this.stepOnce();
+    while (this.done < upTo && !this.stopped) this.stepOnce();
     this.arrive();
     return this.state;
   }
@@ -612,7 +646,7 @@ export class Replayer {
    */
   arrive(): void {
     const r = this.replay;
-    if (this.arrived || !this.finished || !r.title || this.done !== r.holdSteps) return;
+    if (this.arrived || this.stopped || !this.finished || !r.title || this.done !== r.holdSteps) return;
     this.arrived = true;
     startPlay(this.state, this.tuning);
   }
@@ -622,12 +656,13 @@ export class Replayer {
   stepOnce(): { intents: Intent[]; events: SimEvent[] } {
     const intents = this.take();
     const events = step(this.state, intents, this.tuning);
+    this.lookAhead();
     this.arrive();
     return { intents, events };
   }
 
-  /** Whether it has reached the pause. */
+  /** Whether it has reached the pause, or has stopped before it (`stopped`). */
   get finished(): boolean {
-    return this.done >= this.replay.steps;
+    return this.done >= this.replay.steps || this.stopped !== null;
   }
 }

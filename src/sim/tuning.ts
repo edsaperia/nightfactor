@@ -604,9 +604,9 @@ export const tuning = {
    * (beyond anything that can be seen; anything placed before it stays as it is); when it falls below
    * `hyperspaceLeave` its end is placed `hyperspaceEndSeconds` of riding on (never under `hyperspaceEndMin`), at least `hyperspaceMinLength` after the start. A wipeout ends it
    * where the bikes crashed: the new 2 rides in the city. A new strip starts at least `hyperspaceCityGap` after the
-   * last one ended. In the strip: every obstacle is a pole (no number, unsmashable: riding into one is a hit),
-   * each row leaves open a run of lanes as wide as the formation, there are no smash walls and no enemy
-   * riders, and jump ramps and forks go on as ever. Off: a seeded run is exactly as before.
+   * last one ended. In the strip the road splits and merges, an arch over the wider half of
+   * each split, and every obstacle is a crystal tree, a pole to the rules (no number, unsmashable: riding into one is a
+   * hit); nothing of the city's is in it. Off: the city goes on for ever (codes from before rules 23: src/replay.ts).
    */
   hyperspace: true,
   hyperspaceEnter: 1e10,
@@ -616,40 +616,39 @@ export const tuning = {
    * then it gets faster as you get towards the end"): from hyperspaceEnter to MAX_SCORE the speed runs from
    * `hyperspaceSpeedEntry` to `hyperspaceSpeedFinal` by progress on the log scale, the same share per doubling
    * (`hyperspaceSpeedShape` 0) or straight in log n (1); a strip the number has fallen back below its start rides at the
-   * entry speed. A change of more than HYPERSPACE_EASE_OVER m/s (entering, dropping out) eases over
-   * `hyperspaceSpeedEase` seconds. Off: as before (the game switches it on while it is tried).
+   * entry speed. A change of more than `hyperspaceEaseOver` m/s (entering, dropping out) eases over
+   * `hyperspaceSpeedEase` seconds.
    */
-  hyperspaceSpeed: true,
   hyperspaceSpeedEntry: 120,
   hyperspaceSpeedFinal: 270,
   hyperspaceSpeedShape: 0,
   hyperspaceSpeedEase: 3,
-  /** the puzzle field's poles (the rows' own, the zeros', the one at a narrow formation); off while the speed is tuned (Ed, 2026-12-11) */
-  puzzlePolesOn: true,
+  hyperspaceEaseOver: 25,
   /**
-   * Hyperspace as forks and arches (Ed, 2026-12-11: "We have the normal ribbon as before. It splits and joins like the city
-   * road"; "there are arches across several lanes. If you have bikers at the end of each arch, it lights up, and you get
-   * the bonus when you go through it"; "Arches line up with splits to stop you from being too wide, so you have to be
-   * exact"): the road forks and merges in the strip as in the city (no level changes), up to archMaxLanes lanes; at each
-   * fork an arch (a shape row, Ramp.arch) stands over the wider branch's mouth, paying +1 to every bike that fills it
-   * exactly; no other ring rows, and the strip's poles scattered as before the puzzle field, never in an arch's lanes
-   * for archClearSeconds of riding after it. Off: hyperspace as it was.
-   * The strip is one flat floor, every road on it only its lane dots (hyperspace.ts). Its entry is calm (the quiet start:
-   * no split or pole, the road growing a lane at a time at its edges to archMaxLanes) and so is its exit (the last
-   * archExitCalmSeconds: no split, merge, arch or pole, the lanes the road has outside the city's corridor closing a
-   * lane at a time from its edges, closeForExit). Between them it is splits and merges taking turns: a merge comes
-   * archMergeMin to archMergeMax metres after each split, from either side, and the corridor (the city's width, as ever)
-   * is moved to lie round the road each time a split is taken (sim.ts rebaseCorridor), so the city is built round
-   * wherever the road leaves the strip.
+   * Hyperspace's road (Ed, 2026-12-11: "We have the normal ribbon as before. It splits and joins like the city road";
+   * "there are arches across several lanes. If you have bikers at the end of each arch, it lights up, and you get the
+   * bonus when you go through it"; "Arches line up with splits to stop you from being too wide, so you have to be exact"):
+   * it splits and merges (no level changes), up to archMaxLanes lanes; at each split an arch (Ramp.arch) stands over the
+   * wider half's mouth, paying +1 to every bike of a formation that fills it exactly. The strip is one flat floor, every
+   * road on it only its lane dots (hyperspace.ts). Its entry is calm (hyperspaceQuietSeconds: no split or pole, the road
+   * growing a lane at a time at its edges to archMaxLanes) and so is its exit (the last archExitCalmSeconds: no split,
+   * merge, arch or pole, the lanes the road has outside the city's corridor closing a lane at a time from its edges,
+   * closeForExit). Between them splits and merges take turns: a merge comes archMergeMin to archMergeMax metres after each
+   * split, from either side, and the corridor (the city's width, as ever) is moved to lie round the road each time a split
+   * is taken (rebaseCorridor), so the city is built round wherever the road leaves the strip.
    */
-  hyperspaceArches: true,
+  /**
+   * Seconds of riding at the start of the strip kept calm (Ed, 2026-12-09: "put a period of 8 seconds when you enter
+   * hyperspace before there are poles or run-ups to jumps"), at the speed of the number that entered it.
+   */
+  hyperspaceQuietSeconds: 8,
   /**
    * The crystal trees' trial's autopilot (?autopilot, or its panel; Ed, 2026-12-12: "an autopilot so I can adjust them
    * without having to steer at the same time"): every bike smashes whatever it meets, so the ride goes on untouched. A
    * look-only aid, off in play; a run with it on keeps no replay code.
    */
   noHits: false,
-  /** the most lanes a merge makes in the strip with arches (Ed: "increase the max lane number slightly because the numbers are bigger") */
+  /** the most lanes a merge makes in the strip (Ed: "increase the max lane number slightly because the numbers are bigger") */
   // (9, the city's most, again: Ed, 2026-12-12, "It's almost impossible for players to fill arches that are 7, 8, or 9
   // wide"; it was 11 from 2026-12-11, when the widest arch was 9 lanes; it is 7 now)
   archMaxLanes: 9,
@@ -659,46 +658,32 @@ export const tuning = {
   archClearSeconds: 1.5,
   /** and before it, so the way into it is clear to line up */
   archClearBeforeSeconds: 0.5,
-  /** the scattered poles' density in the strip with arches, as a share of hyperspace's even density */
-  archPoleShare: 0.2,
-  /** seconds of riding before the strip's end kept calm with arches: no poles, and no fork reaching into it (Ed, 2026-12-11: "Make the entry and exit calm") */
+  /** seconds of riding before the strip's end kept calm: no poles, and no fork reaching into it (Ed, 2026-12-11: "Make the entry and exit calm") */
   archExitCalmSeconds: 4,
   /**
-   * Metres before a strip's start from which, with arches, nothing of the city's stands in the bikes' way (Ed,
+   * Metres before a strip's start from which nothing of the city's stands in the bikes' way (Ed,
    * 2026-12-12: "City obstacles should [not] appear after going into hyperspace; if they've already been drawn, fade
    * them out and make them not collide with you"): the ribbon is drawn from this far before the start (hyperspace.ts
    * THIN_IN), so that is where hyperspace begins to the eye. What is there is a ghost (Obstacle.ghost).
    */
   archEntryClear: 320,
   /**
-   * With arches, how wide the strip's road is after each merge, least and most (Ed, 2026-12-12: "always 7-9 lanes after
+   * How wide the strip's road is after each merge, least and most (Ed, 2026-12-12: "always 7-9 lanes after
    * a merge, and we don't let 2 or 3 width arches appear"): an arch stands over the wider half of a split, so on a road
    * of 7 to 9 lanes it is 4 to 7 lanes.
    */
   archMergeTo: [7, 9] as [number, number],
   /**
-   * The strip's poles with arches, a snake (sim.ts snakePoles; Ed, 2026-12-12): poles to each turn of the wave from
-   * side to side and back, least and most ("about 6 or 7 poles approx equally placed on each cycle"; times
-   * archPoleShare over 0.2); turns of the wave a second, least and most (a turn every 8 to 20 s; half as fast
-   * as first set, so half the poles a second: Ed, 2026-12-12, "Halve the pole frequency"); and the metres of
-   * road over which each drifts from one to the other and back (times 2π: about 14 and 23 km).
-   */
-  archSnakePoles: [6, 7] as [number, number],
-  archSnakeHz: [0.05, 0.125] as [number, number],
-  archSnakeDrift: [2300, 3700] as [number, number],
-  /**
-   * With arches, the transition from the mountains to the starfield (Ed, 2026-12-12: "a more defined transition between
+   * The transition from the mountains to the starfield (Ed, 2026-12-12: "a more defined transition between
    * mountains and starfield, like we have in the city between synthwave and liquid ... The transition happens at a set
-   * number partway through hyperspace"): below it the snake's crystal trees change towards their slim, one-lane look,
+   * number partway through hyperspace"): below it the crystal trees change towards their slim, one-lane look,
    * which they keep past it (Ed, 2026-12-12: "Actually we should just use trees past the transition instead of poles");
    * the mountains give way to the Dirichlet dots at it. A knob on the ?crystals panel for now (Ed's choice);
    * the music marks it too: a lead comes in over hyperspace's music while the number is at or past it (src/audio/starLead.ts).
    */
   starfieldAt: 1e13,
-  /** with arches, the snake plants crystal trees (Ed, 2026-12-12); off, the poles it stood before them (the arches' own tests) */
-  archTrees: true,
   /**
-   * Below the transition, how far the snake swings beyond the road: its half-width as a multiple of the road's, at
+   * Below the transition, how far the trees' wave swings beyond the road: its half-width as a multiple of the road's, at
    * hyperspace's entry and at the transition, eased between them on the number's scale (Ed: "They're scattered in a sine
    * wave pattern across the whole strip (including outside the lanes). At the start, hardly any of them fall within the
    * lanes. As you go faster, the pattern tightens and more fall in the lanes"). A tree in a lane is a pole to the rules.
@@ -714,13 +699,6 @@ export const tuning = {
   archTreeHz: [0.0875, 0.5] as [number, number],
   /** the wave's frequency at the ceiling, eased to from the transition's (Ed, 2026-12-13) */
   archTreeHzEnd: 0.9,
-  /**
-   * Below the transition the snake plants on the beat (Ed, 2026-12-12: "I think we should have trees spawn on the beat,
-   * or every other beat. This still gives us control over where they land because we control the curve"): one every
-   * `archTreeBeats` beats at `archTreeBpm`, the hyperspace music's tempo (the top of the tempo curve, src/audio/tempo.ts),
-   * counted on the rules' clock (SimState.time) and timed to be reached on its beat at the speed then. The music lines
-   * its beat up with that clock to land on them.
-   */
   /**
    * Below the transition, a tree on the ribbon (Ed, 2026-12-12: "start with trees with thick trunks ... When they
    * intersect with the ribbon, they can be on the outer 1 or 2 lanes. As you go faster, the trunks get thinner and
@@ -739,10 +717,17 @@ export const tuning = {
    */
   archTreeWhole: true,
   archTreeEdge: 2,
+  /**
+   * The trees are planted on the beat (Ed, 2026-12-12: "I think we should have trees spawn on the beat,
+   * or every other beat. This still gives us control over where they land because we control the curve"): one every
+   * `archTreeBeats` beats (0: no trees) at `archTreeBpm`, the hyperspace music's tempo (the top of the tempo curve, src/audio/tempo.ts),
+   * counted on the rules' clock (SimState.time) and timed to be reached on its beat at the speed then. The music lines
+   * its beat up with that clock to land on them.
+   */
   archTreeBeats: 1,
   archTreeBpm: 167.5,
   /**
-   * Metres from one split in the strip to the next, with arches, each gap drawn afresh between these (Ed, 2026-12-12:
+   * Metres from one split in the strip to the next, each gap drawn afresh between these (Ed, 2026-12-12:
    * "I want the frequency to vary. The current distance feels quite long but is okay for the very top of the range. You
    * should only ever see one arch on screen at a time"): the least is further than an arch is first drawn from (640 m,
    * rings.ts RING_SHOW), so the next arch comes into sight only once the last is behind; the most is what every gap
@@ -751,27 +736,12 @@ export const tuning = {
   archGapMin: 660,
   archGapMax: 1800,
   /**
-   * Metres from a split in the strip to the merge after it, with arches (the city's is connectorMin to connectorMax):
+   * Metres from a split in the strip to the merge after it (the city's is connectorMin to connectorMax):
    * long enough for the branch not taken to be out of sight (250 m, a true Y) and the merging road to sweep in after
    * (Ed, 2026-12-11); never so long that the road has less than 200 m whole before the next split.
    */
   archMergeMin: 450,
   archMergeMax: 650,
-  /**
-   * The puzzle field's widths in a known order (Ed, 2026-12-11: "we could make them predictable; e.g. 2 then 3 then 4
-   * then 5 then 6? Then you can 'plan'", and "it should only move on when you score, so that you have to change"):
-   * every row is placed at the width now due, and the next width is due only once a row of it is scored. null: the
-   * widths at random, never one of the last two scored, as before.
-   */
-  puzzleCycle: null as readonly number[] | null,
-  /**
-   * No city jump ramp before the strip (Ed, 2026-12-10, question 568): from the moment the strip's start is placed,
-   * every jump ramp not yet passed that stands before it is taken away, and none is stood there, so the next jump
-   * after the number reaches hyperspaceEnter is a ring row in the strip. With this and hyperspaceEnter no higher than
-   * about 1.17e10, the ceiling can never be pushed (nor reached) in the city: a jump multiplies the number by at most
-   * n^0.585 (2^k to 3^k), so from below 1.17e10 it lands below 2^53 - 1 (test/cityCeiling.test.ts). Off: older rules.
-   */
-  hyperspaceClearsRamps: true,
   hyperspaceAhead: 720,
   hyperspaceMinLength: 600,
   /**
@@ -782,83 +752,10 @@ export const tuning = {
   hyperspaceEndSeconds: 5,
   hyperspaceEndMin: 200,
   hyperspaceCityGap: 400,
-  /** in hyperspace a merge may widen the road to this many lanes (Ed, 2026-12-07: 13; the city stays at minLanes to maxLanes) */
-  hyperspaceMaxLanes: 13,
-  /**
-   * No forks or merges in hyperspace (Ed, 2026-12-08, question 485): lanes grow and leave at the edges instead, one at a
-   * time, every hyperspaceLaneMinGap to hyperspaceLaneMaxGap metres (about every 6 s at a billion, 4.4 s at a trillion; as often as forks and
-   * merges changed the width there before: two changes a fork), between hyperspaceMinLanes and hyperspaceMaxLanes.
-   * Off: forks and merges as before.
-   */
-  hyperspaceLanes: true,
-  hyperspaceLaneMinGap: 550,
-  hyperspaceLaneMaxGap: 1100,
-  hyperspaceMinLanes: 5,
-  /**
-   * Poles scattered, not in rows (Ed, 2026-12-07: "rather than in rows, they should be scattered more evenly"): each
-   * row's stretch of road is filled with its poles, each at its own distance, spread evenly, in the lanes outside an
-   * open corridor as wide as the formation; where the corridor moves from one stretch to the next, the lanes between
-   * the two are kept clear for long enough to slide across (a lane per laneChangeTime, after hyperspaceReact seconds
-   * to see it), at the speed the bikes will have there. Off: poles in rows, as first built.
-   */
-  hyperspaceScatter: true,
-  hyperspaceReact: 0.4,
-  /** poles in a scattered stretch, as a share of the poles a row would have had: 2.5 gives about the rows' 11 a kilometre at a billion, some being left out where the corridor moves */
-  hyperspacePoleDensity: 2.5,
-  /** lanes the open corridor may move from one scattered stretch to the next */
-  hyperspaceDrift: 2,
-  /**
-   * Ring rows (Ed, 2026-12-08, question 489: a ramp is "too hard to see at such speed"): in hyperspace each jump ramp is a
-   * row of glowing rings standing round its lane instead. Riding through gives every bike in the lane +1, as a ramp's
-   * landing does, but with no flight; the lane is kept clear exactly as a ramp's (its run-up before, rampClearAfter after).
-   * Whether a ramp is a ring row follows the strip: one standing in it when it is planned, ended or cut short by a wipeout
-   * is a ring row, one outside it a ramp. Off: jump ramps in hyperspace, as before.
-   */
-  hyperspaceRings: true,
-  /**
-   * Fewer poles, and no empty gaps (Ed, 2026-12-08: "poles should be less dense but not have empty gaps"; a rules change
-   * he asked for): two thirds as many (hyperspaceEvenDensity in place of hyperspacePoleDensity), each kept to the middle
-   * half of its own equal share of the stretch rather than anywhere in it, and a pole that would stand in the slide
-   * between two corridors moved to a lane outside it rather than left out; so the poles come at an even beat, never in
-   * clumps with long empty stretches between. Off: as before (a seeded run exactly as it was).
-   */
-  hyperspaceEvenPoles: true,
-  hyperspaceEvenDensity: 0.65,
-  /**
-   * The number whose speed sets the even poles' beat: as many a kilometre as hyperspaceEvenDensity gives up to that speed,
-   * fewer above it so they come no faster in time. A billion, where hyperspace began when it was tuned (it was
-   * hyperspaceEnter itself); kept there when hyperspace moved to a trillion (2026-12-10), so the strip's poles are
-   * placed exactly as before at every number it now covers (Ed: "try the faster city before we start moving objects").
-   */
-  hyperspaceEvenAt: 1e9,
-  /**
-   * The puzzle field (Ed, 2026-12-09; `?puzzle=1`, off by default; docs/HYPERSPACE.md, "The puzzle field"): a field to
-   * try the shape puzzle on. In hyperspace each ring row is a shape (circle, triangle, square, pentagon, hexagon: Ramp.sides)
-   * spanning 2 to 6 neighbouring lanes (Ramp.span; "circles are two, triangles are three, squares are four, pentagons
-   * are five, hexagons are six"), all of them kept clear as a ramp's lane is; the strip is puzzleMinLanes to
-   * puzzleMaxLanes wide (widened to the least at its start); poles are puzzlePoleShare as common; ring rows come every
-   * puzzleRampMinGap to puzzleRampMaxGap metres. Riding through gives each bike in its lanes the +1, as now (the
-   * scoring comes later). Off: a seeded run exactly as before.
-   */
-  hyperspacePuzzle: true,
-  // (10 to 12, then wider: Ed, 2026-12-09, "increase to 16 lanes", after the bots' trials showed a wide formation
-  // boxed in by a pole in the middle lane)
-  puzzleMinLanes: 14,
-  // (20 at first: Ed, 2026-12-09, "Reduce the max lane number to 12"; then "increase to 16 lanes")
-  puzzleMaxLanes: 16,
-  puzzlePoleShare: 0.1,
-  puzzleRampMinGap: 500,
-  puzzleRampMaxGap: 900,
-  /**
-   * Seconds of riding at the start of the strip with no poles and no jump's chevrons (Ed, 2026-12-09: "put a period of 8
-   * seconds when you enter hyperspace before there are poles or run-ups to jumps"), at the speed of the number that
-   * entered it.
-   */
-  puzzleQuietSeconds: 8,
   /**
    * What sets off the ending (Ed, 2026-12-08: "If you hit the speed limit ... the game ends"; then, on PR #196, "end the
    * game the first time a rise is refused at the ceiling"): 'pushed', the number reaching the ceiling, MAX_SCORE =
-   * 2^53 - 1, or a rise refused at it (a swipe up at 2^53 - 1, or a bike riding over a ramp or ring because its +1 would
+   * 2^53 - 1, or a rise refused at it (a swipe up at 2^53 - 1, or a bike riding over a ramp or arch because its +1 would
    * pass it); 'exact', only reaching it exactly (all but impossible in play). See docs/RULES.md, "The ending".
    */
   provedOn: 'pushed' as 'exact' | 'pushed',
@@ -873,28 +770,18 @@ export const tuning = {
 export type Tuning = typeof tuning;
 
 /**
- * The rules as they were with hyperspace at a billion (before 2026-12-10): hyperspace's thresholds and the number-keyed
- * obstacle ladders before they were stretched evenly up the log scale to a trillion. A replay code made then plays back
- * with these (src/replay.ts, olderRules), and the tests that pin older seeded runs use them.
+ * The number-keyed obstacle ladders as they were with hyperspace at a billion (before 2026-12-10), before they were
+ * stretched evenly up the log scale; and `hyperspaceFrom`, where hyperspace began. A replay code made then plays the city
+ * with the ladders (src/replay.ts, olderRules), up to that number; the tests that pin older seeded runs use them too.
  */
-export const BILLION_RULES = {
-  hyperspaceEnter: 1e9,
-  hyperspaceLeave: 5e8,
+export const BILLION_LADDERS = {
   bigVarietyUntil: 200,
   twoLaneByNumber: [[20, 0.35], [100, 0.6], [300, 0.55], [1000, 1], [30000, 1], [1e5, 0.9], [1e6, 0.7], [1e7, 0.7], [1e8, 0.58], [1e9, 0.5]] as [number, number][],
-  hyperspaceClearsRamps: false,
 };
-/**
- * The rules as they were with hyperspace at a trillion (#298, 2026-12-10, for a few hours, until question 568): its
- * thresholds, the obstacle ladders stretched to it, and city ramps still standing before the strip. Replay codes of
- * rules 2 play back with these.
- */
-export const TRILLION_RULES = {
-  hyperspaceEnter: 1e12,
-  hyperspaceLeave: 5e11,
+export const BILLION_HYPERSPACE = 1e9;
+/** The ladders as they were with hyperspace at a trillion (#298, 2026-12-10, for a few hours, until question 568): rules 2 and 3. */
+export const TRILLION_LADDERS = {
   bigVarietyUntil: 980,
   twoLaneByNumber: [[44, 0.35], [385, 0.6], [1690, 0.55], [8530, 1], [827000, 1], [4.17e6, 0.9], [9.23e7, 0.7], [2.04e9, 0.7], [4.52e10, 0.58], [1e12, 0.5]] as [number, number][],
-  hyperspaceClearsRamps: false,
 };
-/** The obstacle ladders alone as they were (BILLION_RULES without hyperspace's thresholds). */
-export const BILLION_LADDERS = { bigVarietyUntil: BILLION_RULES.bigVarietyUntil, twoLaneByNumber: BILLION_RULES.twoLaneByNumber };
+export const TRILLION_HYPERSPACE = 1e12;

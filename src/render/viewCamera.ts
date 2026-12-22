@@ -186,7 +186,7 @@ export function twistCamera(v: View, dt: number): boolean {
     strip.far.rotation.z = 0;
     const aim0 = v.roadAim(false);
     strip.pinVortex(v.camera, 0, v.renderer.domElement.width, v.renderer.domElement.height, aim0);
-    v.zeta.pin(v.camera, v.t.hyperspaceArches ? aim0 : null, strip.here);
+    v.zeta.pin(v.camera, aim0, strip.here);
     return false;
   }
   const cam = v.camera;
@@ -216,7 +216,7 @@ export function twistCamera(v: View, dt: number): boolean {
   strip.far.rotation.z = -v.camRoll;
   const aim1 = v.roadAim(true);
   strip.pinVortex(v.camera, v.camRoll, v.renderer.domElement.width, v.renderer.domElement.height, aim1);
-  v.zeta.pin(v.camera, v.t.hyperspaceArches ? aim1 : null, strip.here);
+  v.zeta.pin(v.camera, aim1, strip.here);
   return true;
 }
 
@@ -225,7 +225,6 @@ export function twistCamera(v: View, dt: number): boolean {
  * twist table (twisting) and bent as the world is (bend.ts), for the vortex to centre on; null elsewhere.
  */
 export function roadAim(view: View, twisting: boolean): THREE.Vector3 | null {
-  if (!view.t.hyperspacePuzzle) return null;
   const cam = view.camera;
   cam.updateMatrixWorld();
   const D = ROAD_AIM;

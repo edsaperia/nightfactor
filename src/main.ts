@@ -43,7 +43,7 @@ import { Ending, HANDOVER_AT, PROVED_SHOW_S, PROVED_WORD, rememberProved, SHRINK
 import { MAX_SCORE } from './sim/primes';
 import { PauseScene, type WarmReport } from './render/pauseScene';
 import { graphicsNotes, rendererLabel } from './render/graphicsHealth';
-import { BUILD, buildDefaults, changedSettings, debugLines, MIX_KEYS, replayBlockers, snapshotSettings } from './debugLine';
+import { BUILD, changedSettings, debugLines, MIX_KEYS, replayBlockers, snapshotSettings } from './debugLine';
 import { deviceNow, appleWebKit, gecko, musicDrawnAhead } from './deviceInfo';
 import { installProgramShare } from './render/programShare';
 import { throttleCompiles } from './render/compileQueue';
@@ -58,8 +58,8 @@ import { CRUISE_AHEAD_CAP, CRUISE_MAX, CruiseBot, parseCruise } from './cruise';
 import { switches, type Switches } from './urlParams';
 import { CLASSIC, DEFAULT_SET, debugLine as mixLine, mixTuning, parseOptions, type MixOptions } from './obstacleMix';
 import { TunePanel } from './tunePanel';
-import { attachPuzzleSliders } from './puzzleSliders';
-import { archesOn, decodeReplay, encodeReplay, olderRules, olderRulesText, Recorder, replayFlags, Replayer, RULES, startPlay, stateCheck, type Replay } from './replay';
+import { attachRibbonSliders } from './ribbonSliders';
+import { decodeReplay, encodeReplay, oldHyperspaceAt, olderRulesText, Recorder, replayFlags, Replayer, replayTuning, RULES, startPlay, stateCheck, TODAYS_HYPERSPACE, type Replay } from './replay';
 import { openGrovePanel, openLightsPanel, openPanel } from './debugPanels';
 import { battlebikeApi } from './debugApi';
 import { Lockstep } from './lockstep';
@@ -158,24 +158,24 @@ if (loadingShowing() && !soundFromFrame) void startSounds();
 const firstStart = tuning.startScore;
 // The settings as the build has them, before the address changes any: the pause screen lists what differs.
 const defaults = { tuning: snapshotSettings(tuning), look: snapshotSettings(look), cinematic: snapshotSettings(cinematic) };
-// (the puzzle field on for everyone, with its lane width: the build's defaults, not changes; src/debugLine.ts)
-buildDefaults(defaults);
 // ?replay=CODE (from the pause screen's debug text, src/replay.ts) replays a run to the step it was paused on,
 // and pauses there. It sets the seed, starting number and lanes itself.
 let replay: Replay | null = null;
+/** the number at which the run of a replay loaded here would ride into a hyperspace this build no longer has, or null */
+let oldHyperspace: number | null = null;
 if (params.has('replay')) {
   try {
     replay = decodeReplay(params.get('replay')!);
-    tuning.startScore = replay.startScore;
-    tuning.laneCount = replay.laneCount;
-    // A code made on an older build's rules (src/replay.ts RULES: hyperspace at a billion, or at a trillion) plays back
-    // with those rules, as it was made, and the run carries on with them; its debug text says so, and a code taken from
-    // it again carries the same rules. (Into the defaults too, so they are not listed as settings changed.)
-    if (replay.rules !== undefined) {
-      Object.assign(tuning, olderRules(replay.rules));
-      Object.assign(defaults.tuning, olderRules(replay.rules));
-      replayFlags.rules = replay.rules;
-    }
+    // A code made on an older build's rules (src/replay.ts RULES) plays back with those rules, as it was made, and the run
+    // carries on with them; its debug text says so, and a code taken from it again carries the same rules. One whose
+    // hyperspace this build no longer has plays its city, and stops with a plain word where it reached it (replayStopped).
+    // (Into the defaults too, so they are not listed as settings changed.)
+    oldHyperspace = oldHyperspaceAt(replay);
+    const { startScore, laneCount, ...rules } = replayTuning(replay);
+    Object.assign(tuning, { startScore, laneCount }, rules);
+    Object.assign(defaults.tuning, rules);
+    replayFlags.rules = replay.rules ?? RULES;
+    replayFlags.puzzle = !!replay.puzzle;
   } catch (err) {
     report(`?replay: ${(err as Error).message}`);
   }
@@ -203,13 +203,6 @@ if (!replay && params.get('levels') === 'index') tuning.levelScale = 'index';
 // hyperspace begins (tuning.hyperspaceEnter: 2^33 = 8,589,934,592 below ten billion), so it follows that number if it changes.
 if (!replay && params.get('hyperspace') === 'below') tuning.startScore = belowHyperspace(tuning.hyperspaceEnter);
 if (!replay && Number(params.get('lanes')) >= 1) tuning.laneCount = Math.floor(Number(params.get('lanes')));
-// The puzzle field is hyperspace (tuning.hyperspacePuzzle; docs/HYPERSPACE.md; Ed, 2026-12-09: "On for everyone");
-// ?puzzle=0 rides the hyperspace before it. A replay plays back as it was recorded: a code from before the puzzle field
-// has no flag for it, and plays with it off. (The rules' own default stays off, so a seeded run with it off is
-// unchanged, and the tests say so.)
-tuning.hyperspacePuzzle = replay ? !!replay.puzzle : params.get('puzzle') !== '0';
-// (and recorded with the run, so its replay code plays it back the same)
-replayFlags.puzzle = tuning.hyperspacePuzzle;
 // ?runupclear=0 keeps only the old 40 m before each jump ramp, not its whole run-up (tuning.rampRunupClear), to compare.
 // ?speed=150 rides at that speed whatever the number (startSpeed and fullSpeed both set to it): for looking at the
 // drawing at speed with a small formation (the flock lane change at 150 m/s on a 30). Changes the run: not for play.
@@ -283,16 +276,14 @@ setPalette(look.palette);
 // The obstacle mix and the road's width (src/obstacleMix.ts; Ed, 2026-12-10, questions 573 and 574): the default set
 // (Spread), or the address's (?set=classic, or ?mix=60,30,10&above=3&top=1000&road=6.5,9&extras=0, as "copy options"
 // gives it), or a replay's own (Classic for a code from before replay rules 6). Set before the road is made. (The
-// rules' own defaults stay Classic, so the tests' seeded runs are as before, as with the puzzle field.)
+// rules' own defaults stay Classic, so the tests' seeded runs are as before.)
 // (A code from before the options carries no cone columns either: rules 15.)
 let mixNow: MixOptions = replay ? { ...(replay.options ?? { ...CLASSIC, cones: 0 }) } : parseOptions(location.search) ?? { ...DEFAULT_SET.options };
 Object.assign(tuning, mixTuning(mixNow));
 if (params.get('cones') === 'often') tuning.coneEvery = 20;
 if (params.get('market') === 'often') tuning.marketEvery = 40;
 
-// (before the first state is made: the corridor is as wide as archMaxLanes with arches)
-// ?arches=0: hyperspace without its splits and arches (tuning.hyperspaceArches; Ed, 2026-12-11, live 2026-12-13), &archclear=2.5 (seconds clear after
-// an arch), &archpoles=0.5 (the strip's pole density, a share of its even density), &archmax=11 (most lanes): these three keep no replay code.
+// ?archclear=2.5 (seconds clear after an arch), &archmax=11 (the most lanes hyperspace's road has): these keep no replay code.
 // ?ca=0: no chromatic aberration on your riders as they reform in hyperspace (look.ca; Ed, 2026-12-12); ?ca=2 twice as strong
 // ?hyperdrift=1: the palette drifts at the city's pace in hyperspace too (look.hyperDrift, 3 by default; Ed, 2026-12-13, question 620)
 if (params.has('hyperdrift')) look.hyperDrift = Math.max(0, Number(params.get('hyperdrift')) || 0);
@@ -328,25 +319,14 @@ if (params.has('hopsplit')) look.hopSplit = Math.max(0, Number(params.get('hopsp
 if (params.has('archchev')) ARCHCHEV.on = params.get('archchev') === '0' ? 0 : 1;
 if (params.has('polys')) look.polys = params.get('polys') === '0' ? 0 : 1;
 if (params.has('treedim')) look.treeDim = params.get('treedim') === '' ? 0.35 : Math.max(0, Math.min(1, Number(params.get('treedim')) || 0));
-// Hyperspace is its splits and arches for everyone (Ed, 2026-12-13: "Works well on my phone, please put arches live with
-// the performance improvements"; rules 23), wherever the puzzle field is on (arches are the puzzle field's: its quiet
-// start is their calm entry). ?arches=0 rides the puzzle field without them, for testing (no replay code). A replay
-// plays back as it was recorded: a code made before rules 23 has none. (The rules' own default stays off, as the
-// puzzle field's does, so the tests' seeded runs without them are unchanged.)
-tuning.hyperspaceArches = replay ? archesOn(replay.rules ?? RULES, !!replay.puzzle) : tuning.hyperspacePuzzle && params.get('arches') !== '0';
-if (replay) defaults.tuning.hyperspaceArches = tuning.hyperspaceArches;
-// (and with them hyperspace's own speed, tuning.hyperspaceSpeed, as Ed tuned the arches: Ed, 2026-12-13, "Own speed curve
-// on". It goes with the arches, so a code needs no word of it; ?hspeed= set by hand shows as changed and keeps no code.)
-tuning.hyperspaceSpeed = defaults.tuning.hyperspaceSpeed = tuning.hyperspaceArches;
-for (const [k, key] of [['archclear', 'archClearSeconds'], ['archpoles', 'archPoleShare'], ['archmax', 'archMaxLanes']] as const) {
+for (const [k, key] of [['archclear', 'archClearSeconds'], ['archmax', 'archMaxLanes']] as const) {
   if (params.has(k) && Number.isFinite(Number(params.get(k)))) tuning[key] = Number(params.get(k));
 }
 let state: SimState = createState(replay ? replay.seed : Number(params.get('seed')) || newSeed(), tuning);
 /** The run so far, for the pause screen's replay code. */
 let recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount, mixNow);
 // Switches that change the road or the rules' settings cannot be replayed from the code alone.
-for (const k of ['skip', 'ramp', 'wall', 'drop', 'river', 'trio', 'arch', 'mecharch', 'runupclear', 'join', 'walk', 'archclear', 'archpoles', 'archmax']) if (params.has(k)) recorder.spoil(`?${k}`);
-if (!replay && params.get('arches') === '0' && tuning.hyperspacePuzzle) recorder.spoil('?arches=0');
+for (const k of ['skip', 'ramp', 'wall', 'drop', 'river', 'trio', 'arch', 'mecharch', 'runupclear', 'join', 'walk', 'archclear', 'archmax']) if (params.has(k)) recorder.spoil(`?${k}`);
 if (params.get('cones') === 'often' || params.get('cones')?.startsWith('near')) recorder.spoil('?cones');
 for (const k of ['jam', 'platoon']) if (params.get(k)?.startsWith('near')) recorder.spoil(`?${k}`);
 if (params.get('market') === 'near' || params.get('market') === 'often') recorder.spoil('?market');
@@ -367,7 +347,7 @@ if (replay) {
   // `&replaylead=8` plays the last 8 s on screen instead of 2, to watch what led up to the pause.
   const lead = Math.round(60 * (Number(params.get('replaylead')) || 2));
   const quiet = Math.min(replay.steps - 1, Math.max(replay.steps - lead, replay.title ? replay.holdSteps + 1 : 0));
-  while (replaying.done < quiet) {
+  while (replaying.done < quiet && !replaying.stopped) {
     const { intents } = replaying.stepOnce();
     // (a change of options it made before that step: recorded again, and the panel shows it)
     const tuned = replaying.takeTune();
@@ -632,26 +612,14 @@ if (params.has('edges')) look.ribbonEdge = Number(params.get('edges')) || 0;
 // ?dots=0 (2, 3) sets look.ribbonDots: the critical line and the edges in the pixel style (cat's eyes, motes); 1, beads, is the default.
 if (params.has('dots')) look.ribbonDots = Number(params.get('dots')) || 0;
 // ?ribbonwidth=1 draws hyperspace's lanes at the city's width (look.ribbonWidth, src/render/ribbonWidth.ts); any other number, that many times it.
-// (the puzzle field draws its lanes at the city's width: Ed, 2026-12-09, "Put the lane widths back to the same as the city")
-if (tuning.hyperspacePuzzle) look.ribbonWidth = 1;
-// Trying hyperspace's own speed (Ed, 2026-12-11, stage one: "switch off poles and ribbon effects. Rebase the speed"):
-// ?hspeed=1 its own speed (tuning.hyperspaceSpeed; &hentry=90&hfinal=270&hshape=0 or 1&hease=3), ?poles=0 no puzzle
-// poles, ?ribbon=flat the puzzle field's ribbon with no shape and no bend. Not carried in a replay code yet.
-if (params.has('hspeed')) tuning.hyperspaceSpeed = params.get('hspeed') !== '0';
+// ?hentry=90&hfinal=270&hshape=0 or 1&hease=3: hyperspace's own speed (tuning.hyperspaceSpeedEntry and the rest). They change
+// the rules, so the run keeps no replay code. ?ribbon=flat: its floor with no shape and no bend.
 for (const [k, key] of [['hentry', 'hyperspaceSpeedEntry'], ['hfinal', 'hyperspaceSpeedFinal'], ['hshape', 'hyperspaceSpeedShape'], ['hease', 'hyperspaceSpeedEase']] as const) {
   if (params.has(k) && Number.isFinite(Number(params.get(k)))) tuning[key] = Number(params.get(k));
 }
-if (params.get('poles') === '0') tuning.puzzlePolesOn = false;
-// ?cycle=2,3,4,5,6: the puzzle field's widths in that order, moving on only when one is scored (tuning.puzzleCycle).
-if (params.has('cycle')) {
-  const c = (params.get('cycle') ?? '').split(',').map(Number).filter((k) => Number.isInteger(k) && k >= 1 && k <= 9);
-  tuning.puzzleCycle = c.length ? c : null;
-}
-// (with arches, the ribbon's shape as Ed set it from the effects menu, 2026-12-12: long sweeps, slight rises and dives, no bow, twist, rolls or road curve)
-if (tuning.hyperspaceArches) Object.assign(look.puzzleShape, { sweep: 0.5, bow: 0, twist: 0, roll: 0, dive: 0.1, bend: 0, bendRate: 0.15 });
-if (params.get('ribbon') === 'flat') Object.assign(look.puzzleShape, { sweep: 0, bow: 0, twist: 0, roll: 0, dive: 0, bend: 0 });
-// ?effects=1: the ribbon's effects menu, − and + for each of its shapes and the strip's pole density (puzzleSliders.ts; Ed, 2026-12-12)
-if (params.has('effects')) attachPuzzleSliders(look.puzzleShape, tuning as unknown as Record<string, unknown>);
+if (params.get('ribbon') === 'flat') Object.assign(look.ribbonShape, { sweep: 0, bow: 0, twist: 0, roll: 0, dive: 0, bend: 0 });
+// ?effects=1: the ribbon's effects menu, − and + for each of its shapes and the arches' clear stretches (ribbonSliders.ts; Ed, 2026-12-12)
+if (params.has('effects')) attachRibbonSliders(look.ribbonShape, tuning);
 if (params.has('ribbonwidth')) look.ribbonWidth = Number(params.get('ribbonwidth')) || 1;
 // ?rivers=0 (or any share) sets look.rivers, the river crossings. ?river=near puts one just ahead (its near quay 250 m
 // on), with the next fork moved beyond it.
@@ -1434,6 +1402,9 @@ function frame(now: number): void {
     // ?ending=now rides in untouched: nothing stays on the road within 40 m of the bikes until the ending is set off.
     if (endingArmed) state.obstacles = state.obstacles.filter((o) => o.d - state.dist > 40);
     const events = step(state, intents, tuning);
+    replaying?.lookAhead();
+    // (an older code's run ridden on from its pause: past where its own hyperspace began, today's)
+    if (oldHyperspace !== null && !replaying && state.score >= oldHyperspace) toTodaysHyperspace();
     lockstep?.stepped(state);
     if (hailstone && mode === 'play') hailstone.rules.step(state, tuning, events);
     if (wave && mode === 'play') wave.rules.step(state, tuning, events, STEP);
@@ -1504,7 +1475,8 @@ function frame(now: number): void {
     if (replaying?.finished) {
       // The replay has reached the step it was paused on: pause there, as it was (and play begins there if it began on it).
       replaying.arrive();
-      replayCheck = stateCheck(state) === replaying.replay.check;
+      replayCheck = replaying.stopped ? null : stateCheck(state) === replaying.replay.check;
+      if (replaying.stopped) stopReplay(replaying.stopped);
       // A run handed over from the tutorial and paused before play began: the replay held the road to here, and the game
       // carries on in play, so play begins now, in the rules and in the code recorded from here (issue #538, finding 3).
       if (replaying.replay.from && !replaying.replay.title) {
@@ -1529,8 +1501,8 @@ function frame(now: number): void {
   // The hyperspace music (Ed's Berlin-school sequencer, PR #113): in as the city starts to sink ahead, out on riding back
   // into the city or at a wipeout; it goes over two bars at the same tempo.
   audio.setHyperspace(view.hyperspace.musicOn(state.dist));
-  // The starfield lead (Ed, 2026-12-12): with arches, over hyperspace's music while the number is at or past the starfield.
-  audio.setStarfield(tuning.hyperspaceArches && state.score >= tuning.starfieldAt && view.hyperspace.musicOn(state.dist));
+  // The starfield lead (Ed, 2026-12-12): over hyperspace's music while the number is at or past the starfield.
+  audio.setStarfield(state.score >= tuning.starfieldAt && view.hyperspace.musicOn(state.dist));
   // ?winkloop=4: the starfield's stars wink in again every 4 seconds, for looking
   if (winkLoop > 0) {
     winkLoopT += dt;
@@ -1897,6 +1869,23 @@ let judging = false;
 /** After a ?replay=: whether the state it arrived at matched the recorded one (null: no replay). */
 let replayCheck: boolean | null = null;
 let replayArrived = false;
+/**
+ * A code from before today's hyperspace whose run reached the hyperspace of its day, which this build no longer has: the
+ * replay has stopped there (src/replay.ts, Replayer.stopped). Said on the page and in the pause screen's debug text. The
+ * run can be ridden on, into today's hyperspace, and from here it has no code.
+ */
+let replayStopped: string | null = null;
+function stopReplay(why: string): void {
+  replayStopped = why;
+  report(`?replay: ${why}`);
+  toTodaysHyperspace();
+}
+function toTodaysHyperspace(): void {
+  oldHyperspace = null;
+  Object.assign(tuning, TODAYS_HYPERSPACE);
+  Object.assign(defaults.tuning, TODAYS_HYPERSPACE);
+  recorder.spoil('an older replay ridden on into today\'s hyperspace');
+}
 
 /** Frame times over the last few seconds of play, for the pause screen (a ring of 240; nothing allocated). A gap of
  * 5 s or more is taken for a hidden tab and left out; shorter ones count, so a freeze of a few seconds shows as the
@@ -2009,6 +1998,7 @@ function debugLinesNow(camera: ReturnType<typeof view.cameraReport> | undefined,
       ...changedSettings('cinematic', defaults.cinematic, cinematic),
       ...changedSettings('tuning', defaults.tuning, tuning, MIX_KEYS),
       ...(replayFlags.rules !== RULES ? [`replay ${olderRulesText(replayFlags.rules)}`] : []),
+      ...(replayStopped ? [`REPLAY STOPPED: ${replayStopped}`] : []),
     ],
     replay: replayCode(), near, replayCheck, load: loadLines(), mix: mixLine(mixNow), cruise: cruise?.status(state, tuning),
   }).concat(endedText(crashes), [`offline: ${offlineStatus()}`]).join('\n');
@@ -2182,10 +2172,6 @@ tunePanel.addRow('mechs standing over two lanes (share)', () => `${Math.round(tu
 });
 // Hyperspace's own speed (Ed, 2026-12-11), to compare in play: entry and final speeds, the shape, the easing.
 // (at the top of the panel, in this order: each added above the last)
-tunePanel.addRow('jump widths', () => (tuning.puzzleCycle ? `${tuning.puzzleCycle.join(' ')} in order` : 'at random'), () => {
-  tuning.puzzleCycle = tuning.puzzleCycle ? null : [2, 3, 4, 5, 6];
-  recorder.spoil('jump widths changed in play');
-}, true);
 tunePanel.addRow('hyperspace speed: ease in/out (s)', () => tuning.hyperspaceSpeedEase.toFixed(1), (d) => {
   tuning.hyperspaceSpeedEase = Math.max(0.3, Math.min(10, Math.round((tuning.hyperspaceSpeedEase + d * 0.5) * 10) / 10));
   recorder.spoil('hyperspace speed changed in play');
@@ -2200,10 +2186,6 @@ tunePanel.addRow('hyperspace speed: final (m/s)', () => tuning.hyperspaceSpeedFi
 }, true);
 tunePanel.addRow('hyperspace speed: entry (m/s)', () => tuning.hyperspaceSpeedEntry.toFixed(0), (d) => {
   tuning.hyperspaceSpeedEntry = Math.max(30, Math.min(300, tuning.hyperspaceSpeedEntry + d * 10));
-  recorder.spoil('hyperspace speed changed in play');
-}, true);
-tunePanel.addRow('hyperspace speed: on', () => (tuning.hyperspaceSpeed ? 'on' : 'off'), () => {
-  tuning.hyperspaceSpeed = !tuning.hyperspaceSpeed;
   recorder.spoil('hyperspace speed changed in play');
 }, true);
 if (params.has('tune')) tunePanel.toggle(true);

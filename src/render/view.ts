@@ -1085,9 +1085,7 @@ export class View {
   splitBend = (d: number): number =>
     // (a true Y: your half keeps its new heading, and the view turns with it, so measured from the bikes and from the
     // way the road heads under them: once they are through the turn the strip is straight ahead again)
-    this.t.hyperspaceArches
-      ? -0.5 * (this.world.splitApart(d) - this.world.splitApart(this.bendDist) - this.world.splitSlope(this.bendDist) * (d - this.bendDist))
-      : 0;
+    -0.5 * (this.world.splitApart(d) - this.world.splitApart(this.bendDist) - this.world.splitSlope(this.bendDist) * (d - this.bendDist));
   /**
    * How far the floor has gone over to the bikes' half of a split (0 while the split is still ahead: the floor runs
    * straight on between the two halves, which part over it the same whichever the bikes are lined up for; 1 once it
@@ -1104,7 +1102,6 @@ export class View {
    * finishing when the next arch is crossed"; it took about a second).
    */
   floorBend = (d: number): number => {
-    if (!this.t.hyperspaceArches) return 0;
     let x = this.splitAhead && this.world.splitD === this.splitAhead.d ? 0.5 * this.world.splitApart(d) : 0;
     const k = this.splitTaken;
     // (about the bikes: the floor is always under them, and it is its heading that comes round, so until it has, the
@@ -1294,7 +1291,7 @@ export class View {
     // The wider ribbon (ribbonWidth.ts): the drawn lane eases wider with the void (strip.here, as of the last frame).
     this.lane = this.t.laneWidth * ribbonLaneScale(this.hyperspace.here, look.ribbonWidth);
     this.rings.laneWidth = this.lane;
-    this.rings.sunk = this.t.hyperspacePuzzle;
+    this.rings.sunk = true;
     this.rings.archPolys = look.polys > 0;
     groveDim.offRoad = look.treeDim;
     const dist = state.prevDist + (state.dist - state.prevDist) * alpha;
@@ -1317,10 +1314,10 @@ export class View {
       this.laneShift *= Math.exp(-Math.max(0, dt) * LANE_SHIFT_RATE);
       if (Math.abs(this.laneShift) < 1e-3) this.laneShift = 0;
     }
-    this.world.quickSplits = this.t.hyperspaceArches ? state.hyperspace : null;
+    this.world.quickSplits = state.hyperspace;
     this.bendDist = dist;
     // the split ahead, and the one last taken: how far the floor has come round under its half
-    if (this.t.hyperspaceArches) {
+    {
       const f = state.fork;
       if (f) {
         // (which way its other half goes, once it is the split in view: World.splitD)
@@ -1415,23 +1412,21 @@ export class View {
     this.bridgeLeap(state, dist, crossings);
     this.brokenDecks.update(drops.size ? this.placeDrop(roads, dist) : null, dt);
     pt = perfSlow(pt, 'world update');
-    // (the puzzle field's road curves less in hyperspace, easing with the void: Ed, 2026-12-09, "less curve")
+    // (the road curves less in hyperspace, easing with the void: Ed, 2026-12-09, "less curve")
     // (and changes more slowly there, by `bendRate`: the curve's wander is followed at that share of the distance ridden,
     // added up so a change of rate never jumps it; Ed, 2026-12-09, "I don't mind the curve, but it changes too quickly")
-    if (this.t.hyperspacePuzzle) {
-      const rate = 1 - (1 - look.puzzleShape.bendRate) * this.hyperspace.here;
+    {
+      const rate = 1 - (1 - look.ribbonShape.bendRate) * this.hyperspace.here;
       const step = dist - this.bendLast;
       this.bendAlong += Number.isFinite(step) && Math.abs(step) < 500 ? step * rate : 0;
       if (!Number.isFinite(this.bendAlong) || !Number.isFinite(step) || Math.abs(step) >= 500) this.bendAlong = dist;
       this.bendLast = dist;
     }
-    updateBend(this.t.hyperspacePuzzle ? this.bendAlong : dist, look.bend * (this.t.hyperspacePuzzle ? 1 - (1 - look.puzzleShape.bend) * this.hyperspace.here : 1));
+    updateBend(this.bendAlong, look.bend * (1 - (1 - look.ribbonShape.bend) * this.hyperspace.here));
     this.drawStrip(state, roads, dist, dt);
-    // (only with arches, where the strip is one flat floor to stand them on: without, the ribbon twists and rolls with
-    // nothing beside it, and a tree would hang in space)
-    // (with arches: the trees the rules planted, beside the road and in its lanes, never on a side road)
+    // (the trees the rules planted, beside the road and in its lanes, never on a side road)
     this.grove?.update({
-      dist, here: this.t.hyperspaceArches ? this.hyperspace.here : 0,
+      dist, here: this.hyperspace.here,
       plantings: state.plantings ?? [],
       lane: this.lane,
       hazard: live.hazard.color,
@@ -1454,7 +1449,7 @@ export class View {
     pt = perfSlow(pt, 'hyperspace update');
     // (with arches the range stays as the strip's horizon, the mountains phase, and gives way to the vortex, the
     // starfield phase, as the bikes' speed climbs from hyperspace's entry speed to its last: backdropMix; Ed, 2026-12-12)
-    this.zeta.update(dist, look.zetaRange * (1 - strip * (this.t.hyperspaceArches ? this.backdropMix(state.speed) : 1)));
+    this.zeta.update(dist, look.zetaRange * (1 - strip * this.backdropMix(state.speed)));
     pt = perfSlow(pt, 'zeta update');
     this.sky.update(dt, look.sky * (1 - strip), this.camera, this.renderer.domElement.height);
     this.lightFlash(Math.max(this.sky.flash, look.quality >= 3 ? 0 : this.punch));
@@ -1495,9 +1490,9 @@ export class View {
       this.laneToX, this.lift, (x, ahead) => this.hyperspace.skirtAt(x, ahead),
     );
     // (with arches, your road as you are lined up for it, past a fork not yet taken, as the strip draws it)
-    this.rowLanes.update(this.t.hyperspacePuzzle, this.t.hyperspaceArches ? roads.road : state.road, state.hyperspace, state.ramps, state.factors.map((_, i) => state.leadX + state.facing * i), dist, state.speed, dt, this.lane, this.laneToX, this.lift, this.t.hyperspaceArches, undefined, this.t.hyperspaceArches ? this.exitRowAt : undefined);
+    this.rowLanes.update(true, roads.road, state.hyperspace, state.ramps, state.factors.map((_, i) => state.leadX + state.facing * i), dist, state.speed, dt, this.lane, this.laneToX, this.lift, true, undefined, this.exitRowAt);
     // the lane dots on the side ribbons as the strip drew them this frame (the branch not taken, the roads merging in)
-    if (this.t.hyperspaceArches) this.rowLanes.addSides(this.t.hyperspacePuzzle, this.hyperspace.sides, dist);
+    this.rowLanes.addSides(true, this.hyperspace.sides, dist);
     this.wrecks.update(dist, dt, this.bursts, !state.alive || this.wipeShot, this.lift);
     // Sparks, debris and flashes rest on the surface as drawn: the road's levels and ramps, a broken deck, the
     // drawbridge's leaves (none over its channel), a jump ramp's face and the barriers (Ed, 2026-12-07: sparks clipped into the floor).
@@ -2169,10 +2164,10 @@ export class View {
     const fadeFrom = Math.max(0, cinematic.nearFade);
     nearFade.value.set(fadeFrom * 0.4, fadeFrom);
     this.camera.rotation.z += sway * CAMERA_ROLL;
-    // The puzzle field: over a dive the camera tilts down with the road, so the lanes beyond the crest stay in view (Ed,
+    // In hyperspace, over a dive the camera tilts down with the road, so the lanes beyond the crest stay in view (Ed,
     // 2026-12-09: "dives where the camera tilts"): by the road's drop DIVE_LOOK metres ahead (the strip's shape, as last
     // drawn), easing in and out.
-    if (this.t.hyperspacePuzzle) {
+    {
       const strip = this.hyperspace;
       const drop = strip.here > 0 ? strip.twistAt(DIVE_LOOK).w - strip.twistAt(-camPos.z * 0.5).w : 0;
       const want = drop < 0 ? Math.atan2(drop, DIVE_LOOK + camPos.z) : 0;
