@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeReplay, olderRules, olderRulesText, PASS_RULES, Replayer, RULES } from '../src/replay';
+import { decodeReplay, olderRules, olderRulesText, PASS_RULES, Replayer, RULES, replayTuning } from '../src/replay';
 import { createState, footDistance, inHyperspace, passBlock, passable, placeObstacle, step, type Intent, type SimState } from '../src/sim/sim';
 import { shutAt, type Footprint } from '../src/sim/passable';
 import { factorise } from '../src/sim/primes';
@@ -14,7 +14,7 @@ import { roadBlock } from './passOracle';
 const SPREAD: Tuning = { ...tuning, ...mixTuning(DEFAULT_SET.options) };
 const NUMBERS = [2, 22, 300, 3e4, 3e6, 2e9];
 // (and the fork's branch the majority's, as those runs were recorded with it: rules 21 came after)
-const OFF = { speedTopFactor: 1, bridgeLeap: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 };
+const OFF = { hyperspaceEaseOver: Infinity, speedTopFactor: 1, bridgeLeap: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 };
 
 /** Every moment (a fifth of a second apart) the road just ahead of the bikes could not be got through, in one run. */
 function shutMoments(t: Tuning, seed: number, n: number, held: boolean, seconds = 150): string[] {
@@ -113,7 +113,7 @@ const REPORTS: { name: string; code: string; rules: number; at: number }[] = [
  */
 function replayShut(code: string, from: number, watch = from): number[] {
   const replay = decodeReplay(code);
-  const t: Tuning = { ...tuning, hyperspacePuzzle: !!replay.puzzle, startScore: replay.startScore, laneCount: replay.laneCount, ...olderRules(replay.rules!) };
+  const t: Tuning = { ...tuning, ...replayTuning(replay) };
   const r = new Replayer(replay, t);
   const shut: number[] = [];
   while (r.done < replay.steps) {

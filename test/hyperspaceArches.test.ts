@@ -1,5 +1,5 @@
 /**
- * Hyperspace as forks and arches (tuning.hyperspaceArches; Ed, 2026-12-11): the strip forks and merges as the city does;
+ * Hyperspace's road: splits, merges and arches (Ed, 2026-12-11): the strip forks and merges as the city does;
  * at each fork an arch over the wider branch pays +1 to every bike that fills it exactly; and no pole stands in an
  * arch's lanes for archClearSeconds of riding after it ("if you fill an archway you shouldn't crash before you have time
  * to change").
@@ -9,9 +9,8 @@ import { createState, step, STEP, type Obstacle, type Ramp, type SimEvent, type 
 import { tuning as base, type Tuning } from '../src/sim/tuning';
 import { RING_SHOW } from '../src/render/rings';
 
-// (the snake's poles, as before the trees, archTrees off, so the arches' own rules are tested as they were: the trees in
-// test/transition.test.ts)
-const t: Tuning = { ...base, hyperspacePuzzle: true, hyperspaceArches: true, hyperspaceSpeed: true, startScore: 2 ** 35, archTrees: false };
+// (its poles are the crystal trees in its lanes: their wave in test/transition.test.ts)
+const t: Tuning = { ...base, startScore: 2 ** 35 };
 const PRIMES = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31];
 
 /** Ride; with `fit`, just before each arch be exactly as many bikes as it spans, in its lanes. Hits are not counted. */
@@ -51,7 +50,7 @@ function ride(seconds: number, fit: boolean, dropAt = Infinity, seed = 7, afterS
       s.factors = [{ p: 2, e: 33 }, { p: 3, e: 1 }, { p: 5, e: 1 }, { p: 7, e: 1 }];
       s.score = 2 ** 33 * 105;
     }
-    for (const r of s.ramps) if (r.ring && !r.arch) otherRings.add(r.id);
+    for (const r of s.ramps) if (!r.arch && s.hyperspace.some((x) => r.d >= x.from && r.d < x.to) && r.d - s.dist < 600) otherRings.add(r.id);
     for (const a of s.aux) if (a.kind === 'join') merges.set(a, a.d);
     if (Math.abs(i * STEP - dropAt) < STEP / 2) {
       dropDist = s.dist;
@@ -84,7 +83,7 @@ function ride(seconds: number, fit: boolean, dropAt = Infinity, seed = 7, afterS
   return { s, arches: [...arches.values()], forks, poles: [...poles.values()], jumps, widths, inStrip, road, edges, strips: [...strips.values()], otherRings: otherRings.size, merges: [...merges.values()], dropDist, unfilled };
 }
 
-describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
+describe('hyperspace\'s splits and arches', () => {
   const fitted = ride(240, true);
 
   it('forks in the strip, each with an arch over its wider branch', () => {
@@ -105,7 +104,7 @@ describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
     }
   });
 
-  it('keeps the road from 2 to archMaxLanes lanes, and has no ring rows but its arches', () => {
+  it('keeps the road from 2 to archMaxLanes lanes, and has no jumps but its arches', () => {
     expect(Math.max(...fitted.widths)).toBeLessThanOrEqual(t.archMaxLanes);
     expect(Math.min(...fitted.widths)).toBeGreaterThanOrEqual(2);
     expect(fitted.otherRings).toBe(0);
@@ -280,28 +279,6 @@ describe('hyperspace as forks and arches (tuning.hyperspaceArches)', () => {
       for (let i = 1; i < scored.length; i++, pairs++) expect(scored[i], `seed ${seed}: arch ${i}`).not.toBe(scored[i - 1]);
     }
     expect(pairs).toBeGreaterThan(40);
-  });
-
-  it('stands its poles along a wave that snakes from one side of the road to the other', () => {
-    const r = ride(300, true, Infinity, 3);
-    const poles = [...r.poles].sort((a, b) => a.d - b.d);
-    // (fewer than the wave would stand: this rider is as wide as each arch, and a pole never stands where so wide a formation could not pass)
-    expect(poles.length).toBeGreaterThan(50);
-    // neighbours along the road are near each other across it (where no stretch between them was left clear) ...
-    const steps: number[] = [];
-    for (let i = 1; i < poles.length; i++) if (poles[i].d - poles[i - 1].d < 500) steps.push(Math.abs(poles[i].lane - poles[i - 1].lane));
-    steps.sort((a, b) => a - b);
-    // (six or seven poles to a swing there and back across up to eleven lanes: about three lanes from one to the next)
-    expect(steps[Math.floor(steps.length / 2)]).toBeLessThanOrEqual(4);
-    // ... and the wave turns back and forth many times, reaching well out both ways
-    let turns = 0, dir = 0;
-    for (let i = 1; i < poles.length; i++) {
-      const s2 = Math.sign(poles[i].lane - poles[i - 1].lane);
-      if (s2 && s2 !== dir) { if (dir) turns++; dir = s2; }
-    }
-    expect(turns).toBeGreaterThan(8);
-    const lanes = poles.map((o) => o.lane);
-    expect(Math.max(...lanes) - Math.min(...lanes)).toBeGreaterThanOrEqual(8);
   });
 
   it('is 7 to 9 lanes after every merge, so no arch is narrower than 4 lanes', () => {

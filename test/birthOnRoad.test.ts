@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createState, step, type Intent, type SimState } from '../src/sim/sim';
-import { archesOn, decodeReplay, olderRules, Replayer, RULES } from '../src/replay';
+import { decodeReplay, Replayer, replayTuning } from '../src/replay';
 import { tuning } from '../src/sim/tuning';
 import { birthLane } from '../src/render/birthLane';
 
@@ -26,8 +26,7 @@ function births(s: SimState, before: { n: number; leadX: number }, at: number): 
 describe('a new bike is born on the road', () => {
   it('in Ed’s run (seed 79267), the 2 born at the left edge starts in lane 0, where the rules put it, not in lane −1', () => {
     const replay = decodeReplay(ED_CODE);
-    const arches = archesOn(replay.rules ?? RULES, !!replay.puzzle);
-    const t = { ...tuning, ...olderRules(replay.rules ?? RULES), hyperspacePuzzle: !!replay.puzzle, hyperspaceArches: arches, hyperspaceSpeed: arches, startScore: replay.startScore, laneCount: replay.laneCount };
+    const t = { ...tuning, ...replayTuning(replay) };
     const r = new Replayer(replay, t);
     const all: Birth[] = [];
     while (r.done < replay.steps) {

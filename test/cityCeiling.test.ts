@@ -8,7 +8,7 @@
  * powers of two are the worst case for a jump?".
  *
  * The rules now (RULES 3): hyperspace begins at ten billion (tuning.hyperspaceEnter), and from the moment the strip's
- * start is placed no city jump ramp stands before it (tuning.hyperspaceClearsRamps). Why that is enough: a jump takes
+ * start is placed no city jump ramp stands before it (planHyperspace). Why that is enough: a jump takes
  * one bike (a city ramp is one lane wide) from p^e to (p+1)^e, multiplying the number by ((p+1)/p)^e, which is at most
  * (p^e)^0.585 (p = 2 the worst: 2^k to 3^k), so a number n becomes at most n^1.585. Below about 1.17e10 that is below
  * 2^53 - 1: no city ramp below the threshold can push (or reach) the ceiling, and none is passed at or above it.
@@ -16,10 +16,10 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_SCORE } from '../src/sim/primes';
 import { bikeLanes, createState, inHyperspace, step, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
-import { tuning, TRILLION_RULES, type Tuning } from '../src/sim/tuning';
+import { tuning, type Tuning } from '../src/sim/tuning';
 
 /** The game's rules with nothing to crash into (forks, rivers and ramps as ever), so a run is about its jumps. */
-const T: Tuning = { ...tuning, hyperspacePuzzle: true, smashWalls: false, riderChance: 0 };
+const T: Tuning = { ...tuning, smashWalls: false, riderChance: 0 };
 const H = T.hyperspaceEnter;
 const clear = (s: SimState) => {
   s.obstacles = [];
@@ -30,7 +30,6 @@ describe('the threshold is low enough that no city ramp can reach or push the ce
   it('hyperspace begins at ten billion, and leaves at half that', () => {
     expect(H).toBe(1e10);
     expect(T.hyperspaceLeave).toBe(5e9);
-    expect(T.hyperspaceClearsRamps).toBe(true);
   });
 
   it('a jump from any number below the threshold lands below 2^53 - 1 (every bike p^e, p any whole number from 2)', () => {
@@ -74,13 +73,6 @@ describe("Ed's run: 3^32 with a city ramp before the strip", () => {
     return { s, from, events };
   }
 
-  it('on the trillion rules (2) the ramp set off the ending in the city', () => {
-    const t = { ...T, ...TRILLION_RULES, forks: false };
-    const { s, from, events } = edsMoment(t);
-    expect(s.dist).toBeLessThan(from);
-    expect(events.filter((e) => e.type === 'proved')).toEqual([{ type: 'proved', score: 3 ** 32, how: 'pushed' }]);
-  });
-
   it('now the ramp is taken away when the strip is placed: no ending, and the bikes ride on into hyperspace', () => {
     const { s, from, events } = edsMoment({ ...T, forks: false });
     expect(s.ramps.filter((r) => r.d < from)).toEqual([]);
@@ -96,7 +88,7 @@ describe("Ed's run: 3^32 with a city ramp before the strip", () => {
  * A player who takes every ramp: steers onto the next one, and between ramps refactors a jumped bike into its primes
  * (a swipe up and down: Ed's "refactored to powers of two") or swipes a little either way. Played on the full rules
  * (forks, rivers, drawbridges, ramps; no obstacles) until well into the strip, it records each ramp passed, and any
- * proof set off in the city (`proofs`; one in the strip, by a ring row whose +1 would pass the ceiling, is the ending as
+ * proof set off in the city (`proofs`; one in the strip, by an arch whose +1 would pass the ceiling, is the ending as
  * meant, counted in `hyperProofs`).
  */
 function jumper(seed: number, start: number, t: Tuning, swipes: number): { passed: { d: number; score: number; city: boolean }[]; proofs: SimEvent[]; entered: boolean; peak: number; hyperProofs: number } {
@@ -143,13 +135,10 @@ describe('a search over jumpers near the threshold: the ceiling is never pushed 
   // Powers of two (Ed's worst case), packs of 2s with other bikes, numbers a swipe or two below the threshold.
   const starts = [2 ** 30, 2 ** 31, 2 ** 32, 2 ** 33, 3 * 2 ** 31, 5 * 2 ** 30, 3 ** 4 * 2 ** 26, 6 ** 12, 2 ** 20 * 3 ** 8, H - 2, H - 1];
 
-  it('on the trillion rules the same search does find city endings (the search can see the bug)', () => {
-    const t = { ...T, ...TRILLION_RULES };
+  it('with hyperspace at a trillion the same search does find city endings (the search can see the bug)', () => {
+    const t = { ...T, hyperspaceEnter: 1e12, hyperspaceLeave: 5e11 };
     let cityEndings = 0;
-    for (let seed = 1; seed <= 12; seed++) {
-      const r = jumper(seed, 2 ** 32, t, 0);
-      if (r.proofs.length && r.passed.some((p) => p.city && p.score >= t.hyperspaceEnter)) cityEndings++;
-    }
+    for (let seed = 1; seed <= 12; seed++) if (jumper(seed, 2 ** 36, t, 0).proofs.length) cityEndings++;
     expect(cityEndings).toBeGreaterThan(0);
   });
 

@@ -113,7 +113,7 @@ describe('mechs that stomp and lift their feet', () => {
       // Always within the distance things appear at, so the foot is seen raised (or planted) before it moves.
       expect(d).toBeLessThan(base.spawnAhead);
       // Time left once it moves, against a reaction and a lane change (with room to spare).
-      expect(d / v).toBeGreaterThan(base.hyperspaceReact + base.laneChangeTime + 0.4);
+      expect(d / v).toBeGreaterThan(base.mergeReact + base.laneChangeTime + 0.4);
     }
     expect(footDistance(30, base)).toBeCloseTo(45);
     expect(footDistance(65, base)).toBeCloseTo(97.5);

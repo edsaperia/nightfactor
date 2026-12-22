@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createState, forkBranches, roadAt, step, STEP, TREE_CLEAR, trunkLanes, type Planting, type SimState } from '../src/sim/sim';
-import { archesOn, decodeReplay, olderRules, Replayer, RULES } from '../src/replay';
+import { decodeReplay, Replayer, replayTuning } from '../src/replay';
 import { tuning } from '../src/sim/tuning';
 import { factorise, nextPrime } from '../src/sim/primes';
 
@@ -14,7 +14,7 @@ describe('trees off the ribbon', () => {
     let checked = 0;
     const bad: string[] = [];
     for (let seed = 1; seed <= 8; seed++) {
-      const t = { ...tuning, hyperspaceArches: true, hyperspacePuzzle: true, startScore: 10000000019, noHits: true };
+      const t = { ...tuning, startScore: 10000000019, noHits: true };
       const s = createState(seed, t);
       const done = new Set<number>();
       const seconds = 50;
@@ -63,7 +63,7 @@ describe('trees off the ribbon', () => {
     // older codes: the eased, in-between widths
     expect(trunkLanes({ ...tuning, archTreeWhole: false }, 0.5, 1000, 0)).toBe(2.5);
     // and in play every trunk is whole lanes, on the ribbon or off it
-    const t = { ...tuning, hyperspaceArches: true, hyperspacePuzzle: true, startScore: 10000000019, noHits: true };
+    const t = { ...tuning, startScore: 10000000019, noHits: true };
     const s = createState(5, t);
     const seen = new Map<number, number>();
     for (let i = 0; i < Math.round(40 / STEP); i++) {
@@ -106,7 +106,7 @@ describe('trees off the ribbon', () => {
   it('beside a split, belong to the half on whose side they stand (many seeds)', () => {
     const c = sideChecker();
     for (let seed = 1; seed <= 12; seed++) {
-      const t = { ...tuning, hyperspaceArches: true, hyperspacePuzzle: true, startScore: 10000000019, noHits: true };
+      const t = { ...tuning, startScore: 10000000019, noHits: true };
       const s = createState(seed, t);
       const seconds = 50;
       for (let i = 0; i < Math.round(seconds / STEP); i++) {
@@ -123,8 +123,7 @@ describe('trees off the ribbon', () => {
 
   it('beside a split, belong to the half on whose side they stand: Ed’s run of 2026-12-14 (seed 60630, to 209 s)', () => {
     const replay = decodeReplay(ED_CODE);
-    const arches = archesOn(replay.rules ?? RULES, !!replay.puzzle);
-    const t = { ...tuning, ...olderRules(replay.rules ?? RULES), hyperspacePuzzle: !!replay.puzzle, hyperspaceArches: arches, hyperspaceSpeed: arches, startScore: replay.startScore, laneCount: replay.laneCount };
+    const t = { ...tuning, ...replayTuning(replay) };
     const r = new Replayer(replay, t);
     const c = sideChecker();
     const reached = new Set<number>();

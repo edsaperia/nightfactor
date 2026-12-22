@@ -1,3 +1,4 @@
+import { CITY_ONLY } from '../src/replay';
 import { describe, expect, it } from 'vitest';
 import { swipeToIntent } from '../src/input/input';
 import { factorise, nthPrime, primeCountUpTo, primeIndex } from '../src/sim/primes';
@@ -902,7 +903,7 @@ describe('a mech in its walking gait', () => {
       }
       // That leaves at least a second to see it and steer (a reaction and a lane change: 0.6 s), at every speed.
       expect((fd - v * 0.6) / v).toBeGreaterThanOrEqual(0.5);
-      expect(fd / v).toBeGreaterThan(tuning.hyperspaceReact + tuning.laneChangeTime);
+      expect(fd / v).toBeGreaterThan(tuning.mergeReact + tuning.laneChangeTime);
     }
   });
 
@@ -1040,7 +1041,7 @@ describe('walking mechs', () => {
       let walking = 0;
       for (const [seed, n] of [[3, 163], [5, 163], [11, 3e6], [13, 2e9]] as const) {
         // (counted on the runs as they were before riders kept the last lane through open, rules 14)
-        const t = { ...tuning, speedTopFactor: 1, riderKeepsWay: false, passable: false, wideKeepsOpen: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0, ...over, startScore: n, hyperspace: false };
+        const t = { ...tuning, speedTopFactor: 1, riderKeepsWay: false, passable: false, wideKeepsOpen: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0, ...over, startScore: n, ...CITY_ONLY };
         const s = createState(seed, t);
         const seen = new Set<number>();
         for (let i = 0; i < 120 / STEP; i++) {

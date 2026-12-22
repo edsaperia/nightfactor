@@ -6,18 +6,19 @@
  * - It ends on a wipeout (where the bikes crashed; the new 2 rides in the city) or when the number falls below 5e9
  *   (Ed, 2026-12-09, question 543, then moved with the start, 2026-12-10; it was 1e8), the end placed about 5 s of riding on. Between 5e9 and 1e10 nothing
  *   changes either way: no flicker.
- * - In it every obstacle is a pole: no number, unsmashable; riding into one is a hit like any too-big obstacle.
- * - Every row leaves open a run of lanes as wide as the formation, on each road (each branch of a fork).
- * - No smash walls and no enemy riders in it; jump ramps are still placed; forks go on.
+ * - In it every obstacle is a pole (a crystal tree in a lane): no number, unsmashable; riding into one is a hit like any
+ *   too-big obstacle, and each leaves room beside it for the formation.
+ * - No smash walls, no enemy riders and no jump ramps in it (its road, splits and arches: test/hyperspaceArches.test.ts).
  * - Switched off, seeded runs are exactly as on main.
  */
 import { describe, expect, it } from 'vitest';
+import { CITY_ONLY } from '../src/replay';
 import { factorise } from '../src/sim/primes';
 import {
-  belowHyperspace, createState, crossingReach, forceCrossing, forkBranches, HYPERSPACE_VOID, inHyperspace, nearHyperspace, placeRamp, POLE_LEVEL, rampClearAfter, rampClearBefore, roadAt, step, type Intent, type Obstacle, type Ramp, type RoadSegment, type Stretch,
+  belowHyperspace, createState, HYPERSPACE_SLIDE_MAX, STEP, crossingReach, forceCrossing, forkBranches, HYPERSPACE_VOID, inHyperspace, nearHyperspace, POLE_LEVEL, roadAt, step, type Intent, type Obstacle, type Stretch,
   type SimEvent, type SimState,
 } from '../src/sim/sim';
-import { BILLION_LADDERS, TRILLION_RULES, tuning } from '../src/sim/tuning';
+import { BILLION_LADDERS, TRILLION_LADDERS, tuning } from '../src/sim/tuning';
 import { targetSpeed } from '../src/sim/sim';
 import type { Crossing } from '../src/sim/crossings';
 
@@ -28,7 +29,8 @@ const TEN_BILLION = 10000000005; // 3 · 5 · 666,666,667
 // (fighting pairs placed on purpose, tuning.duelPairs, came after every recording here: off; and the giant mechs, with a
 // lifting foot never relied on, rules 10: off)
 // (and the city's speed curve as it was before rules 25 flattened its top)
-const OFF = { ...tuning, speedTopFactor: 1, hyperspace: false, carTraffic: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mechWalk: 0, mechStandFoot: 1, mechPairs: 0, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 };
+// (hyperspace switched off as a code from before today's hyperspace plays: the city alone, at its own speeds)
+const OFF = { ...tuning, ...CITY_ONLY, speedTopFactor: 1, carTraffic: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mechWalk: 0, mechStandFoot: 1, mechPairs: 0, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 };
 const LEFT: Intent = { type: 'lane', dir: -1 };
 const RIGHT: Intent = { type: 'lane', dir: 1 };
 
@@ -85,7 +87,8 @@ describe('where the strip starts and ends', () => {
   });
 
   it('ends about hyperspaceEndSeconds of riding on once the number falls below hyperspaceLeave (5e9) (never under hyperspaceEndMin), at least hyperspaceMinLength after its start', () => {
-    const s = createState(3, { ...tuning, startScore: TEN_BILLION });
+    // (one bike: a split would cut some of three away, and the number below hyperspaceLeave with them)
+    const s = createState(3, { ...tuning, startScore: 10000000019 });
     ride(s, 60 * 10);
     expect(inHyperspace(s, s.dist)).toBe(true);
     s.score = 999999937;
@@ -95,7 +98,10 @@ describe('where the strip starts and ends', () => {
     const end = s.hyperspace[0].to;
     // 5 s at the new number's speed (about 147 m/s on 999,999,937: some 740 m), not the old fixed 720 m
     // (from where the bikes were before the step that placed it: within a step's riding)
-    expect(Math.abs(end - at - Math.max(tuning.hyperspaceEndMin, targetSpeed(999999937, tuning) * tuning.hyperspaceEndSeconds))).toBeLessThan(4);
+    // (further only for a merge still ahead: up to 300 m on, then the calm exit)
+    const plain = at + Math.max(tuning.hyperspaceEndMin, targetSpeed(999999937, tuning) * tuning.hyperspaceEndSeconds);
+    const merge = Math.max(0, ...(s.fork ? [s.fork.joinD] : []), ...s.aux.filter((a) => a.kind === 'join').map((a) => a.d));
+    expect(Math.abs(end - Math.max(plain, merge ? merge + 50 + tuning.archExitCalmSeconds * targetSpeed(999999937, tuning) : 0))).toBeLessThan(4);
     expect(end - s.hyperspace[0].from).toBeGreaterThanOrEqual(tuning.hyperspaceMinLength);
     // nothing of the strip stands beyond its end: no pole there, then or after
     expect(s.obstacles.filter((o) => o.kind === 'pole' && o.d >= end)).toEqual([]);
@@ -141,81 +147,57 @@ describe('where the strip starts and ends', () => {
 });
 
 describe('in the strip', () => {
-  /** Every obstacle placed in a long held ride at ten billion, with the road it was placed on. */
-  function placed(seed: number, minutes = 3, t = tuning) {
-    const s = createState(seed, { ...t, startScore: TEN_BILLION });
-    const seen = new Map<number, { o: Obstacle; road: RoadSegment; fork: { d: number; boundary: number } | null; width: number; strip: boolean }>();
-    // The road a row was placed on is the one where it was due (nextRowD before the step that placed it); its
-    // things are staggered a few metres either way, sometimes onto the next stretch.
-    let due = s.nextRowD;
-    let rows = s.rows;
-    let width = s.factors.length;
-    ride(s, 60 * 60 * minutes, t, (events) => {
-      const single = s.rows - rows === 1;
-      // (a bike squeezed off the road in this step was gone when the row was placed, though the ride puts it back after:
-      // the row's way through is as wide as the formation was then)
-      width -= events.filter((e) => e.type === 'forcedOff').length;
-      for (const o of s.obstacles) if (!seen.has(o.id)) {
-        // (several rows in one step: which row it belongs to is not known, so it counts as the strip's only if it would
-        // be wherever its row was due: a city row due just before the start can have things jittered rowJitter past it)
-        if (!single) { seen.set(o.id, { o: { ...o }, road: { d: 0, left: 0, right: -1, level: 0 }, fork: null, width: 0, strip: inHyperspace(s, o.d - t.rowJitter) && inHyperspace(s, o.d + t.rowJitter) }); continue; }
-        const f = s.fork && due >= s.fork.d ? s.fork : null;
-        const road = f ? (o.lane <= f.boundary ? forkBranches(f).left.road : forkBranches(f).right.road) : roadAt(s, due);
-        seen.set(o.id, { o: { ...o }, road, fork: f ? { d: f.d, boundary: f.boundary } : null, width, strip: inHyperspace(s, due) });
+  /** Every obstacle placed in the strip in a long held ride at ten billion, and every tree in a lane as it was planted. */
+  function placed(seed: number, minutes = 3, score = TEN_BILLION) {
+    const s = createState(seed, { ...tuning, startScore: score });
+    const seen = new Map<number, Obstacle>();
+    const trees = new Map<number, { room: number; width: number }>();
+    ride(s, 60 * 60 * minutes, tuning, () => {
+      const strip = (d: number) => s.hyperspace.some((x) => d >= x.from && d < x.to);
+      for (const o of s.obstacles) if (!seen.has(o.id) && !o.ghost && strip(o.d)) seen.set(o.id, { ...o });
+      for (const p of s.plantings ?? []) {
+        if (!p.poles || trees.has(p.id)) continue;
+        const b = s.fork && p.d >= s.fork.d ? forkBranches(s.fork) : null;
+        const road = b ? (p.half === 'left' ? b.left.road : b.right.road) : roadAt(s, p.d);
+        const lanes = s.obstacles.filter((o) => p.poles!.includes(o.id)).map((o) => o.lane);
+        if (lanes.length) trees.set(p.id, { room: Math.max(Math.min(...lanes) - road.left, road.right - Math.max(...lanes)), width: s.factors.length });
       }
-      due = s.nextRowD;
-      rows = s.rows;
-      width = s.factors.length;
     });
-    return { s, seen: [...seen.values()] };
+    return { s, seen: [...seen.values()], trees: [...trees.values()] };
   }
 
-  it('places only poles: no number, unsmashable; no walls and no enemy riders', () => {
+  it('places only poles, every one a crystal tree: no number, unsmashable; no walls, no enemy riders and no jump ramps', () => {
+    let poles = 0;
     for (const seed of [1, 2, 3]) {
-      const { s, seen } = placed(seed);
-      const inside = seen.filter((x) => x.strip);
-      expect(inside.length).toBeGreaterThan(100);
-      for (const { o } of inside) {
+      const { s, seen } = placed(seed, 3, 9000000000059);
+      poles += seen.length;
+      for (const o of seen) {
         expect(o.kind).toBe('pole');
+        expect(o.tree).toBeDefined();
         expect(o.level).toBe(POLE_LEVEL);
         expect(o.wall).toBeUndefined();
         expect(o.pair).toBeUndefined();
         expect(o.trio).toBeUndefined();
       }
-      expect(s.walls.filter((w) => inHyperspace(s, w.d))).toEqual([]);
+      expect(s.walls.filter((w) => !w.done && inHyperspace(s, w.d))).toEqual([]);
+      expect(s.ramps.filter((r) => !r.arch && inHyperspace(s, r.d))).toEqual([]);
     }
+    expect(poles).toBeGreaterThan(100);
   });
 
-  it('leaves every row a way through as wide as the formation, on each road and each branch', () => {
-    let forkRows = 0;
-    for (const seed of [1, 2, 3, 4, 5]) {
-      const { seen } = placed(seed);
-      const rows = new Map<string, { road: RoadSegment; lanes: Set<number>; width: number }>();
-      for (const x of seen) {
-        if (!x.strip || x.road.right < x.road.left) continue;
-        const key = `${x.o.row}:${x.road.left}:${x.road.right}`;
-        if (!rows.has(key)) rows.set(key, { road: x.road, lanes: new Set(), width: x.width });
-        rows.get(key)!.lanes.add(x.o.lane);
-        if (x.fork) forkRows++;
-      }
-      for (const { road, lanes, width } of rows.values()) {
-        const count = road.right - road.left + 1;
-        const need = Math.max(1, Math.min(count - 1, width));
-        let run = 0;
-        let best = 0;
-        for (let l = road.left; l <= road.right; l++) {
-          run = lanes.has(l) ? 0 : run + 1;
-          best = Math.max(best, run);
-        }
-        expect(best).toBeGreaterThanOrEqual(need);
-      }
+  it('leaves room beside every tree for the whole formation, on each road and each half of a split', () => {
+    let n = 0;
+    for (const seed of [1, 2, 3, 4, 5]) for (const x of placed(seed, 3, 9000000000059).trees) {
+      n++;
+      expect(x.room).toBeGreaterThanOrEqual(x.width);
     }
-    // No forks in the strip (Ed, 2026-12-08, question 485: lanes grow and leave at the edges instead).
-    expect(forkRows).toBe(0);
+    expect(n).toBeGreaterThan(100);
   });
 
   it('judges a pole as a hit, whatever the number', () => {
-    const s = createState(6, { ...tuning, startScore: 2 * 3 * 10000000019 });
+    // (nothing else on the strip: no trees, no splits)
+    const t = { ...tuning, startScore: 2 * 3 * 10000000019, archTreeBeats: 0, forks: false };
+    const s = createState(6, t);
     s.obstacles = [];
     s.nextRowD = 1e9;
     s.hyperspace = [{ from: 0, to: Infinity }];
@@ -226,53 +208,36 @@ describe('in the strip', () => {
     });
     const before = s.score;
     const events: SimEvent[] = [];
-    for (let i = 0; i < 60; i++) events.push(...step(s, [], tuning));
+    for (let i = 0; i < 60; i++) events.push(...step(s, [], t));
     expect(events.some((e) => e.type === 'smash')).toBe(false);
     const hit = events.find((e) => e.type === 'hit');
     expect(hit).toBeDefined();
     expect(s.score).toBe(before / 10000000019);
   });
 
-  it('still places jump ramps, and keeps a ramp lane clear of poles', () => {
-    const { s } = placed(2, 4);
-    expect(s.rampCount).toBeGreaterThan(0);
-    const t = createState(7, { ...tuning, startScore: TEN_BILLION });
-    ride(t, 60 * 10);
-    const ramp = placeRamp(t, t.lead, t.nextRowD + 100, tuning);
-    ride(t, 60 * 6);
-    expect(t.obstacles.filter((o) => o.lane === ramp.lane && Math.abs(o.d - ramp.d) < tuning.rampClear)).toEqual([]);
-  });
-
-  it('keeps every ramp in hyperspace with its whole run-up clear of poles (#120), and ramps still come', () => {
-    let inside = 0;
-    for (const seed of [2, 5, 8, 11]) {
-      const s = createState(seed, { ...tuning, startScore: TEN_BILLION });
-      const poles = new Map<number, Obstacle>();
-      const ramps = new Map<number, Ramp>();
-      // (the ramps standing when each pole was placed: a ramp ridden past is forgotten, and at ten billion's 161 m/s a
-      // pole placed spawnAhead on can then stand inside the stretch after a ring row that it once kept clear; ring rows
-      // have no flight, so nothing lands there)
-      const standing = new Map<number, Set<number>>();
-      ride(s, 60 * 60 * 3, tuning, () => {
-        for (const o of s.obstacles) if (o.kind === 'pole' && !poles.has(o.id)) { poles.set(o.id, { ...o }); standing.set(o.id, new Set(s.ramps.map((r) => r.id))); }
-        for (const r of s.ramps) if (!ramps.has(r.id)) ramps.set(r.id, { ...r });
-      });
-      const after = rampClearAfter(s, tuning);
-      for (const r of ramps.values()) {
-        if (!inHyperspace(s, r.d)) continue;
-        inside++;
-        expect(r.runup).toBeGreaterThan(0);
-        const blocking = [...poles.values()].filter((o) => standing.get(o.id)?.has(r.id) && Math.abs(o.lane - r.lane) < 0.6 && o.d > r.d - rampClearBefore(r, tuning) && o.d < r.d + after);
-        expect(blocking).toEqual([]);
-      }
-    }
-    expect(inside).toBeGreaterThan(0);
+  it('slides the formation to its lane within HYPERSPACE_SLIDE_MAX seconds however far, one lane as quick as ever (Ed, 2026-12-09)', () => {
+    const t = { ...tuning, startScore: 10000000019, archTreeBeats: 0, forks: false, laneCount: 9 };
+    const s = createState(3, t);
+    s.hyperspace = [{ from: 0, to: Infinity, quietTo: 1e9 }];
+    s.obstacles = [];
+    s.lead = s.leadX = 0;
+    for (let i = 0; i < 30; i++) step(s, [], t);
+    const timeFor = (n: number, dir: -1 | 1) => {
+      step(s, Array.from({ length: n }, () => ({ type: 'lane', dir }) as Intent), t);
+      let k = 1;
+      for (; s.leadX !== s.lead && k < 600; k++) step(s, [], t);
+      return k * STEP;
+    };
+    expect(timeFor(1, 1)).toBeCloseTo(tuning.laneChangeTime, 1);
+    expect(timeFor(1, -1)).toBeCloseTo(tuning.laneChangeTime, 1);
+    expect(timeFor(6, 1)).toBeLessThanOrEqual(HYPERSPACE_SLIDE_MAX + 2 * STEP);
   });
 });
 
 describe('the end placed in time (Ed, 2026-12-07, question 480)', () => {
-  it('after a big fall the bikes are out of hyperspace about 5 s later, not twenty; the city rows fill in from the end', () => {
-    const s = createState(3, { ...tuning, startScore: TEN_BILLION });
+  it('after a big fall the bikes are out of hyperspace within a few seconds, not twenty; the city rows fill in from the end', () => {
+    // (one bike: a split would cut some of three away, and the number below hyperspaceLeave with them)
+    const s = createState(3, { ...tuning, startScore: 10000000019 });
     ride(s, 60 * 10);
     expect(inHyperspace(s, s.dist)).toBe(true);
     s.score = 6000000002;
@@ -281,6 +246,9 @@ describe('the end placed in time (Ed, 2026-12-07, question 480)', () => {
     // a big fall: 6,000,000,002 (still above hyperspaceLeave, 5 billion) to 6 (the speed eases down from about 158 to 37 m/s over the next fraction of a second)
     s.score = 6;
     s.factors = factorise(6);
+    // (no split or merge still ahead, which it would wait for: test/hyperspaceArches.test.ts)
+    s.fork = null;
+    s.aux = [];
     const t0 = s.time;
     step(s, [], tuning);
     const end = s.hyperspace[0].to;
@@ -292,7 +260,9 @@ describe('the end placed in time (Ed, 2026-12-07, question 480)', () => {
       step(s, [], tuning);
       if (!inHyperspace(s, s.dist)) out = s.time - t0;
     }
-    expect(out).toBeGreaterThan(3);
+    // (about 2 s since rules 23, not the 5 of question 480: the end is placed for the fallen number's speed, but from
+    // hyperspace's own the bikes ease down over hyperspaceSpeedEase, 3 s, where they braked in a third of a second)
+    expect(out).toBeGreaterThan(1.5);
     expect(out).toBeLessThan(7);
     // the city's rows again from the end on
     for (let i = 0; i < 60 * 6; i++) { s.obstacles = s.obstacles.filter((o) => !(o.d - s.dist < 12 && o.d - s.dist > -3)); step(s, [], tuning); }
@@ -312,87 +282,30 @@ describe('the end placed in time (Ed, 2026-12-07, question 480)', () => {
   });
 });
 
-describe('lanes in hyperspace', () => {
-  it('widens at merges up to hyperspaceMaxLanes, never past it; the city stays within its corridor', () => {
-    let widest = 0;
-    for (const seed of [1, 2, 3, 4, 5, 6]) {
-      const s = createState(seed, { ...tuning, startScore: TEN_BILLION });
-      const city = s.corridorRight - s.corridorLeft + 1;
-      ride(s, 60 * 60 * 3, tuning, () => {
-        for (const r of s.road) {
-          const lanes = r.right - r.left + 1;
-          expect(lanes).toBeLessThanOrEqual(tuning.hyperspaceMaxLanes);
-          if (!inHyperspace(s, r.d)) {
-            // (a stretch that began before hyperspace and runs into it was planned in the city)
-            expect(r.left).toBeGreaterThanOrEqual(s.corridorLeft - 2);
-          }
-          if (inHyperspace(s, r.d)) widest = Math.max(widest, lanes);
-        }
+describe('the road and the city\'s corridor', () => {
+  it('goes back within the city corridor at a wipeout, a split still ahead and all', () => {
+    let checked = 0;
+    for (const seed of [2, 3, 4, 5, 6, 7]) {
+      const s = createState(seed, { ...tuning, startScore: 10000000019 });
+      for (let i = 0; i < 60 * 60 * 2 && !(s.fork?.free && inHyperspace(s, s.dist)); i++) ride(s, 1);
+      if (!s.fork?.free) continue;
+      // a pole straight ahead of the one bike, so the wipeout comes now
+      s.obstacles.push({
+        id: s.nextId++, kind: 'pole', row: s.rows, lane: s.lead, d: s.dist + 15, level: POLE_LEVEL, size: 1, passed: false,
+        v: 0, targetV: 0, targetLane: s.lead, signal: 0, think: 0,
       });
-      expect(city).toBe(Math.max(tuning.maxLanes, tuning.laneCount));
-    }
-    expect(widest).toBeGreaterThan(tuning.maxLanes);
-  });
-
-  it('goes back within the city corridor where hyperspace ends', () => {
-    // (the first of a few seeds whose road widens past the city's in hyperspace within four minutes)
-    let s = createState(2, { ...tuning, startScore: TEN_BILLION });
-    let wide = false;
-    for (const seed of [2, 3, 4, 5, 6, 7, 8, 9]) {
-      s = createState(seed, { ...tuning, startScore: TEN_BILLION });
-      for (let i = 0; i < 60 * 60 * 4 && !wide; i++) {
-        ride(s, 1);
-        const here = roadAt(s, s.dist);
-        wide = inHyperspace(s, s.dist) && here.right - here.left + 1 > tuning.maxLanes;
+      let crashed = false;
+      for (let i = 0; i < 120 && !crashed; i++) crashed = step(s, [], tuning).some((e) => e.type === 'crash');
+      expect(crashed).toBe(true);
+      checked++;
+      const after = [roadAt(s, s.dist + 30), ...s.road.filter((r) => r.d >= s.dist + 30)];
+      if (s.fork) for (const b of Object.values(forkBranches(s.fork))) after.push(b.road, b.joined);
+      for (const r of after) {
+        expect(r.left).toBeGreaterThanOrEqual(s.corridorLeft);
+        expect(r.right).toBeLessThanOrEqual(s.corridorRight);
       }
-      if (wide) break;
     }
-    expect(wide).toBe(true);
-    // The number falls below hyperspaceLeave: hyperspace's end is placed, and the road goes back within the corridor from there.
-    s.score = 999999937;
-    s.factors = factorise(s.score);
-    for (let i = 0; i < 60 * 10; i++) {
-      const lanes = s.factors.map((_, k) => s.leadX + s.facing * k);
-      s.obstacles = s.obstacles.filter((o) => o.d - s.dist > 12 || o.d - s.dist < -3 || !lanes.some((l) => Math.abs(l - o.lane) < 1.6));
-      step(s, [], tuning);
-    }
-    const end = s.hyperspace.find((x) => x.to !== Infinity)!;
-    expect(end).toBeDefined();
-    for (const r of [roadAt(s, end.to), ...s.road.filter((r) => r.d >= end.to)]) {
-      expect(r.left).toBeGreaterThanOrEqual(s.corridorLeft);
-      expect(r.right).toBeLessThanOrEqual(s.corridorRight);
-    }
-  });
-
-  it('goes back within the city corridor at a wipeout', () => {
-    // (the first of a few seeds whose road widens past the city's in hyperspace within four minutes)
-    let s = createState(2, { ...tuning, startScore: TEN_BILLION });
-    let wide = false;
-    for (const seed of [2, 3, 4, 5, 6, 7, 8, 9]) {
-      s = createState(seed, { ...tuning, startScore: TEN_BILLION });
-      for (let i = 0; i < 60 * 60 * 4 && !wide; i++) {
-        ride(s, 1);
-        const here = roadAt(s, s.dist);
-        wide = inHyperspace(s, s.dist) && here.right - here.left + 1 > tuning.maxLanes;
-      }
-      if (wide) break;
-    }
-    expect(wide).toBe(true);
-    // one bike, and a pole straight ahead of it, so the wipeout comes now (with several bikes a hit takes one, the number
-    // falls below hyperspaceLeave, and the end placed in time clears the poles beyond it before the rest are hit)
-    s.score = 10000000019;
-    s.factors = factorise(s.score);
-    s.obstacles.push({
-      id: s.nextId++, kind: 'pole', row: s.rows, lane: s.lead, d: s.dist + 15, level: POLE_LEVEL, size: 1, passed: false,
-      v: 0, targetV: 0, targetLane: s.lead, signal: 0, think: 0,
-    });
-    let crashed = false;
-    for (let i = 0; i < 60 * 60 && !crashed; i++) crashed = step(s, [], tuning).some((e) => e.type === 'crash');
-    expect(crashed).toBe(true);
-    for (const r of [roadAt(s, s.dist + 30), ...s.road.filter((r) => r.d >= s.dist + 30)]) {
-      expect(r.left).toBeGreaterThanOrEqual(s.corridorLeft);
-      expect(r.right).toBeLessThanOrEqual(s.corridorRight);
-    }
+    expect(checked).toBeGreaterThan(3);
   });
 });
 
@@ -499,10 +412,10 @@ describe('switched off', () => {
     expect([fingerprint(1, BILLION, PRE), fingerprint(3, 4500000000001335, PRE)]).toEqual(GOLDEN_NO_SPIRES);
     // The ladders stretched to ten billion (Ed, 2026-12-10), the game's tuning: recorded then (at 4.5 quadrillion the
     // ladders are held at their last point, as before, so only the billion's run changes).
-    const TRILLION = { ...OFF, ...TRILLION_RULES, mechStomp: 0, mechLift: 0, wideVehicles: 0, diagonalPairs: 0 };
+    const TRILLION = { ...OFF, ...TRILLION_LADDERS, mechStomp: 0, mechLift: 0, wideVehicles: 0, diagonalPairs: 0 };
     expect([fingerprint(1, BILLION, TRILLION), fingerprint(3, 4500000000001335, TRILLION)]).toEqual(GOLDEN_TRILLION);
     // Mechs that stomp and lift their feet (Ed, 2026-12-10, question 564), on the trillion's rules: recorded then.
-    const FEET = { ...OFF, ...TRILLION_RULES, wideVehicles: 0, diagonalPairs: 0 };
+    const FEET = { ...OFF, ...TRILLION_LADDERS, wideVehicles: 0, diagonalPairs: 0 };
     expect([fingerprint(1, BILLION, FEET), fingerprint(3, 4500000000001335, FEET)]).toEqual(GOLDEN_FEET);
     // The ladders stretched to ten billion instead (question 568), the game's tuning: recorded then (it holds with long
     // vehicles on a diagonal, 2026-12-10: nothing of 37 to 61 comes up in these runs).
@@ -540,48 +453,6 @@ const GOLDEN_TWO_LANE = ['162:4018483316:17670.432', '158:2423881542:28615.446']
 const GOLDEN_COLOSSI = ['162:1125252706:17670.432', '158:615463366:28615.446'];
 const GOLDEN_NO_SPIRES = ['219:2453706510:17670.432', '173:3979197658:28615.446'];
 
-describe('no forks or merges in hyperspace; lanes grow and leave at the edges (Ed, 2026-12-08, question 485)', () => {
-  it('plans no fork in or near hyperspace; the road changes there one edge lane at a time, a leaving lane ending at a pole', () => {
-    let grows = 0;
-    let leaves = 0;
-    let km = 0;
-    for (const seed of [1, 2, 3, 4, 35147]) {
-      const s = createState(seed, { ...tuning, startScore: TEN_BILLION });
-      const roads = new Map<number, RoadSegment>();
-      const poles = new Map<number, Obstacle>();
-      ride(s, 60 * 60 * 2, tuning, () => {
-        if (s.fork) expect(s.hyperspace.some((x) => s.fork!.joinD + 300 > x.from - 400 && s.fork!.d - 300 < x.to + 400)).toBe(false);
-        for (const r of s.road) roads.set(r.d, { ...r });
-        for (const o of s.obstacles) if (o.kind === 'pole' && !poles.has(o.id)) poles.set(o.id, { ...o });
-      });
-      const list = [...roads.values()].sort((a, b) => a.d - b.d).filter((r) => inHyperspace(s, r.d) && inHyperspace(s, r.d + 1));
-      for (let i = 1; i < list.length; i++) {
-        const a = list[i - 1];
-        const b = list[i];
-        const dl = b.left - a.left;
-        const dr = b.right - a.right;
-        // exactly one edge lane changes
-        expect(Math.abs(dl) + Math.abs(dr)).toBe(1);
-        const w = b.right - b.left + 1;
-        expect(w).toBeLessThanOrEqual(tuning.hyperspaceMaxLanes);
-        if (dl < 0 || dr > 0) grows++;
-        else {
-          leaves++;
-          // the leaving lane ends at a pole standing in it just before it goes
-          const lane = dl > 0 ? a.left : a.right;
-          expect([...poles.values()].some((o) => Math.round(o.lane) === lane && o.d < b.d && o.d > b.d - 5)).toBe(true);
-          expect(w).toBeGreaterThanOrEqual(tuning.hyperspaceMinLanes);
-        }
-      }
-      km += s.hyperspace.reduce((sum, x) => sum + Math.max(0, Math.min(x.to, s.dist) - x.from), 0) / 1000;
-    }
-    expect(grows).toBeGreaterThan(10);
-    expect(leaves).toBeGreaterThan(10);
-    // about one change every 550 to 1,100 m (some are skipped near ramps or at the width's bounds)
-    expect((grows + leaves) / km).toBeGreaterThan(0.6);
-    expect((grows + leaves) / km).toBeLessThan(1.9);
-  });
-});
 /** Majority rules at a fork (Ed, 2026-12-08, question 523): the branch with more riders on it is taken. */
 const GOLDEN_MAJORITY = ['219:2446671202:17670.432', '173:745146334:28615.446'];
 const GOLDEN_FEET = ['219:1077644863:17670.432', '174:1135278426:28615.446'];

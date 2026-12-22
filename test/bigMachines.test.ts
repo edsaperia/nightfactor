@@ -18,7 +18,7 @@ import {
   roadAt, sizeForLevel, step, STEP, type Intent, type Obstacle, type SimEvent, type SimState,
 } from '../src/sim/sim';
 import { classForLevel, TITAN_PRIMES, titanFlanks } from '../src/sim/sizeClasses';
-import { BILLION_LADDERS, TRILLION_RULES, tuning as gameTuning } from '../src/sim/tuning';
+import { BILLION_LADDERS, TRILLION_LADDERS, tuning as gameTuning } from '../src/sim/tuning';
 
 // (every recording here is from before rules 25 flattened the city's top speed: they hold with the curve as it was)
 // (and the fixed 56 m drawbridge of before rules 27, which these recordings crossed: tuning.bridgeLeap)
@@ -454,10 +454,10 @@ describe('switched off, and below 67', () => {
     expect([fingerprint(1, 200, PRE_TRILLION), fingerprint(3, 600, PRE_TRILLION), fingerprint(5, 1500, PRE_TRILLION)]).toEqual(GOLDEN_ON_NO_SPIRES);
     // The number-keyed obstacle ladders stretched evenly up the log scale to a trillion (Ed, 2026-12-10): recorded then
     // (at 200 and 600 the extra big obstacles came, bigVarietyUntil 980).
-    const TRILLION = { ...tuning, ...TRILLION_RULES, ...NO_FEET, ...NO_TRAFFIC, ...NO_DIAGONALS, ...NO_DUELS, ...NO_GIANTS, ...NO_WALK, ...NO_WAY };
+    const TRILLION = { ...tuning, ...TRILLION_LADDERS, ...NO_FEET, ...NO_TRAFFIC, ...NO_DIAGONALS, ...NO_DUELS, ...NO_GIANTS, ...NO_WALK, ...NO_WAY };
     expect([fingerprint(1, 200, TRILLION), fingerprint(3, 600, TRILLION), fingerprint(5, 1500, TRILLION)]).toEqual(GOLDEN_ON_TRILLION);
     // Mechs that stomp and lift their feet (Ed, 2026-12-10, question 564), on the trillion's rules: recorded then.
-    const FEET = { ...tuning, ...TRILLION_RULES, ...NO_TRAFFIC, ...NO_DIAGONALS, ...NO_DUELS, ...NO_GIANTS, ...NO_WALK, ...NO_WAY };
+    const FEET = { ...tuning, ...TRILLION_LADDERS, ...NO_TRAFFIC, ...NO_DIAGONALS, ...NO_DUELS, ...NO_GIANTS, ...NO_WALK, ...NO_WAY };
     expect([fingerprint(1, 200, FEET), fingerprint(3, 600, FEET), fingerprint(5, 1500, FEET)]).toEqual(GOLDEN_ON_FEET);
     // ... and the ladders stretched to ten billion instead (question 568): recorded then.
     const TEN = { ...tuning, ...NO_TRAFFIC, ...NO_DIAGONALS, ...NO_DUELS, ...NO_GIANTS, ...NO_WALK, ...NO_WAY };

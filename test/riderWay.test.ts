@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeReplay, olderRules, Replayer } from '../src/replay';
+import { decodeReplay, olderRules, Replayer, replayTuning } from '../src/replay';
 import { createState, footOpen, passageOf, reachOf, roadAt, step, type Obstacle, type SimState } from '../src/sim/sim';
 import { tuning, type Tuning } from '../src/sim/tuning';
 
@@ -54,7 +54,7 @@ function meetings(t: Tuning) {
  */
 function edsRun(keepsWay: boolean, from = 214) {
   const replay = decodeReplay(ED);
-  const t: Tuning = { ...tuning, hyperspacePuzzle: !!replay.puzzle, startScore: replay.startScore, laneCount: replay.laneCount, ...olderRules(replay.rules!) };
+  const t: Tuning = { ...tuning, ...replayTuning(replay) };
   const r = new Replayer(replay, t);
   const riderLanes = new Set<number>();
   while (r.done < replay.steps) {

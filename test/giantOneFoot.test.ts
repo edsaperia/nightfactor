@@ -48,8 +48,8 @@ describe('a giant always keeps one foot down', () => {
   it('Ed\'s seed 55882: the giant at 1969 m now keeps a foot planted, its lane shut', () => {
     const replay = decodeReplay('WE63N4M00000080000009KN6RNRJP2Y0WJ8Y170S52DZ');
     // (played on today's rules: the code says rules 28, which keep the old gait, so it is played as new)
-    const t = { ...base, startScore: replay.startScore, laneCount: replay.laneCount, hyperspacePuzzle: !!replay.puzzle };
-    replayFlags.puzzle = t.hyperspacePuzzle;
+    const t = { ...base, startScore: replay.startScore, laneCount: replay.laneCount };
+    replayFlags.puzzle = !!replay.puzzle;
     const r = new Replayer({ ...replay, rules: undefined }, t);
     let found: Obstacle[] = [];
     for (let s = 0; s < replay.steps && !found.length; s += 10) {

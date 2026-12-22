@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { CLASSIC, DEFAULT_SET, mixTuning, NAMED_SETS, type MixOptions } from '../src/obstacleMix';
-import { archesOn, decodeReplay, encodeReplay, olderRules, Recorder, replayFlags, Replayer, RULES, startPlay, stateCheck, type Replay } from '../src/replay';
+import { decodeReplay, encodeReplay, Recorder, replayFlags, Replayer, replayTuning, RULES, startPlay, stateCheck, type Replay } from '../src/replay';
 import { MAX_SCORE } from '../src/sim/primes';
 import { makeRng, rand, type Rng } from '../src/sim/rng';
 import { belowHyperspace, createState, handOverOf, handOverState, step, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
@@ -32,7 +32,7 @@ import { holdRoad, Tutorial, type TutorialHud } from '../src/tutorial';
  *   'play-0': a pause on the very step Play was pressed (steps === holdSteps: Play then Esc before the next frame, or the
  *   code offered where a handed-over run's replay arrives) replayed without startPlay (now `Replayer.arrive`).
  *   'leftovers': main.ts handOver left on the state the optional fields a tutorial ridden in hyperspace set and a fresh
- *   state lacks (`snake`, `plantings`); it now drops them.
+ *   state lacks (`treeWave`, `plantings`); it now drops them.
  */
 const OPEN_FINDINGS = new Set<string>([]);
 const whileOpen = (finding: string) => (OPEN_FINDINGS.has(finding) ? it.fails : it);
@@ -68,25 +68,17 @@ interface Setup {
   title: boolean;
   startScore: number;
   laneCount: number;
-  puzzle: boolean;
   options: MixOptions;
 }
 
-/** The rules' settings as main.ts makes them for a run (the puzzle field, its arches and speed, the obstacle mix). */
+/** The rules' settings as main.ts makes them for a run (the build's, and the obstacle mix). */
 function tuningFor(s: Setup): Tuning {
-  return {
-    ...base, startScore: s.startScore, laneCount: s.laneCount,
-    hyperspacePuzzle: s.puzzle, hyperspaceArches: s.puzzle, hyperspaceSpeed: s.puzzle, ...mixTuning(s.options),
-  };
+  return { ...base, startScore: s.startScore, laneCount: s.laneCount, ...mixTuning(s.options) };
 }
 
-/** The rules' settings as main.ts makes them for `?replay=` (the code's start, rules, puzzle field and options). */
+/** The rules' settings as main.ts makes them for `?replay=` (the code's start, rules and options). */
 function tuningForReplay(r: Replay): Tuning {
-  const arches = archesOn(r.rules ?? RULES, !!r.puzzle);
-  return {
-    ...base, startScore: r.startScore, laneCount: r.laneCount, ...(r.rules !== undefined ? olderRules(r.rules) : {}),
-    hyperspacePuzzle: !!r.puzzle, hyperspaceArches: arches, hyperspaceSpeed: arches, ...mixTuning(r.options ?? { ...CLASSIC, cones: 0 }),
-  };
+  return { ...base, ...replayTuning(r), ...mixTuning(r.options ?? { ...CLASSIC, cones: 0 }) };
 }
 
 /** src/main.ts's game loop, without the drawing: modes, the recorder, the tutorial, the frame loop's step. */
@@ -97,7 +89,6 @@ class Game {
   mode: 'title' | 'tutorial' | 'play';
   tutorial: Tutorial | null = null;
   mix: MixOptions;
-  puzzle: boolean;
   /** the ending has begun (no pause until a fresh run) */
   ending = false;
   /** the hand-over left fields of the tutorial's state behind (the open finding 'leftovers') */
@@ -108,7 +99,6 @@ class Game {
   constructor(setup: Setup) {
     this.t = tuningFor(setup);
     this.mix = { ...setup.options };
-    this.puzzle = setup.puzzle;
     this.flags();
     this.state = createState(setup.seed, this.t);
     this.recorder = new Recorder(setup.seed, this.t.startScore, this.t.laneCount, this.mix);
@@ -117,7 +107,7 @@ class Game {
 
   /** replayFlags is the game's (one page, one run): set it for this game before anything records. */
   flags(): void {
-    replayFlags.puzzle = this.puzzle;
+    replayFlags.puzzle = true;
     replayFlags.rules = RULES;
   }
 
@@ -227,7 +217,7 @@ class Game {
 function arrive(code: string, lead: number): { game: Game; replay: Replay; arrived: unknown } {
   const replay = decodeReplay(code);
   const t = tuningForReplay(replay);
-  const g = new Game({ seed: replay.seed, title: false, startScore: replay.startScore, laneCount: replay.laneCount, puzzle: !!replay.puzzle, options: replay.options ?? { ...CLASSIC, cones: 0 } });
+  const g = new Game({ seed: replay.seed, title: false, startScore: replay.startScore, laneCount: replay.laneCount, options: replay.options ?? { ...CLASSIC, cones: 0 } });
   g.t = t;
   g.state = createState(replay.seed, t);
   replayFlags.rules = replay.rules ?? RULES;
@@ -319,7 +309,6 @@ function playCase(caseSeed: number, steps: number): CaseResult {
     title,
     startScore: title ? 2 : kind === 2 ? pick(rng, STARTS.slice(-6)) : pick(rng, STARTS),
     laneCount: title || rand(rng) < 0.7 ? base.laneCount : 1 + Math.floor(rand(rng) * 9),
-    puzzle: rand(rng) < 0.85,
     options: rand(rng) < 0.7 ? { ...DEFAULT_SET.options } : { ...pick(rng, NAMED_SETS).options },
   };
   let game = new Game(setup);
@@ -433,7 +422,7 @@ describe('replay guard: random runs, paused at random, replay exactly', () => {
 describe('replay guard: the cases the bug review #538 found', () => {
   /** A run from the Tutorial button through its last card, `after` steps on from the hand-over. */
   function handedOver(seed: number, after: (g: Game) => boolean): Game {
-    const g = new Game({ seed, title: true, startScore: 2, laneCount: base.laneCount, puzzle: true, options: { ...DEFAULT_SET.options } });
+    const g = new Game({ seed, title: true, startScore: 2, laneCount: base.laneCount, options: { ...DEFAULT_SET.options } });
     g.leaveTitle(true);
     for (let i = 0; i < 60 * 600; i++) {
       g.frameStep(g.tutorial ? g.pupil(i) : []);
@@ -461,7 +450,7 @@ describe('replay guard: the cases the bug review #538 found', () => {
   // which neither began play nor held the road. A pause on the step Play was pressed is still open ('play-0').
   for (const after of [0, 1, 2]) {
     (after === 0 ? whileOpen('play-0') : it)(`#538 finding 5: a pause ${after} step${after === 1 ? '' : 's'} after Play replays`, () => {
-      const g = new Game({ seed: 77, title: true, startScore: 2, laneCount: base.laneCount, puzzle: true, options: { ...DEFAULT_SET.options } });
+      const g = new Game({ seed: 77, title: true, startScore: 2, laneCount: base.laneCount, options: { ...DEFAULT_SET.options } });
       for (let i = 0; i < 300; i++) g.frameStep([]);
       g.leaveTitle(false);
       for (let i = 0; i < after; i++) g.frameStep([]);
@@ -480,13 +469,13 @@ describe('replay guard: the cases the bug review #538 found', () => {
     expect(again.problem).toBeNull();
   });
 
-  // Found by this guard: the hand-over keeps the tutorial's hyperspace poles' wave (`snake`), which the replay draws afresh.
+  // Found by this guard: the hand-over keeps the tutorial's hyperspace trees' wave (`treeWave`), which the replay draws afresh.
   whileOpen('leftovers')('a tutorial ridden in hyperspace (?score= high), handed over and paused, replays', () => {
-    const g = new Game({ seed: 1330473895, title: true, startScore: 3e10, laneCount: base.laneCount, puzzle: true, options: { ...DEFAULT_SET.options } });
+    const g = new Game({ seed: 1330473895, title: true, startScore: 3e10, laneCount: base.laneCount, options: { ...DEFAULT_SET.options } });
     g.leaveTitle(true);
-    // (on its first cards, until hyperspace's poles have begun their wave)
-    for (let i = 0; i < 60 * 60 && !g.state.snake; i++) g.frameStep(g.pupil(i));
-    expect(g.state.snake).toBeDefined();
+    // (on its first cards, until hyperspace's trees have begun their wave)
+    for (let i = 0; i < 60 * 60 && !g.state.treeWave; i++) g.frameStep(g.pupil(i));
+    expect(g.state.treeWave).toBeDefined();
     g.endTutorial();
     for (let i = 0; i < 60 * 60 && !(g.mode === 'play' && g.recorder.steps > g.recorder.holdSteps + 300); i++) g.frameStep([]);
     expect(g.mode).toBe('play');
@@ -499,7 +488,7 @@ describe('replay guard: the cases the bug review #538 found', () => {
   // past ten billion, ridden in hyperspace and ended there, then played on and paused. Its codes did not replay on the
   // build it ran on (6e25794, before #564 dropped the tutorial's hyperspace wave at the hand-over); on main they do.
   it('#598 finding 4: the tutorial started again past ten billion, ended, played on and paused, replays', () => {
-    const g = new Game({ seed: 30498, title: true, startScore: 9007199254740984, laneCount: base.laneCount, puzzle: true, options: { ...DEFAULT_SET.options } });
+    const g = new Game({ seed: 30498, title: true, startScore: 9007199254740984, laneCount: base.laneCount, options: { ...DEFAULT_SET.options } });
     for (let i = 0; i < 120; i++) g.frameStep([]);
     g.leaveTitle(false);
     const bot = makeRng(30597);
@@ -507,7 +496,7 @@ describe('replay guard: the cases the bug review #538 found', () => {
     for (let i = 0; i < 60 * 30; i++) g.frameStep(press());
     g.tutorialAgain(213487);
     for (let i = 0; i < 60 * 50; i++) g.frameStep(g.tutorial ? g.pupil(i) : []);
-    expect(g.state.snake).toBeDefined();
+    expect(g.state.treeWave).toBeDefined();
     g.endTutorial();
     for (let i = 0; i < 60 * 120; i++) g.frameStep(press());
     expect(g.recorder.from).toBeDefined();

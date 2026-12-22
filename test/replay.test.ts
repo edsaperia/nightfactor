@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { makeRng, rand } from '../src/sim/rng';
 import { createState, handOverOf, handOverState, step, trafficSeed, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
-import { TRILLION_RULES, tuning as base } from '../src/sim/tuning';
+import { TRILLION_LADDERS, tuning as base } from '../src/sim/tuning';
 import { holdRoad } from '../src/tutorial';
-import { ARCHES_RULES, archesOn, decodeReplay, encodeReplay, olderRules, Recorder, replayFlags, Replayer, RULES, startPlay, stateCheck, type Replay } from '../src/replay';
+import { ARCHES_RULES, CITY_ONLY, decodeReplay, encodeReplay, oldHyperspaceAt, olderRules, Recorder, replayFlags, Replayer, replayTuning, RULES, startPlay, stateCheck, type Replay } from '../src/replay';
 
 const INTENTS: Intent[] = [
   { type: 'lane', dir: -1 }, { type: 'lane', dir: 1 },
@@ -85,36 +85,15 @@ describe('replay codes', () => {
     expect(JSON.parse(JSON.stringify(r.state))).toEqual(JSON.parse(JSON.stringify(run.s)));
   });
 
-  it('a puzzle field run (?puzzle=1) carries the switch in its code and replays exactly with it on', () => {
-    const t = { ...base, hyperspacePuzzle: true, startScore: 1073741824 };
-    replayFlags.puzzle = true;
-    try {
-      const run = playRun(2548, 0, 60 * 40, t);
-      const replay = decodeReplay(encodeReplay(run.rec.replay(run.s)));
-      expect(replay).toMatchObject({ puzzle: true, startScore: 1073741824, seed: 2548 });
-      const r = new Replayer(replay, { ...base, hyperspacePuzzle: !!replay.puzzle, startScore: replay.startScore, laneCount: replay.laneCount });
-      r.advance(replay.steps);
-      expect(JSON.parse(JSON.stringify(r.state))).toEqual(JSON.parse(JSON.stringify(run.s)));
-    } finally {
-      replayFlags.puzzle = false;
-    }
-    // A default run since #287: from 2 with the title card, the puzzle field on (as every player has it)
-    replayFlags.puzzle = true;
-    try {
-      const t2 = { ...base, hyperspacePuzzle: true };
-      const run = playRun(31, 300, 60 * 60, t2);
-      const replay = decodeReplay(encodeReplay(run.rec.replay(run.s)));
-      expect(replay).toMatchObject({ puzzle: true, startScore: base.startScore, title: true });
-      const r = new Replayer(replay, { ...base, hyperspacePuzzle: !!replay.puzzle, startScore: replay.startScore, laneCount: replay.laneCount });
-      r.advance(replay.steps);
-      expect(JSON.parse(JSON.stringify(r.state))).toEqual(JSON.parse(JSON.stringify(run.s)));
-      expect(stateCheck(r.state)).toBe(replay.check);
-    } finally {
-      replayFlags.puzzle = false;
-    }
-    // (an ordinary run's code is as it was: no puzzle flag)
-    const plain = playRun(5, 0, 600);
-    expect(decodeReplay(encodeReplay(plain.rec.replay(plain.s))).puzzle).toBeUndefined();
+  it('a run in today\'s hyperspace says so in its code (the puzzle field\'s flag, which it was built on), and replays exactly', () => {
+    const run = playRun(31, 300, 60 * 60);
+    const replay = decodeReplay(encodeReplay(run.rec.replay(run.s)));
+    expect(replay).toMatchObject({ puzzle: true, startScore: base.startScore, title: true });
+    expect(oldHyperspaceAt(replay)).toBeNull();
+    const r = new Replayer(replay, { ...base, ...replayTuning(replay) });
+    r.advance(replay.steps);
+    expect(JSON.parse(JSON.stringify(r.state))).toEqual(JSON.parse(JSON.stringify(run.s)));
+    expect(stateCheck(r.state)).toBe(replay.check);
   });
 
   it('pausing mid-replay and carrying on: the game loop takes the inputs a step at a time', () => {
@@ -213,15 +192,24 @@ describe('codes made on an older build (hyperspace at a billion, before 2026-12-
   };
 
   it('reads them as made on rules 1, and plays them back exactly with those rules', () => {
-    for (const code of [OLD_INTO_HYPERSPACE, OLD_FROM_TWO]) {
-      const replay = decodeReplay(code);
-      expect(replay.rules).toBe(1);
-      expect(stateCheck(replayed(replay, olderRules(1)))).toBe(replay.check);
-    }
-    const into = decodeReplay(OLD_INTO_HYPERSPACE);
-    expect(replayed(into, olderRules(1)).hyperspace.length).toBe(1);
-    // With this build's rules they would play differently: hyperspace not until ten billion, the ladders stretched.
-    expect(stateCheck(replayed(into, {}))).not.toBe(into.check);
+    const replay = decodeReplay(OLD_FROM_TWO);
+    expect(replay.rules).toBe(1);
+    expect(stateCheck(replayed(replay, replayTuning(replay)))).toBe(replay.check);
+    // With this build's rules it would play differently: the ladders stretched, and much since.
+    expect(stateCheck(replayed(replay, {}))).not.toBe(replay.check);
+  });
+
+  it('one that rode on into the hyperspace of its day stops there and says so, rather than play on wrongly', () => {
+    const replay = decodeReplay(OLD_INTO_HYPERSPACE);
+    expect(replay.rules).toBe(1);
+    expect(oldHyperspaceAt(replay)).toBe(1e9);
+    const r = new Replayer(replay, { ...base, ...replayTuning(replay) });
+    r.advance(replay.steps);
+    // (it starts at 2^30, past a billion, so on its first step)
+    expect(r.stopped).toMatch(/older hyperspace that this build no longer has/);
+    expect(r.finished).toBe(true);
+    expect(r.done).toBeLessThan(replay.steps);
+    expect(r.state.hyperspace).toEqual([]);
   });
 
   it('writes this build\'s rules into every new code, and an older build refuses one rather than playing it wrongly', () => {
@@ -259,25 +247,25 @@ describe('codes made before moving traffic (rules 4 and older, before 2026-12-10
   };
 
   it('play back exactly with no moving traffic (tuning.carTraffic)', () => {
-    expect(olderRules(4)).toEqual({ carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 , hyperspaceArches: false, hyperspaceSpeed: false, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
+    expect(olderRules(4)).toEqual({ ...CITY_ONLY, carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
     for (const rules of [1, 2, 3]) expect(olderRules(rules).carTraffic).toBe(0);
-    expect(olderRules(5)).toEqual({ diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 , hyperspaceArches: false, hyperspaceSpeed: false, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
+    expect(olderRules(5)).toEqual({ ...CITY_ONLY, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
     // (rules 8 and older: no fighting pairs placed; 9 and older: no giant mechs, a lifting foot never relied on; 10: this build's)
-    expect(olderRules(8)).toEqual({ duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 , hyperspaceArches: false, hyperspaceSpeed: false, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
-    expect(olderRules(9)).toEqual({ mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 , hyperspaceArches: false, hyperspaceSpeed: false, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
-    expect(olderRules(10)).toEqual({ mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 , hyperspaceArches: false, hyperspaceSpeed: false, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
-    expect(olderRules(11)).toEqual({ mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 , hyperspaceArches: false, hyperspaceSpeed: false, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
-    expect(olderRules(12)).toEqual({ mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 , hyperspaceArches: false, hyperspaceSpeed: false, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
-    expect(olderRules(13)).toEqual({ mechStandFoot: 0.2, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 , hyperspaceArches: false, hyperspaceSpeed: false, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
-    expect(olderRules(14)).toEqual({ mechStandFoot: 0.2, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 , hyperspaceArches: false, hyperspaceSpeed: false, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
-    expect(olderRules(15)).toEqual({ mechStandFoot: 0.2, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 , hyperspaceArches: false, hyperspaceSpeed: false, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
-    expect(olderRules(16)).toEqual({ mechStandFoot: 0.2, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 , hyperspaceArches: false, hyperspaceSpeed: false, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
-    expect(olderRules(17)).toEqual({ mechStandFoot: 0.2, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 , hyperspaceArches: false, hyperspaceSpeed: false, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
-    expect(olderRules(18)).toEqual({ mechStandFoot: 0.2, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 , hyperspaceArches: false, hyperspaceSpeed: false, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
-    expect(olderRules(19)).toEqual({ passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 , hyperspaceArches: false, hyperspaceSpeed: false, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
-    expect(olderRules(20)).toEqual({ forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 , hyperspaceArches: false, hyperspaceSpeed: false, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
-    expect(olderRules(21)).toEqual({ mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 , hyperspaceArches: false, hyperspaceSpeed: false, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
-    expect(olderRules(22)).toEqual({ hyperspaceArches: false, hyperspaceSpeed: false, mechGiantsLow: 0, mechLiftShare: 0, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
+    expect(olderRules(8)).toEqual({ ...CITY_ONLY, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
+    expect(olderRules(9)).toEqual({ ...CITY_ONLY, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
+    expect(olderRules(10)).toEqual({ ...CITY_ONLY, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
+    expect(olderRules(11)).toEqual({ ...CITY_ONLY, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
+    expect(olderRules(12)).toEqual({ ...CITY_ONLY, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
+    expect(olderRules(13)).toEqual({ ...CITY_ONLY, mechStandFoot: 0.2, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
+    expect(olderRules(14)).toEqual({ ...CITY_ONLY, mechStandFoot: 0.2, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
+    expect(olderRules(15)).toEqual({ ...CITY_ONLY, mechStandFoot: 0.2, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
+    expect(olderRules(16)).toEqual({ ...CITY_ONLY, mechStandFoot: 0.2, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
+    expect(olderRules(17)).toEqual({ ...CITY_ONLY, mechStandFoot: 0.2, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
+    expect(olderRules(18)).toEqual({ ...CITY_ONLY, mechStandFoot: 0.2, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
+    expect(olderRules(19)).toEqual({ ...CITY_ONLY, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
+    expect(olderRules(20)).toEqual({ ...CITY_ONLY, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
+    expect(olderRules(21)).toEqual({ ...CITY_ONLY, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
+    expect(olderRules(22)).toEqual({ ...CITY_ONLY, mechGiantsLow: 0, mechLiftShare: 0, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
     expect(olderRules(23)).toEqual({ mechGiantsLow: 0, mechLiftShare: 0, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
     expect(olderRules(24)).toEqual({ speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
     expect(olderRules(25)).toEqual({ archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
@@ -286,8 +274,8 @@ describe('codes made before moving traffic (rules 4 and older, before 2026-12-10
     expect(olderRules(28)).toEqual({ giantOneFootDown: false, joinsFromBranch: false });
     expect(olderRules(29)).toEqual({ joinsFromBranch: false });
     expect(olderRules(30)).toEqual({});
-    expect(olderRules(6)).toEqual({ diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 , hyperspaceArches: false, hyperspaceSpeed: false, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
-    expect(olderRules(7)).toEqual({ duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 , hyperspaceArches: false, hyperspaceSpeed: false, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
+    expect(olderRules(6)).toEqual({ ...CITY_ONLY, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
+    expect(olderRules(7)).toEqual({ ...CITY_ONLY, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
     for (const [code, rules] of [[RULES_FOUR, 4], [RULES_TWO, 2]] as const) {
       const replay = decodeReplay(code);
       expect(replay.rules).toBe(rules);
@@ -307,9 +295,9 @@ describe('codes made before moving traffic (rules 4 and older, before 2026-12-10
 describe('codes made on the trillion\'s rules (2 and 3, #298, a few hours of 2026-12-10)', () => {
   it('play back with those rules: its thresholds, its ladders, and city ramps left standing before the strip', () => {
     // (question 568 moved hyperspace to ten billion and took those ramps away: rules 4)
-    expect(olderRules(3)).toEqual({ ...TRILLION_RULES, carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 , hyperspaceArches: false, hyperspaceSpeed: false, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
-    expect(olderRules(3).twoLaneByNumber).not.toBe(TRILLION_RULES.twoLaneByNumber);
-    expect(olderRules(4)).toEqual({ carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 , hyperspaceArches: false, hyperspaceSpeed: false, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
+    expect(olderRules(3)).toEqual({ ...CITY_ONLY, ...TRILLION_LADDERS, carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
+    expect(olderRules(3).twoLaneByNumber).not.toBe(TRILLION_LADDERS.twoLaneByNumber);
+    expect(olderRules(4)).toEqual({ ...CITY_ONLY, carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
     const t = { ...base, ...olderRules(3) };
     const run = playRun(4243, 300, 60 * 20, t);
     const code = encodeReplay({ ...run.rec.replay(run.s), rules: 3 }, '');
@@ -335,7 +323,7 @@ describe('codes made on rules 2 (before mechs stomped and lifted their feet, 202
     }
     const replay = decodeReplay(code);
     expect(replay.rules).toBe(2);
-    expect(olderRules(2)).toEqual({ ...TRILLION_RULES, mechStomp: 0, mechLift: 0, carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0 , hyperspaceArches: false, hyperspaceSpeed: false, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
+    expect(olderRules(2)).toEqual({ ...CITY_ONLY, ...TRILLION_LADDERS, mechStomp: 0, mechLift: 0, carTraffic: 0, diagonalPairs: 0, wideVehicles: 0, duelPairs: 0, mechGiants: 0, liftOpens: false, mergeFair: false, mechWalk: 0, mechStandFoot: 1, riderKeepsWay: false, coneEvery: 0, mechPairs: 0, marketEvery: 0, wayFeet: false, passable: false, wideKeepsOpen: false, forkLarger: false, mechLanes: false, mechArches: 0, mechGiantsLow: 0, mechLiftShare: 0, speedTopFactor: 1, archTreeWhole: false, bridgeLeap: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
     const play = (rules: object) => {
       const r = new Replayer(replay, { ...base, ...rules, startScore: replay.startScore, laneCount: replay.laneCount });
       r.advance(replay.steps);
@@ -388,35 +376,43 @@ describe('codes made on rules 6 (the obstacle mix as options, before long vehicl
 describe('hyperspace as splits and arches, for everyone from rules 23 (Ed, 2026-12-13)', () => {
   it('a seeded arches run records, and its code replays it identically, step for step', () => {
     // (from 2^35, above hyperspace's threshold: into the strip, through its splits and arches)
-    const t = { ...base, hyperspacePuzzle: true, hyperspaceArches: true, hyperspaceSpeed: true, startScore: 2 ** 35, noHits: true };
+    const t = { ...base, startScore: 2 ** 35, noHits: true };
     // (nothing harms the bot's bikes, so its number stays above the threshold and the run stays in the strip)
-    replayFlags.puzzle = true;
-    try {
-      const run = playRun(77, 0, 60 * 75, t);
-      expect(run.events.filter((e) => e.type === 'fork').length).toBeGreaterThan(1);
-      const code = encodeReplay(run.rec.replay(run.s));
-      const replay = decodeReplay(code);
-      // (this build's rules are not written into a code: it is read as made on them)
-      expect(replay.rules ?? RULES).toBe(RULES);
-      expect(archesOn(replay.rules ?? RULES, !!replay.puzzle)).toBe(true);
-      const r = new Replayer(replay, { ...base, hyperspacePuzzle: !!replay.puzzle, hyperspaceArches: archesOn(replay.rules ?? RULES, !!replay.puzzle), hyperspaceSpeed: archesOn(replay.rules ?? RULES, !!replay.puzzle), noHits: true, startScore: replay.startScore, laneCount: replay.laneCount });
-      for (let i = 49; i < replay.steps; i += 50) {
-        r.advance(i + 1);
-        expect(digest(r.state)).toEqual(run.digests[i]);
-      }
-      expect(JSON.parse(JSON.stringify(r.state))).toEqual(JSON.parse(JSON.stringify(run.s)));
-      expect(stateCheck(r.state)).toBe(replay.check);
-    } finally {
-      replayFlags.puzzle = false;
+    const run = playRun(77, 0, 60 * 75, t);
+    expect(run.events.filter((e) => e.type === 'fork').length).toBeGreaterThan(1);
+    const replay = decodeReplay(encodeReplay(run.rec.replay(run.s)));
+    // (this build's rules are not written into a code: it is read as made on them)
+    expect(replay.rules ?? RULES).toBe(RULES);
+    const r = new Replayer(replay, { ...base, ...replayTuning(replay), noHits: true });
+    for (let i = 49; i < replay.steps; i += 50) {
+      r.advance(i + 1);
+      expect(digest(r.state)).toEqual(run.digests[i]);
     }
+    expect(r.stopped).toBeNull();
+    expect(JSON.parse(JSON.stringify(r.state))).toEqual(JSON.parse(JSON.stringify(run.s)));
+    expect(stateCheck(r.state)).toBe(replay.check);
   });
-  it('a code made before rules 23 has no arches and not its own speed; ?puzzle=0 has none either', () => {
+  it('a code made before rules 23, or since with ?puzzle=0, plays its city, up to where its own hyperspace began', () => {
     expect(RULES).toBeGreaterThanOrEqual(ARCHES_RULES);
-    expect(archesOn(22, true)).toBe(false);
-    expect(archesOn(23, false)).toBe(false);
-    expect(olderRules(22)).toMatchObject({ hyperspaceArches: false, hyperspaceSpeed: false, archTreeWhole: false, duelDown: 0, duelBeside: 0, giantOneFootDown: false, joinsFromBranch: false });
-    expect(olderRules(RULES).hyperspaceArches).toBeUndefined();
-    expect(olderRules(RULES).hyperspaceSpeed).toBeUndefined();
+    for (const [rules, puzzle, at] of [[1, undefined, 1e9], [1, true, 1e9], [2, true, 1e12], [3, undefined, 1e12], [4, true, 1e10], [22, true, 1e10], [23, true, null], [30, true, null], [undefined, true, null], [23, undefined, 1e10], [undefined, undefined, 1e10]] as const) {
+      expect(oldHyperspaceAt({ rules, puzzle }), `rules ${rules}, puzzle ${puzzle}`).toBe(at);
+      const t = replayTuning({ rules, puzzle, startScore: 7, laneCount: 5 });
+      expect(t).toMatchObject({ startScore: 7, laneCount: 5 });
+      // (the city alone, at its own speeds and with none of hyperspace's easing)
+      if (at !== null) expect(t).toMatchObject({ hyperspace: false, hyperspaceEaseOver: Infinity });
+      else expect(t).not.toHaveProperty('hyperspace');
+    }
+    // the run stops on the step its number gets there, wherever that is
+    const replay: Replay = { seed: 5, startScore: 9999999967, laneCount: 6, title: false, holdSteps: 0, steps: 4000, inputs: [], rules: 22, puzzle: true };
+    const r = new Replayer(replay, { ...base, ...replayTuning(replay), noHits: true });
+    r.advance(200);
+    expect(r.stopped).toBeNull();
+    expect(r.done).toBe(200);
+    r.state.score = 1e10;
+    r.stepOnce();
+    expect(r.stopped).toContain('201 of 4000 steps');
+    r.advance(4000);
+    expect(r.done).toBe(201);
   });
 });
 

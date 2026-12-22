@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { fitJoins, joinsRoad } from '../src/render/curveAway';
-import { decodeReplay, olderRules, Replayer } from '../src/replay';
+import { decodeReplay, Replayer, replayTuning } from '../src/replay';
 import { createState, roadView, step, type AuxRoad, type RoadSegment, type SimState } from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
 
@@ -25,7 +25,7 @@ const overYours = (a: AuxRoad, road: readonly RoadSegment[]) => {
 describe('a joining road over your own branch is drawn as your road, not as a road of its own (question 647)', () => {
   it('on Ed\'s run at about 30,650 to 30,700 m: your branch, not a road swinging in across it', () => {
     const replay = decodeReplay(ED);
-    const t = { ...tuning, hyperspacePuzzle: !!replay.puzzle, hyperspaceArches: !!replay.puzzle, hyperspaceSpeed: !!replay.puzzle, startScore: replay.startScore, laneCount: replay.laneCount, ...olderRules(replay.rules!) };
+    const t = { ...tuning, ...replayTuning(replay) };
     const r = new Replayer(replay, t);
     let checked = 0;
     while (!r.finished) {

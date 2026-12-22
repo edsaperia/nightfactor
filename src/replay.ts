@@ -107,6 +107,11 @@ export const ARCHES_RULES = 23;
 /** Today's hyperspace, as the build has it (taken here, before a replay's rules are put into the page's tuning). */
 export const TODAYS_HYPERSPACE = { hyperspace: tuning.hyperspace, hyperspaceEnter: tuning.hyperspaceEnter, hyperspaceEaseOver: tuning.hyperspaceEaseOver };
 /**
+ * The city alone, on for ever, at its own speeds and with none of hyperspace's easing: how a code whose hyperspace this
+ * build no longer has plays (olderRules before rules 23, replayTuning), and the tests' older seeded runs.
+ */
+export const CITY_ONLY = { hyperspace: false, hyperspaceEnter: 2 ** 53, hyperspaceEaseOver: Infinity };
+/**
  * The number at which a replay rides into a hyperspace this build no longer has, or null if there is none: a code made
  * before rules 23, or since then with `?puzzle=0` (which had the puzzle field, and so the splits and arches, off). Such a
  * code plays exactly as it was made for as long as its run is in the city, with nothing kept for it but where that
@@ -118,8 +123,6 @@ export function oldHyperspaceAt(r: Pick<Replay, 'rules' | 'puzzle'>): number | n
   if (rules >= ARCHES_RULES && r.puzzle) return null;
   return rules < 2 ? BILLION_HYPERSPACE : rules < 4 ? TRILLION_HYPERSPACE : TODAYS_HYPERSPACE.hyperspaceEnter;
 }
-/** What a run that rode an old hyperspace changes in the tuning: the city alone, on for ever, at the city's speeds. */
-const CITY_ONLY: Partial<Tuning> = { hyperspace: false, hyperspaceEnter: 2 ** 53, hyperspaceEaseOver: Infinity };
 /** The rules a replay plays with, over the build's: its start, its road's width, and what its older rules change. */
 export function replayTuning(r: Pick<Replay, 'rules' | 'puzzle' | 'startScore' | 'laneCount'>): Partial<Tuning> {
   return {
@@ -146,12 +149,14 @@ export const STAGE_RULES = 8;
 /** The rules from which a code carries its obstacle-mix options (older codes: Classic, and no changes). */
 export const MIX_RULES = 6;
 const ESCAPE = 7;
-/** What a code made on older rules changes in the tuning so it plays back as it was made (its hyperspace apart: replayTuning). */
+/** What a code made on older rules changes in the tuning so it plays back as it was made (its hyperspace apart: oldHyperspaceAt). */
 export function olderRules(rules: number): Partial<Tuning> {
   // (no moving traffic before rules 5)
   const noFeet: Partial<Tuning> = { ...(rules < 3 ? { mechStomp: 0, mechLift: 0 } : {}), ...(rules < 5 ? { carTraffic: 0 } : {}) };
   // (Before rules 7 no long vehicle lay on a diagonal across two lanes, nor across three or four.)
   const noDiagonals: Partial<Tuning> = { ...(rules < 7 ? { diagonalPairs: 0, wideVehicles: 0 } : {}), ...(rules < 9 ? { duelPairs: 0 } : {}), ...(rules < 10 ? { mechGiants: 0, liftOpens: false } : {}), ...(rules < 11 ? { mergeFair: false } : {}), ...(rules < 13 ? { mechStandFoot: 1 } : rules < STOMPER_RULES ? { mechStandFoot: 0.2 } : {}), ...(rules < 12 ? { mechWalk: 0 } : {}), ...(rules < 14 ? { riderKeepsWay: false } : {}), ...(rules < CONE_RULES ? { coneEvery: 0 } : {}), ...(rules < 16 ? { mechPairs: 0 } : {}), ...(rules < MARKET_RULES ? { marketEvery: 0 } : {}), ...(rules < 18 ? { wayFeet: false } : {}), ...(rules < PASS_RULES ? { passable: false, wideKeepsOpen: false } : {}), ...(rules < LARGER_RULES ? { forkLarger: false } : {}), ...(rules < MECH_LANES_RULES ? { mechLanes: false, mechArches: 0 } : {}) };
+  // (before rules 23: its hyperspace is gone, so its city alone)
+  if (rules < ARCHES_RULES) Object.assign(noFeet, CITY_ONLY);
   // (before rules 24: giant mechs only among the colossi, and a walker lifts a foot only where a stomp would not do)
   if (rules < LOWER_MECH_RULES) Object.assign(noFeet, { mechGiantsLow: 0, mechLiftShare: 0 });
   // (before rules 25: the city's speed curve unflattened)
