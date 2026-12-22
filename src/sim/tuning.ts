@@ -619,7 +619,7 @@ export const tuning = {
    * entry speed. A change of more than HYPERSPACE_EASE_OVER m/s (entering, dropping out) eases over
    * `hyperspaceSpeedEase` seconds. Off: as before (the game switches it on while it is tried).
    */
-  hyperspaceSpeed: false,
+  hyperspaceSpeed: true,
   hyperspaceSpeedEntry: 120,
   hyperspaceSpeedFinal: 270,
   hyperspaceSpeedShape: 0,
@@ -642,7 +642,7 @@ export const tuning = {
    * is moved to lie round the road each time a split is taken (sim.ts rebaseCorridor), so the city is built round
    * wherever the road leaves the strip.
    */
-  hyperspaceArches: false,
+  hyperspaceArches: true,
   /**
    * The crystal trees' trial's autopilot (?autopilot, or its panel; Ed, 2026-12-12: "an autopilot so I can adjust them
    * without having to steer at the same time"): every bike smashes whatever it meets, so the ride goes on untouched. A
@@ -840,7 +840,7 @@ export const tuning = {
    * puzzleRampMinGap to puzzleRampMaxGap metres. Riding through gives each bike in its lanes the +1, as now (the
    * scoring comes later). Off: a seeded run exactly as before.
    */
-  hyperspacePuzzle: false,
+  hyperspacePuzzle: true,
   // (10 to 12, then wider: Ed, 2026-12-09, "increase to 16 lanes", after the bots' trials showed a wide formation
   // boxed in by a pole in the middle lane)
   puzzleMinLanes: 14,
