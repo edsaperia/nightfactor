@@ -294,7 +294,7 @@ export class View {
   grove: Grove | null = null;
   /**
    * Lanes everything drawn by lane still stands off its place in the corridor, after the rules moved the corridor to lie
-   * round the road (sim.ts rebaseCorridor, a split taken in hyperspace with arches): nothing jumps when the corridor
+   * round the road (sim/hyperspace.ts rebaseCorridor, a split taken in hyperspace with arches): nothing jumps when the corridor
    * moves, and this eases to nothing (LANE_SHIFT_RATE), sliding the floor and the unseen city across under the road.
    */
   laneShift = 0;

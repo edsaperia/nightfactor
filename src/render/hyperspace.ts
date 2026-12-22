@@ -1,5 +1,5 @@
 /**
- * Hyperspace (Ed's name for the phase past ten billion; a billion until 2026-12-10, then a trillion for a few hours, question 568), drawn (Ed, 2026-12-07, questions 449 to 456; rules in src/sim/sim.ts, `inHyperspace`). Where the
+ * Hyperspace (Ed's name for the phase past ten billion; a billion until 2026-12-10, then a trillion for a few hours, question 568), drawn (Ed, 2026-12-07, questions 449 to 456; rules in src/sim/hyperspace.ts, `inHyperspace`). Where the
  * rules' strip covers the road the city sinks into the void (the world's materials, `sinkIntoVoid` in bend.ts) and
  * the road is a ribbon of light over it: the critical strip 0 < Re s < 1 itself. Across each road σ runs from 0 (the
  * left rail) to 1 (the right rail), the critical line σ = ½ glows down its middle, and riding on climbs the strip in

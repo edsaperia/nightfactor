@@ -240,3 +240,8 @@ export function shapeDrawbridge(c: Crossing, speed: number, airSlow: number, air
   c.angle = angle;
   c.speed = v;
 }
+
+/** A river crossing's whole reach along the road: its approach and thinning city, the water, and the city building up again. */
+export function crossingReach(c: Crossing): [number, number] {
+  return [c.start - RIVER.bank - RIVER.approach, c.end + RIVER.bank + RIVER.exit];
+}

@@ -127,3 +127,8 @@ export function titanFlanks(middle: number): [number, number] {
   const i = Math.max(0, (T as readonly number[]).indexOf(middle));
   return [T[i - 1] ?? T[i + 2], T[i + 1] ?? T[i - 2]];
 }
+
+/** How big a bang something of a given prime makes: 2 is slight, large primes are huge. */
+export function sizeForLevel(level: number): number {
+  return 0.6 + 0.17 * Math.min(12, primeIndex(level));
+}
