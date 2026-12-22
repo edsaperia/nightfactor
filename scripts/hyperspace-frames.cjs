@@ -22,7 +22,6 @@ const SIZES = {
 };
 
 /** shots: [label, test(info) => boolean], taken in order, each once its test first holds */
-const ripple = { f0: null };
 const SCENES = [
   {
     name: 'transition', group: '1 · City to strip, along the road', query: 'hyperspace=near',
@@ -36,93 +35,12 @@ const SCENES = [
     ],
   },
   {
-    name: 'poles', group: '2 · The strip in play: poles, the formation dodging', query: 'hyperspace=near', steer: true,
-    shots: [
-      ['poles ahead in the hazard colour', (i) => i.toStart <= -500 && i.poleAhead < 80],
-      ['dodging: a lane change between poles', (i) => i.toStart <= -500 && i.moving && i.poleAhead < 60],
-      ['a pole passing beside the formation', (i) => i.toStart <= -500 && i.poleBeside],
-    ],
-  },
-  {
-    name: 'grow', group: '3 · A lane grows at the edge (no forks or merges in hyperspace)', query: 'hyperspace=near', steer: true,
-    shots: [
-      ['a lane growing ahead, the edge tapering out', (i) => i.inHyperspace && i.growAhead !== null && i.growAhead < 260 && i.growAhead > 120],
-      ['the new lane opening beside the formation', (i) => i.inHyperspace && i.growAhead !== null && i.growAhead < 60],
-      ['the strip one lane wider', (i) => i.inHyperspace && i.sinceGrow !== null && i.sinceGrow > 200],
-    ],
-  },
-  {
-    name: 'leave', group: '3 · A lane leaves at the edge, ending at a pole', query: 'hyperspace=near', steer: true,
-    shots: [
-      ['a lane ending ahead at its pole', (i) => i.inHyperspace && i.leaveAhead !== null && i.leaveAhead < 300 && i.leaveAhead > 160],
-      ['the pole closing the lane, the edge tapering in', (i) => i.inHyperspace && i.leaveAhead !== null && i.leaveAhead < 90],
-      ['past it: the strip one lane narrower', (i) => i.inHyperspace && i.sinceLeave !== null && i.sinceLeave > 120],
-    ],
-  },
-  {
-    // Ring rows (Ed, 2026-12-08, question 489): in hyperspace a jump ramp is a row of glowing rings round its lane.
-    name: 'rings', group: '4 · A ring row in the strip (the +1, no flight; 161 m/s)', query: 'hyperspace=near&ramp=often', toRamp: true, score: 10000000019,
-    shots: [
-      ['a ring row coming into view, about 600 m off', (i) => i.inHyperspace && i.ring && i.rampAhead < 600],
-      ['about 300 m off', (i) => i.inHyperspace && i.ring && i.rampAhead < 300],
-      ['the row ahead, 120 m to its last ring', (i) => i.inHyperspace && i.ring && i.rampAhead < 120 + 0],
-      ['riding through: each ring flares', (i) => i.inHyperspace && i.ring && i.rampAhead < 40],
-      ['through the last ring: +1, still on the ribbon', (i) => i.sinceRing !== null && i.sinceRing > 0.1],
-    ],
-  },
-  {
-    name: 'rings-fast', group: '4 · A ring row at top speed (9,007,199,254,740,881, about 242 m/s)', query: 'hyperspace=near&ramp=often', toRamp: true, score: 9007199254740881,
-    shots: [
-      ['a ring row coming into view, about 600 m off', (i) => i.inHyperspace && i.ring && i.rampAhead < 600],
-      ['about 300 m off', (i) => i.inHyperspace && i.ring && i.rampAhead < 300],
-      ['riding through', (i) => i.inHyperspace && i.ring && i.rampAhead < 60],
-      ['through the last ring: +1', (i) => i.sinceRing !== null && i.sinceRing > 0.08],
-    ],
-  },
-  {
-    // The ripple: waves of light running along the row towards its last ring, ahead of the bikes. Frames 4 apart (1/15 s).
-    name: 'ripple', group: '4 · The ripple along a ring row (frames 1/15 s apart)', query: 'hyperspace=near&ramp=often', toRamp: true, score: 10000000019,
-    shots: [0, 1, 2, 3, 4, 5].map((k) => [`+${k}/15 s`, (i) => {
-      ripple.f0 ??= i.inHyperspace && i.ring && i.rampAhead < 160 ? i.f : null;
-      return ripple.f0 !== null && i.f >= ripple.f0 + 4 * k;
-    }]),
-  },
-  {
-    // Each zero a gate of light (Ed, 2026-12-08, question 519): ahead, near, the flash going through, past.
-    name: 'zero', group: '15 · A zero: a gate of light round the strip, flashing as the bikes go through', query: 'hyperspace=near', steer: true,
-    shots: [
-      ['a zero\'s gate of light ahead', (i) => i.inHyperspace && i.zeroAhead !== null && i.zeroAhead < 130 && i.zeroAhead > 90],
-      ['nearing the gate', (i) => i.inHyperspace && i.zeroAhead !== null && i.zeroAhead < 30 && i.zeroAhead > 10],
-      ['through it: the flash', (i) => i.inHyperspace && i.zeroAhead !== null && Math.abs(i.zeroAhead) < 4],
-      ['past it', (i) => i.inHyperspace && i.zeroAhead !== null && i.zeroAhead < -50],
-    ],
-  },
-  {
     // Ed, 2026-12-08 (build b684daf, 2⁴³): "I'm still seeing the close end of the ribbon". Forty-three 2s put the camera
     // about 45 m behind the front bikes; the strip reached 30 m behind them.
     name: 'pack', group: '17 · Behind a long pack (2⁴³, forty-three 2s): the strip reaches under and behind the camera', query: 'hyperspace=near&lanes=9', score: 8796093022208,
     shots: [
       ['the pack in the strip', (i) => i.toStart <= -400],
       ['a moment on', (i) => i.toStart <= -700],
-    ],
-  },
-  {
-    name: 'even', group: '16 · An even road: the critical line (doubled) on the lane right of the middle; ζ\'s colouring', query: 'hyperspace=near', steer: true,
-    shots: [
-      ['an even number of lanes', (i) => i.inHyperspace && i.roadEven],
-      ['an odd number of lanes', (i) => i.inHyperspace && !i.roadEven],
-    ],
-  },
-  {
-    name: 'roll', group: '6 · A barrel roll: the strip turns over, the bikes stay in their lanes', query: 'hyperspace=near', clearAhead: true,
-    shots: [
-      ['seen coming, far ahead: at its full, gentle length', (i) => i.roll !== null && i.roll < -520],
-      ['nearer', (i) => i.roll !== null && i.roll > -300 && i.roll < -200],
-      ['the roll starts ahead', (i) => i.roll !== null && i.roll > -60 && i.roll < 0],
-      ['a quarter of the way round', (i) => i.roll !== null && i.roll > 0.25],
-      ['upside down', (i) => i.roll !== null && i.roll > 0.5],
-      ['three quarters', (i) => i.roll !== null && i.roll > 0.75],
-      ['coming out of it', (i) => i.roll !== null && i.roll > 0.95],
     ],
   },
   {
@@ -134,49 +52,12 @@ const SCENES = [
     ],
   },
   {
-    name: 'bow', group: '7 · A U or a ^ across the strip', query: 'hyperspace=near', clearAhead: true, avoidRamps: true,
-    shots: [
-      // always bowed (Ed, 2026-12-07): a deep U and a deep ^ at the bikes, well inside hyperspace
-      ['a U', (i) => i.toStart < -400 && i.bow > 0.032],
-      ['a ^', (i) => i.toStart < -400 && i.bow < -0.016],
-    ],
-  },
-  {
-    name: 'lean', group: '7 · On the bow, poles and bikes standing to the surface (its normal)', query: 'hyperspace=near', steer: true, avoidRamps: true,
-    shots: [
-      ['a U: the outer poles and bikes lean in with the slope', (i) => i.toStart < -400 && i.bow > 0.02 && i.poleAhead < 260],
-      ['a ^: they lean out', (i) => i.toStart < -400 && i.bow < -0.01 && i.poleAhead < 260],
-    ],
-  },
-  {
-    name: 'twist', group: '7 · The twist and the ripple', query: 'hyperspace=near',
-    shots: [
-      ['twisting', (i) => i.toStart <= -600],
-      ['turning through space', (i) => i.toStart <= -850],
-      ['further round', (i) => i.toStart <= -1100],
-    ],
-  },
-  {
     name: 'vortex', group: '8 · The vortex, a tunnel: the prime spiral pouring past, its outer points nearest', query: 'hyperspace=near',
     shots: [
       ['at the start of hyperspace', (i) => i.toStart <= -60],
       ['the tunnel alone (the strip hidden)', (i) => i.toStart <= -300, true],
       ['in play, a moment on', (i) => i.toStart <= -310],
       ['deeper in, grown', (i) => i.toStart <= -1500],
-    ],
-  },
-  {
-    name: 'foot', group: '13 · A pole\'s foot on the ribbon, close', query: 'hyperspace=near', steer: true,
-    shots: [
-      ['a pole close ahead', (i) => i.toStart <= -450 && i.poleAhead > 28 && i.poleAhead < 40],
-      ['another, closer', (i) => i.toStart <= -700 && i.poleAhead > 18 && i.poleAhead < 28],
-    ],
-  },
-  {
-    name: 'base', group: '14 · A pole\'s base, close: the ribbon\'s colour up to about a bike\'s height, then the hazard colour', query: 'hyperspace=near', steer: true,
-    shots: [
-      ['a pole two lanes or more aside, about 40 m ahead', (i) => i.toStart <= -450 && i.poleSide !== null && i.poleSide > 32 && i.poleSide < 48],
-      ['another, about 25 m ahead', (i) => i.toStart <= -700 && i.poleSide !== null && i.poleSide > 20 && i.poleSide < 30],
     ],
   },
   {
@@ -340,7 +221,7 @@ async function main() {
       const client = await context.newCDPSession(page);
       let shot = 0;
       for (let f = 1; f <= MAX_FRAMES && shot < scene.shots.length; f++) {
-        const info = await page.evaluate(({ crash, toRamp, avoidRamps, steer, noHold, fallAt, f }) => {
+        const info = await page.evaluate(({ crash, steer, noHold, fallAt, f }) => {
           const bb = window.battlebike;
           const s = bb.state;
           const w = (window.__strip ??= { crashAt: null, crashD: null, forkD: null, landed: false });
@@ -352,18 +233,7 @@ async function main() {
           }
           // In the wipeout, steer into the nearest pole ahead.
           let target = null;
-          // In the ramp scene, steer the lead bike onto the next ramp's lane.
-          const next = s.ramps.find((r) => r.d > s.dist + 20);
-          // (Before hyperspace it steers clear of ramps instead: after a jump no ramp is placed until the number changes.)
-          const inside = s.hyperspace[0] && s.dist > s.hyperspace[0].from - 100;
-          const onIt = next && Math.abs(next.lane - s.lead) < 0.5 + s.factors.length;
-          if (toRamp && next && next.d - s.dist < 400) {
-            if (inside) target = next.lane > s.lead ? 'ArrowRight' : next.lane < s.lead ? 'ArrowLeft' : null;
-            else if (onIt) target = s.lead > s.roadLeft + 1 ? 'ArrowLeft' : 'ArrowRight';
-          }
-          // Steering round ramps altogether (a jump would hide what the scene is for).
-          if (avoidRamps && next && next.d - s.dist < 400 && onIt) target = s.lead > s.roadLeft + 1 ? 'ArrowLeft' : 'ArrowRight';
-          // Dodging (the poles scene): if a pole stands in the formation's lanes within 200 m, steer for the nearest lanes
+          // Dodging: if a tree stands in the formation's lanes within 200 m, steer for the nearest lanes
           // that are clear that far (the scattered poles always leave a corridor as wide as the formation).
           if (steer && s.alive) {
             const n = s.factors.length;
@@ -388,59 +258,34 @@ async function main() {
             s.score = 6; s.factors = [{ p: 2, e: 1 }, { p: 3, e: 1 }]; w.fallT = s.time;
           }
           const evs = window.__bench.step(1) || [];
-          // (through a ring row: a bike now carries the number it gave, on the ribbon)
-          if (w.ringAt === undefined && s.factors.some((b) => b.jumpedFrom !== undefined) && s.ramps.some((r) => r.passed && r.ring)) w.ringAt = s.time;
           // The number held (not in the wipeout, nor once a jump has changed it on purpose): these scenes are about the look.
-          if (!crash && !toRamp && !noHold && window.__hold && s.alive && s.score < window.__hold.score) { s.score = window.__hold.score; s.factors = JSON.parse(window.__hold.factors); }
+          if (!crash && !noHold && window.__hold && s.alive && s.score < window.__hold.score) { s.score = window.__hold.score; s.factors = JSON.parse(window.__hold.factors); }
           const strip = s.hyperspace[0];
           if (!s.alive && w.crashAt === null) { w.crashAt = s.time; w.crashD = s.dist; }
           if (w.crashAt !== null && s.alive && s.leap === 0 && s.respawns > 0) w.landed = true;
           if (s.fork) w.forkD = s.fork.d;
-          // the next edge change ahead (a lane growing or leaving), and the last one passed
-          let growAhead = null, leaveAhead = null;
-          for (let k = 1; k < s.road.length; k++) {
-            const a = s.road[k - 1], b = s.road[k];
-            if (b.d <= s.dist) continue;
-            const dw = (b.right - b.left) - (a.right - a.left);
-            if (dw > 0 && growAhead === null) growAhead = b.d - s.dist;
-            if (dw < 0 && leaveAhead === null) leaveAhead = b.d - s.dist;
-          }
-          if (growAhead !== null && growAhead < 8) w.growD = s.dist;
-          if (leaveAhead !== null && leaveAhead < 8) w.leaveD = s.dist;
           const poles = s.obstacles.filter((o) => o.kind === 'pole');
           const ahead = poles.filter((o) => o.d > s.dist).map((o) => o.d - s.dist);
           const ramp = s.ramps.find((r) => r.d > s.dist);
-          const roll = (bb.view.hyperspace.rolls || [])[0];
           const dv = (bb.view.hyperspace.dives || [])[0];
           return {
             toStart: strip ? strip.from - s.dist : Infinity,
             inHyperspace: !!strip && s.dist >= strip.from + 100 && s.dist < strip.to,
             poleAhead: ahead.length ? Math.min(...ahead) : Infinity,
-            poleSide: (() => { const q = poles.filter((o) => o.d > s.dist && lanes.every((l) => Math.abs(l - o.lane) >= 2)).map((o) => o.d - s.dist); return q.length ? Math.min(...q) : null; })(),
-            zeroAhead: (() => { const u = bb.view.hyperspace.mat.uniforms; let best = null; for (let k = 0; k < u.uZeroN.value; k++) { const z = u.uZeros.value[k]; if (z > -60 && (best === null || Math.abs(z) < Math.abs(best) || (best < -55 && z > best))) best = z; } return best; })(),
-            roadEven: (s.roadRight - s.roadLeft + 1) % 2 === 0,
-            poleBeside: poles.some((o) => Math.abs(o.d - s.dist) < 6 && !lanes.some((l) => Math.abs(l - o.lane) < 0.6)),
             moving: Math.abs(s.lead - s.leadX) > 0.2,
             forkAhead: s.fork ? s.fork.d - s.dist : null,
-            growAhead, leaveAhead,
-            sinceGrow: w.growD !== undefined ? s.dist - w.growD : null,
-            sinceLeave: w.leaveD !== undefined ? s.dist - w.leaveD : null,
             sinceFork: !s.fork && w.forkD !== null ? s.dist - w.forkD : null,
             rampAhead: ramp ? ramp.d - s.dist : null,
-            ring: !!(ramp && ramp.ring),
-            sinceRing: w.ringAt !== undefined ? s.time - w.ringAt : null,
             inAir: s.factors.some((b) => b.air > 0.2 && b.air < 0.9) && s.leap === 0,
             crashIn: crash && s.alive ? (ahead.length ? Math.min(...ahead) / s.speed : null) : null,
             sinceCrash: w.crashAt !== null ? s.time - w.crashAt : null,
             landed: w.landed,
             target,
-            roll: roll ? (s.dist < roll.d ? s.dist - roll.d : (s.dist - roll.d) / roll.length) : null,
             dive: dv ? (s.dist < dv.d ? s.dist - dv.d : (s.dist - dv.d) / dv.length) : null,
-            bow: bb.view.hyperspace.bowAt(60),
             fallen: w.fallT !== undefined, sinceFall: w.fallT !== undefined ? s.time - w.fallT : null,
             score: s.score, speed: s.speed, f,
           };
-        }, { crash: !!scene.crash, toRamp: !!scene.toRamp, avoidRamps: !!scene.avoidRamps, steer: !!scene.steer, noHold: !!scene.noHold, fallAt: scene.fallAt ?? null, f });
+        }, { crash: !!scene.crash, steer: !!scene.steer, noHold: !!scene.noHold, fallAt: scene.fallAt ?? null, f });
         if (f % 100 === 0) console.log(scene.name, f, JSON.stringify({ toStart: Math.round(info.toStart), poleAhead: Math.round(info.poleAhead), score: info.score }));
         if (info.target && f % (scene.steer ? 12 : 8) === 0) await page.keyboard.press(info.target);
         const [label, test, alone] = scene.shots[shot];
@@ -452,7 +297,7 @@ async function main() {
             if (alone) {
               window.__hidden = scene.children.filter((c) => c.visible && c !== v.hyperspace.group);
               for (const c of window.__hidden) c.visible = false;
-              // (The strip shows its own ribbons and poles each frame: their materials are hidden instead.)
+              // (The strip shows its own floor each frame: its materials are hidden instead.)
               window.__hiddenStrip = v.hyperspace.group.children.filter((c) => c.material && c.name !== 'vortex').map((c) => c.material);
               for (const m of window.__hiddenStrip) m.visible = false;
               document.getElementById('hud').style.visibility = 'hidden';

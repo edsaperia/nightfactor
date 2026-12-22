@@ -605,12 +605,6 @@ if (cruise) recorder.spoil('cruise');
 else if (tuning.noHits) recorder.spoil('autopilot');
 // ?hyperlead=0 (or any strength) sets look.hyperLead, the lead-in to and out of hyperspace on the horizon.
 if (params.has('hyperlead')) look.hyperLead = Number(params.get('hyperlead')) || 0;
-// ?critline=0 draws hyperspace's critical line as the thin silvery line of before (look.critLine; 1 the pixel trace).
-if (params.has('critline')) look.critLine = Number(params.get('critline')) || 0;
-// ?edges=0 (or a share) sets look.ribbonEdge: 0 the hyperspace ribbon's continuous rails, 1 its studs and light curtains.
-if (params.has('edges')) look.ribbonEdge = Number(params.get('edges')) || 0;
-// ?dots=0 (2, 3) sets look.ribbonDots: the critical line and the edges in the pixel style (cat's eyes, motes); 1, beads, is the default.
-if (params.has('dots')) look.ribbonDots = Number(params.get('dots')) || 0;
 // ?ribbonwidth=1 draws hyperspace's lanes at the city's width (look.ribbonWidth, src/render/ribbonWidth.ts); any other number, that many times it.
 // ?hentry=90&hfinal=270&hshape=0 or 1&hease=3: hyperspace's own speed (tuning.hyperspaceSpeedEntry and the rest). They change
 // the rules, so the run keeps no replay code. ?ribbon=flat: its floor with no shape and no bend.

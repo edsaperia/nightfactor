@@ -3,7 +3,7 @@
  * (From test/ringRows.test.ts, whose rows were retired with the hyperspaces before today's: docs/HYPERSPACE-IDEAS.md.)
  */
 import { describe, expect, it } from 'vitest';
-import { ringFlare, RING_CAP, ringSparse, RING_SPARSE_FAR, RING_SPARSE_NEAR } from '../src/render/rings';
+import { ringFlare, RING_CAP } from '../src/render/rings';
 import ringsSrc from '../src/render/rings.ts?raw';
 
 describe('rings, drawn (rings.ts)', () => {
@@ -22,27 +22,13 @@ describe('rings never hide what is ahead', () => {
     expect(ringsSrc).toContain('blendEquation: THREE.MaxEquation');
     expect(ringsSrc).not.toContain('blending: THREE.AdditiveBlending');
   });
-  it('far ahead only every other ring is drawn, the others fading in as they near, never popping', () => {
-    for (const ahead of [RING_SPARSE_FAR + 1, 500, 600]) {
-      expect(ringSparse(1, ahead)).toBe(0);
-      expect(ringSparse(0, ahead)).toBe(1);
-    }
-    expect(ringSparse(1, RING_SPARSE_NEAR - 1)).toBe(1);
-    let prev = 0;
-    for (let a = RING_SPARSE_FAR + 20; a >= RING_SPARSE_NEAR - 20; a -= 2) {
-      const v = ringSparse(3, a);
-      expect(v).toBeGreaterThanOrEqual(prev);
-      expect(v - prev).toBeLessThan(0.05);
-      prev = v;
-    }
-  });
   it('a far ring shrinks with distance like everything else (no least size on screen)', () => {
     // Ed, 2026-12-08: "the circles seem to get larger when they're far away"; they were grown to stay 44 pixels across
     expect(ringsSrc).not.toContain('px * 22.0 / uR');
-    expect(ringsSrc).toContain('float grow = 1.0;');
+    expect(ringsSrc).toContain('vec4 local = vec4(position.x * 2.0 * 1.25 * uR, ');
   });
-  it('a ring is never brighter than a pole: capped well under a pole\'s glowing beam but for the flare by the bikes', () => {
-    // a pole's beam is its hot colour (the hazard colour towards white) times 2.6, past the bloom's threshold
+  it('an arch is never brighter than its cap, but where it is lit and for the flare by the bikes', () => {
+    // (under the bloom's threshold)
     expect(RING_CAP).toBeLessThan(1);
     expect(ringsSrc).toContain('if (peak > cap) col *= cap / peak;');
     // and the far boost is gone: far off a ring is dimmer, not brighter

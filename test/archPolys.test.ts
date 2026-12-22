@@ -23,7 +23,7 @@ describe('the polygons before an arch', () => {
   it('every polygon is drawn at the arch\'s full strength: no see-through ramp (Ed, 2026-12-14)', () => {
     const src = (import.meta.glob('../src/render/rings.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>)['../src/render/rings.ts'];
     expect(src).not.toContain('archPolyOpacity');
-    expect(src).toMatch(/const seeThrough = archPoly \? Math\.max\(0, Math\.min\(1, 1 \+ ahead \/ ARCH_POLY_GONE\)\) : 1;/);
+    expect(src).toMatch(/const passed = k > 0 \? Math\.max\(0, Math\.min\(1, 1 \+ ahead \/ ARCH_POLY_GONE\)\) : 1;/);
   });
   it('stand over the last two seconds and a bit of riding, and are on for everyone, the tree dimming off (Ed, 2026-12-14)', () => {
     expect(ARCH_POLY_SECONDS).toBeGreaterThanOrEqual(2);

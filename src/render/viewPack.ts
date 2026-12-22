@@ -19,7 +19,7 @@ import { tailLightAt } from './tailLightAt';
 import { flockFree, rippleDelay, flockLength, flockLong, flockLoose, FLOCK, packRoom, softRoom } from './flock';
 import { riderSwingLanes, riderTraits, spreadPacks, varietyAmount, varietyReflex } from './riderVariety';
 import { look } from './look';
-import { ARRIVE_FROM, RIDE_HALF_W, RIDE_HALF_L, ARRIVE_TIME, LEAVE_TIME, STAGGER_JITTER, PEEL_PLAN, TIGHTEN_PULL, SEP_EASE, OWN_LEAN_EASE, RIDER_ROLL_CAP, TIGHTEN_HOLD, LOSS, STAGGER_CARRY, MORPH_TIME, JUMP_TICK, LEAP_FROM, type Slot, type Rider, REST, LAGGED, LOOSE_OFF, UNROLLED, FLOCK_LOOSE, FLOCK_LONG, SPARK, nextPose } from './viewParts';
+import { ARRIVE_FROM, ARRIVE_TIME, LEAVE_TIME, STAGGER_JITTER, PEEL_PLAN, TIGHTEN_PULL, SEP_EASE, OWN_LEAN_EASE, RIDER_ROLL_CAP, TIGHTEN_HOLD, LOSS, STAGGER_CARRY, MORPH_TIME, JUMP_TICK, LEAP_FROM, type Slot, type Rider, REST, LAGGED, LOOSE_OFF, UNROLLED, FLOCK_LOOSE, FLOCK_LONG, SPARK, nextPose } from './viewParts';
 import type { View } from './view';
 
 const TAIL_AT = new THREE.Vector3();
@@ -520,12 +520,7 @@ export function ridePack(v: View, slot: Slot, speed: number, dt: number, dist: n
       // The jacket number ticks up part way through its own flight.
       v.putJacket(slot, r, hop.t >= JUMP_TICK * air ? slot.number : slot.shown);
     } else if (r.hop) r.hop = undefined;
-    // Over the poles' skirts each rider rides its own swell, where it is in the pack, across its whole footprint: the
-    // root rides the front's, and a rider beside it or far behind it (the flock falls back many metres) met a
-    // different swell and sank into it (Ed, 2026-12-09: "Light riders go into the ribbon (probably pole skirts again)").
-    const sc = r.bike.spec.scale;
-    r.rideY = v.hyperspace.rideFoot(slot.x + x, -(rootBack + z), speed, RIDE_HALF_W * sc, RIDE_HALF_L * sc) - (slot.ride ?? 0);
-    r.airY = hopY + r.rideY;
+    r.airY = hopY;
     // The lane's lean rolls its root about the lane's own line; a rider out to the side of it (a loose pack, a rider
     // still lagging across in its own turn, a few metres out) would ride up and down with that roll like a seesaw,
     // sinking into the road and bobbing (Ed, 2026-12-09: "Bikers now appear to be sinking into the floor when changing
@@ -639,7 +634,7 @@ export function ridePack(v: View, slot: Slot, speed: number, dt: number, dist: n
     slot.shown = slot.number;
     for (const r of slot.pack) {
       r.hop = undefined;
-      r.airY = r.rideY ?? 0;
+      r.airY = 0;
       r.bike.group.position.y = r.airY;
       r.bike.group.rotation.x = 0;
       v.putJacket(slot, r, slot.number);

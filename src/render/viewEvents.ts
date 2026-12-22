@@ -11,7 +11,7 @@ import { obstacleDebris } from './obstacles';
 import { columnShift } from './coneColumns';
 import { rampColor } from './ramps';
 import { chooseTrick, isLoneJump } from './jumpMotion';
-import { ringScale, rowMid, sidesOf } from './rings';
+import { ringScale, rowMid } from './rings';
 import { BURN_FROM, burnsThrough } from './burnHoles';
 import { look } from './look';
 import { SHOVE_TIGHT, FOOT_JOLT_REACH, FIGHT_JOLT, FIGHT_JOLT_REACH, FOOT_DUST, WRECKAGE, jumpReview, type Slot, type Rider, SPARK, MARKET_DEBRIS, MARKET_BULB, BURN_SPARK, WHITE_HOT, BURN_DRIP, WHITE_LIGHT } from './viewParts';
@@ -142,18 +142,16 @@ export function handle(v: View, events: readonly SimEvent[], state: SimState): v
       v.bursts.debris(x, 0.8, e.obstacle.d, c, e.lostBike ? 30 : 18, state.speed * 0.6, 0.15);
       v.bursts.debris(x, 0.6, e.obstacle.d, WRECKAGE, 14, state.speed * 0.9, 0.12);
     } else if (e.type === 'jump' && e.ramp.arch) {
-      // Through a ring row's last ring (hyperspace): the +1 with no flight, in a flash of the ramp's light round each bike,
-      // and the last ring's light bursting outward round them (Ed, 2026-12-08: "some kind of effect when you go through
-      // the last one"; rings.ts).
-      // (in the puzzle field the circle's own blue, so the bikes' flash matches the circle they filled: Ed, 2026-12-09)
-      const c = e.ramp.span && e.ramp.span > 1 ? v.puzzleBlue.clone() : rampColor();
+      // Through an arch (hyperspace), filled exactly: the +1 with no flight, in a flash round each bike, and the arch's own
+      // light bursting outward round them (rings.ts).
+      const c = e.ramp.span && e.ramp.span > 1 ? v.archBlue.clone() : rampColor();
       for (const b of e.bikes) {
         const slot = v.slots[b.index];
         if (!slot) continue;
         v.bursts.spawn(slot.x, 1.2, e.ramp.d, c, 8, 0.45, { follow: true });
         v.bursts.ring(slot.x, e.ramp.d, c, 9, 0.5);
       }
-      v.rings.burst(v.laneToX(rowMid(e.ramp)), e.ramp.id, sidesOf(e.ramp), ringScale(e.ramp.span));
+      v.rings.burst(v.laneToX(rowMid(e.ramp)), ringScale(e.ramp.span));
       v.fovKick = Math.max(v.fovKick, 5);
     } else if (e.type === 'jump') {
       // Off the lip: each bike in the ramp's lane takes off, in a spray of the ramp's light.
@@ -419,7 +417,6 @@ export function footfalls(v: View): void {
 }
 
 export function poleSear(v: View, x: number, pole: Obstacle, speed: number, size: number): void {
-  v.hyperspace.poleHitBy(pole.id);
   const hot = v.searHot.copy(live.hazard.color).lerp(WHITE_LIGHT, 0.55);
   const H = look.poleHeight;
   const w = 6 * size;

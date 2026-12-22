@@ -311,18 +311,12 @@ const TWIST = `
     float twH = twQ.y;
     vec2 twFlat = vec2(twQ.x, twQ.y + twB.x * twQ.x * twQ.x);
     vec2 twRigid = vec2(twAx + twDx * twNc - twH * twNs, twB.x * twAx * twAx + twDx * twNs + twH * twNc);
-    // (a surface, the critical strip, follows the bow point by point; where it rises off it (the poles' skirts) it rises
-    // along the bowed surface's own normal there, as a pole standing on it does, so a pole's foot sits on the top of its
-    // skirt at any slope (Ed, 2026-12-08: "I can see a gap at their base": the skirt rose straight up while the pole
-    // leaned with the normal, so on a steep bow in an outer lane the pole stood metres off its skirt's top))
+    // (a surface, the critical strip, follows the bow point by point; what stands off it rises along the bowed surface's
+    // own normal there)
     #ifdef TWIST_SURFACE
       float twSs = 2.0 * twB.x * twQ.x;
       float twSc = inversesqrt(1.0 + twSs * twSs);
       twQ = vec2(twQ.x - twH * twSs * twSc, twB.x * twQ.x * twQ.x + twH * twSc);
-    #elif defined(TWIST_RIGID)
-      // (rigid, above and below alike: turned with the strip and its normal at the origin, never bent by the bow; the
-      // zeros' gates, circles round the strip)
-      twQ = twRigid;
     #else
       twQ = mix(twFlat, twRigid, smoothstep(0.0, 0.3, twH));
     #endif
