@@ -1,7 +1,7 @@
 /**
  * The crystal trees in hyperspace, with arches (Ed, 2026-12-12; src/render/crystalTree.ts and crystals.ts draw a tree).
  *
- * The rules plant them (sim.ts plantTrees): below the transition (tuning.starfieldAt) their snaking wave plants a
+ * The rules plant them (sim/hyperspaceTrees.ts plantTrees): below the transition (tuning.starfieldAt) their snaking wave plants a
  * crystal tree at each of its points, across the whole strip, swinging well beyond the road at hyperspace's entry and
  * tightening as the number climbs, so more and more land in the lanes, where each is a pole to the rules (Ed: "They're
  * scattered in a sine wave pattern across the whole strip (including outside the lanes). At the start, hardly any of

@@ -4,14 +4,17 @@ The rules and the drawing are kept apart, so either can change without disturbin
 
 ```
 src/sim/       The rules. Plain data, fixed 60 Hz step, seeded randomness. No Three.js, no DOM.
-  sim.ts         state, step(), intents in, events out
+  sim.ts         state, step(), intents in, events out; the city's road, rows and crossings; gives out what the next three files export too
+  road.ts        the road as the rules keep it: its stretches and levels, a fork coming, the roads beside yours (`roadAt`, `forkBranches`, `forkSideRoads`)
+  hyperspace.ts  hyperspace's rules: where the strip starts and ends, its speed, its road (entry, splits with their arches, merges, exit), what of the city's it clears away
+  hyperspaceTrees.ts hyperspace's obstacles: the crystal trees planted along the wave, in a lane (poles) or beside the road (scenery)
   shapeRows.ts   an arch's lanes (`inRampLanes`), where the strip's t falls on the road, and the shapes the rings are drawn as
   primes.ts      factorising, primality and counting primes, fast at any number up to the ceiling (2⁵³ − 1)
   tuning.ts      every gameplay number
   diagonal.ts    a long vehicle on a diagonal across two to four lanes at full size: its turn and where each lane's box stands (pure, shared by the rules and the drawing, tested)
   sizeClasses.ts the size classes: which class each prime is, each class's box, the huge ladder from 67, the big machines' tiers and the titans' primes; the large classes' primes and each lane's of a long vehicle across lanes (`spanPrimes`)
   rng.ts         seeded random numbers
-  citySpeed.ts   the city's speed on the number (28 + k ln(n / 2), its top flattened about 10% since rules 25) and its inverse: pure, read by sim.ts's targetSpeed and the music's tempo (src/audio/tempo.ts)
+  citySpeed.ts   the city's speed on the number (28 + k ln(n / 2), its top flattened about 10% since rules 25) and its inverse: pure, read by hyperspace.ts's targetSpeed and the music's tempo (src/audio/tempo.ts)
   passable.ts    the one fairness check's geometry (question 598): can a bike, riding as the rules move it (settled in a lane or sliding to the next), get from any free lane at one place to another past a set of footprints; sim.ts's `passable` turns the road and its things into footprints. Pure, tested in test/passable.test.ts (with an independent check of the road ahead, test/passOracle.ts)
   stages.ts      stages and size by comparison (question 578): each stage's classes for each size tier, the stage of a number (blended), the tier of a prime against your number, the stages' variants; pure, tested in test/stages.test.ts
 src/input/     Keyboard and touch, turned into intents ("change lane left").
@@ -317,8 +320,8 @@ src/render/crystalTree.ts  The crystal trees' shape, growth plan, planting (from
                (`TREE_RANGES`, `pickTree`): plain numbers, tested in test/crystals.test.ts ([HYPERSPACE](HYPERSPACE.md#crystal-trees)).
 src/render/crystals.ts  The crystal trees drawn: the one dichroic-glass material (growth in its vertex shader), a tree's mesh and its roots.
                Used by the test page, the workshop and hyperspace (grove.ts).
-src/render/grove.ts  The crystal trees in hyperspace: draws the rules' plantings (SimState.plantings, from the snake in sim.ts
-               plantTrees; a tree in a lane is pole obstacles), each tree built from its p (entry 0, the transition 1, the
+src/render/grove.ts  The crystal trees in hyperspace: draws the rules' plantings (SimState.plantings, from the snake in
+               sim/hyperspaceTrees.ts plantTrees; a tree in a lane is pole obstacles), each tree built from its p (entry 0, the transition 1, the
                ceiling 2), lit in the hazard colour when a bike would hit it, in road space so the bend and the twist carry them; groveKnobs and groveGlass, the
                ?crystals panel's knobs (debugPanels.ts openGrovePanel).
 src/render/birthLane.ts  Where a new bike first appears across the road: its formation slot, never past the road's edge (view.ts syncFormation).

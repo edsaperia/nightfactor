@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Frames of hyperspace (src/render/hyperspace.ts; rules `inHyperspace` in src/sim/sim.ts) in play, under the bench's
+ * Frames of hyperspace (src/render/hyperspace.ts; rules `inHyperspace` in src/sim/hyperspace.ts) in play, under the bench's
  * deterministic harness (fixed 60 Hz clock, seeded Math.random, SwiftShader), laid out as one labelled sheet per size.
  *
  *   node scripts/hyperspace-frames.cjs [--dist DIR] [--out DIR] [--only name,name] [--size desktop|phone|both] [--no-sheet]
