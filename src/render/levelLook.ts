@@ -68,3 +68,12 @@ export function shapeAtLevel(level: number, base: RibbonShape, out: RibbonShape)
   out.bank = mix('bank');
   return out;
 }
+
+/** The colour of a road's edge at d (levelRoads.ts Strand): its level's, or the level's a half leads to; before a split where a half changes level, that side's going over to it (SPLIT_SIGN). */
+export function roadEdgeColour(s: { level(d: number): number; tint?: number; sign?: { d: number; side: 'left' | 'right'; to: number; w?: number } }, d: number, side: 'left' | 'right'): [number, number, number] {
+  const [a, b, u] = levelAt(s.level(d));
+  const near = s.sign && s.sign.side === side ? Math.max(0, Math.min(1, (d - (s.sign.d - SPLIT_SIGN.from)) / 160)) * (s.sign.w ?? 1) : 0;
+  const go = LEVEL_LOOK[s.sign?.to ?? 0].edge;
+  const col = (j: 0 | 1 | 2) => { const own = s.tint !== undefined ? LEVEL_LOOK[s.tint].edge[j] : a.edge[j] + (b.edge[j] - a.edge[j]) * u; return own + (go[j] - own) * near; };
+  return [col(0), col(1), col(2)];
+}

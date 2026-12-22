@@ -235,7 +235,7 @@ const RAISED = 1 / 3;
 const RAISED_SCALE = 1 / Math.sqrt(1 - RAISED * RAISED);
 
 /** Where an arch's road is at d: how far aside of your road's lanes, and how high; null where its lanes are not on it. */
-export type ArchPlace = (r: Ramp, d: number) => { shift: number; y: number } | null;
+export type ArchPlace = (r: Ramp, d: number) => { shift: number; y: number; fade?: number } | null;
 
 export class RingRows {
   /**
@@ -356,6 +356,17 @@ export class RingRows {
     this.group.add(this.plus);
   }
 
+  /** for jumpWatch.ts, while it watches: where each arch (k 0) and polygon is this frame */
+  watched = false;
+  private last: Ramp[] = [];
+  /** how much is left of each that has lost its road */
+  private readonly lost = new Map<string, number>();
+  /** where each arch and polygon was last frame, for one whose road has gone with it */
+  private placed = new Map<string, { shift: number; y: number; fade?: number }>();
+  /** the arches fading out where the rules have taken them away */
+  readonly leaving = new Map<number, { r: Ramp; k: number }>();
+  readonly spots: { id: number; k: number; x: number; y: number; ahead: number; fade: number }[] = [];
+
   /**
    * Match the drawn arches to the rules'.
    * @param bikeLanes the lanes the bikes are in now (for the sides they light, and the flare as they pass through)
@@ -374,13 +385,22 @@ export class RingRows {
     u.uPixel.value = pixel;
     u.uUp.value = up;
     u.uR.value = RING_RADIUS * this.laneWidth;
+    this.spots.length = 0;
     const info = this.info.array as Float32Array;
     const shape = this.shape.array as Float32Array;
     const seenNow = new Map<number, number>();
     const litNow = new Map<number, { l: number; r: number }>();
     const lightsNow = new Set<number>();
+    const placedNow = new Map<string, { shift: number; y: number; fade?: number }>();
     let n = 0;
-    for (const r of ramps) {
+    // (on the levels an arch the rules have taken away ahead fades out where it stood)
+    if (this.levels) {
+      const there = new Set(ramps.map((r) => r.id));
+      for (const r of this.last) if (!there.has(r.id) && r.d > dist + 8 && !this.leaving.has(r.id)) this.leaving.set(r.id, { r: { ...r }, k: 1 });
+      for (const [id, x] of this.leaving) if ((x.k -= dt / 0.5) <= 0 || there.has(id) || x.r.d < dist) this.leaving.delete(id);
+      this.last = ramps.filter((r) => r.arch);
+    } else if (this.leaving.size) this.leaving.clear();
+    for (const r of this.leaving.size ? [...ramps, ...[...this.leaving.values()].map((x) => x.r)] : ramps) {
       if (!r.arch || r.d - dist > RING_SHOW + 20 || r.d - dist < -30) continue;
       const first = this.seen.get(r.id) ?? this.time;
       seenNow.set(r.id, first);
@@ -433,11 +453,20 @@ export class RingRows {
         // (a polygon: at the arch's full strength, every one, Ed, 2026-12-14, "Polygons don't need to be fainter than the
         // circle"; and gone within a few metres once passed, with no burst)
         const passed = k > 0 ? Math.max(0, Math.min(1, 1 + ahead / ARCH_POLY_GONE)) : 1;
-        const fade = far * far * (3 - 2 * far) * timeFade * timeFade * (3 - 2 * timeFade) * passed;
+        let fade = far * far * (3 - 2 * far) * timeFade * timeFade * (3 - 2 * timeFade) * passed * (this.leaving.get(r.id)?.k ?? 1) * Math.max(0, this.lost.get(`${r.id}:${k}`) ?? 1);
         // (on its own road, wherever that is; a polygon only where the arch's lanes are on the road there)
-        const at = place(r, r.d - s);
+        const here = place(r, r.d - s);
+        const at = here ?? (this.levels ? this.placed.get(`${r.id}:${k}`) : null);
         if (!at) continue;
+        // (its road gone from under it, up the half not taken: it fades where it was)
+        if (!here && !this.leaving.has(r.id)) {
+          const f = this.lost.get(`${r.id}:${k}`) ?? 1;
+          if (f <= 0) continue;
+          this.lost.set(`${r.id}:${k}`, f - dt / 0.5);
+        }
+        if (this.levels) placedNow.set(`${r.id}:${k}`, at);
         const y = at.y + RING_RADIUS * this.laneWidth * scale * up;
+        if (k > 0 && at.fade !== undefined) fade *= at.fade;
         this.m4.makeScale(scale, scale, 1).setPosition(x + at.shift, y - RING_RADIUS * this.laneWidth * Math.SQRT1_2 * scale, -ahead);
         this.mesh.setMatrixAt(n, this.m4);
         // (its middle on the arch's top, where the arch's line would run if it did not fade out there: Ed, 2026-12-12;
@@ -448,6 +477,7 @@ export class RingRows {
         // (it hardly flares: a branch's width of white-hot light by the camera washed the view out through the bloom)
         info[n * 4 + 1] = through && k === 0 ? ringFlare(ahead) * ARCH_FLARE : 0;
         info[n * 4 + 2] = fade;
+        if (this.watched) this.spots.push({ id: r.id, k, x: x + at.shift, y, ahead, fade });
         info[n * 4 + 3] = k === 0 ? 1 : 0;
         shape[n * 2] = k === 0 ? -2 : -(10 + countIn[k - 1]);
         shape[n * 2 + 1] = scale;
@@ -458,6 +488,8 @@ export class RingRows {
     for (const id of this.archLights.keys()) if (!lightsNow.has(id)) this.archLights.delete(id);
     if (!this.labelUsed) this.plus.material.opacity = 0;
     this.labelUsed = false;
+    this.placed = placedNow;
+    if (this.lost.size > 60) this.lost.clear();
     this.seen = seenNow;
     this.litAt = litNow;
     // through an arch: its light bursts outward round the bikes, carried with them (its centre kept where it was)

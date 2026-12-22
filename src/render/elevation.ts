@@ -23,21 +23,22 @@ const smooth = (a: number, b: number, v: number) => {
  * below"). The road goes up to that height over TOP_IN metres as a strip begins, and is back down to the city's by its end.
  */
 export const TOP_RISE = 122;
+/** ... and the ground as much deeper than the city's (Ed, the same day: "The bottom level should be deeper"): 140 m below the middle, as the top is above it */
+export const GROUND_SINK = 122;
 const TOP_IN = 700;
 /**
  * The strip on levels being drawn, set each frame by the View (null: none, every level LEVEL_HEIGHT apart): from where to
- * where, `down` where the bikes were when its end was placed (from there the road comes down), `k` how much of it there is
+ * where, `down` where the bikes were when its end was placed (from there the road comes down, `ending` how far that has come in), `k` how much of it there is
  * (a wipeout's fade back to the city).
  */
-export const tallStrip: { now: { from: number; to: number; down: number; k: number } | null } = { now: null };
+export const tallStrip: { now: { from: number; to: number; down: number; k: number; ending?: number } | null } = { now: null };
 const inStrip = (d: number): boolean => !!tallStrip.now && d >= tallStrip.now.from && d < tallStrip.now.to;
 
 /** How high level `level` (between two, on a climb) is at D. */
-export function levelHeight(level: number, D: number): number {
-  const z = tallStrip.now;
-  if (!z || level <= 1) return level * LEVEL_HEIGHT;
-  const k = z.k * smooth(z.from, z.from + TOP_IN, D) * (z.to === Infinity ? 1 : 1 - smooth(z.down, Math.max(z.down + 1, z.to - 20), D));
-  return level * LEVEL_HEIGHT + TOP_RISE * (level - 1) * k;
+export function levelHeight(level: number, D: number, z = tallStrip.now): number {
+  if (!z || level === 1) return level * LEVEL_HEIGHT;
+  const k = z.k * smooth(z.from, z.from + TOP_IN, D) * (z.to === Infinity ? 1 : 1 - smooth(0, 1, z.ending ?? 1) * smooth(z.down, Math.max(z.down + 1, z.to - 20), D));
+  return level * LEVEL_HEIGHT + (level > 1 ? TOP_RISE : GROUND_SINK) * (level - 1) * k;
 }
 
 /** How far along its climb or dive a road that changes level at the split at `forkD` is, D metres along, 0 to 1. */

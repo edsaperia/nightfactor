@@ -104,7 +104,7 @@ export function drawStrip(v: View, state: SimState, roads: ReturnType<typeof roa
     // (one field of the strip across the whole corridor, as wide as the most lanes a merge makes: Ed, 2026-12-11)
     field: stripField(state, v.t),
     // (rules 31: the road on three levels, each its own shape, as decks with the floor off: levelLook.ts)
-    ...(levelled(state, v) ? { strands: v.levelRoads.strands, floor: LEVELS.floor > 0, shapeAt: v.levelShape } : {}),
+    ...(levelled(state, v) ? { strands: v.levelRoads.strands, centreAt: (d: number) => v.levelRoads.centre(d), floor: LEVELS.floor > 0, shapeAt: v.levelShape } : {}),
     floorToX: v.corridorToX,
     holdWipe: Math.abs(v.laneShift) > 0.05,
     // (the starfield is shown whole from the transition, its stars winking in one by one there, not faded

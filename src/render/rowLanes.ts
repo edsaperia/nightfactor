@@ -320,6 +320,11 @@ function toLum(out: THREE.Color, c: THREE.Color, lum: number): THREE.Color {
 export class RowLanes {
   /** the arches' states as the rings drew them this frame (rings.ts archLights; view.ts hands it over) */
   arches: ReadonlyMap<number, ArchLight> | null = null;
+  /** on hyperspace's levels, the arches fading out (rings.ts) */
+  leaving: ReadonlyMap<number, { r: Ramp; k: number }> | null = null;
+  /** for jumpWatch.ts, while it watches: the near end of each arch's chevrons this frame */
+  watched = false;
+  readonly chevEnds: { id: number; side: string; x: number; y: number; ahead: number; fade: number }[] = [];
   /** on hyperspace's levels, every road there (levelRoads.ts): the lane dots lie on them, not on `road` */
   strands: readonly Strand[] | null = null;
   /** on hyperspace's levels, where an arch's road is (view.ts archPlace): its chevrons lie along it, and only where its lanes are */
@@ -468,10 +473,22 @@ export class RowLanes {
     const st = this.chevrons;
     st.mat.uniforms.uWidth.value = laneWidth;
     st.n = 0;
+    this.chevEnds.length = 0;
     const seenNow = new Map<number, number>();
-    if (ARCHCHEV.on > 0) for (const r of ramps) if (r.arch) this.archChevrons(r, dist, speed, laneToX, lift, seenNow);
+    if (ARCHCHEV.on > 0) for (const r of this.leaving?.size ? [...ramps, ...[...this.leaving.values()].map((x) => x.r)] : ramps) if (r.arch) this.archChevrons(r, dist, speed, laneToX, lift, seenNow);
     this.seen = seenNow;
+    if (this.chevLast.size > 40) for (const [k, x] of this.chevLast) if (this.time - x.at > 1) this.chevLast.delete(k);
     finish(st);
+  }
+
+  private readonly chevLast = new Map<string, { x: number; y: number; from: number; at: number }>();
+  /** Chevrons whose road has gone from under them (up the half not taken, or called off): they fade where they lay. */
+  private chevGone(r: Ramp, side: string, lane: number, far: number, before: number, dist: number, fade: number, laneToX: (lane: number) => number, c: THREE.Color): void {
+    const was = this.chevLast.get(`${r.id}${side}`);
+    const k = was ? 1 - (this.time - was.at) / 0.5 : 0;
+    if (!was || k <= 0 || was.from >= far) return;
+    if (this.watched) this.chevEnds.push({ id: r.id, side, x: was.x + laneToX(0), y: was.y, ahead: was.from - dist, fade: fade * k });
+    addLine(this.chevrons, this.m4, laneToX(lane), Math.max(was.from, dist - BEHIND), far, dist, fade * k, (d) => r.d - d, before, NaN, () => was.y, () => was.x + laneToX(0), undefined, c);
   }
 
   /** An arch's chevrons, on its two outer lanes (ARCHCHEV, archChevronLook), over the count-in's span before it. */
@@ -483,7 +500,7 @@ export class RowLanes {
     const first = this.seen.get(r.id) ?? this.time;
     seenNow.set(r.id, first);
     const k = Math.min(1, (this.time - first) / FADE_IN);
-    const fade = k * k * (3 - 2 * k);
+    const fade = k * k * (3 - 2 * k) * (this.leaving?.get(r.id)?.k ?? 1);
     const near = Math.max(r.d - before, dist - BEHIND);
     const far = Math.min(r.d, dist + RING_SHOW);
     if (!(far > near)) return;
@@ -503,6 +520,9 @@ export class RowLanes {
         let from = far;
         while (from > near && at(r, from)) from -= 10;
         from = Math.max(near, from < far && !at(r, Math.max(near, from)) ? from + 10 : from);
+        if (this.watched && from < far) this.chevEnds.push({ id: r.id, side, x: laneToX(lane) + (at(r, from)?.shift ?? 0), y: at(r, from)?.y ?? 0, ahead: from - dist, fade });
+        if (from < far) this.chevLast.set(`${r.id}${side}`, { x: laneToX(lane) + (at(r, from)?.shift ?? 0) - laneToX(0), y: at(r, from)?.y ?? 0, from, at: this.time });
+        else this.chevGone(r, side, lane, far, before, dist, fade, laneToX, c);
         if (from < far) addLine(st, this.m4, laneToX(lane), from, far, dist, fade, (d) => r.d - d, before, NaN, (d) => at(r, d)?.y ?? lift(d), (d) => laneToX(lane) + (at(r, d)?.shift ?? 0), undefined, c);
       }
     }

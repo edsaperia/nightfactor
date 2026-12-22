@@ -17,10 +17,11 @@ const SIDE_ROADS = 2;
 export function update(v: Hyperspace, p: HyperspaceScene): void {
   const { dist } = p;
   v.time += p.dt;
+  v.strips = p.hyperspace;
   // The stretch to draw: the first not yet wholly behind (a wipeout's, until the city is back).
   let cur: Stretch | null = null;
   for (const x of p.hyperspace) {
-    const keep = x.wipe ? x === v.current && v.wipeLeft() > 0 : x.to + THIN_OUT > dist - 60;
+    const keep = x.wipe ? x === v.current && v.wipeLeft(x) > 0 : x.to + THIN_OUT > dist - 60;
     if (keep) {
       cur = x;
       break;
@@ -49,6 +50,12 @@ export function update(v: Hyperspace, p: HyperspaceScene): void {
   // (An open stretch ends at Infinity, which a shader must never see.)
   // (A wipeout's stretch is drawn as if open: all of it fades back to the city together, by `fade`.)
   if (cur) v.zone.set(cur.from - dist, cur.wipe ? 1e7 : Math.min(1e7, cur.to - dist), THIN_IN, THIN_OUT);
+  // (on the levels: an end just placed brings the city in from far off, not all at once; and a crash past it leaves it there)
+  if (cur && p.strands) {
+    if (!cur.wipe && cur.to !== Infinity) v.ends.set(cur.from, cur.to);
+    const to = v.ends.get(cur.from);
+    if (to !== undefined) v.zone.y = Math.min(1e7, to - dist + (1 - v.endK) * (1 - v.endK) * 1200);
+  }
   const only = cur ? [cur] : [];
   v.here = voidAt(only, dist, wipe);
   v.leadOn(p, cur);
@@ -144,7 +151,7 @@ export function update(v: Hyperspace, p: HyperspaceScene): void {
   // The levels' roads as decks (levelDeck.ts); which there are, and where, is levelRoads.ts's.
   v.rollShare = p.strands ? LEVELS.follow : 1;
   if (p.strands) v.sides = [];
-  v.deck.update(!!p.strands, dist, p.strands ?? [], p.laneToX, (d) => voidAt(only, d, wipe));
+  v.deck.update(!!p.strands, dist, p.strands ?? [], p.laneToX, (d) => v.roadVoid(d));
 
   // colours, live from the palette (its drift carries through)
   u.uC0.value.copy(primeColor(2));
@@ -282,10 +289,18 @@ export function shape(view: Hyperspace, p: HyperspaceScene, cur: Stretch, wipe: 
   // half would lift the other; it comes in once the split is taken)
   for (const z of view.holds) z.open = p.fork?.d === z.fork ? 0 : Math.min(1, (z.open ?? 0) + p.dt / 1.5);
   const parting = (d: number) => Math.min(1, view.holds.reduce((w, z) => w + z.morph * smooth(z.fork - 130, z.fork - 30, d) * (1 - (z.open ?? 0) * smooth(z.fork + 230, z.fork + 350, d)), 0));
+  // (on the levels the end comes over the shape in a second and more: placed near, it straightened the whole road ahead at once)
+  if (cur.wipe && p.strands) { /* (as it was at the crash) */ } else if (cur.to === Infinity || !p.strands) view.endK = p.strands ? 0 : 1;
+  else view.endK = Math.min(1, view.endK + p.dt / 1.4);
+  const ending = smooth(0, 1, view.endK);
+  // (nor does the next stretch's shape begin all at once when the last is left behind)
+  if (view.shapedFrom !== cur.from) { view.startK = p.strands && Number.isFinite(view.shapedFrom) ? 0 : 1; view.shapedFrom = cur.from; }
+  view.startK = Math.min(1, view.startK + p.dt / 1.4);
+  const starting = smooth(0, 1, view.startK);
   const envAt = (d: number) => {
     const envIn = smooth(cur.from + 150, cur.from + 450, d);
-    const envOut = cur.to === Infinity ? 1 : 1 - smooth(cur.to - 450, cur.to - 150, d);
-    return { envIn, envOut, env: wipe * envIn * envOut };
+    const envOut = cur.to === Infinity ? 1 : 1 - ending * smooth(cur.to - 450, cur.to - 150, d);
+    return { envIn, envOut, env: wipe * starting * envIn * envOut };
   };
   const angleAt = (d: number) => {
     const { envIn, envOut } = envAt(d);
@@ -323,7 +338,9 @@ export function shape(view: Hyperspace, p: HyperspaceScene, cur: Stretch, wipe: 
     const d = dist + TWIST_FROM + TWIST_STEP * i;
     const { env } = envAt(d);
     const s0 = d - cur.from;
-    const h = at(d);
+    // (its own copy: `at` hands out one object, written over by the angles asked for below. Kept, each place ahead took the
+    // curve of the level its last dive was on, and the whole road ahead snapped sideways when that dive was forgotten)
+    const h = { ...at(d) };
     view.bowTable[i] = env * (bowAlong(s0) * h.bow * (1 - holding(d)) + (h.cup ? h.cup * cupAlong(s0) * (1 - parting(d)) : 0));
     const angle = angleAt(d);
     // Long turns through space, side to side and up and down, and a gentle ripple on them; and the dives.
@@ -338,6 +355,8 @@ export function shape(view: Hyperspace, p: HyperspaceScene, cur: Stretch, wipe: 
     view.shapeTable[i].set(angle, p.lift(d), rx, ry);
   }
   // The centre line across: the floor's middle (a split or a merge of your road does not move its shape).
-  view.axisTable.fill(p.floorToX((p.field[0] + p.field[1]) / 2));
+  // (on the levels there is no floor: the middle of the road itself)
+  if (p.centreAt) for (let i = 0; i < TWIST_SAMPLES; i++) view.axisTable[i] = p.laneToX(p.centreAt(dist + TWIST_FROM + TWIST_STEP * i));
+  else view.axisTable.fill(p.floorToX((p.field[0] + p.field[1]) / 2));
   view.twisting = any;
 }

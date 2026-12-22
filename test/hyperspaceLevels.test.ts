@@ -3,7 +3,7 @@
  * bikes changing lanes at random, checked every step against what Ed asked for.
  */
 import { describe, expect, it } from 'vitest';
-import { buildGroveShape, CLUSTER_CLEAR, pickTree, TREE_RANGES } from '../src/render/crystalTree';
+import { buildGroveShape, pickTree, TREE_RANGES } from '../src/render/crystalTree';
 import { groveKnobs } from '../src/render/grove';
 import { bankAlong } from '../src/render/hyperspaceRibbon';
 import { edgesAt, ROLL_RATE } from '../src/render/hyperspace';
@@ -105,6 +105,7 @@ describe('arches, apart from the splits', () => {
 describe('what stands in the lanes', () => {
   it('is the level\'s own, in the outer two lanes until the starfield and anywhere from it, with room for the formation', { timeout: 60000 }, () => {
     const kinds = new Set<string>();
+    const crystals = new Set<number>();
     let early = 0, middle = 0;
     // (the wave brought in over the road, so there is plenty to check)
     const dense = { archTreeSwing: [1.1, 1.1] as [number, number], archTreeSwingEnd: 1.1 };
@@ -128,7 +129,11 @@ describe('what stands in the lanes', () => {
           kinds.add(pl.form!);
           expect(pl.form).toBe(standsAt(s, on.level, pl.d, b ? (on === roads[0] ? 'left' : 'right') : undefined).obstacle);
           if (pl.form === 'tree') expect(on.level).toBe(1);
-          if (pl.form !== 'tree') expect(lanes.length).toBe(1);
+          if (pl.form === 'bolt') expect(lanes.length).toBe(1);
+          // (2 to 4 lanes wide at every number; at the road's edge some of it may overhang)
+          if (pl.form === 'crystals') { expect([2, 3, 4]).toContain(pl.lanes); expect(lanes.length).toBeLessThanOrEqual(pl.lanes!); crystals.add(pl.lanes!); }
+          // what is drawn and what hits agree lane for lane
+          for (let l = on.left; l <= on.right; l++) expect(lanes.includes(l)).toBe(l + 0.5 > pl.x - pl.lanes! / 2 + 0.2 && l - 0.5 < pl.x + pl.lanes! / 2 - 0.2);
           const inner = lanes.filter((l) => l > on.left + 1 && l < on.right - 1).length;
           if (score === EARLY) { early++; expect(inner).toBe(0); } else middle += inner;
           expect(Math.max(Math.min(...lanes) - on.left, on.right - Math.max(...lanes))).toBeGreaterThanOrEqual(s.factors.length);
@@ -137,6 +142,7 @@ describe('what stands in the lanes', () => {
       }, dense);
     }
     expect([...kinds].sort()).toEqual(['bolt', 'crystals', 'tree']);
+    expect([...crystals].sort()).toEqual([2, 3, 4]);
     expect(early).toBeGreaterThan(100);
     expect(middle).toBeGreaterThan(20);
   });
@@ -157,20 +163,24 @@ describe('codes from before the levels', () => {
 });
 
 describe('how they are drawn', () => {
-  it('crystals: the tallest about half as high as a tree at the same number, and all of a cluster in its lane to over a rider\'s head', () => {
+  it('crystals: three times a bike\'s height, a fat one in every lane they cover, and all of them inside those lanes, ground to points', () => {
     const k = groveKnobs;
-    const half = (k.clusterFill * 3) / 2;
-    for (const [h, levels, lift, spread, share] of [[k.heightFrom, k.levelsFrom, k.liftFrom, k.spreadFrom, k.clusterFrom], [k.heightTo, k.levelsTo, k.liftTo, k.spreadTo, k.clusterTo], [k.heightEnd, k.levelsEnd, k.liftEnd, k.spreadEnd, k.clusterEnd]]) {
-      let tree = 0, cluster = 0;
+    for (const lanes of [2, 3, 4]) {
+      const half = (k.clusterFill * lanes * 3) / 2;
       for (let i = 0; i < 40; i++) {
-        const o = { ...pickTree(i * 7919 + 17, levels, h, TREE_RANGES, false).tree, lift, spread };
-        tree += buildGroveShape(o).top;
-        const c = buildGroveShape({ ...o, height: o.height * share, cluster: half });
-        cluster += c.top;
-        for (let v = 0; v < c.vertices; v++) if (c.position[v * 3 + 1] < CLUSTER_CLEAR) expect(Math.abs(c.position[v * 3])).toBeLessThan(1.5);
+        const c = buildGroveShape({ ...pickTree(i * 7919 + 17, 4, 80, TREE_RANGES, false).tree, height: k.clusterHigh, cluster: half, lanes });
+        expect(c.top).toBeGreaterThan(k.clusterHigh * 0.9);
+        expect(c.top).toBeLessThan(k.clusterHigh * 1.05);
+        const seen = new Array<number>(lanes).fill(0);
+        for (let v = 0; v < c.vertices; v++) {
+          const x = c.position[v * 3], y = c.position[v * 3 + 1];
+          expect(Math.abs(x)).toBeLessThan((lanes * 3) / 2);
+          const lane = Math.max(0, Math.min(lanes - 1, Math.floor(x / 3 + lanes / 2)));
+          seen[lane] = Math.max(seen[lane], y);
+        }
+        // (none of its lanes looks open: something well over a rider's head in each)
+        for (const y of seen) expect(y).toBeGreaterThan(3.5);
       }
-      expect(cluster / tree).toBeGreaterThan(0.42);
-      expect(cluster / tree).toBeLessThan(0.58);
     }
   });
   it('the top\'s roll never turns faster than a barrel roll may', () => {

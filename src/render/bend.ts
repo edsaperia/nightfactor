@@ -294,6 +294,19 @@ export const BOW_REACH = 26;
 /** how far up a bow of 1 is `x` metres out from the strip's middle (the shader's twE, squared) */
 export const bowRise = (x: number): number => (BOW_REACH * Math.tanh(x / BOW_REACH)) ** 2;
 
+/** A point standing on the strip, carried where the shader's twist carries it (TWIST, below), in the world; the camera's own bend left out. */
+export function twistPoint(p: THREE.Vector3, _cam: THREE.Camera): THREE.Vector3 {
+  if (twistOn.value < 0.5) return p;
+  const f = Math.max(0, Math.min(TWIST_SAMPLES - 1.001, (-p.z - TWIST_FROM) / TWIST_STEP));
+  const i = Math.floor(f), u = f - i;
+  const A = twistTable.value[i], B = twistTable.value[i + 1], a = twistBow.value[i], b = twistBow.value[i + 1];
+  const mix = (x: number, y: number) => x + (y - x) * u;
+  const angle = mix(A.x, B.x), axis = mix(a.y, b.y);
+  const x = p.x - axis, y = p.y - mix(A.y, B.y) + mix(a.x, b.x) * bowRise(x);
+  const c = Math.cos(angle), s = Math.sin(angle);
+  return p.set(mix(A.z, B.z) + c * x - s * y, mix(A.w, B.w) + s * x + c * y, p.z);
+}
+
 const TWIST_DECL = `uniform vec4 uTwist[${TWIST_SAMPLES}];\nuniform vec2 uTwistBow[${TWIST_SAMPLES}];\nuniform float uTwistOn;\nuniform mat4 uTwistCam;\nfloat twE(float x) { return ${BOW_REACH.toFixed(1)} * tanh(x / ${BOW_REACH.toFixed(1)}); }\nfloat twD(float x) { float e = twE(x); return 2.0 * e * (1.0 - e * e / ${(BOW_REACH * BOW_REACH).toFixed(1)}); }\n`;
 const TWIST = `
   if (uTwistOn > 0.5) {

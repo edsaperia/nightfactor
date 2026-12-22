@@ -7,8 +7,8 @@ import type { SimState } from './sim';
 
 /** metres past the divide a half begins to climb or dive: by then the two halves are a metre and a half apart */
 export const LEVEL_RAMP_START = 45;
-/** metres it takes: between the ground and the middle, and between the middle and the top, which is far higher */
-export const LEVEL_RAMP: readonly [number, number] = [250, 560];
+/** metres it takes: between the ground and the middle, and between the middle and the top, as far apart as each other */
+export const LEVEL_RAMP: readonly [number, number] = [560, 560];
 export const levelRamp = (from: number, to: number): number => LEVEL_RAMP[Math.min(1, Math.min(from, to))];
 
 export interface LevelClimb { d: number; from: number; to: number; end: number }
