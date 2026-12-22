@@ -187,7 +187,9 @@ export function planHyperspace(s: SimState, t: Tuning): void {
 function endLevels(s: SimState, t: Tuning, x: Stretch, end: number): void {
   end = Math.max(end, x.from + t.hyperspaceMinLength);
   const f = s.fork?.free ? s.fork : null;
-  if (f && f.d - LEVEL_END_SHORT >= Math.max(s.dist + t.hyperspaceEndMin, x.from + t.hyperspaceMinLength)) {
+  // (never so near that the city is there at once: from about two thirds of the way)
+  const least = Math.max(s.dist + Math.max(t.hyperspaceEndMin, LEVEL_END_LEAST * (end - s.dist)), x.from + t.hyperspaceMinLength);
+  if (f && f.d - LEVEL_END_SHORT >= least) {
     end = Math.min(end, f.d - LEVEL_END_SHORT);
     s.fork = null;
   } else if (f) {
@@ -223,6 +225,7 @@ const LEVEL_CLOSES = 300;
 /** metres before a split called off, and past a merge, hyperspace's end may be */
 const LEVEL_END_SHORT = 10;
 const LEVEL_END_PAST = 60;
+const LEVEL_END_LEAST = 0.65;
 
 /** Hyperspace begun `ahead` metres on with its calm entry cut to `quiet` seconds (`?hyperspace=soon`, for trying it out; not the game's own way in). */
 export function hyperspaceSoon(s: SimState, t: Tuning, ahead: number, quiet: number): void {
