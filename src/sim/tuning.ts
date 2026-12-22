@@ -758,8 +758,8 @@ export const tuning = {
   levelArchGap: [660, 1350] as [number, number],
   /** the share of splits where one half climbs or dives a level (Ed: "at most splits") */
   splitChange: 0.75,
-  /** metres ahead a split on the levels is planned, on both halves of one still to come: past where it is first seen, and the 500 m of road before it whose edge says which half goes where (without them, spawnAhead + 300) */
-  splitAhead: 1500,
+  /** metres ahead a split on the levels is planned, on both halves of one still to come: past where its roads are laid (src/render/levelRoads.ts LAID, 1,540 m, as the caves need), with the stretch before it that is flat for it (without them, spawnAhead + 300) */
+  splitAhead: 1700,
   /** how many lanes an arch on the levels spans, least and most */
   archWidths: [4, 7] as [number, number],
   hyperspaceAhead: 720,

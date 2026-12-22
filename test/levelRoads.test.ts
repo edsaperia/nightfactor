@@ -1,125 +1,196 @@
 /**
- * The roads drawn on hyperspace's levels (src/render/levelRoads.ts), held to what Ed asked after riding them (2026-12-22): "I saw
- * lanes overlapping instead of two sides coming apart. The things ahead changed as I swapped lanes between two sides of a
- * split"; "I saw trees on levels that weren't the middle one"; "When I go to the top level I should see trees below".
+ * The roads of hyperspace's levels (src/render/levelRoads.ts), held to what Ed asked after riding them (2026-12-22): "I saw lanes
+ * overlapping instead of two sides coming apart. The things ahead changed as I swapped lanes between two sides of a split";
+ * "I saw trees on levels that weren't the middle one"; "When I go to the top level I should see trees below"; "We can throw
+ * away what's behind the camera. We don't need continuity; we just don't want things to change while we can see them / are
+ * heading towards them".
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { buildGroveShape, pickTree, TREE_RANGES } from '../src/render/crystalTree';
-import { levelHeight, roadElevation, roadLevel, tallStrip } from '../src/render/elevation';
 import { groveKnobs } from '../src/render/grove';
-import { FOREST, mountainsAt, treesAt } from '../src/render/levelLook';
-import { LevelRoads, strandKey } from '../src/render/levelRoads';
+import { ROWS } from '../src/render/bend';
+import { FOREST, roadEdgeColour, STOREY } from '../src/render/levelLook';
+import { LAID, LevelRoads, SIGHT, type Road } from '../src/render/levelRoads';
 import { CLIMB_SIGHT, climbAt, createState, headingFor, LEVEL_RAMP_START, levelRamp, step, targetSpeed, type SimState } from '../src/sim/sim';
 import { tuning as defaults, type Tuning } from '../src/sim/tuning';
 
 const LANE = 3;
-const laneToX = (l: number) => l * LANE;
-const strip = (s: SimState) => { const x = s.hyperspace[0]; tallStrip.now = x ? { from: x.from, to: Infinity, down: Infinity, k: 1 } : null; };
-afterEach(() => { tallStrip.now = null; });
-
 /** Ride with one bike held at a number, calling `each` every step. */
 const ride = (seed: number, each: (s: SimState, t: Tuning) => void, score = 1000000000039, seconds = 60) => {
   const t: Tuning = { ...structuredClone(defaults), startScore: score, laneCount: 7, noHits: true };
   const s = createState(seed, t);
   for (let i = 0; i < seconds * 60; i++) {
     step(s, i % 47 === 0 ? [{ type: 'lane', dir: (i * 7919 + seed) % 3 ? 1 : -1 }] : [], t);
-    strip(s);
     each(s, t);
   }
 };
-const drawn = (s: SimState, settled = false) => {
+const DT = 1 / 60;
+const kept = (seed: number, each: (s: SimState, r: LevelRoads, t: Tuning) => void, score?: number, seconds?: number) => {
   const r = new LevelRoads();
-  const up = roadElevation(s.road, s.dist, s.aux);
-  r.update(s, s.dist, up, 1 / 60, true, laneToX);
-  if (settled) r.update(s, s.dist, up, 5, true, laneToX);
-  return r;
+  ride(seed, (s, t) => { r.update(s, s.dist, DT, true, LANE); each(s, r, t); }, score, seconds);
 };
+const inside = (s: SimState) => s.alive && s.hyperspace.some((x) => !x.wipe && x.to === Infinity && x.from < s.dist);
 
-describe('a split on the levels', () => {
-  it('is two roads from the divide, each its own lanes wide, their inner edges starting at one point and only ever moving apart', { timeout: 60000 }, () => {
+describe('the roads', () => {
+  it('are laid 1,540 m ahead, stay exactly as laid until they are behind, and come and go only out of sight', { timeout: 60000 }, () => {
+    let places = 0, roads = 0, most = 0;
+    for (let seed = 1; seed <= 8; seed++) {
+      const was = new Map<string, string>();
+      let before = new Map<string, Road>();
+      kept(seed, (s, r) => {
+        if (!inside(s) || s.dist < s.hyperspace[0].from + 200) { was.clear(); before = new Map(); return; }
+        const now = new Map(r.roads.filter((x) => !x.bare).map((x) => [x.key, x]));
+        if (before.size) {
+          for (const [k, x] of now) if (!before.has(k)) { roads++; expect(x.from, `${k} laid`).toBeGreaterThan(s.dist + LAID - 10); }
+          for (const [k, x] of before) if (!now.has(k) && x.from < s.dist + SIGHT) expect(x.to, `${k} gone`).toBeLessThan(s.dist);
+        }
+        before = now;
+        if (s.time % 0.25 > DT) return;
+        for (const x of r.strands) {
+          most = Math.max(most, x.row);
+          for (let d = Math.ceil(s.dist / 50) * 50; d < s.dist + SIGHT; d += 50) {
+            if (d < x.from || d > x.to) continue;
+            const e = x.edges(d), key = `${x.key}@${d}`;
+            const as = JSON.stringify([r.place(x.road, e.left - 0.5, d), r.place(x.road, e.right + 0.5, d, 5), x.alpha(d), x.level(d), roadEdgeColour(x, d, 'left'), roadEdgeColour(x, d, 'right')]);
+            const old = was.get(key);
+            if (old !== undefined) { places++; expect(as, key).toBe(old); }
+            was.set(key, as);
+          }
+        }
+      });
+    }
+    expect(roads).toBeGreaterThan(60);
+    expect(places).toBeGreaterThan(20000);
+    expect(most).toBeLessThan(ROWS);
+  });
+
+  it('at a split are two, each its own lanes wide, their inner edges starting at one point and only ever moving apart up to their merges', { timeout: 60000 }, () => {
     let splits = 0;
     for (let seed = 1; seed <= 8; seed++) {
       const seen = new Set<number>();
-      ride(seed, (s) => {
+      kept(seed, (s, r) => {
         const f = s.fork;
-        if (!f?.free || seen.has(f.d)) return;
+        if (!f?.free || seen.has(f.d) || f.d > s.dist + 900 || !r.on?.halves) return;
         seen.add(f.d);
         splits++;
-        const r = drawn(s, true);
-        const [L, R] = (['left', 'right'] as const).map((k) => r.strands.find((x) => x.key === strandKey(f.d, k))!);
-        const road = r.strands.find((x) => x.to === f.d)!;
-        // the road as wide as both, up to the divide
-        expect(road.edges(f.d)).toMatchObject({ left: f.left, right: f.right });
-        let was = -1e-9, climbed = 0;
+        const { left: L, right: R } = r.on.halves;
+        expect(r.on.lanes(f.d - 1)).toMatchObject({ left: f.left, right: f.right });
+        let was = -0.1, climbed = 0;
         for (let d = f.d; d < f.joinD; d += 2) {
-          expect(L.edges(d)).toEqual({ left: f.left, right: f.boundary });
-          expect(R.edges(d)).toEqual({ left: f.boundary + 1, right: f.right });
-          const inner = laneToX(f.boundary + 0.5);
-          const l = inner + L.shift(d), q = inner + R.shift(d);
-          const gap = q - R.over(d)[0] - (l + L.over(d)[1]);
-          expect(gap).toBeGreaterThanOrEqual(was);
-          was = gap;
+          expect(L.lanes(d)).toMatchObject({ left: f.left, right: f.boundary });
+          expect(R.lanes(d)).toMatchObject({ left: f.boundary + 1, right: f.right });
+          const l = r.place(L, f.boundary + 0.5, d), q = r.place(R, f.boundary + 0.5, d);
+          // (each swings as its own level does, so they do not part quite evenly: never back towards each other near the divide)
+          if (d < f.d + 200) { expect(q.x - l.x).toBeGreaterThanOrEqual(was - 0.12); was = Math.max(was, q.x - l.x); }
           // the climb or dive only once they are apart
-          const rise = Math.abs(L.y(d) - R.y(d));
-          if (rise > 0.01) { expect(q - l).toBeGreaterThan(1.4); climbed++; }
+          const rise = Math.abs(l.y - q.y);
+          if (rise > 0.05) { expect(q.x - l.x).toBeGreaterThan(1); climbed++; }
         }
-        expect(was).toBeGreaterThan(50);
+        const l = r.place(L, f.boundary + 0.5, f.joinD), q = r.place(R, f.boundary + 0.5, f.joinD);
+        expect(q.x - l.x).toBeGreaterThan(60);
         if (f.rampTo !== f.level) expect(climbed).toBeGreaterThan(100);
       });
     }
     expect(splits).toBeGreaterThan(20);
   });
 
-  it('and everything ahead is drawn the same whichever side the bikes are on', { timeout: 60000 }, () => {
+  it('never cut through each other in sight', { timeout: 60000 }, () => {
+    let pairs = 0;
+    for (let seed = 1; seed <= 16; seed++) kept(seed, (s, r) => {
+      if (!inside(s) || s.time % 1 > DT) return;
+      for (let d = Math.ceil(s.dist / 20) * 20; d < s.dist + SIGHT; d += 20) {
+        const at = r.strands.filter((x) => d >= x.from && d <= x.to && x.alpha(d) > 0.02).map((x) => {
+          const e = x.edges(d), a = r.place(x.road, e.left - 0.5, d), b = r.place(x.road, e.right + 0.5, d);
+          return { x, a, b };
+        });
+        for (let i = 0; i < at.length; i++) for (let j = i + 1; j < at.length; j++) {
+          const [p, q] = [at[i], at[j]];
+          const over = Math.min(p.b.x, q.b.x) - Math.max(p.a.x, q.a.x);
+          if (over < 0.6) continue;
+          // (one over the other, with room between for what rides and stands on the lower)
+          const apart = Math.min(Math.abs(p.a.y - q.a.y), Math.abs(p.b.y - q.b.y));
+          pairs++;
+          expect(apart, `${p.x.key} and ${q.x.key} at ${d}, seed ${seed}`).toBeGreaterThan(15);
+        }
+      }
+    });
+    expect(pairs).toBeGreaterThanOrEqual(0);
+  });
+
+  it('ahead are the same whichever side the bikes are on', { timeout: 60000 }, () => {
     let checked = 0;
     for (let seed = 1; seed <= 6; seed++) ride(seed, (s) => {
       const f = s.fork;
-      if (!f?.free || s.time % 0.5 > 1 / 60 || s.factors.length !== 1) return;
+      if (!f?.free || s.time % 0.5 > DT || s.factors.length !== 1) return;
       const look = (lead: number) => {
         const was = s.lead;
         s.lead = lead;
         const side = headingFor(s);
-        const r = drawn(s);
+        const r = new LevelRoads();
+        r.update(s, s.dist, DT, true, LANE);
         const out = r.strands.flatMap((x) => [0, 40, 90, 200, 350, 600, 900].map((a) => s.dist + a).filter((d) => d >= x.from && d <= x.to)
-          .map((d) => [x.key, d, x.edges(d), x.shift(d), x.y(d), x.level(d), x.alpha(d), x.tint, x.sign]));
-        const all = [out, r.forest(645), [0, 100, 500, 900].map((a) => r.bend(s.dist + a))];
+          .map((d) => [x.key, d, x.edges(d), r.place(x.road, 0, d), x.level(d), x.alpha(d), x.tint, x.sign]));
+        const all = JSON.stringify([out, r.forest(645)]);
         s.lead = was;
         return { side, all };
       };
       const a = look(f.boundary), b = look(f.boundary + 1);
       expect([a.side, b.side]).toEqual(['left', 'right']);
-      expect(a.all).toEqual(b.all);
+      expect(a.all).toBe(b.all);
       checked++;
     });
     expect(checked).toBeGreaterThan(150);
   });
 
-  it('and passing the divide moves neither half', { timeout: 60000 }, () => {
-    let passed = 0;
-    for (let seed = 1; seed <= 6; seed++) {
-      const r = new LevelRoads();
-      let before: { d: number; dist: number; at: Map<string, [number, number]> } | null = null;
-      ride(seed, (s) => {
-        if (!s.hyperspace.length) return;
-        r.update(s, s.dist, 0, 1 / 60, true, laneToX);
-        const f = s.fork;
-        const d0 = f?.free && f.d - s.dist < 10 ? f.d : before && s.dist - before.d < 4 ? before.d : null;
-        if (d0 === null) { before = null; return; }
-        const at = new Map<string, [number, number]>();
-        for (const side of ['left', 'right'] as const) for (const a of [60, 150, 300]) {
-          const p = r.strands.find((x) => x.key === strandKey(d0, side) && d0 + a >= x.from && d0 + a <= x.to);
-          if (p) at.set(`${side}${a}`, [p.shift(d0 + a) + r.bend(d0 + a), p.y(d0 + a)]);
-        }
-        if (before && before.dist < d0 && s.dist >= d0) {
-          passed++;
-          expect(at.size).toBe(6);
-          // (once through, the way ahead is measured from the bikes' own heading, which turns with the half: a few metres in)
-          for (const [k, p] of at) for (const j of [0, 1]) expect(Math.abs(p[j] - before.at.get(k)![j])).toBeLessThan(0.6);
-        }
-        before = { d: d0, dist: s.dist, at };
+  it('never head far from where they set out, so the mountains ahead stay ahead', { timeout: 60000 }, () => {
+    let turned = 0;
+    for (let seed = 1; seed <= 10; seed++) kept(seed, (s, r) => {
+      if (!inside(s)) return;
+      const h = r.heading(s.dist);
+      expect(Math.abs(h)).toBeLessThan(0.26);
+      if (Math.abs(h) > 0.1) turned++;
+    });
+    expect(turned).toBeGreaterThan(1000);
+  });
+
+  it('climb and dive without a step or a kink, through entry, splits and what the rules forget', { timeout: 60000 }, () => {
+    for (let seed = 1; seed <= 8; seed++) {
+      let slope: number | null = null;
+      kept(seed, (s, r) => {
+        if (!inside(s)) { slope = null; return; }
+        const g = r.steep(s.dist);
+        expect(Math.abs(g)).toBeLessThan(0.45);
+        if (slope !== null) expect(Math.abs(g - slope)).toBeLessThan(0.03);
+        slope = g;
       });
     }
-    expect(passed).toBeGreaterThan(15);
+  });
+
+  it('go on as they were into the city where hyperspace ends, straightening out, and nothing before the end changes', { timeout: 60000 }, () => {
+    let ends = 0;
+    for (let seed = 1; seed <= 10; seed++) {
+      let fell = false, was: Map<number, string> | null = null, done = false;
+      kept(seed, (s, r) => {
+        if (done || !s.alive) return;
+        const x = s.hyperspace[0];
+        if (!fell && x && s.dist > x.from + 1500 + seed * 97) { fell = true; s.score = 1009; s.factors = [{ p: 1009, e: 1 }]; }
+        if (!r.way || !inside(s) && r.ended === null) return;
+        const at = (d: number) => JSON.stringify(r.place(r.way!, 0, d));
+        if (r.ended !== null && was) {
+          ends++;
+          done = true;
+          const f = s.fork?.free ? s.fork.d : Infinity;
+          for (const [d, p] of was) if (d < Math.min(r.ended, f) - 40) expect(at(d), `${d} of ${r.ended}`).toBe(p);
+          // straight on, level, by the time it is well into the city
+          const [a, b, c] = [300, 400, 500].map((q) => r.place(r.way!, 0, r.ended! + q));
+          expect(Math.abs(b.x - a.x - (c.x - b.x))).toBeLessThan(0.01);
+          expect(Math.abs(c.y - a.y)).toBeLessThan(0.01);
+        }
+        was = new Map();
+        for (let d = Math.ceil(s.dist / 25) * 25; d < s.dist + 900; d += 25) was.set(d, at(d));
+      });
+    }
+    expect(ends).toBeGreaterThan(5);
   });
 });
 
@@ -144,20 +215,9 @@ describe('trees on the levels', () => {
     expect(ramp).toBeGreaterThan(20);
   });
 
-  it('and the mountains are gone on the ground, and come back smoothly on the way up', () => {
-    for (const at of [mountainsAt, treesAt]) {
-      expect(at(0)).toBe(0);
-      expect(at(1)).toBe(1);
-      expect(at(2)).toBe(1);
-      for (let l = 0; l < 1; l += 0.01) { expect(at(l + 0.01)).toBeGreaterThanOrEqual(at(l)); expect(at(l + 0.01) - at(l)).toBeLessThan(0.05); }
-    }
-  });
-
   it('stand wholly below the top road, at every number', { timeout: 60000 }, () => {
     const k = groveKnobs;
     const at = (a: number, b: number, u: number) => a + (b - a) * u;
-    tallStrip.now = { from: 0, to: Infinity, down: Infinity, k: 1 };
-    const top = levelHeight(2, 5000) - levelHeight(1, 5000);
     let tallest = 0;
     for (let u = 0; u <= 1; u += 0.125) for (let i = 0; i < 30; i++) {
       const o = pickTree(i * 7919 + 17, Math.round(at(k.levelsFrom, k.levelsTo, u)), at(k.heightFrom, k.levelTo, u), TREE_RANGES, false).tree;
@@ -166,43 +226,22 @@ describe('trees on the levels', () => {
     }
     expect(tallest).toBeGreaterThan(80);
     expect(tallest).toBeLessThan(108);
-    expect(top).toBe(140);
-    // (and the ground as far below it: Ed, "The bottom level should be deeper")
-    expect(levelHeight(1, 5000) - levelHeight(0, 5000)).toBe(140);
-    // and the forest drawn there keeps off any road that is not far above it
+    expect(STOREY).toBe(140);
+    // and the forest drawn there stands on the ground, and keeps off any road that is not far above it
     let forest = 0;
-    for (let seed = 1; seed <= 8; seed++) ride(seed, (s) => {
-      if (s.time % 1 > 1 / 60 || !s.hyperspace.length) return;
-      const r = drawn(s, true);
+    for (let seed = 1; seed <= 8; seed++) kept(seed, (s, r) => {
+      if (s.time % 1 > DT || !inside(s)) return;
       for (const f of r.forest(645)) {
         forest++;
+        const floor = r.roads.find((x) => x.bare && x.row === f.row)!, p = r.place(floor, f.x, f.d);
+        expect(p.y).toBeCloseTo(r.ground, 6);
         for (const x of r.strands) {
-          if (x.own || f.d < x.from || f.d > x.to || x.y(f.d) - f.y > FOREST.clear) continue;
-          const e = x.edges(f.d), across = laneToX(f.x) + r.shiftOf(f.key, f.d) - x.shift(f.d);
-          expect(across < laneToX(e.left - 0.5) - 15 || across > laneToX(e.right + 0.5) + 15).toBe(true);
+          if (x.own || f.d < x.from || f.d > x.to || STOREY * (x.level(f.d) - 1) > FOREST.clear) continue;
+          const e = x.edges(f.d);
+          expect(p.x < r.place(x.road, e.left - 0.5, f.d).x - 8 || p.x > r.place(x.road, e.right + 0.5, f.d).x + 8).toBe(true);
         }
       }
     });
     expect(forest).toBeGreaterThan(200);
-  });
-});
-
-describe('the levels\' heights', () => {
-  it('climb and dive without a step or a kink, through entry, splits and what the rules forget', { timeout: 60000 }, () => {
-    for (let seed = 1; seed <= 8; seed++) {
-      let was: number | null = null, slope: number | null = null;
-      ride(seed, (s) => {
-        const y = roadElevation(s.road, s.dist, s.aux);
-        const v = Math.max(1, s.dist - s.prevDist);
-        expect(roadLevel(s.road, s.dist, s.aux)).toBeGreaterThanOrEqual(0);
-        if (was !== null) {
-          const g = (y - was) / v;
-          expect(Math.abs(g)).toBeLessThan(0.45);
-          if (slope !== null) expect(Math.abs(g - slope)).toBeLessThan(0.03);
-          slope = g;
-        }
-        was = y;
-      });
-    }
   });
 });

@@ -23,7 +23,7 @@ import { crossingReach, crossingRoom, drawbridgeClear, kindAt, planCrossing, RIV
 import { shutAt, PASS_SPLIT, type Footprint } from './passable';
 import { inRampLanes } from './rampLanes';
 import { type AuxRoad, type Fork, forkBranches, forkSideRoads, headingFor, roadAt, type RoadJoin, type RoadSegment, TOP_LEVEL } from './road';
-import { aimSpeed, calmZoneEnd, clearStrip, endAtWipeout, HYPERSPACE_SLIDE_MAX, HYPERSPACE_VOID, inHyperspace, narrowToCity, nearHyperspace, planHyperspace, planSplit, POLE_HALF_LENGTH, splitTaken, type Stretch, stripRowDice, targetSpeed } from './hyperspace';
+import { aimSpeed, calmZoneEnd, clearStrip, closePastEnd, endAtWipeout, HYPERSPACE_SLIDE_MAX, HYPERSPACE_VOID, inHyperspace, narrowToCity, nearHyperspace, planHyperspace, planSplit, POLE_HALF_LENGTH, splitTaken, type Stretch, stripRowDice, targetSpeed, widenAtEntry } from './hyperspace';
 import { planArches, planLevelSplit, planNextSplits } from './hyperspaceLevels';
 import { type Planting, plantTrees } from './hyperspaceTrees';
 
@@ -1137,11 +1137,16 @@ function takeFork(s: SimState, t: Tuning, events: SimEvent[]): void {
   const heading = headingFor(s);
   const b = forkBranches(f)[heading];
   s.fork = null;
+  // (a stretch of hyperspace placed while this fork was still ahead already has its road, widening over its entry: it goes after
+  // this fork's, worked out again from there. Pushed on the end, as codes from before the levels have it, the fork's lay over it)
+  const entry = t.hyperLevels ? s.hyperspace.find((x) => x.from > f.joinD && x.from > s.dist) : undefined;
+  if (entry) s.road = s.road.filter((r) => r.d < entry.from);
   s.road.push(b.road, b.joined);
+  if (entry) widenAtEntry(s, t, entry);
   s.aux.push(...forkSideRoads(f, heading));
-  if (f.free) splitTaken(s, b.joined);
+  if (f.free) splitTaken(s, b.joined, f.gap !== undefined);
   // A merge widened in hyperspace still goes back within the city's corridor where hyperspace ends (once that is placed).
-  for (const x of s.hyperspace) if (x.to !== Infinity && x.to > s.dist) narrowToCity(s, x.to);
+  for (const x of s.hyperspace) if (x.to !== Infinity && x.to > s.dist) { if (f.gap !== undefined) closePastEnd(s, x); else narrowToCity(s, x.to); }
   s.nextForkD = f.joinD + s.forkGap;
   // (on the levels the next split on this half may be planned already; none once the end is placed)
   const ending = s.hyperspace.find((x) => x.to !== Infinity && x.to > s.dist);

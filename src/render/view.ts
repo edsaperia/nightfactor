@@ -1465,7 +1465,7 @@ export class View {
     // (hyperspace's levels: the roads there have places of their own, each laid once; what stands on one is as high as the road
     // is by its row of the shaders' table, so nothing here lifts it)
     if (levels) {
-      this.levelRoads.update(state, dist, this.t.forks, this.lane, this.camera.aspect < 1);
+      this.levelRoads.update(state, dist, dt, this.t.forks, this.lane, this.camera.aspect < 1);
       this.levelNow = this.levelRoads.on?.level(dist) ?? 1;
       this.slope += this.levelRoads.bent ? this.levelRoads.steep(dist) : 0;
     }

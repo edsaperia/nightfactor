@@ -30,14 +30,20 @@ export const OVERHANG = 0.5;
 export const SIGHT = 960;
 /** ... and to where a road's places are asked for, a sample or two past that: less than the rules know ahead (tuning.splitAhead), with a split's flat stretch before it */
 export const SPAN = SIGHT + 2 * GRID;
+/** metres ahead every road is laid, seen or not: what is built round one (the caves, #632) needs it that far off */
+export const LAID = 1540;
 /** metres behind the bikes a road is still needed: the camera backs off as far as this */
 const BEHIND = 150;
-/** a half not taken is laid as far as its next split, and fades over this many metres to there: laid so, beyond sight, as it is left */
+/** a half not taken, and what is known past it, ends past all that was in sight as it was left, fading over this many metres */
 const TAIL = 180;
 /** metres the last piece takes to straighten out, where hyperspace ends */
 const STRAIGHTEN = 200;
 /** a split's two halves part, and the half-pipe and the roll ease away for it, over these metres from the divide, and come back over those */
 const PART: readonly [number, number, number, number] = [-130, -30, 230, 350];
+/** a half's turn off the way it came is mostly undone past its merge (this share of its heading, over this many metres from this many past the merge), so the roads never wander round for good, and neither do the mountains */
+const BACK = { share: 0.6, from: 60, over: 240 };
+/** seconds what was laid past hyperspace's end takes to fade where it lies, once the end is placed */
+const ENDING = 1.4;
 /** metres the line the half-pipe and the roll are about takes to go over to a new stretch's middle */
 const CENTRE = 75;
 
@@ -67,8 +73,10 @@ export class Road {
   halves: { left: Road; right: Road } | null = null;
   /** the roads merging into it */
   joins: Road[] = [];
-  /** a half not taken: it ends at its next split, faded out by there */
+  /** a half not taken, or a road past one */
   left = false;
+  /** where it begins to fade out, for a half not taken */
+  fades = Infinity;
   /** ... and the bikes were on the road it left: the half beside the one they took */
   passed = false;
   /** no road of its own, only what stands there: the middle's floor under a road above it (`floor`, that road's) */
@@ -76,6 +84,8 @@ export class Road {
   floor: Road | null = null;
   /** the middle of the road it comes from, in lanes, where it begins */
   centre: number | null = null;
+  /** hyperspace ended at `d` along it (or a crash did it), `at` this time: what of it is past there fades where it lies */
+  over: { d: number; at: number } | null = null;
   private readonly laid = new Map<number, Sample>();
 
   constructor(
@@ -127,6 +137,9 @@ export class Road {
 
 const mid = (p: RoadSegment): number => (p.left + p.right) / 2;
 
+/** How much of a road is there at d, for a half not taken: all, or fading at its end. */
+const gone = (r: Road, d: number): number => (r.fades === Infinity ? 1 : 1 - smooth(r.fades, r.fades + TAIL, d));
+
 /** One stretch of a road as drawn, between two of its divides and merges. */
 export interface Strand {
   key: string;
@@ -158,6 +171,9 @@ export class LevelRoads {
   way: Road | null = null;
   /** where hyperspace ends (or a crash ended it), once it is known */
   ended: number | null = null;
+  /** the height of the ground, which the middle's roads and trees stand on */
+  ground = 0;
+  private time = 0;
   private dist = 0;
   private strip = NaN;
   private lane = 3;
@@ -176,11 +192,14 @@ export class LevelRoads {
   }
 
   /** @param upright a tall screen, where the road rises and falls less */
-  update(s: SimState, dist: number, forks: boolean, laneWidth: number, upright = true): void {
+  update(s: SimState, dist: number, dt: number, forks: boolean, laneWidth: number, upright = true): void {
     this.dist = dist;
+    this.time += dt;
     this.lane = laneWidth;
-    const x = [...s.hyperspace].reverse().find((z) => z.wipe || z.to > dist - 1) ?? null;
-    if (x && x.from !== this.strip) this.begin(s, x.from, upright);
+    // (the stretch begun last, or, once its end is known, the next; not before it can be seen, for a city fork may lie before it)
+    let x = s.hyperspace.find((z) => z.from === this.strip) ?? null;
+    const next = s.hyperspace.find((z) => !z.wipe && z.to > dist && z.from < dist + SPAN && (Number.isNaN(this.strip) || (z.from > this.strip && this.ended !== null)));
+    if (next) this.begin(s, (x = next).from, upright);
     if (!this.on) return;
     if (this.ended === null) {
       // the split the bikes have just passed: the half they took is the road they are on
@@ -207,7 +226,12 @@ export class LevelRoads {
         this.end(this.ended);
       }
     }
-    this.roads = this.roads.filter((r) => r === this.on || Math.min(r.to, this.ended ?? Infinity) > dist - BEHIND);
+    // (what lies past the end fades once it is known which way goes there: not while a split before it is still ahead)
+    if (this.ended !== null) {
+      const at = s.fork?.free && s.fork.d < this.ended && x && !x.wipe ? Infinity : this.time;
+      for (const r of this.roads) if (!r.over || r.over.at === Infinity) r.over = { d: this.ended, at };
+    }
+    this.roads = this.roads.filter((r) => r === this.on || Math.min(r.to, r.over?.d ?? Infinity) > dist - BEHIND);
     for (const r of this.roads) r.forget(dist - BEHIND - 4 * GRID);
     for (let r = this.way; r; r = r.parent) if (r.parent && r.from < dist - BEHIND - 4 * GRID) { r.parent = null; break; }
     this.rows();
@@ -218,8 +242,10 @@ export class LevelRoads {
 
   /** Whether anything is out of the straight within reach of the camera: else nothing need be carried anywhere. */
   get bent(): boolean {
-    return !!this.way && this.dist + SPAN > this.strip && (this.ended === null || this.dist - BEHIND < this.ended + STRAIGHTEN + 2 * GRID);
+    return !!this.way && this.dist + SPAN > this.first && (this.ended === null || this.dist - BEHIND < this.ended + STRAIGHTEN + 2 * GRID);
   }
+  /** where the first of the stretches still about began */
+  private first = Infinity;
 
   private add(r: Road): Road {
     this.roads.push(r);
@@ -239,16 +265,18 @@ export class LevelRoads {
 
   /** The road into hyperspace, from its start on: level with the city's there, and straight until well inside. */
   private begin(s: SimState, from: number, upright: boolean): void {
-    const before = this.way && this.bent ? this.way : null;
-    // (what is left of the last one is behind, or fading where it lies: nothing of it goes on into this)
-    if (this.ended !== null) for (const r of this.roads) r.to = Math.min(r.to, this.ended);
-    else this.roads = [];
+    // (the way out of the last one, if it is not yet straight and behind)
+    const before = this.way && this.ended !== null && this.dist - BEHIND < this.ended + STRAIGHTEN + 2 * GRID ? this.way : null;
+    if (!before) this.first = from;
+    // (what is left of the last one is behind, or fading where it lies)
+    if (!before) this.roads = [];
     this.strip = from;
     this.ended = null;
     this.upright = upright;
     const seg = s.road.reduce((a, r) => (r.d <= from ? r : a));
     const level = seg.level;
     const x0 = before ? before.at(from, 0) : 0, h0 = before ? this.headingOf(before, from) : 0, y0 = before ? before.at(from, 1) : 0;
+    this.ground = y0 - STOREY * (level - 1);
     const part = s.road.filter((r) => r.d >= seg.d).map((r) => ({ ...r }));
     const root: Road = new Road(`in:${from}`, before, before ? from : -Infinity, Infinity, part, [level, level], this.shaped(
       from, upright, (d) => x0 + h0 * (d - from), (d) => y0 + STOREY * (root.level(d) - level), () => root, null,
@@ -282,7 +310,8 @@ export class LevelRoads {
     return {
       x: (d) => line(d) + env(d) * look(d, 'sweep') * (24 * Math.sin(sw(d) / 520 + 1) + 7 * Math.sin(sw(d) / 170) + 0.7 * Math.sin(sw(d) / 95 + 1.3)),
       y: height,
-      ripple: (d) => { const s0 = d - strip; return env(d) * (upright ? 0.6 : 1) * look(d, 'sweep') * (14 * Math.sin(s0 / 430) + 4 * Math.sin(s0 / 120 + 0.5) + 1.2 * Math.sin(s0 / 48)); },
+      // (only the top's: the middle's roads lie on the ground)
+      ripple: (d) => { const s0 = d - strip; return smooth(1.1, 1.7, road().level(d)) * env(d) * (upright ? 0.6 : 1) * look(d, 'sweep') * (14 * Math.sin(s0 / 430) + 4 * Math.sin(s0 / 120 + 0.5) + 1.2 * Math.sin(s0 / 48)); },
       angle: (d) => env(d) * look(d, 'bank') * bankAlong(d - strip) * whole(d),
       bow: (d) => env(d) * look(d, 'cup') * cupAlong(d - strip) * whole(d),
       axis: (d) => this.middle(road(), d),
@@ -305,14 +334,18 @@ export class LevelRoads {
     r.split ??= { d: f.d, boundary: f.boundary, side: f.ramp, from: f.level, to: f.rampTo };
     // (its halves are laid a little before they can be seen)
     if (!r.halves) {
-      if (f.d > this.dist + SPAN + 2 * GRID) return;
+      if (f.d > this.dist + LAID + GRID) return;
       const b = forkBranches(f);
       const make = (h: Half): Road => {
         const { road, joined, joining } = b[h];
         // (the line it carries on: the road's it comes from, straight on past its end, turning off it; and its height)
         const s = 0.5 * signOf(h), x0 = this.lineOf(r, f.d), h0 = this.headingOf(r, f.d), y0 = this.heightOf(r, f.d);
-        const line = { x: (d: number) => x0 + h0 * (d - f.d) + s * yPart(d - f.d), slope: (d: number) => h0 + s * ySlope(d - f.d) };
-        const half: Road = new Road(strandKey(r.key, f.d, h), r, f.d, f.joinD + (f.gap ?? Infinity), [{ ...road }, { ...joined }], [f.level, road.level], this.shaped(
+        const to = f.joinD + (f.gap ?? Infinity), b0 = f.joinD + BACK.from, b1 = Math.min(b0 + BACK.over, to), turn = -BACK.share * (h0 + s * ySlope(1e6));
+        const line = {
+          x: (d: number) => x0 + h0 * (d - f.d) + s * yPart(d - f.d) + turn * smoothSum(b0, b1, d),
+          slope: (d: number) => h0 + s * ySlope(d - f.d) + turn * smooth(b0, b1, d),
+        };
+        const half: Road = new Road(strandKey(r.key, f.d, h), r, f.d, to, [{ ...road }, { ...joined }], [f.level, road.level], this.shaped(
           this.strip, this.upright, line.x, (d) => y0 + STOREY * (half.level(d) - f.level), () => half, f.d,
         ));
         half.centre = mid(r.part[r.part.length - 1]);
@@ -341,10 +374,13 @@ export class LevelRoads {
     return this.add(j);
   }
 
-  /** A half not taken, and all that is known past it: seen on until it is behind, and ending, out of sight, where its next split would be. */
-  private leave(r: Road): void {
+  /** A half not taken, and all that is known past it: seen on until it is behind, and ending past all that was in sight as it was left. */
+  private leave(r: Road, end = Math.min(r.from, this.dist) + SIGHT): void {
     r.left = true;
-    if (r.halves) { this.leave(r.halves.left); this.leave(r.halves.right); }
+    r.fades = Math.min(end, r.to);
+    r.to = Math.min(r.to, end + TAIL);
+    for (const j of [...r.joins, ...(r.floor ? [r.floor] : [])]) j.fades = end;
+    if (r.halves) { this.leave(r.halves.left, end); this.leave(r.halves.right, end); }
   }
 
   /** Hyperspace ends at `d` (or did, in a crash there): the way goes on from there and straightens out, for the city to stand on. What was laid past it fades where it lies. */
@@ -378,11 +414,14 @@ export class LevelRoads {
     const c = r.split;
     const sign = c && c.to !== c.from ? { d: c.d, side: c.side, to: c.to } : undefined;
     const tint = r.levels[0] !== r.levels[1] ? r.levels[1] : undefined;
-    const alpha = r.own ? (d: number) => Math.max(0, Math.min(1, (d - r.from) / JOIN_FADE))
-      : r.left && !r.halves ? (d: number) => 1 - smooth(r.to - TAIL, r.to, d) : () => 1;
+    const past = r.over ? 1 - smooth(0, ENDING, this.time - r.over.at) : 1;
+    if (r.over && r.from >= r.over.d && past <= 0) return out;
+    const own = r.own ? (d: number) => Math.max(0, Math.min(1, (d - r.from) / JOIN_FADE)) * gone(r, d)
+      : (d: number) => gone(r, d);
     const cuts = r.whole ? [r.from] : r.part.map((p) => p.d);
+    const alpha = r.over ? (d: number) => own(d) * (d >= r.over!.d ? past : 1) : own;
     cuts.forEach((from, i) => {
-      const to = Math.min(cuts[i + 1] ?? Infinity, r.to);
+      const to = Math.min(cuts[i + 1] ?? Infinity, r.to, past <= 0 ? r.over!.d : Infinity);
       if (!(to > from) || to < this.dist - BEHIND || from > this.dist + SPAN) return;
       const part = r.whole ? r.part : [r.part[i]];
       out.push({
@@ -476,7 +515,7 @@ export class LevelRoads {
           }
           this.woods.set(key, w);
         }
-        for (const t of w) out.push({ ...t, row: this.floorOf(r).row, alpha: r.left && !r.halves ? 1 - smooth(r.to - TAIL, r.to, t.d) : 1 });
+        for (const t of w) out.push({ id: t.id, d: t.d, x: t.x, row: this.floorOf(r).row, alpha: gone(r, t.d) });
       }
     }
     return out;
