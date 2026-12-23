@@ -13,6 +13,7 @@
  *
  * Pure: no Three.js, no DOM (it runs in clouds.worker.ts).
  */
+import { DISCS, HEAPS, type CloudForm } from './cloudForms';
 import { caveBow, caveHash, smooth, STATION, type CaveRoad } from './caveRock';
 
 /** metres the top level's roads are above the ground surface (levelRoads.ts's 140 above the middle's) */
@@ -91,7 +92,13 @@ const smin = (a: number, b: number, k: number): number => {
 const smax = (a: number, b: number, k: number): number => -smin(-a, -b, k);
 
 /** a cloud standing by itself: its middle and its size each way */
-interface Lump { x: number; y: number; z: number; rx: number; ry: number; rz: number; kind: 0 | 1 | 2 | 3 | 4 }
+interface Lump { x: number; y: number; z: number; rx: number; ry: number; rz: number; kind: 0 | 1 | 2 | 3 | 4; turn: number; shape: number }
+/** a ready-made cloud (cloudForms.ts) where it stands: its form, its base's middle, its size each way, and how it is turned */
+export interface Standing { form: CloudForm; x: number; y: number; z: number; sx: number; sy: number; sz: number; cos: number; sin: number }
+/** a ready-made cloud is the finer sort if a road up among the clouds is within this of its middle, on the plan (never the small high ones, some 90 m over any road) */
+const FINE_FORM = 135;
+/** ... and every small high cloud stands within this of one (no more than the mesh's tiles allow a road to reach: cloudMesh.ts CLOUD_TILE_REACH) */
+const HIGH_FROM = 235;
 /** what is over one place on the plan */
 export interface CloudColumn {
   /** how much of each kind's weather is here, in CLOUD_KINDS' order */
@@ -107,11 +114,11 @@ export interface CloudColumn {
 }
 /** nothing here: this far from any cloud */
 const EMPTY = -60;
-/** the lumps' own shapes: 0 a tower, 1 a bank to ride through, 2 a puff, 3 a disc of a stack, 4 a small high cloud; each kind's own grid, metres, how many squares have one, and which weather it is */
+/** the lumps' own shapes: 0 a tower, 1 a bank to ride through; and ready made, 2 a heaped cloud, 3 a disc of a stack, 4 a small high cloud; each kind's own grid, metres, how many squares have one, and which weather it is */
 const GRIDS: { cell: number; cellZ: number; many: number; kind: CloudKind | 'any' }[] = [
   { cell: 165, cellZ: 165, many: 0.74, kind: 'towers' },
   { cell: 250, cellZ: 230, many: 0.8, kind: 'through' },
-  { cell: 125, cellZ: 125, many: 0.55, kind: 'scattered' },
+  { cell: 125, cellZ: 125, many: 0.35, kind: 'scattered' },
   { cell: 230, cellZ: 270, many: 0.66, kind: 'discs' },
   // (one in every square, whatever the weather: wherever it is cloudy at all, a bolt in a lane has a cloud to come down out of)
   { cell: 200, cellZ: 200, many: 9, kind: 'any' },
@@ -119,7 +126,7 @@ const GRIDS: { cell: number; cellZ: number; many: number; kind: CloudKind | 'any
 /** a bolt's cloud: no further off than this, metres to a side, no lower than this over the top road, and never so low for how far off it is that the bolt would lie flatter than this slope */
 const SOURCE = { far: 260, up: 48, slope: 0.42 };
 const at = (k: CloudKind) => CLOUD_KINDS.indexOf(k);
-const SEA = at('sea'), TOWERS = at('towers'), DECKS = at('decks'), THROUGH = at('through'), CEILING = at('ceiling'), SCATTERED = at('scattered'), DISCS = at('discs'), WAVES = at('waves');
+const SEA = at('sea'), TOWERS = at('towers'), DECKS = at('decks'), THROUGH = at('through'), CEILING = at('ceiling'), SCATTERED = at('scattered'), DISCS_ = at('discs'), WAVES = at('waves');
 
 export class CloudSolid {
   roads: CaveRoad[] = [];
@@ -132,6 +139,7 @@ export class CloudSolid {
 
   /** Lay a road: before any cloud within CLOUD_REACH of it is wanted. One wholly under the clouds shapes none. */
   lay(r: CaveRoad): void {
+    this.stood.clear();
     this.roads.push(r);
     this.roads.sort((a, b) => a.id - b.id);
     const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
@@ -142,6 +150,7 @@ export class CloudSolid {
     this.boxes.set(r.id, box);
   }
   forget(id: number): void {
+    this.stood.clear();
     this.roads = this.roads.filter((r) => r.id !== id);
     this.boxes.delete(id);
   }
@@ -149,9 +158,9 @@ export class CloudSolid {
   /** Lay a front, before anything beyond it is wanted: in the order they are ridden through. `start` is what the sky is before the first. */
   readonly fronts: Front[] = [];
   start = true;
-  front(f: Front): void { this.fronts.push(f); }
+  front(f: Front): void { this.stood.clear(); this.fronts.push(f); }
   /** Forget the first front, once nothing on the near side of where its change ends will be wanted. */
-  passFront(): void { const f = this.fronts.shift(); if (f) this.start = f.cloudy; }
+  passFront(): void { this.stood.clear(); const f = this.fronts.shift(); if (f) this.start = f.cloudy; }
   /** How cloudy a place is, 0 clear to 1, by the fronts alone. */
   cover(x: number, z: number): number {
     let c = this.start ? 1 : 0;
@@ -197,23 +206,83 @@ export class CloudSolid {
     const key = ((ix + 0x8000) * 0x10000 + (iz + 0x8000)) * 8 + g;
     let got = this.squares.get(key);
     if (got) return got;
-    if (this.squares.size > 6000) this.squares.clear();
+    if (this.squares.size > 6000) { this.squares.clear(); this.stood.clear(); }
     const { cell, cellZ, many } = GRIDS[g], s = this.settings, n = Math.imul(ix, 73856093) ^ Math.imul(iz, 19349663);
     const h = (k: number) => caveHash(this.seed + 100 + g * 20 + k, n);
     got = [];
     if (h(0) < many * s.many) {
       const x = (ix + 0.5 + 0.55 * (h(1) - 0.5)) * cell * s.spacing, z = (iz + 0.5 + 0.55 * (h(2) - 0.5)) * cellZ * s.spacing, z0 = s.size;
-      if (g === 0) got.push({ x, z, y: 0, rx: (42 + 34 * h(3)) * z0, ry: 175 + 130 * h(4) ** 1.4, rz: 0, kind: 0 });
-      if (g === 1) got.push({ x, z, y: 152 + 14 * h(4), rx: (92 + 34 * h(3)) * z0, ry: 46 + 22 * h(5), rz: (52 + 26 * h(6)) * z0, kind: 1 });
-      if (g === 2) got.push({ x, z, y: h(4) < 0.55 ? 127 + 6 * h(5) : 186 + 40 * h(5), rx: (32 + 26 * h(3)) * z0, ry: 13 + 9 * h(6), rz: (30 + 22 * h(7)) * z0, kind: 2 });
+      if (g === 0) got.push({ x, z, y: 0, rx: (42 + 34 * h(3)) * z0, ry: 175 + 130 * h(4) ** 1.4, rz: 0, kind: 0, turn: 0, shape: 0 });
+      if (g === 1) got.push({ x, z, y: 152 + 14 * h(4), rx: (92 + 34 * h(3)) * z0, ry: 46 + 22 * h(5), rz: (52 + 26 * h(6)) * z0, kind: 1, turn: 0, shape: 0 });
+      // (their bases all at one height, or at another higher up, as such clouds' are)
+      if (g === 2) { const w = (30 + 32 * h(3) ** 1.3) * z0; got.push({ x, z, y: h(4) < 0.5 ? 113 + 2 * h(5) : 188 + 4 * h(5), rx: w, ry: w * (0.66 + 0.2 * h(6)), rz: w * (0.8 + 0.25 * h(7)), kind: 2, turn: h(8) * Math.PI * 2, shape: Math.floor(h(9) * HEAPS.near.length) }); }
       if (g === 3) {
         const k = 0.8 + 0.6 * h(3), y = h(4) < 0.4 ? 124 : 176 + 50 * h(5), lean = 14 * (h(6) - 0.5);
-        for (let i = 0; i < 4; i++) got.push({ x: x + i * lean, z, y: y + i * 17 * k, rx: (74 - Math.abs(i - 1.2) * 18) * k * z0, ry: 8.5 * k, rz: (62 - Math.abs(i - 1.2) * 15) * k * z0, kind: 3 });
+        for (let i = 0; i < 4; i++) got.push({ x: x + i * lean, z, y: y + i * 17 * k, rx: (74 - Math.abs(i - 1.2) * 18) * k * z0, ry: 8.5 * k, rz: (62 - Math.abs(i - 1.2) * 15) * k * z0, kind: 3, turn: 0, shape: 0 });
       }
     }
-    if (g === 4) got.push({ x: (ix + 0.5 + 0.4 * (h(1) - 0.5)) * cell, z: (iz + 0.5 + 0.4 * (h(2) - 0.5)) * cellZ, y: 240 + 26 * h(4), rx: 24 + 22 * h(3) ** 2, ry: 11 + 6 * h(6), rz: 22 + 20 * h(7) ** 2, kind: 4 });
+    if (g === 4) { const w = 24 + 20 * h(3) ** 1.6; got.push({ x: (ix + 0.5 + 0.4 * (h(1) - 0.5)) * cell, z: (iz + 0.5 + 0.4 * (h(2) - 0.5)) * cellZ, y: 234 + 4 * h(4), rx: w, ry: w * (0.66 + 0.2 * h(6)), rz: w * (0.8 + 0.25 * h(7)), kind: 4, turn: h(8) * Math.PI * 2, shape: Math.floor(h(9) * HEAPS.near.length) }); }
     this.squares.set(key, got);
     return got;
+  }
+
+  /**
+   * Where and how a ready-made cloud stands: by the weather at its middle (smaller towards that weather's edge, and none past it),
+   * and not at all where any of it would come into a road's clear way, so a road never cuts one. Null where it does not.
+   */
+  private standing(l: Lump): Standing | null {
+    const old = this.stood.get(l);
+    if (old !== undefined) return old;
+    const w = this.weigh;
+    this.weather(l.x, l.z, w);
+    let much = 0;
+    if (l.kind === 4) for (const q of w) much += q; else much = w[l.kind === 3 ? DISCS_ : SCATTERED];
+    const size = smooth(0.15, 0.85, much);
+    let got: Standing | null = null;
+    // (the small high ones are there for bolts to come from: where no road is near, fewer than half of them stand)
+    if (size > 0.3 && (l.kind !== 4 || caveHash(this.seed + 180, Math.round(l.x)) < 0.4 || this.roadBy(l.x, l.z, HIGH_FROM))) {
+      const near = this.roadBy(l.x, l.z, FINE_FORM), sort = near && l.kind !== 4 ? 'near' : 'far', form = l.kind === 3 ? DISCS[sort] : HEAPS[sort][l.shape];
+      got = { form, x: l.x, y: l.y, z: l.z, sx: l.rx * size, sy: l.ry * size, sz: l.rz * size, cos: Math.cos(l.turn), sin: Math.sin(l.turn) };
+      if (near && !this.clear(got)) got = null;
+    }
+    this.stood.set(l, got);
+    return got;
+  }
+  private readonly stood = new Map<Lump, Standing | null>();
+  private readonly weigh = new Float64Array(CLOUD_KINDS.length);
+  /** whether a road up among the clouds comes within `far` of a place, on the plan */
+  private roadBy(x: number, z: number, far: number): boolean {
+    for (const r of this.roads) {
+      const b = this.boxes.get(r.id)!;
+      if (x < b[0] - far || z < b[1] - far || x > b[2] + far || z > b[3] + far) continue;
+      for (let i = 0; i < r.x.length; i += 2) if (r.y[i] > CLOUD_FLOOR - 60 && (r.x[i] - x) ** 2 + (r.z[i] - z) ** 2 < far * far) return true;
+    }
+    return false;
+  }
+  /** whether a ready-made cloud, all round it, is out of every road's clear way (and 4 m more) */
+  private clear(s: Standing): boolean {
+    const wide = s.form.across * Math.max(s.sx, s.sz), top = s.y + s.form.top * s.sy, low = s.y + s.form.low * s.sy;
+    for (const r of this.roads) for (let i = 0; i < r.x.length; i += 2) {
+      // (a rolling road's edges are up to this much higher and lower than its middle)
+      const half = Math.max(-r.left[i], r.right[i]), roll = Math.abs(26 * Math.tanh(half / 26) * r.bank[i]);
+      if (top < r.y[i] - roll - CLOUD_CLEAR.down - 4 || low > r.y[i] + roll + CLOUD_CLEAR.up + 4) continue;
+      const far = wide + half + CLOUD_CLEAR.side + 4 + STATION;
+      if ((r.x[i] - s.x) ** 2 + (r.z[i] - s.z) ** 2 < far * far) return false;
+    }
+    return true;
+  }
+  /** The ready-made clouds whose middles are in a square of the world: their meshes are its tile's to hold. */
+  standingIn(x0: number, z0: number, size: number): Standing[] {
+    const out: Standing[] = [], s = this.settings;
+    for (const g of [2, 3, 4]) {
+      const space = g === 4 ? 1 : s.spacing, cx = GRIDS[g].cell * space, cz = GRIDS[g].cellZ * space;
+      for (let i = Math.floor(x0 / cx) - 1; i <= Math.floor((x0 + size) / cx) + 1; i++) for (let k = Math.floor(z0 / cz) - 1; k <= Math.floor((z0 + size) / cz) + 1; k++) for (const l of this.square(g, i, k)) {
+        if (l.x < x0 || l.z < z0 || l.x >= x0 + size || l.z >= z0 + size) continue;
+        const f = this.standing(l);
+        if (f) out.push(f);
+      }
+    }
+    return out;
   }
 
   /** What is over one place. The answer is good until `out` is filled again. */
@@ -281,6 +350,22 @@ export class CloudSolid {
 
   /** How far into cloud a point is, about, metres: below 0 in clear air. */
   field(c: CloudColumn, x: number, y: number, z: number): number {
+    return Math.max(this.massed(c, x, y, z), this.readyMade(c, x, y, z));
+  }
+  /** ... of the ready-made clouds alone */
+  private readyMade(c: CloudColumn, x: number, y: number, z: number): number {
+    let f = EMPTY;
+    if (c.some) for (const l of c.lumps) {
+      if (l.kind < 2) continue;
+      const s = this.standing(l);
+      if (!s) continue;
+      const dx = x - s.x, dz = z - s.z, small = Math.min(s.sx, s.sy, s.sz);
+      f = Math.max(f, s.form.field((dx * s.cos + dz * s.sin) / s.sx, (y - s.y) / s.sy, (dz * s.cos - dx * s.sin) / s.sz) * small);
+    }
+    return f;
+  }
+  /** ... and of all the rest, the great masses that part for the roads: what the tiles' grid is cut from (cloudMesh.ts) */
+  massed(c: CloudColumn, x: number, y: number, z: number): number {
     if (!c.some || y <= CLOUD_FLOOR) return Math.min(-1e-3, c.some ? y - CLOUD_FLOOR : EMPTY);
     const w = c.w, s = this.settings, B = s.billow;
     const p = puff(x * 0.8, y * 0.95, z * 0.8);
@@ -308,9 +393,9 @@ export class CloudSolid {
       f = smax(f, y - under, 10);
     }
     // the clouds that stand by themselves, heaped in smaller lumps
-    let p2 = -1, all = 0;
-    for (const q of w) all += q;
+    let p2 = -1;
     for (const l of c.lumps) {
+      if (l.kind > 1) continue;
       const dx = x - l.x, dz = z - l.z;
       let g: number, much: number;
       if (l.kind === 0) {
@@ -323,19 +408,18 @@ export class CloudSolid {
         much = w[TOWERS];
       } else {
         const dy = y - l.y, e = Math.sqrt((dx / l.rx) ** 2 + (dy / l.ry) ** 2 + (dz / l.rz) ** 2);
-        if (e > (l.kind === 3 ? 3.6 : 2.9)) continue;
-        if (l.kind !== 3 && p2 < 0) p2 = puff(x * 1.45 + 50, y * 1.2, z * 1.45, true);
-        if (l.kind === 1) { g = (1 - e) * 44 + B * (18 * (p - 0.95) + 18 * (p2 - 0.95)); much = w[THROUGH]; }
-        else if (l.kind === 2 || l.kind === 4) { g = (1 - e) * 16 + B * (5 * (p - 1) + 11 * (p2 - 1)); much = l.kind === 4 ? all : w[SCATTERED]; }
-        else { g = (1 - e) * 10 + 1.6 * B * (p - 1); much = w[DISCS]; }
+        if (e > 2.9) continue;
+        if (p2 < 0) p2 = puff(x * 1.45 + 50, y * 1.2, z * 1.45, true);
+        g = (1 - e) * 44 + B * (18 * (p - 0.95) + 18 * (p2 - 0.95));
+        much = w[THROUGH];
       }
-      f = smax(f, g - 60 * (1 - Math.min(1, much * 1.4)), l.kind === 3 ? 2 : 9);
+      f = smax(f, g - 60 * (1 - Math.min(1, much * 1.4)), 9);
     }
     // nothing under the floor, however the kinds have run together
     f = smin(f, (y - CLOUD_FLOOR) * 1.5, 3);
     if (c.roadCount && f > EMPTY) {
       // Clear of the roads: further off here and there, and its folds go on round the gap, always away from the road.
-      const stand = Math.max(w[TOWERS], w[THROUGH] * 0.25, w[SCATTERED] * 0.5);
+      const stand = Math.max(w[TOWERS], w[THROUGH] * 0.25);
       // (the sea lies close under the road: no wider there than it must be)
       const flat = 1 - 0.88 * smooth(0.2, 0.7, low) * (1 - smooth(TOP_UP - 10, TOP_UP + 8, y));
       const g = this.away(c, y) - CLOUD_CLEAR.side - (c.room + 22 * stand + 12 * B * (PUFF_MOST - p)) * flat;
@@ -361,6 +445,8 @@ export class CloudSolid {
   /** Whether a point is in cloud. */
   solid(x: number, y: number, z: number): boolean { return this.value(x, y, z) > 0; }
   value(x: number, y: number, z: number): number { return this.field(this.column(x, z, this.own), x, y, z); }
+  /** ... the great masses alone */
+  mass(x: number, y: number, z: number): number { return this.massed(this.column(x, z, this.own), x, y, z); }
   private readonly own = newColumn();
 }
 export const newColumn = (): CloudColumn => ({ w: new Float64Array(CLOUD_KINDS.length), some: false, lumps: [], roads: [], roadCount: 0, room: 0, beside: 0 });

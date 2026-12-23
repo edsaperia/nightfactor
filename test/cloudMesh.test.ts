@@ -19,8 +19,10 @@ describe('the surface', () => {
         if (cloudFine(solid.roads, ix, iz)) fine++;
         const t = buildCloudTile(solid, ix, iz);
         corners += t.index.length;
+        // (the ready-made clouds come last, and are tested by themselves: cloudForms.test.ts)
+        const cut = t.index.length - solid.standingIn(ix * CLOUD_TILE, iz * CLOUD_TILE, CLOUD_TILE).reduce((n, q) => n + q.form.mesh.index.length, 0);
         const at = (i: number) => `${t.position[i * 3]},${t.position[i * 3 + 1]},${t.position[i * 3 + 2]}`;
-        for (let i = 0; i < t.index.length; i += 3) for (let k = 0; k < 3; k++) {
+        for (let i = 0; i < cut; i += 3) for (let k = 0; k < 3; k++) {
           const a = at(t.index[i + k]), b = at(t.index[i + ((k + 1) % 3)]);
           if (a === b) continue;
           // (each edge is gone along once each way: by the triangle on either side of it)

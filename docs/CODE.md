@@ -161,6 +161,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   caveRoads.ts   ...roads laid in space with the game's own shapes (a split's Y, a climb, a merge), hollows without a road, and a ravine leapt, for the test page and tests
   caves.ts       ...drawn: tiles from the worker (caves.worker.ts) in one mesh, and the dark beyond them and the mist from openings (three draws, two programs)
   cloudSolid.ts  the clouds of hyperspace's sky as one solid (not in the game yet): what is cloud, by the place in the world and the roads near; its settings (CLOUDS). Pure
+  cloudForms.ts  ...the clouds that stand by themselves, ready made: heaps of round lobes on a flat base, and discs, each a solid with its own mesh, in a finer and a lighter sort. Pure
   cloudMesh.ts   ...its mesh, in tiles of two grains, fine beside a road among the clouds, that meet without a crack. Pure
   cloudView.ts   ...how far off cloud is built and seen, and how far ahead roads must be laid
   clouds.ts      ...drawn in flat tones: tiles from the worker (clouds.worker.ts) in one mesh (two draws, one program)

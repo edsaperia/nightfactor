@@ -6,6 +6,8 @@
  * elsewhere. The grain goes by the roads and never by the camera, so nothing is swapped for a finer thing as it nears. Where
  * a coarse tile meets a fine one its own cubes along that side take the fine one's points, so there is no crack to hide.
  *
+ * The clouds that stand by themselves are ready made (cloudForms.ts): a tile holds those whose middles are in it, whole.
+ *
  * At the lid (CLOUD_LID) a deck overhead is cut off open: no road is high enough to see over it.
  */
 import type { CaveRoad } from './caveRock';
@@ -101,7 +103,7 @@ export function buildCloudTile(solid: CloudSolid, ix: number, iz: number): Cloud
   const at = (i: number, j: number, k: number) => (k * (SPAN + 1) + i) * (HIGH + 1) + j;
   const fill = (i: number, k: number, by: number) => {
     solid.column(X(i), Z(k), col);
-    for (let j = 0; j <= HIGH; j += by) f[at(i, j, k)] = solid.field(col, X(i), Y(j), Z(k));
+    for (let j = 0; j <= HIGH; j += by) f[at(i, j, k)] = solid.massed(col, X(i), Y(j), Z(k));
   };
   /** whether a point on the grid is on a side (or a corner) shared with a finer tile */
   const onFine = (i: number, k: number) => {
@@ -125,14 +127,14 @@ export function buildCloudTile(solid: CloudSolid, ix: number, iz: number): Cloud
     const x = X(i) + (axis === 0 ? t : 0), y = Y(j) + (axis === 1 ? t : 0), z = Z(k) + (axis === 2 ? t : 0);
     // Its slope and its openness are the solid's own there, whatever the grid: two tiles that share a point agree on it.
     const e = 3;
-    let nx = solid.value(x - e, y, z) - solid.value(x + e, y, z), ny = solid.value(x, y - e, z) - solid.value(x, y + e, z), nz = solid.value(x, y, z - e) - solid.value(x, y, z + e);
+    let nx = solid.mass(x - e, y, z) - solid.mass(x + e, y, z), ny = solid.mass(x, y - e, z) - solid.mass(x, y + e, z), nz = solid.mass(x, y, z - e) - solid.mass(x, y, z + e);
     const l = Math.hypot(nx, ny, nz) || 1;
     nx /= l; ny /= l; nz /= l;
     pos.push(x, y, z);
     nor.push(Math.round(nx * 127), Math.round(ny * 127), Math.round(nz * 127), 0);
     const open = (v: number, r: number) => { const q = Math.max(0, Math.min(1, (-v + r * 0.75) / (r * 1.1))); return q * q * (3 - 2 * q); };
     for (let d = 0; d < 6; d++) {
-      const g = d & 1 ? -1 : 1, on = (r: number) => open(solid.value(x + (d < 2 ? g * r : 0), y + (d >> 1 === 1 ? g * r : 0), z + (d > 3 ? g * r : 0)), r);
+      const g = d & 1 ? -1 : 1, on = (r: number) => open(solid.mass(x + (d < 2 ? g * r : 0), y + (d >> 1 === 1 ? g * r : 0), z + (d > 3 ? g * r : 0)), r);
       ope.push(Math.round(255 * (0.6 * on(FEEL[0]) + 0.4 * on(FEEL[1]))));
     }
     ope.push(0, 0);
@@ -169,6 +171,19 @@ export function buildCloudTile(solid: CloudSolid, ix: number, iz: number): Cloud
       if (mask === 0 || mask === 255) continue;
       for (const e of CUBES[mask]) { const c = Math.floor(e / 3); idx.push(cross(i + (c & 1) * step, j + ((c >> 1) & 1) * step, k + (c >> 2) * step, e % 3, step)); }
     }
+  }
+  // The ready-made clouds that stand here, their own meshes turned and scaled into place (cloudForms.ts).
+  for (const s of solid.standingIn(ix * CLOUD_TILE, iz * CLOUD_TILE, CLOUD_TILE)) {
+    const m = s.form.mesh, first = pos.length / 3;
+    for (let v = 0; v < m.position.length / 3; v++) {
+      const x = m.position[v * 3] * s.sx, z = m.position[v * 3 + 2] * s.sz, nx = m.normal[v * 3] / s.sx, ny = m.normal[v * 3 + 1] / s.sy, nz = m.normal[v * 3 + 2] / s.sz, l = Math.hypot(nx, ny, nz) || 1;
+      pos.push(s.x + x * s.cos - z * s.sin, s.y + m.position[v * 3 + 1] * s.sy, s.z + x * s.sin + z * s.cos);
+      nor.push(Math.round(((nx * s.cos - nz * s.sin) / l) * 127), Math.round((ny / l) * 127), Math.round(((nx * s.sin + nz * s.cos) / l) * 127), 0);
+      // (how open it is along the world's own ways, from its own as it is turned)
+      const o = (k: number) => m.open[v * 6 + k], flat = (ax: number, az: number) => (Math.abs(ax) * o(ax > 0 ? 0 : 1) + Math.abs(az) * o(az > 0 ? 4 : 5)) / (Math.abs(ax) + Math.abs(az));
+      ope.push(...[flat(s.cos, -s.sin), flat(-s.cos, s.sin), o(2), o(3), flat(s.sin, s.cos), flat(-s.sin, -s.cos)].map((q) => Math.round(q * 255)), 0, 0);
+    }
+    for (const v of m.index) idx.push(first + v);
   }
   return { ix, iz, position: Float32Array.from(pos), normal: Int8Array.from(nor), open: Uint8Array.from(ope), index: Uint32Array.from(idx) };
 }

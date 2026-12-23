@@ -78,7 +78,9 @@ describe('the solid itself', () => {
       const x = ((i * 53) % 1400) - 700, z = -((i * 97) % 3000), y = 110 + ((i * 31) % 180);
       let far = Infinity;
       for (const r of map.roads) for (let j = 0; j < r.x.length; j++) far = Math.min(far, Math.hypot(x - r.x[j], z - r.z[j]));
-      if (far > CLOUD_REACH + 13) expect(solid.value(x, y, z)).toBe(none.value(x, y, z));
+      if (far > CLOUD_REACH + 13) expect(solid.mass(x, y, z)).toBe(none.mass(x, y, z));
+      // (a ready-made cloud is the finer sort, or not there, by the roads near its middle)
+      if (far > 300) expect(solid.value(x, y, z)).toBe(none.value(x, y, z));
     }
   });
   it('puffs are never more than they are said to be (the clear way counts on it)', () => {
@@ -113,7 +115,8 @@ describe('cloudy or clear is given, and lightning needs cloud', () => {
     let cloud = 0;
     for (let i = 0; i < 6000; i++) {
       const x = ((i * 53) % 2400) - 1200, y = 108 + ((i * 29) % 180), z = -((i * 7) % 6000), v = told.value(x, y, z);
-      if (z > -2000 || z < -4000 - C) { expect(v).toBe(all.value(x, y, z)); if (v > 0) cloud++; } else if (z < -2000 - C && z > -4000) expect(v).toBeLessThan(-50);
+      // (a ready-made cloud goes by the weather at its middle, some way off, and how far into it a place is counts from afar)
+      if (z > -1700 || z < -4300 - C) { expect(v).toBe(all.value(x, y, z)); if (v > 0) cloud++; } else if (z < -2300 - C && z > -3700) expect(v).toBeLessThan(-50);
     }
     expect(cloud).toBeGreaterThan(300);
     // (and a front passed and forgotten leaves what is beyond it as it was)
