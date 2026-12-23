@@ -3,6 +3,7 @@ import { makeRng, rand } from '../src/sim/rng';
 import { createState, handOverOf, handOverState, roadAt, step, trafficSeed, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
 import { TRILLION_LADDERS, tuning as base } from '../src/sim/tuning';
 import { holdRoad } from '../src/tutorial';
+import { nextPrime } from '../src/sim/primes';
 import { ARCHES_RULES, CITY_ONLY, decodeReplay, encodeReplay, oldHyperspaceAt, olderRules, Recorder, replayFlags, Replayer, replayTuning, RULES, startPlay, startRide, stateCheck, TODAYS_RULES, type Replay } from '../src/replay';
 
 const INTENTS: Intent[] = [
@@ -519,6 +520,22 @@ describe('a ride begun from an address (?level=, ?hyperspace=soon; the levels\' 
     for (const want of run.digests) { re.stepOnce(); expect(digest(re.state)).toEqual(want); }
     expect(re.state).toEqual(run.s);
     expect(stateCheck(re.state)).toBe(back.check);
+  });
+  it('without the levels too (?hyperspace=first): on rules 30, one bike on the first prime past ten billion, from its code', () => {
+    replayFlags.rules = TODAYS_RULES;
+    try {
+      const t = { ...base, startScore: nextPrime(base.hyperspaceEnter) }, s = createState(5, t), rec = new Recorder(5, t.startScore, t.laneCount);
+      expect(t.startScore).toBe(10000000019);
+      startRide(s, t, rec.start = { soon: true });
+      for (let i = 0; i < 1800; i++) { const ins: Intent[] = i % 300 === 299 ? [INTENTS[i % 600 === 299 ? 0 : 1]] : []; rec.step(ins); step(s, ins, t); }
+      expect(s.hyperspace[0].from).toBeLessThan(s.dist);
+      const back = decodeReplay(encodeReplay(rec.replay(s)));
+      expect(back).toMatchObject({ start: { soon: true }, startScore: 10000000019 });
+      expect(back.rules).toBeUndefined();
+      const re = new Replayer(back, { ...base, ...replayTuning(back) });
+      re.advance(back.steps);
+      expect(re.state).toEqual(s);
+    } finally { replayFlags.rules = RULES; }
   });
   it('says only what was asked for, and nothing on a ride begun in the game\'s own way', () => {
     for (const start of [{ level: 2 }, { soon: true }, { level: 0 }]) expect(decodeReplay(encodeReplay(ride(start, 7, 60).rec.replay(createState(7, base)))).start).toEqual(start);

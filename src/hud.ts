@@ -190,9 +190,11 @@ export class Hud {
     (document.activeElement as HTMLElement | null)?.blur?.();
   }
 
+  /** false where the ride is not the game from its start (`?hyperspace=first`): its number is no best score */
+  keepsBest = true;
   /** A new best: remember it in the browser (shown nowhere since Ed, 2026-12-08; kept so it is not lost). */
   private saveBest(peak: number): void {
-    if (peak <= this.best) return;
+    if (peak <= this.best || !this.keepsBest) return;
     this.best = peak;
     try {
       localStorage.setItem(keptAs('battlebike.bestScore'), String(peak));
