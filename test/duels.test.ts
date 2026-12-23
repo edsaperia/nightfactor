@@ -4,7 +4,7 @@
  * Who fights whom comes from the ids and where they stand; burning, abandoned and wrecked machines never fight; a
  * fighter turns to face its opponent; a tank's turret stays within its idle swing; nothing a fight draws crosses an
  * open lane at ride height (tracers 3 m up or more, a tank's muzzle flash over its own lane, a blow's sparks high).
- * The mechs' fight poses are checked against their lanes in `mechs.test.ts`.
+ * The mechs' fight poses are checked against their lanes in `mechsFighting1`, `2` and `3.test.ts`.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { tuning } from '../src/sim/tuning';
