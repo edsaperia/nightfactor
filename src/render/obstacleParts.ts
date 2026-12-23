@@ -63,9 +63,12 @@ export function obstacleName(level: number): string {
   return kind === 'stack' ? `${stackHeight(level)} ${NAMES.stack}` : NAMES[kind];
 }
 
-/** The colour a smashed obstacle breaks into: chunks of whatever it was made of. */
+/**
+ * The colour a smashed obstacle breaks into: chunks of whatever it was made of. None for a rider, nor for a crystal tree's trunk (smashed
+ * only with nothing to harm the bikes, `?autopilot`): it is no thing of the city's, and its number, beyond any, would build a tower of no height.
+ */
 export function obstacleDebris(o: Obstacle): THREE.Color | null {
-  if (o.kind === 'rider') return null;
+  if (o.kind === 'rider' || o.kind === 'pole') return null;
   return tuning.sizeClasses ? dressFor(o, true, undefined).model.debris : modelFor(o.kind as LadderKind, o.level).debris;
 }
 
