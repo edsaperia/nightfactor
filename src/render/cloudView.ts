@@ -17,9 +17,11 @@ export const CLOUD_BEHIND = 200;
  */
 export const CLOUD_ROUND = 420;
 const ASIDE = Math.cos((66 * Math.PI) / 180);
-export function cloudWanted(dx: number, dz: number, hx: number, hz: number, more = 0, built = CLOUD_BUILT): boolean {
+/** ... or less on a narrow screen, `half` the tangent of half what it sees across: room for the road to turn 20 degrees, and for the camera to roll as far as it does */
+export const cloudAside = (half: number): number => Math.max(ASIDE, Math.cos(Math.atan(half + 0.38) + (20 * Math.PI) / 180));
+export function cloudWanted(dx: number, dz: number, hx: number, hz: number, more = 0, built = CLOUD_BUILT, aside = ASIDE): boolean {
   const on = dx * hx + dz * hz, far = Math.hypot(dx, dz);
-  return on > -CLOUD_BEHIND - more && far < built + more && (far < CLOUD_ROUND + more || on > far * ASIDE - CLOUD_TILE * 0.75 - more);
+  return on > -CLOUD_BEHIND - more && far < built + more && (far < CLOUD_ROUND + more || on > far * aside - CLOUD_TILE * 0.75 - more);
 }
 /** roads must be laid this far ahead */
 export const CLOUD_LAY = CLOUD_BUILT + CLOUD_TILE + CLOUD_TILE_REACH;

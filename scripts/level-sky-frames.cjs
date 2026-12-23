@@ -6,7 +6,7 @@
  *     --shots 'NAME=level:2,at:1200,night:layers,palette:ink,seed:3;...'
  *
  * Each shot's parts: level 0 to 2; at, metres past hyperspace's start (below 0 before it); night, one of nights.ts's (none: the run's own); palette;
- * seed; score; q, the quality; want, `climb`, `clear`, `storm`: on from there until it is met; more:N, N more steps drawn at the end.
+ * seed; score; q, the quality; want, `climb`, `clear`, `storm`: on from there until it is met; more:N, N more steps at the end; seq:N,by:M, N pictures M steps apart.
  */
 'use strict';
 const path = require('path');
@@ -24,7 +24,7 @@ function go([o, n]) {
     if (!s.alive) return { dead: true };
     if (x && s.dist >= x.from + o.at) {
       const r = v.levelRoads.on, l = r ? r.level(s.dist) : 1, k = (s.skies || []).find((q) => s.dist >= q.from && s.dist < q.to);
-      const ok = (o.want || !r || Math.abs(l - o.level) < 0.02) && (!o.want || (o.want === 'climb' ? l > (o.up || 1.3) && l < 1.95 && r.levels[1] === 2 : o.want === 'clear' ? k && k.clear && s.dist > k.from + 420 : v.levelSky.bolts.length > 1));
+      const ok = (o.want || !r || Math.abs(l - o.level) < 0.02) && (!o.want || (o.want === 'climb' ? l > (o.up || 1.3) && l < 1.95 && r.levels[1] === 2 : o.want === 'clear' ? k && k.clear && s.dist > k.from + 420 : v.levelSky.bolts.length > 1 && v.levelSky.bolts.some((a) => a.ahead > 300 && a.ahead < 600)));
       if (ok) return { dist: Math.round(s.dist - x.from), level: +l.toFixed(2), speed: Math.round(s.speed) };
     }
     const f = s.fork;
@@ -55,6 +55,7 @@ function go([o, n]) {
         await s.step(1 + (o.more || 0), { draw: 'last' });
         const file = path.join(out, `${o.name}${o.size === 'desktop' ? '' : `-${o.size}`}.png`);
         await s.shoot(file);
+        for (let q = 1; q < (o.seq || 1); q++) { await s.step(o.by || 6, { draw: 'last' }); await s.shoot(file.replace('.png', `-${String(q).padStart(2, '0')}.png`)); }
         console.log(o.name, o.size, JSON.stringify(got), JSON.stringify(await s.page.evaluate(() => { const v = window.battlebike.view, c = v.levelSky.clouds.stats; return { night: v.levelSky.night.id, tiles: c.tiles, k: Math.round(c.triangles / 1000), full: c.full, bolts: v.levelSky.bolts.length }; })), s.errors.length ? s.errors.slice(0, 3) : '');
         await s.close?.();
       }

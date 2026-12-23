@@ -4,6 +4,9 @@
  * smooth motion. Off in play unless asked for (`?jumps`, and the levels' page); the last ten seconds' are in the pause
  * screen's debug text, and `npm run jumps` (scripts/jumps.cjs) rides many minutes with it.
  *
+ * Two things are meant to change, and are told apart by what is looked at: a bolt by its mark on the lane, which stays, and never by
+ * its strikes; a night by its own number, so that one coming as the last has gone is another thing, not the same one jumped.
+ *
  * It looks at the edges of every road at fixed places along it, the rock and every opening in it (levelCaves.ts), every tree, crystal, bolt and arch (and an arch's polygons
  * and the near end of its chevrons), and the horizon. Each is put on the screen as the shaders put it (bend.ts twistPoint)
  * and its speed there compared with the frame before; what everything far off did alike is the camera's own turn and is
@@ -11,6 +14,7 @@
  */
 import * as THREE from 'three';
 import { twistPoint } from './bend';
+import { nightNow } from './cloudLight';
 import { live } from './colors';
 import type { View } from './view';
 
@@ -170,6 +174,10 @@ export class JumpWatch {
       const ahead = -v.z, { from, to, fade: f } = sky.clouds.ends;
       if (ahead > 5) put(`cloud:${key}`, 'cloud', ahead, f * (1 - THREE.MathUtils.smoothstep(v.distanceTo(cam.position), sky.clouds.far * 0.5, sky.clouds.far)) * THREE.MathUtils.smoothstep(-z - from, 60, 460) * THREE.MathUtils.smoothstep(to + z, -40, 260), 1, undefined, true);
     }
+    if (sky.back.visible && nightNow.size > 0) {
+      v.set(Math.sin(nightNow.azimuth - sky.back.rotation.y) * Math.cos(nightNow.high), Math.sin(nightNow.high), -Math.cos(nightNow.azimuth - sky.back.rotation.y) * Math.cos(nightNow.high)).multiplyScalar(5000).add(cam.position);
+      put(`night:${sky.night.n}`, 'night', 5000, Math.min(1, nightNow.up * 4) * nightNow.fade * sky.shown);
+    }
     void dist;
     return out;
   }
@@ -191,8 +199,8 @@ export class JumpWatch {
     const long = Math.max(1, dt * 60), swing = long * long;
     const v = this.speedOf(a, b);
     for (const [key, n] of now) {
-      // (and what passes far below, twice as far off, is as quick)
-      if (n.ahead < NEAR * (n.kind === 'tree below' ? 1.7 : 1) || Math.abs(n.x) > wide) continue;
+      // (and what passes far below, twice as far off, is as quick; and cloud close overhead, as the road rolls)
+      if (n.ahead < NEAR * (n.kind === 'tree below' ? 1.7 : n.kind === 'cloud' ? 2.2 : 1) || Math.abs(n.x) > wide) continue;
       const p = b.get(key);
       if (!p) {
         if (n.alpha > SEEN && !n.beside && n.ahead < 890) say('came', key, n, n.alpha);

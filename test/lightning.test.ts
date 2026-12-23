@@ -11,22 +11,22 @@ import { sky } from './cloudsKit';
 
 describe('flashes', () => {
   // (as often as the page's slider allows, three times the usual)
-  for (const often of [1, 3]) for (const seed of [1, 5, 9]) it(`never more than three in any second (seed ${seed}, ${often} x as often)`, () => {
+  for (const often of [1, 3]) for (const seed of [1, 5, 9]) it(`never more than two in any second (seed ${seed}, ${often} x as often)`, () => {
     const strokes: Pick<Stroke, 'at' | 'flashes' | 'seed'>[] = [];
     let last: Stroke | null = null;
     for (let n = 0; n < 200; n++) { const s = strokeAfter(seed, n, last, often); strokes.push(s); last = { ...s, kind: 'ground', a: [], m: [], b: [] }; }
     const starts = strokes.flatMap((s) => s.flashes.map(([t]) => s.at + t));
     for (let i = 1; i < starts.length; i++) expect(starts[i] - starts[i - 1]).toBeGreaterThanOrEqual(FLASH_GAP - 1e-9);
-    // And as drawn: the light of all of them together, a frame at a time. A flash is a rise of a tenth or more after a fall.
+    // And as drawn: the light on the clouds of all of them together (the line itself is thin), a frame at a time. A flash is a rise of a tenth or more after a fall.
     const l = { line: 0, glow: 0, reach: 0 }, rises: number[] = [];
     let low = 0, up = false, high = 0;
     for (let t = 0; t < 240; t += 1 / 120) {
       let light = 0;
-      for (const s of strokes) if (t > s.at - LEADER && t < s.at + AFTER) { strokeLight(s, t - s.at, l); light = Math.max(light, l.glow, l.line * (t < s.at ? 0.2 : 1)); }
+      for (const s of strokes) if (t > s.at - LEADER && t < s.at + AFTER) { strokeLight(s, t - s.at, l); light = Math.max(light, l.glow); }
       if (up) { high = Math.max(high, light); if (light < high - 0.1) { up = false; low = light; } } else { low = Math.min(low, light); if (light > low + 0.1) { up = true; high = light; rises.push(t); } }
     }
     expect(rises.length).toBeGreaterThan(40);
-    for (let i = 3; i < rises.length; i++) expect(rises[i] - rises[i - 3]).toBeGreaterThan(1);
+    for (let i = 2; i < rises.length; i++) expect(rises[i] - rises[i - 2]).toBeGreaterThan(1);
   });
   it('fade to nothing by the time a stroke is over', () => {
     const l = { line: 0, glow: 0, reach: 0 };

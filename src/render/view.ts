@@ -629,7 +629,7 @@ export class View {
     this.scene.add(this.zeta.mesh);
     if (look.crystals) {
       this.grove = new Grove(currentPalette(), this.renderer.getContext());
-      this.grove.also = () => (this.rings.levels ? this.hyperspace.caves.caves.owed : 0);
+      this.grove.also = () => (this.rings.levels ? this.hyperspace.caves.caves.owed + this.levelSky.clouds.owed : 0);
       this.scene.add(this.grove.group);
     }
     this.sky = new SkyDome();

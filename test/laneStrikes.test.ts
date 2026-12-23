@@ -70,14 +70,14 @@ describe('a spot in a lane', () => {
 
 describe('for photosensitive players', () => {
   const inAnySecond = (at: number[]) => Math.max(0, ...at.map((a) => at.filter((b) => b >= a && b < a + 1).length));
-  it('what a strike lights around it rises less than three times in any second, however many spots there are, at any speed and as it changes', () => {
-    expect(BIG_GAP).toBeGreaterThan(1 / 3);
+  it('what a strike lights around it rises at most twice in any second, however many spots there are, at any speed and as it changes', () => {
+    expect(BIG_GAP).toBeGreaterThan(0.5);
     for (const speed of [60, 120, 195, 270]) for (const each of [0.4, 1, 2]) {
       const { lights } = ride(() => speed, 20, each);
       expect(lights.length).toBeGreaterThan(10);
-      expect(inAnySecond(lights)).toBeLessThanOrEqual(3);
+      expect(inAnySecond(lights)).toBeLessThanOrEqual(2);
     }
-    expect(inAnySecond(ride((t) => 160 + 90 * Math.sin(t * 1.3), 40).lights)).toBeLessThanOrEqual(3);
+    expect(inAnySecond(ride((t) => 160 + 90 * Math.sin(t * 1.3), 40).lights)).toBeLessThanOrEqual(2);
   });
   it('and never near a distant stroke\'s flash, unless with it', () => {
     const far = Array.from({ length: 40 }, (_, i) => 0.5 + i * 1.27), { lights } = ride(() => 230, 20, 1, () => far);

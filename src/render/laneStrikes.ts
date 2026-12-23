@@ -16,8 +16,8 @@ export const STRIKE_EVERY = 3;
 export const STRIKE = { lead: 0.1, rise: 0.025, flicker: 0.12, gone: 0.25 };
 /** it lights this much before you are at the spot, so that it is alight as you go through it (at the top speed the camera is past it a twentieth of a second later) */
 export const STRIKE_EARLY = 0.06;
-/** the least time between two lights larger than a line: under three in any second */
-export const BIG_GAP = 0.34;
+/** the least time between two lights larger than a line: at most two in any second */
+export const BIG_GAP = 0.52;
 /** ... unless they are as good as one */
 const TOGETHER = 0.02;
 

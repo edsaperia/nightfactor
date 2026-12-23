@@ -15,7 +15,7 @@ import { CloudSky } from './cloudSky';
 import { CLOUD_LOOK, nightNow, setNight, updateSky } from './cloudLight';
 import { CLOUDS, type CloudSettings, type Front } from './cloudSolid';
 import { Clouds } from './clouds';
-import { CLOUD_BEHIND, CLOUD_BUILT_AT } from './cloudView';
+import { cloudAside, CLOUD_BEHIND, CLOUD_BUILT_AT } from './cloudView';
 import { quietly } from './colors';
 import { GROUND_UNDER, roadSight, sections } from './levelCaves';
 import { LAID, type LevelRoads, type Road } from './levelRoads';
@@ -127,6 +127,8 @@ export class LevelSky {
   /** how much of the sky is hyperspace's, 0 to 1 */
   private amount = 0;
   private quality = 3;
+  /** how far the clouds have come up, once the first of them were all in: 0 to 1 */
+  private lit = 0;
 
   constructor() {
     [this.sky, this.bodies, this.clouds, this.lightning] = quietly(() => [new CloudSky(), new NightBodies(), new Clouds(), new Lightning()] as const);
@@ -154,6 +156,8 @@ export class LevelSky {
     this.lightning.clear();
     this.moved.visible = false;
   }
+  /** how much of the sky is hyperspace's now */
+  get shown(): number { return this.amount; }
   /** Whether every cloud wanted here is in (for a picture). */
   get whole(): boolean { return !this.plan || this.clouds.whole; }
 
@@ -173,7 +177,7 @@ export class LevelSky {
     if (fresh && !(this.plan && p.seed === this.seed && roads.again)) {
       this.clouds.start(GAME_CLOUDS, p.seed, true);
       this.lightning.clear();
-      this.bolts.length = 0;
+      this.bolts.length = this.lit = 0;
       this.plan = new CloudPlan(roads, p.lane, this.clouds);
     }
     this.strip = roads.strip;
@@ -244,7 +248,12 @@ export class LevelSky {
     const x = p.x - g.head * p.z + g.across, y = p.y - g.up, z = p.z - g.dist, l = Math.hypot(g.head, 1), hx = g.head / l, hz = -1 / l;
     CLOUD_LOOK.folds = this.quality > 0 ? 0.55 : 0;
     this.clouds.built = CLOUD_BUILT_AT[Math.max(0, Math.min(3, Math.round(this.quality)))];
-    Object.assign(this.clouds.ends, { from: g.from, to: g.to, fade: g.fade });
+    this.clouds.aside = cloudAside(Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * cam.aspect);
+    // (they come up as the city goes, and go as it comes back: with the sky they are in)
+    // (the last stretch's end ridden past, and the next one drawn at once: its clouds come up as any do)
+    if (g.from !== this.clouds.ends.from && this.clouds.ends.to < g.dist + 300) this.lit = 0;
+    if (this.lit > 0 || this.clouds.whole) this.lit = Math.min(1, this.lit + dt / 1.5);
+    Object.assign(this.clouds.ends, { from: g.from, to: g.to, fade: g.fade * this.lit * this.amount });
     this.clouds.update(x, y, z, hx, hz, dt);
     const px = tall / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)));
     // (no far strikes on a machine that cannot keep up)

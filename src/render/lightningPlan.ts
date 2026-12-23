@@ -3,14 +3,17 @@
  * flickers, and where it runs, from cloud to ground, from cloud to cloud, or crawling along a deck's underside. Its ends
  * are found in the clouds' own solid, so a stroke always begins in cloud. Pure: the same seed and sky give the same storm.
  *
- * **For photosensitive players, always**: no two flashes begin within FLASH_GAP of each other, whichever strokes they are of,
- * so never more than three in any second; each lights cloud only near itself; none is red (test/lightning.test.ts).
+ * **For photosensitive players, always**: a stroke lights the cloud round it once, and no two such lights, the lanes' strikes'
+ * (laneStrikes.ts) among them, begin within FLASH_GAP of each other, so never more than two in any second; it flickers in its thin line alone;
+ * each lights cloud only near itself; none is red (test/lightning.test.ts, and `npm run flashes` on the game as drawn).
  */
 import { caveHash, STATION } from './caveRock';
 import { CLOUD_FLOOR, type CloudSolid } from './cloudSolid';
 
-/** the least time from one flash's start to the next's, seconds: at most three in any second */
-export const FLASH_GAP = 0.36;
+/** the least time from one flash's start to the next's, seconds: at most two in any second (three is the usual limit) */
+export const FLASH_GAP = 0.52;
+/** when its line flickers, seconds after it strikes, and how strongly */
+const FLICKERS: readonly (readonly [number, number])[] = [[0.13, 0.62], [0.27, 0.4]];
 /** seconds a leader feels its way before the stroke, and how long its glow lasts after */
 export const LEADER = 0.75;
 export const AFTER = 1.5;
@@ -34,10 +37,6 @@ export interface Stroke {
 export function strokeAfter(seed: number, n: number, last: Stroke | null, often = 1): Pick<Stroke, 'at' | 'flashes' | 'seed'> {
   const h = (k: number) => caveHash(seed + 200 + k, n);
   const flashes: [number, number][] = [[0, 1]];
-  // (it flickers once or twice, each fainter)
-  let t = 0;
-  const many = h(1) < 0.55 ? 1 : 2;
-  for (let i = 0; i < many; i++) { t += FLASH_GAP + 0.12 * h(2 + i); flashes.push([t, 0.62 - 0.2 * i]); }
   const end = last ? last.at + last.flashes[last.flashes.length - 1][0] : 0;
   return { at: end + Math.max(FLASH_GAP, (BETWEEN[0] + BETWEEN[1] * h(5)) / often), flashes, seed: h(6) };
 }
@@ -51,8 +50,9 @@ export function strokeLight(s: Pick<Stroke, 'flashes'>, t: number, out: { line: 
     const u = t - at;
     if (u < 0) continue;
     const rise = Math.min(1, u / 0.045);
-    out.line = Math.max(out.line, much * rise * Math.exp(-u / 0.17));
+    out.line = Math.max(out.line, much * rise * Math.exp(-u / 0.07));
     out.glow = Math.max(out.glow, much * rise * (0.72 * Math.exp(-u / 0.20) + 0.28 * Math.exp(-u / 0.55)));
+    for (const [f, k] of FLICKERS) if (u > f) out.line = Math.max(out.line, much * k * Math.min(1, (u - f) / 0.03) * Math.exp(-(u - f) / 0.09));
   }
   if (t > AFTER) out.line = out.glow = out.reach = 0;
 }
