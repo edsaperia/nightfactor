@@ -51,7 +51,7 @@ async function ride(r) {
     if (r.kind === 'again' && s.alive && s.score < 5) { s.score = 1000000000039; s.factors = [{ p: s.score, e: 1 }]; notes.push([s.dist, 'back into hyperspace']); }
     if (dead === 1) notes.push([s.dist, 'wipeout']);
     const f = s.fork;
-    if (fork && !f) { taken++; notes.push([s.dist, 'split taken']); }
+    if (fork && f?.d !== fork.d && s.dist >= fork.d) { taken++; notes.push([s.dist, 'split taken']); }
     fork = f;
     if (r.kind !== 'entry' && s.alive) {
       const near = f && f.d - s.dist < 400;
@@ -76,17 +76,19 @@ async function ride(r) {
       }
     }
     window.nfScene.step(1, { draw: 'none' });
+    // (the ride is begun with hyperspace a few hundred metres off, already in sight: what is laid as it opens has not come into it)
+    if (i === 30) w.jumps.length = 0;
     if (b.view.grove?.building) await window.__bench.waitForGrove();
     levels[Math.max(0, Math.min(2, Math.round(b.view.levelNow)))]++;
   }
-  return { jumps: w.jumps.slice(), frames: w.frames, ms: w.ms, notes, taken, levels: levels.map((x) => Math.round(x / 60)) };
+  return { most: b.view.levelRoads.most, jumps: w.jumps.slice(), frames: w.frames, ms: w.ms, notes, taken, levels: levels.map((x) => Math.round(x / 60)) };
 }
 
 (async () => {
   const jobs = Number(arg('jobs', 3));
   const queue = rides.slice();
   const totals = new Map();
-  let frames = 0, ms = 0, taken = 0;
+  let frames = 0, ms = 0, taken = 0, most = 0;
   const secs = [0, 0, 0];
   let failed = false;
   const work = async () => {
@@ -97,6 +99,7 @@ async function ride(r) {
         const s = await h.open('phone');
         await s.load({ scene: 'custom', query: `seed=${r.seed}&score=${r.score}&jumps&hyperspace=${r.how || 'near'}&quality=2&palette=ink&level=${r.level}${r.kind === 'hits' || r.kind === 'again' ? '' : '&noHits'}` });
         const out = await s.page.evaluate(`(${ride.toString()})(${JSON.stringify(r)})`);
+        most = Math.max(most, out.most);
         frames += out.frames; ms += out.ms; taken += out.taken;
         out.levels.forEach((x, i) => { secs[i] += x; });
         // (one event a frame and kind: the many edges that jump together count once)
@@ -122,7 +125,7 @@ async function ride(r) {
     } finally { await h.close(); }
   };
   await Promise.all(Array.from({ length: jobs }, work));
-  console.log(`${rides.length} rides, ${(frames / 3600).toFixed(1)} minutes watched (${secs.map((x) => `${x} s`).join(' / ')} on the ground, middle and top), ${taken} splits taken; the watcher took ${(ms / Math.max(1, frames)).toFixed(2)} ms a frame`);
+  console.log(`${rides.length} rides, ${(frames / 3600).toFixed(1)} minutes watched (${secs.map((x) => `${x} s`).join(' / ')} on the ground, middle and top), ${taken} splits taken, at most ${most} roads in sight at once; the watcher took ${(ms / Math.max(1, frames)).toFixed(2)} ms a frame`);
   let n = 0;
   for (const [key, t] of [...totals].sort((a, b) => b[1].events - a[1].events)) {
     n += t.events;

@@ -57,7 +57,7 @@ describe('a tree that can hit you is always drawn', () => {
   it('over many seeds through hyperspace, never hidden while the riders approach it', () => {
     const hidden: string[] = [];
     const checked = new Set<number>();
-    for (let seed = 1; seed <= 8; seed++) {
+    for (let seed = 1; seed <= 10; seed++) {
       const t = { ...tuning, startScore: 10000000019, noHits: true };
       const s = createState(seed, t);
       const seconds = 50;

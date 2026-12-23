@@ -59,6 +59,7 @@ import { switches, type Switches } from './urlParams';
 import { CLASSIC, DEFAULT_SET, debugLine as mixLine, mixTuning, parseOptions, type MixOptions } from './obstacleMix';
 import { TunePanel } from './tunePanel';
 import { attachRibbonSliders } from './ribbonSliders';
+import { twistPoint } from './render/bend';
 import { JumpWatch } from './render/jumpWatch';
 import { decodeReplay, encodeReplay, oldHyperspaceAt, olderRulesText, Recorder, replayFlags, Replayer, replayTuning, RULES, startPlay, startRide, stateCheck, TODAYS_HYPERSPACE, type Replay } from './replay';
 import { openGrovePanel, openLightsPanel, openPanel } from './debugPanels';
@@ -778,6 +779,8 @@ if (!replay && (waitsForLoading || params.has('level'))) {
 }
 // ?jumps: the jump watcher (src/render/jumpWatch.ts): what jumps ahead in hyperspace, listed in the debug text.
 if (params.has('jumps')) view.jumps = new JumpWatch();
+// (for scripts/horizon.cjs: where the shaders carry a point on one of the levels' roads)
+if (params.has('jumps')) (window as unknown as { nfTwist: typeof twistPoint }).nfTwist = twistPoint;
 if (params.has('zetat')) view.zeta.startAt(Number(params.get('zetat')) || 0);
 if (nearDrop) view.forceDrop();
 if (skyParam in SKIES) view.sky.preset = skyParam;

@@ -88,7 +88,7 @@ describe('arches, apart from the splits', () => {
             if (Math.abs(r.d - f.d) < 200) nearSplit++;
           }
           const b = f && r.d > f.d ? forkBranches(f) : null;
-          const roads = b ? [b.left.road, b.right.road] : [roadAt(s, r.d)];
+          const roads = b ? (r.d > f!.joinD ? [b.left.joined, b.right.joined] : [b.left.road, b.right.road]) : [roadAt(s, r.d)];
           expect(roads.some((x) => r.lane >= x.left && hi <= x.right)).toBe(true);
           if (roads.some((x) => r.lane === x.left || hi === x.right)) edge++;
           // the road as drawn there is at its full width under it (a merge's new lanes taper in)
@@ -116,7 +116,8 @@ describe('what stands in the lanes', () => {
           if (seen.has(pl.id)) continue;
           seen.add(pl.id);
           const b = s.fork && pl.d >= s.fork.d ? forkBranches(s.fork) : null;
-          const roads = b ? [b.left.road, b.right.road] : [roadAt(s, pl.d)];
+          // (past their merges, not yet taken, both halves are planted alike)
+          const roads = b ? (pl.d >= s.fork!.joinD ? [b.left.joined, b.right.joined] : [b.left.road, b.right.road]) : [roadAt(s, pl.d)];
           if (!pl.poles) {
             // scenery: never lightning, never in or against a lane
             expect(pl.form).not.toBe('bolt');

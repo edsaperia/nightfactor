@@ -57,7 +57,7 @@ export function cameraReport(v: View, state: SimState): {
   cam.updateMatrixWorld();
   const road = [30, 150].map((ahead) => {
     const edge = (lane: number) => {
-      const p = new THREE.Vector3(v.laneToX(lane), v.lift(state.dist + ahead), -ahead).applyMatrix4(cam.matrixWorldInverse);
+      const p = new THREE.Vector3(v.laneToX(lane), v.rise(state.dist + ahead), -ahead).applyMatrix4(cam.matrixWorldInverse);
       // The distant road is curved in the vertex shaders: do the same here.
       const depth = Math.max(0, -p.z - BEND_START);
       p.x += bend.value.x * depth * depth;
@@ -133,7 +133,7 @@ export function sightReport(v: View, state: SimState, ahead: readonly number[] =
   const laneCover = lanes.map((lane) => {
     let hidden = 0;
     for (const a of ahead) {
-      const p = new THREE.Vector3(v.laneToX(lane), v.lift(state.dist + a) + 0.5, -a).applyMatrix4(cam.matrixWorldInverse);
+      const p = new THREE.Vector3(v.laneToX(lane), v.rise(state.dist + a) + 0.5, -a).applyMatrix4(cam.matrixWorldInverse);
       const depth = Math.max(0, -p.z - BEND_START);
       p.x += bend.value.x * depth * depth;
       p.y += bend.value.y * depth * depth;

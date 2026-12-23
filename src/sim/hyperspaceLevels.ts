@@ -5,10 +5,10 @@
  * LEVEL_RULES; how each is drawn is the drawing's table (src/render/levelLook.ts).
  */
 import { inArchClear, targetSpeed } from './hyperspace';
-import { climbAt } from './levelRamps';
+import { climbAt, CREST_OVER, seenFrom } from './levelRamps';
 import { MAX_SCORE } from './primes';
 import { chance, rand, range } from './rng';
-import { forkBranches, roadAt, TOP_LEVEL, type RoadJoin, type RoadSegment } from './road';
+import { type Fork, forkBranches, roadAt, TOP_LEVEL, type RoadJoin, type RoadSegment } from './road';
 import type { Tuning } from './tuning';
 import type { SimState } from './sim';
 
@@ -47,6 +47,61 @@ export function standsAt(s: SimState, level: number, d: number, half?: 'left' | 
   return levelRules(c && c.to === level && d < c.end ? (c.from === 1 ? c.to : c.from) : level);
 }
 
+/** seconds everything in the way is seen for before it is reached, whatever crest it stands past: as long as CLIMB_SIGHT, and a little over for the road's own rise and fall and the number growing */
+export const CREST_SIGHT = CLIMB_SIGHT + 0.2;
+/** how much of what stands in a lane must show to be seen, metres up: of a crystal still growing, a tree, a bolt */
+const SHOWS: Record<LevelObstacle, number> = { crystals: 2, tree: 20, bolt: 80 };
+
+/** Whether a thing `up` metres tall at `d` is seen for CREST_SIGHT seconds before it is reached (`half`: on that half of a split not yet taken). */
+export function inPlainSight(s: SimState, t: Tuning, d: number, half: 'left' | 'right' | undefined, up: LevelObstacle | number): boolean {
+  const c = climbAt(s, d, half);
+  if (!c || d - c.d > CREST_OVER) return true;
+  return seenFrom(c.from, c.to, d - c.d, typeof up === 'number' ? up : SHOWS[up]) >= CREST_SIGHT * Math.max(s.speed, targetSpeed(s.score, t));
+}
+
+/**
+ * A stretch of hyperspace's sky (Ed, 2026-12-22: "We can just not have lightning when there are no clouds around."): cloudy, with
+ * lightning in the top level's lanes, or clear, where nothing stands in them. By distance, whatever road is ridden; the drawing's
+ * clouds read it and never decide it.
+ */
+export interface Sky { from: number; to: number; clear: boolean; /** metres kept free of lightning either side of its ends */ free: number }
+
+/** seconds of riding a stretch lasts, the least and the most, at the speed when it is laid */
+export const SKY_SECONDS: readonly [number, number] = [8, 15];
+/** how often the stretch after a cloudy one is clear, never two running: a quarter of them all in the long run (p / (1 + p)) */
+export const SKY_CLEAR = 1 / 3;
+/** seconds either side of a change with no lightning */
+export const SKY_FREE = 3;
+/** metres ahead the sky is known to at the least: well past all that can be seen */
+export const SKY_AHEAD = 3000;
+
+/** Lay the sky ahead, stretch by stretch, from hyperspace's start: from the seed and where each begins (no draw from the run's random numbers). */
+export function planSkies(s: SimState, t: Tuning): void {
+  const x = s.hyperspace[s.hyperspace.length - 1];
+  if (!x || x.wipe) { s.skies = undefined; return; }
+  if (!s.skies || s.skies[s.skies.length - 1].to < x.from) s.skies = [];
+  const v = Math.max(s.speed, targetSpeed(s.score, t));
+  while (!s.skies.length || s.skies[s.skies.length - 1].to < s.dist + SKY_AHEAD) {
+    const last = s.skies[s.skies.length - 1], from = last ? last.to : x.from;
+    const [a, b] = [hash01(s.seed, from, 1), hash01(s.seed, from, 2)];
+    s.skies.push({ from, to: from + v * (SKY_SECONDS[0] + a * (SKY_SECONDS[1] - SKY_SECONDS[0])), clear: !!last && !last.clear && b < SKY_CLEAR, free: v * SKY_FREE });
+  }
+  if (s.skies[0].to < s.dist - 500) s.skies = s.skies.filter((k) => k.to >= s.dist - 500);
+}
+
+/** The stretch of sky at `d`, if it is laid that far. */
+export const skyAt = (s: SimState, d: number): Sky | undefined => s.skies?.find((k) => d >= k.from && d < k.to);
+
+/** Whether lightning may stand at `d`: under cloud, and SKY_FREE seconds or more from a clear stretch. */
+export const stormy = (s: SimState, d: number): boolean => !s.skies?.some((k) => k.clear && d >= k.from - k.free && d < k.to + k.free);
+
+function hash01(seed: number, d: number, n: number): number {
+  let h = Math.imul(seed ^ Math.round(d * 16), 2654435761) + Math.imul(n, 40503) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 3266489917) >>> 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
 /** metres either side of a divide where no arch stands, so none is across it */
 export const ARCH_OFF_DIVIDE = 60;
 /** metres before a merge, and after it (its new lanes taper in: EDGE_TAPER), where no arch stands */
@@ -60,23 +115,42 @@ export const ARCH_PLACED: readonly [number, number] = [1200, 500];
  * road on the half's own level, and brings it back to archMergeTo lanes.
  */
 export function planLevelSplit(s: SimState, t: Tuning, road: RoadSegment, d: number): void {
+  s.fork = levelSplit(s, t, road, d);
+  s.forkGap = s.fork.gap!;
+}
+
+/** The next split on each half of the one ahead, once it is near enough to be seen before that one is taken (tuning.splitAhead). */
+export function planNextSplits(s: SimState, t: Tuning): void {
+  if (!s.fork?.free || s.hyperspace.some((x) => x.to !== Infinity && x.to > s.dist)) return;
+  const after = (f: Fork): void => {
+    if (f.gap === undefined || f.joinD + f.gap >= s.dist + t.splitAhead) return;
+    const b = forkBranches(f);
+    f.next ??= { left: levelSplit(s, t, b.left.joined, f.joinD + f.gap), right: levelSplit(s, t, b.right.joined, f.joinD + f.gap) };
+    after(f.next.left);
+    after(f.next.right);
+  };
+  after(s.fork);
+}
+
+function levelSplit(s: SimState, t: Tuning, road: RoadSegment, d: number): Fork {
   const boundary = road.left + 1 + Math.floor(rand(s.rng) * (road.right - road.left - 2));
-  const gap = range(s.rng, t.splitGapMin, t.splitGapMax);
-  const joinD = d + Math.min(range(s.rng, t.archMergeMin, t.archMergeMax), gap - 200);
-  s.forkGap = d + gap - joinD;
   const change = chance(s.rng, t.splitChange);
   const ramp = chance(s.rng, 0.5) ? 'left' as const : 'right' as const;
   const up = road.level <= 0 || (road.level < TOP_LEVEL && chance(s.rng, 0.5));
-  const joinFor = (width: number): RoadJoin => {
-    const side: -1 | 1 = chance(s.rng, 0.5) ? -1 : 1;
+  let gap = range(s.rng, t.splitGapMin, t.splitGapMax);
+  // (past the crest of a climb or a dive the next divide is far enough on to be seen in time)
+  if (change) while (gap < t.splitGapMax && seenFrom(road.level, road.level + (up ? 1 : -1), gap, 0.5) < CREST_SIGHT * targetSpeed(s.score, t)) gap += 20;
+  const joinD = d + Math.min(range(s.rng, t.archMergeMin, t.archMergeMax), gap - 200);
+  // (from the outer side, away from the other half, so the road coming in never crosses it, in sight together)
+  const joinFor = (side: -1 | 1, width: number): RoadJoin => {
     const least = Math.max(t.archMergeTo[0], width + 1);
     const to = least + Math.floor(rand(s.rng) * (Math.max(least, t.archMergeTo[1]) - least + 1));
     return { side, lanes: to - width };
   };
-  s.fork = {
-    d, joinD, left: road.left, right: road.right, boundary, level: road.level, ramp,
+  return {
+    d, joinD, gap: d + gap - joinD, left: road.left, right: road.right, boundary, level: road.level, ramp,
     rampTo: change ? road.level + (up ? 1 : -1) : road.level,
-    joins: { left: joinFor(boundary - road.left + 1), right: joinFor(road.right - boundary) }, free: true, byLarger: true,
+    joins: { left: joinFor(-1, boundary - road.left + 1), right: joinFor(1, road.right - boundary) }, free: true, byLarger: true,
   };
 }
 
@@ -85,15 +159,14 @@ export function planLevelSplit(s: SimState, t: Tuning, road: RoadSegment, d: num
  * the splits do (Ed, 2026-12-22: "I think we should disassociate splits from arches; arches are just placed in random lanes,
  * not necessarily near or far from splits"): any run of archWidths lanes on the road, never the width last scored, and
  * wholly on one road: off every divide and merge (ARCH_OFF_DIVIDE, ARCH_OFF_MERGE), on one half where it falls between a
- * split and its merge. Where the road is not yet known (past a split not yet planned, or a merge whose split is not yet
- * taken) it waits.
+ * split and its merge, or past the merges of one not yet taken. Where the road is not yet known (past the next split) it waits.
  */
 export function planArches(s: SimState, t: Tuning): void {
   const x = s.hyperspace[s.hyperspace.length - 1];
   if (!x || !s.alive || x.wipe || x.to <= s.dist || s.score >= MAX_SCORE) return;
   const start = x.quietTo ?? x.from;
   if (s.nextArchD === undefined || s.nextArchD < start) s.nextArchD = start + range(s.rng, 0, t.levelArchGap[1] - t.levelArchGap[0]);
-  for (let guard = 0; guard < 6; guard++) {
+  for (let guard = 0; guard < 24; guard++) {
     let d = Math.max(s.nextArchD, s.dist + ARCH_PLACED[1]);
     // off the merges and the divides of the road ahead
     for (const r of s.road) {
@@ -101,10 +174,11 @@ export function planArches(s: SimState, t: Tuning): void {
       if (d > r.d - ARCH_OFF_MERGE[0] && d < r.d + ARCH_OFF_MERGE[1]) d = r.d + ARCH_OFF_MERGE[1];
     }
     if (s.fork && Math.abs(d - s.fork.d) < ARCH_OFF_DIVIDE) d = s.fork.d + ARCH_OFF_DIVIDE;
+    if (s.fork && d > s.fork.joinD - ARCH_OFF_MERGE[0] && d < s.fork.joinD + ARCH_OFF_MERGE[1]) d = s.fork.joinD + ARCH_OFF_MERGE[1];
     s.nextArchD = d;
     if (d > s.dist + ARCH_PLACED[0]) return;
     if (x.calmFrom !== undefined && d >= x.calmFrom) return;
-    if (s.fork ? d > s.fork.joinD - ARCH_OFF_MERGE[0] : t.forks && d > s.nextForkD - ARCH_OFF_DIVIDE) return;
+    if (s.fork ? d > s.fork.joinD + s.forkGap - ARCH_OFF_DIVIDE : t.forks && d > s.nextForkD - ARCH_OFF_DIVIDE) return;
     const [least, most] = t.archWidths;
     // (never the width last scored, nor that of one still ahead, which may be the last scored by the time this one is reached)
     const taken = new Set([s.archScored, ...s.ramps.filter((r) => r.arch && !r.passed && r.away === undefined).map((r) => r.span)]);
@@ -114,10 +188,12 @@ export function planArches(s: SimState, t: Tuning): void {
       return out;
     };
     const b = s.fork && d > s.fork.d ? forkBranches(s.fork) : null;
-    const roads = (b ? [b.left.road, b.right.road] : [roadAt(s, d)]).filter((r) => widthsOn(r).length);
+    // (nor past a crest that would hide it too long)
+    const plain = (r: RoadSegment) => inPlainSight(s, t, d, b ? (r === b.left.road || r === b.left.joined ? 'left' : 'right') : undefined, 6);
+    const roads = (b ? (d > s.fork!.joinD ? [b.left.joined, b.right.joined] : [b.left.road, b.right.road]) : [roadAt(s, d)]).filter((r) => widthsOn(r).length && plain(r));
     if (!roads.length) {
-      // (no road here is wide enough: a little further on)
-      s.nextArchD = d + 150;
+      // (no road here is wide enough, or none in plain sight: a little further on)
+      s.nextArchD = d + 50;
       continue;
     }
     const road = roads[Math.floor(rand(s.rng) * roads.length)];

@@ -26,3 +26,40 @@ export function climbAt(s: Pick<SimState, 'road' | 'aux' | 'fork'>, d: number, h
   });
   return last;
 }
+
+/** metres from each level to the next (Ed, 2026-12-22: "When I go to the top level I should see trees below", "The bottom level should be deeper") */
+export const STOREY = 140;
+/** a road through the ground: open to the sky until it is this many metres under */
+export const OPEN_DEEP = 32;
+/** where the drawing's camera is, near enough, for what the rules keep in sight: behind the lead bike and over the road, metres */
+const EYE = { back: 13.4, over: 5.6 };
+/** metres past a divide the sums below go to: past there a climb's or a dive's crest hides nothing any more */
+export const CREST_OVER = 1700;
+const STEP_X = 10;
+
+/**
+ * From how far a thing `up` metres tall, `x` metres past the divide of a climb or a dive, is seen without a break from there on
+ * (Ed, 2026-12-22: the roads and the ground are solid, so a crest hides what is past it): the line to its top from the camera,
+ * clear of the road between, and of the ground where the road is well under it. Worked out once for each.
+ */
+export function seenFrom(from: number, to: number, x: number, up: number): number {
+  const key = `${from}>${to}:${Math.round(x / STEP_X)}:${Math.round(up)}`;
+  let m = SEEN.get(key);
+  if (m === undefined) {
+    const long = levelRamp(from, to), ground = STOREY * (1 - from);
+    const y = (d: number) => { const u = Math.max(0, Math.min(1, (d - LEVEL_RAMP_START) / long)); return STOREY * (to - from) * u * u * (3 - 2 * u); };
+    const clear = (e: number): boolean => {
+      const slope = (y(e + 3) - y(e - 3)) / 6, eye = y(e) + EYE.over - slope * EYE.back, at = e - EYE.back, top = y(x) + up;
+      for (let q = e + 3; q < x - 4; q += 8) {
+        const line = eye + ((top - eye) * (q - at)) / (x - at);
+        if (line < y(q) || ((line - ground) * (eye - ground) < 0 && Math.abs(y(q) - ground) > OPEN_DEEP)) return false;
+      }
+      return true;
+    };
+    m = 0;
+    while (m < 700 && clear(x - m - STEP_X)) m += STEP_X;
+    SEEN.set(key, m);
+  }
+  return m;
+}
+const SEEN = new Map<string, number>();
