@@ -195,7 +195,7 @@ Ed, 2026-12-22, after riding: "Can you think about the horizon and how it relate
 
 - **The horizon is level**, straight out from the camera's own height. It moves on the screen only as the camera looks up or down. The camera never rolls: the road tips under you. On a climb or a dive it looks half of the way up or down the slope (`LEVELS.tilt` in `levelLook.ts`), at most about 10 degrees.
 - **The mountains stand far off on the ground**, their feet at the horizon. They turn with the way the camera heads, and do not go by or come nearer.
-- **The ground** (`src/render/levelGround.ts`) is one level plane, dark and solid, that the middle's roads and trees stand on. Under it nothing above shows, the mountains included. A road that dives or climbs through it goes by a plain cut round the road, open until it is 32 m under. The caves are to be cut into the same surface.
+- **The ground** (`src/render/levelGround.ts`) is one level plane, dark and solid, that the middle's roads and trees stand on. Under it nothing above shows, the mountains included. Within 905 m of the camera the rock itself stands in its place, in the same colours, with the caves and the land's hollows cut into it ([below](#caves-on-the-ground-level)); a road goes down through it by its own ravine or tunnel.
 - **The roads are solid** on the ground and the middle. The top's is glass, but only down to what truly lies under it: looked along rather than down through, it is solid too, so neither the horizon nor the road past a crest shows in it.
 - **Fair warning.** A crest now hides what is past it. No obstacle or arch stands, and no split comes, where a crest would hide it until less than 1.9 s before it is reached (`inPlainSight`; the least set before was 1.7 s, for trees on the way up from the ground). `test/levelsWarning.test.ts` measures it.
 
@@ -239,7 +239,7 @@ To the rules everything is a pole. The wave that plants the trees plants whateve
 **Crystals** (Ed, 2026-12-22: "they're just fat, short, hexagonal crystals with points sticking out of the ground at slight angles."; then, after riding ones that grew as the trees do, "Crystals should be about 3x higher than a bike, and 2-4 lanes wide."): a cluster about 7.5 m tall, three times a bike with its rider, and two to four lanes wide, at every number (`LEVEL_RULES`' `wide`, `groveKnobs.clusterHigh`). Each lane it covers has a crystal as wide as the lane and is a pole, so what is drawn is what hits (`clusterPieces` in `src/render/crystalTree.ts`). Before the starfield it covers at most the outer two lanes and the rest of it overhangs the edge. They grow as you approach, over the same distance as the trees (Ed, 2026-12-22: "I think the crystals should grow as you approach in the same way that the trees do"; `groveKnobs.grownAt` is both's), not all at once, each as wide as it will be from the moment it breaks the ground: about 4.2 m tall at 300 m, 5.7 m at 200 m and 7.4 m at 100 m. The trees' own glass, lit in the hazard colour the same way; no shader of their own. Those beside the road are the same size.
 
 **How they join the ground** (Ed, 2026-12-23, question 731, choosing from a sketch: "Set in, dim at the foot. Also roots for trees."; drawing only, `groveKnobs` in `src/render/grove.ts`, on the levels alone):
-- *Set in.* A crystal's foot goes on 1.4 m under the surface and a trunk's 2.5 m (`setIn`), enough that a leaning one never lifts a corner. The road and the ground hide what is below. Under the bottom road there is no floor yet, so there the crystals are cut at the surface (`sunk`); the caves (#632), which bring one, set `sunk` for the crystals to the trees' value.
+- *Set in.* A crystal's foot goes on 1.4 m under the surface and a trunk's 2.5 m (`setIn`), enough that a leaning one never lifts a corner. The road and the ground hide what is below. Those beside a road stand on the land's rise or the cave's floor, and are left out where a wall or an opening is (`LevelCaves.stand`).
 - *Dim at the foot.* The glass goes towards the ground's own colour over its lowest 3.4 m (crystals) or 5 m (trees), in five flat steps (`footDim`). The hazard's red is laid over that, so it reads all the way down.
 - *The flare*, trees only: the trunk widens over its last metres into uneven toes, part of its own mesh. Across the road no toe leaves the lanes the tree shuts; along it they run further. (The mirrored tree under the ground on the crystal test page is what the code calls *roots*.)
 
@@ -262,7 +262,7 @@ To the rules everything is a pole. The wave that plants the trees plants whateve
 
 ## Caves on the ground level
 
-**Not in the game yet**: a model, its drawing and a test page (`caves.html`), stacked on the three levels (Ed, 2026-12-22, with a photograph of a big cave whose roof opens in large holes between rock arches):
+In the game with the three levels (rules 31, a draft), and on a test page of their own (`caves.html`). How they were asked for (Ed, 2026-12-22, with a photograph of a big cave whose roof opens in large holes between rock arches):
 
 > Let's think about how to draw the bottom level caves. Sometimes it will be the bottom of a narrow ravine, sometimes it'll be a wide cavern, sometimes a cave with arches like on the image. We should be able to suggest these features with just a few curvy lines. We can probably create a generator that can do all of these with a few parameters.
 
@@ -278,6 +278,20 @@ Then, of a sketch: "yes that looks good! It should work with splits in all phase
 - **A density, not two heights over the plan.** Heights would stretch on a ravine's near-upright walls, and cannot have a wall that leans over, a tunnel under rock or a mouth with a lip.
 
 **Laid before it is seen, then left alone** (Ed: "We can throw away what's behind the camera. We don't need continuity; we just don't want things to change while we can see them / are heading towards them."). The solid is given roads as fixed curves in space (`CaveRoad`), a piece at a time. A piece shapes the rock only within 340 m of itself (`CAVE_REACH`), so laying one beyond sight or forgetting one behind changes nothing between. What kind of cave a place is goes by the seed and the distance along.
+
+### The caves in the game
+
+`src/render/levelCaves.ts` gives the levels' own roads to the rock, and puts the rock where the camera sees it.
+
+- **Same roads, same space.** A road's stretch becomes a `CaveRoad` as it is laid, 1,540 m ahead: a half of a split up to its merge, the road that merges in, and the half on from there. Rock is built 1,040 m ahead, so every piece is there first (`test/levelCaves.test.ts`), and is never built again. A road between the ground and the middle goes by an open ravine or a tunnel, by the seed. A kind of cave lasts about 1,500 m, longer than on the test page, for the bikes are faster.
+- **The way in.** Hyperspace is placed 1,000 m ahead. Until all the rock in reach is built the ground is whole; then the rock takes its place in the same colours, and its light comes up over 1.2 s, all of it 700 m off or more. It ends, and fades after a crash, as the ground does. If hyperspace begins again before the last of it is gone, the same rock goes on.
+- **The land's hollows** (`HOLLOWS`: sinkholes, wandering ravines, canyons, each 70 to 330 m after the last) lie on both sides of every road on the middle or the top, by the seed. They close up before any other road, a leapt ravine or a split.
+- **Ground under a road stays.** For 9 m past its edges and 26 m down (`BRIDGE`), a road on the surface keeps the rock under it, so a cave never opens beneath one and a ravine passes under it as under a bridge.
+- **A bend never hides the way ahead for long.** Straight lines from anywhere on a road to anywhere 560 m on are kept clear of rock (`CavePlan.sight`), so a cave is wider on the inside of a bend and higher at the foot of a climb. `test/levelsWarning.test.ts` measures how long everything is seen with walls, pillars and roofs in the way.
+
+**The ravines the bikes leap are the rules'** (`src/sim/rifts.ts`), on the middle level alone. One is decided with the split before it, so 1,700 m ahead or more, in 40% of the stretches long enough for one: about one in a minute and a half of riding. Nothing stands from 40 m before to 80 m past it, no arch's count-in hangs over it, and hyperspace never ends in one. To the rules the road runs on; the drawing leaves the gap, and the road's height goes on over it as the bikes fly. Over the last 500 m before one, however the number falls, the bikes are held to at least 80% of the speed it was made for, so none is crossed at a crawl.
+
+**The roofs' crystals** are one shape in up to 72 places, one draw call (`src/render/roofCrystals.ts`).
 
 ### The land over the caves
 
@@ -297,7 +311,7 @@ The ground surface is the middle level's land, dark and solid, and the horizon i
 | 195 m/s | 1.7 s | 332 m | 2.5° | 3.5 m |
 | 270 m/s | 1.5 s | 405 m | 1.6° | 2.8 m |
 
-**Crystals hang from cavern roofs** (Ed: "(decorative) crystals will also grow from cavern ceilings"): the road's glass, points down, growing over the same approach, only where the roof is closed (`CaveRock.roofAt`) and never lower than the clear way, 20 m over the road. They are dimmer than the ones in the lanes, take only the palette's colours turned off red, and never glow red.
+**Crystals hang from cavern roofs** (Ed: "(decorative) crystals will also grow from cavern ceilings"): the road's glass, points down, only where the roof is closed (`CaveRock.roofAt`) and never lower than the clear way, 20 m over the road. They are dimmer than the ones in the lanes, take only the palette's colours turned off red, and never glow red.
 
 ### The caves' settings
 

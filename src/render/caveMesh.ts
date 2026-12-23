@@ -101,7 +101,7 @@ function raise(rock: CaveRock, position: number[], normal: Int8Array, line: Floa
     position[i * 3 + 1] = CaveRock.raise(y, land);
     if (line[i * 4] >= 0) continue;
     // (the ground's slope)
-    const dx = (rock.land(x + 3, z) - rock.land(x - 3, z)) / 6, dz = (rock.land(x, z + 3) - rock.land(x, z - 3)) / 6, l = Math.hypot(dx, 1, dz);
+    const dx = (rock.land(x + 4, z) - land) / 4, dz = (rock.land(x, z + 4) - land) / 4, l = Math.hypot(dx, 1, dz);
     normal[i * 4] = Math.round((-dx / l) * 127);
     normal[i * 4 + 1] = Math.round(127 / l);
     normal[i * 4 + 2] = Math.round((-dz / l) * 127);
@@ -168,7 +168,7 @@ export function buildCaveTile(rock: CaveRock, ix: number, iz: number, ox = 0, oz
   for (let k = 0; k < W; k++) for (let i = 0; i < W; i++) {
     const x = X(i), z = Z(k);
     rock.column(x, z, col);
-    for (let j = 0; j < H; j++) f[at(i, j, k)] = rock.field(col, x, Y(j), z);
+    rock.fill(col, x, Y(0), CELL, z, H, f, at(i, 0, k));
   }
 
   const pos: number[] = [], nor: number[] = [], lin: number[] = [], bed: number[] = [], idx: number[] = [];

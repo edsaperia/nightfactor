@@ -155,7 +155,9 @@ export class JumpWatch {
       const at = (key: string, kind: string, x: number, y: number, z: number) => {
         caves.toView(v.set(x, y, z));
         const far = v.distanceTo(cam.position), ahead = -v.z;
-        if (ahead > 5) put(key, kind, ahead, Math.max(0, 1 - far / 900) ** 1.3 * fade(D + ahead) * caves.lit);
+        // (and only as far to the side as the picture goes, or nearly: none is built much past that)
+        const side = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * cam.aspect, off = Math.abs(v.x - cam.position.x) / Math.max(1, cam.position.z - v.z);
+        if (ahead > 5) put(key, kind, ahead, Math.max(0, 1 - far / 900) ** 1.3 * fade(D + ahead) * caves.lit * (1 - THREE.MathUtils.smoothstep(off, side * 1.15, side * 1.6)));
       };
       for (const [key, x, z] of caves.caves.drawn()) at(`tile:${key}`, 'rock', x, 0, z);
       for (const [id, o] of caves.caves.openings) for (let i = 0; i < o.length; i += 3) at(`opening:${id}:${i}`, 'rim', o[i] + o[i + 2], 0, o[i + 1]);

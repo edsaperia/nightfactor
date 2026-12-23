@@ -232,7 +232,7 @@ describe('the solid', () => {
     let full = 0;
     for (let s = 40; s < 3000; s += 8) for (let u = -200; u <= 200; u += 12) {
       const [x, , z] = on(r, s, u, 0), q = rock.column(x, z)[0];
-      if (!q.pillarWide) continue;
+      if (!q?.pillarWide) continue;
       const whole = q.pillarWide >= 8;
       if (s < 900) expect(q.pillarWide).toBe(0);
       if (s > 900 + CAVES.change + 8) { expect(whole).toBe(true); full++; }

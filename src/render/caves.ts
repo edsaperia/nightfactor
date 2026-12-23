@@ -309,16 +309,27 @@ export class Caves {
     // Every job so far that shapes the rock, should the worker fail and the page have to take over from it.
     const said: CaveJob[] = [];
     try {
-      const w = new CaveWorker();
-      w.onmessage = ({ data }: MessageEvent<CaveBuilt | CaveOpen>) => got(data);
-      w.onerror = () => {
-        w.terminate();
+      // (two, where the machine has the cores: at the ceiling's speed a row of tiles comes every third of a second)
+      const all = Array.from({ length: (navigator.hardwareConcurrency ?? 4) > 2 ? 2 : 1 }, () => new CaveWorker());
+      const owed = all.map(() => 0);
+      let failed = false;
+      all.forEach((w, i) => { w.onmessage = ({ data }: MessageEvent<CaveBuilt | CaveOpen>) => { if ('tile' in data) { owed[i]--; got(data); } else if (!i) got(data); }; });
+      const fail = () => {
+        if (failed) return;
+        failed = true;
+        for (const w of all) w.terminate();
         post = inline();
         for (const j of said) post(j);
         this.asked.clear();
         this.x = NaN;
       };
-      post = (job) => w.postMessage(job);
+      for (const w of all) w.onerror = fail;
+      post = (job) => {
+        if (job.do !== 'build') { for (const w of all) w.postMessage(job); return; }
+        const i = owed.indexOf(Math.min(...owed));
+        owed[i]++;
+        all[i].postMessage(job);
+      };
     } catch {
       post = inline();
     }
@@ -379,9 +390,12 @@ export class Caves {
 
   /** how far across the world slides past the camera's own frame a metre along (the game carries it so: viewCamera.ts) */
   private shear = 0;
+  /** metres across the picture is a metre from the camera, each way */
+  private side = 1e3;
   /** Each frame: the camera's place (y 0 the land), the way it looks along the ground (a unit), and the height of the picture in pixels over twice the tangent of half its angle. */
-  update(x: number, y: number, z: number, hx: number, hz: number, px: number, dt = 1, shear = 0): void {
+  update(x: number, y: number, z: number, hx: number, hz: number, px: number, dt = 1, shear = 0, side = 1e3): void {
     this.shear = shear;
+    this.side = side;
     const u = this.material.uniforms;
     u.uFill.value = CAVE_FILLS.indexOf(CAVE_LOOK.fill);
     u.uLayer.value = CAVE_LOOK.layer;
@@ -421,7 +435,7 @@ export class Caves {
   }
   /** Keep a few tiles in hand, the nearest first. */
   private ask(): void {
-    while (this.asked.size < 6 && this.want.length) {
+    while (this.asked.size < 8 && this.want.length) {
       const t = this.want.pop()!;
       this.asked.add(keyOf(t.ix, t.iz));
       this.post({ do: 'build', turn: this.turn, ix: t.ix, iz: t.iz, ox: this.ox, oz: this.oz });
@@ -448,7 +462,10 @@ export class Caves {
     // (how far a tile's middle is ahead of the camera, and from it)
     const along = (ix: number, iz: number) => ((ix + 0.5) * TILE - x) * hx + ((iz + 0.5) * TILE - z) * hz;
     const away = (ix: number, iz: number) => { const dz = (iz + 0.5) * TILE - z; return Math.hypot((ix + 0.5) * TILE - x + this.shear * dz, dz); };
-    const keep = (ix: number, iz: number, more: number) => along(ix, iz) > -BEHIND - more && away(ix, iz) < CAVE_BUILT + more;
+    // (nor what is far to the side of the picture, with room for the road to turn and the camera to lean: the nearer the camera comes to
+    // a tile out there, the further out of the picture it is)
+    const beside = (ix: number, iz: number) => Math.abs(((ix + 0.5) * TILE - x) * hz - ((iz + 0.5) * TILE - z) * hx + (hx ? 0 : -this.shear * ((iz + 0.5) * TILE - z)));
+    const keep = (ix: number, iz: number, more: number) => along(ix, iz) > -BEHIND - more && away(ix, iz) < CAVE_BUILT + more && beside(ix, iz) < 260 + (this.side + 0.3) * Math.max(0, along(ix, iz)) + more;
     for (const [key, p] of this.tiles) {
       const ix = Math.floor(key / KEY) - KEY / 2, iz = (key % KEY) - KEY / 2;
       if (!keep(ix, iz, TILE)) this.drop(key, p);

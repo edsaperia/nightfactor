@@ -84,9 +84,9 @@ scene.add(far, caves.group);
 
 const deckMaterial = new THREE.ShaderMaterial({
   vertexShader: `attribute float aSide, aHalf, aAlong; attribute vec4 aBody, aEdge;
-    varying float vSide, vHalf, vAhead, vAlong; varying vec4 vBody, vEdge;
-    void main() { vSide = aSide; vHalf = aHalf; vBody = aBody; vEdge = aEdge; vAlong = aAlong;
-      vec4 mv = modelViewMatrix * vec4(position, 1.0); vAhead = -mv.z;
+    varying float vSide, vHalf, vAhead, vAlong, vSolid; varying vec4 vBody, vEdge; varying vec3 vView;
+    void main() { vSolid = 1.0; vSide = aSide; vHalf = aHalf; vBody = aBody; vEdge = aEdge; vAlong = aAlong;
+      vec4 mv = modelViewMatrix * vec4(position, 1.0); vAhead = -mv.z; vView = mv.xyz;
       // (its depth a little nearer than it is, five hundredths of a metre in 25, so that it lies over the rock's flat facets)
       gl_Position = projectionMatrix * vec4(mv.xyz * 0.998, 1.0); }`,
   // (its ribs by the distance along the road rather than from the bikes; and dots between the lanes, for the game's rowLanes.ts)
@@ -95,7 +95,7 @@ const deckMaterial = new THREE.ShaderMaterial({
   float dots = (1.0 - smoothstep(0.1, 0.1 + 1.5 * px, abs(dot2.x))) * (1.0 - smoothstep(0.5, 0.5 + fa, abs(dot2.y))) * step(1.0, e) * (1.0 - smoothstep(1.5, 5.0, fa));
   col += vEdge.rgb * dots * 0.9;
   float far =`),
-  uniforms: { uDist: { value: 0 } }, transparent: true, depthWrite: true, side: THREE.DoubleSide,
+  uniforms: { uDist: { value: 0 }, uGround: { value: 0 }, uGlass: { value: 0 } }, transparent: true, depthWrite: true, side: THREE.DoubleSide,
 });
 const deck = new THREE.Mesh(new THREE.BufferGeometry(), deckMaterial);
 deck.frustumCulled = false;

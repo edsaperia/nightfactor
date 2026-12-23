@@ -237,7 +237,8 @@ export class LevelRoads {
       for (const r of this.roads) if (!r.over || r.over.at === Infinity) r.over = { d: this.ended, at };
     }
     for (const r of this.roads) r.row = 0;
-    this.roads = this.roads.filter((r) => r === this.on || Math.min(r.to, r.over?.d ?? Infinity) > dist - BEHIND);
+    // (one hyperspace ended on is kept a while past its end: what stands along it still fades where it is)
+    this.roads = this.roads.filter((r) => r === this.on || Math.min(r.to, (r.over?.d ?? Infinity) + SIGHT) > dist - BEHIND);
     for (const r of this.roads) r.forget(dist - BEHIND - 4 * GRID);
     for (let r = this.way; r; r = r.parent) if (r.parent && r.from < dist - BEHIND - 4 * GRID) { r.parent = null; break; }
     this.rows();

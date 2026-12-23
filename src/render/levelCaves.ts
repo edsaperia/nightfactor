@@ -123,7 +123,7 @@ export class CavePlan {
     if (!(to - from > 1)) return;
     const n = Math.max(3, Math.round((to - from) / STATION) + 1), step = (to - from) / (n - 1), lane = this.lane;
     const a = () => new Float64Array(n);
-    const c: CaveRoad = { id: 0, d: from, pace: step / STATION, line: true, x: a(), y: a(), z: a(), heading: a(), bow: a(), bank: a(), left: a(), right: a() };
+    const c: CaveRoad = { id: 0, d: from, pace: step / STATION, line: true, even: true, x: a(), y: a(), z: a(), heading: a(), bow: a(), bank: a(), left: a(), right: a() };
     let low = Infinity;
     for (let i = 0; i < n; i++) {
       const d = i === n - 1 ? to : from + i * step, axis = r.at(d, 5), e = r.lanes(Math.min(d, to - 1e-6));
@@ -224,7 +224,7 @@ export class CavePlan {
   private hollow(r: Road, h: Hollow, a: number, b: number): void {
     if (b - a < 6) return;
     const n = Math.max(3, Math.round((b - a) / STATION) + 1), step = (b - a) / (n - 1), arr = () => new Float64Array(n);
-    const c: CaveRoad = { id: 0, d: a, pace: step / STATION, x: arr(), y: arr(), z: arr(), heading: arr(), bow: arr(), bank: arr(), left: arr(), right: arr(), bare: { left: h.side < 0 ? h.rim : 0.4, right: h.side > 0 ? h.rim : 0.4, rough: 0.8, runs: true } };
+    const c: CaveRoad = { id: 0, d: a, pace: step / STATION, even: true, x: arr(), y: arr(), z: arr(), heading: arr(), bow: arr(), bank: arr(), left: arr(), right: arr(), bare: { left: h.side < 0 ? h.rim : 0.4, right: h.side > 0 ? h.rim : 0.4, rough: 0.8, runs: true } };
     let deep = 0;
     for (let i = 0; i < n; i++) {
       const d = i === n - 1 ? b : a + i * step, k = (d - h.from) / (h.to - h.from);
@@ -388,7 +388,7 @@ export class LevelCaves {
     this.moved.matrix.set(1, 0, g.head, g.head * g.dist - g.across, 0, 1, 0, g.up, 0, 0, 1, g.dist, 0, 0, 0, 1);
     this.moved.matrixWorldNeedsUpdate = true;
     const p = cam.position, z = p.z - g.dist;
-    this.caves.update(p.x - g.head * p.z + g.across, p.y - g.up, z, 0, -1, g.tall / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2))), dt, g.head);
+    this.caves.update(p.x - g.head * p.z + g.across, p.y - g.up, z, 0, -1, g.tall / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2))), dt, g.head, Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * Math.max(cam.aspect, 1 / 3));
     this.caves.curtain.position.set(p.x, g.up, p.z);
     this.roof.frame(dt, g.fade);
     this.group.visible = this.up;
