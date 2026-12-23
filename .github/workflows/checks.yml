@@ -15,8 +15,14 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  checks:
+  # The tests, a quarter on each of four machines at once (Ed, 2026-12-23, question 753): every test runs, once.
+  test:
     runs-on: ubuntu-latest
+    strategy:
+      # (one quarter failing does not stop the others: a run shows everything that fails)
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,11 +32,38 @@ jobs:
       - name: Install
         run: npm ci
       - name: Test
-        run: npm test
+        run: npm test -- --shard=${{ matrix.part }}/4
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci
       - name: Typecheck
         run: npm run typecheck
       - name: Build
         run: npm run build
+
+  # The one answer: green only when all four quarters, the typecheck and the build passed. What merges a pull request waits for
+  # this name, and so does the deploy, which skips its own tests when it finds this passed on the same files
+  # (scripts/already-tested.sh), so keep the name. `always()`, because a job skipped for a failed need would count as no failure.
+  checks:
+    needs: [test, build]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: All passed
+        env:
+          TEST: ${{ needs.test.result }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          echo "test: $TEST, build: $BUILD"
+          [ "$TEST" = success ] && [ "$BUILD" = success ]
 
   # The soak guard (Ed, question 703): four minutes of play in headless Chromium, paused and resumed again and again,
   # through wipeouts and era changes with the music on, failing if graphics memory, audio nodes or the heap keep growing
