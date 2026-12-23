@@ -1,7 +1,7 @@
 /** The nights' dealing (src/render/nights.ts; Ed, question 736): as a shuffled pack, the newest first, changing in the fade between two palettes, never two at once. */
 import { describe, expect, it } from 'vitest';
 import { DriftSchedule } from '../src/render/drift';
-import { joining, NIGHT_PALETTES, nightRow, NIGHTS, Nights, SECOND_FROM, type Joined, type NightId } from '../src/render/nights';
+import { joining, MAKE_WAY, NIGHT_PALETTES, nightRow, NIGHTS, Nights, SECOND_FROM, type Joined, type NightId } from '../src/render/nights';
 import { nightNow, setNight, skyUniforms } from '../src/render/cloudLight';
 import { tuning } from '../src/sim/tuning';
 
@@ -9,11 +9,17 @@ const STEP = 60, NIGHT = STEP * NIGHT_PALETTES;
 const never: Joined = [0, Infinity, Infinity];
 /** the nights of a run, in order, each asked for in its middle */
 const run = (seed: number, many: number, joined: Joined) => { const s = new Nights(seed); return Array.from({ length: many }, (_, n) => s.at((n + 0.3) * NIGHT, STEP, joined).id); };
+/** the same, by riding through them a second at a time, however long each lasts; with when each came */
+const ride = (seed: number, many: number, joined: Joined) => {
+  const s = new Nights(seed), got: NightId[] = [], came: number[] = [];
+  for (let t = joined[0]; got.length < many; t++) { const a = s.at(t, STEP, joined); if (a.n === got.length) { got.push(a.id); came.push(t); } else expect(a.n).toBe(got.length - 1); }
+  return { got, came };
+};
 const SEEDS = Array.from({ length: 60 }, (_, i) => i * 7919 + 1);
 
 describe('the pack', () => {
-  it('is eleven nights: six from the start, three from a trillion, two from the starfield', () => {
-    expect([0, 1, 2].map((f) => NIGHTS.filter((n) => n.from === f).map((n) => n.name))).toEqual([['Layers', 'Crescent', 'Rising', 'Aurora', 'Sunset', 'Storm'], ['Twins', 'Nebula', 'Primes'], ['Broken', 'Black hole']]);
+  it('is twelve nights: six from the start, three from a trillion, three from the starfield', () => {
+    expect([0, 1, 2].map((f) => NIGHTS.filter((n) => n.from === f).map((n) => n.name))).toEqual([['Layers', 'Crescent', 'Rising', 'Aurora', 'Sunset', 'Storm'], ['Twins', 'Nebula', 'Primes'], ['Broken', 'Black hole', 'Spiral']]);
   });
   it('each comes once before any comes again, never one twice running, by turns a body and what fills the sky where that can be', () => {
     for (const seed of SEEDS) {
@@ -34,11 +40,12 @@ describe('the pack', () => {
       expect(got.slice(3, 6).map((id) => nightRow(id).from)).toEqual([1, 1, 1]);
       // the three not yet seen of the first six are still to come before any repeats
       expect(new Set(got.slice(0, 9)).size).toBe(9);
-      const both = run(seed, 40, [0, at, 7.5 * NIGHT]);
+      const both = ride(seed, 24, [0, at, 7.5 * NIGHT]).got;
       expect(both.slice(0, 8)).toEqual(got.slice(0, 8));
-      expect(new Set(both.slice(8, 10))).toEqual(new Set<NightId>(['broken', 'hole']));
-      expect(new Set(both.slice(0, 11)).size).toBe(11);
-      expect(new Set(both.slice(11, 22)).size).toBe(11);
+      expect(both[8]).toBe('spiral');
+      expect(new Set(both.slice(9, 11))).toEqual(new Set<NightId>(['broken', 'hole']));
+      expect(new Set(both.slice(0, 12)).size).toBe(12);
+      expect(new Set(both.slice(12, 24)).size).toBe(12);
     }
   });
   it('what joined stays joined when the number falls', () => {
@@ -78,6 +85,43 @@ describe('the change', () => {
     expect(s.at(250, STEP, j).up).toBe(0);
     expect(s.at(262, STEP, j)).toMatchObject({ up: 1, n: 0 });
     expect(s.at(250 - 10 + NIGHT + 5, STEP, j).n).toBe(1);
+  });
+});
+
+describe('the Spiral', () => {
+  it('comes the moment the starfield opens, wherever in a night that is, and lasts to the end of its third palette', () => {
+    for (const seed of SEEDS.slice(0, 6)) for (let into = 0; into < NIGHT; into += 7) {
+      const opened = 4 * NIGHT + into, j: Joined = [0, 2 * NIGHT, opened], s = new Nights(seed), was = { ...s.at(opened - 0.01, STEP, [0, 2 * NIGHT, Infinity]) };
+      // what was up makes way in a second, where it stands, the stars all there already
+      const at0 = { ...s.at(opened, STEP, j) }, half = { ...s.at(opened + MAKE_WAY / 2, STEP, j) }, after = { ...s.at(opened + MAKE_WAY, STEP, j) };
+      expect(at0).toMatchObject({ id: was.id, n: was.n, phase: was.phase, aside: was.aside, fade: 1, stars: 1 });
+      expect(at0.up).toBeCloseTo(was.up, 2);
+      expect(half.id).toBe(was.id);
+      expect(half.up).toBe(at0.up);
+      expect(half.fade).toBeCloseTo(0.5);
+      expect(after).toMatchObject({ id: 'spiral', n: was.n + 1, up: 0, fade: 1, stars: 1 });
+      const { got, came } = ride(seed, was.n + 3, j), n = got.indexOf('spiral'), long = came[n + 1] - opened;
+      expect(n).toBe(was.n + 1);
+      expect(long).toBeGreaterThan(2 * STEP - STEP / 3 - 2);
+      expect(long).toBeLessThanOrEqual(3 * STEP - STEP / 3 + 1);
+    }
+  });
+  it('is the first night of all, whole at once, if hyperspace opens already past the transition', () => {
+    const s = new Nights(9), j: Joined = [100, 100, 100];
+    expect(s.at(100, STEP, j)).toMatchObject({ id: 'spiral', n: 0, fade: 1, stars: 1 });
+    expect(s.at(110, STEP, j)).toMatchObject({ id: 'spiral', up: 1, stars: 1 });
+  });
+  it('is dealt like the rest after that, fading in and out, with no stars on any other night', () => {
+    const s = new Nights(9), j: Joined = [0, 0, 0];
+    let last = 1, times = 0, n = -1;
+    for (let t = 0; t < NIGHT * 40; t += 0.5) {
+      const a = s.at(t, STEP, j);
+      if (a.n !== n) { n = a.n; if (a.id === 'spiral') times++; }
+      if (a.id !== 'spiral') expect(a.stars).toBe(0);
+      expect(Math.abs(a.stars - last)).toBeLessThan(0.05);
+      last = a.stars;
+    }
+    expect(times).toBeGreaterThan(2);
   });
 });
 

@@ -19,13 +19,12 @@
  */
 import * as THREE from 'three';
 import type { AuxRoad, RoadSegment, Stretch } from '../sim/sim';
-import { keepUntwisted, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
-import { voidAt, T0, METRES_PER_T, THIN_IN, THIN_OUT, COLS, ROWS, DT, AHEAD_MIN, AHEAD_MAX, ALONG, TUNNEL_FAR, TUNNEL_NEAR, RIBBON_HOT } from './hyperspaceParts';
-import { RIBBON_VERT, RIBBON_OUTER_FRAG, RIBBON_FRAG, PTS_VERT, PTS_FRAG } from './hyperspaceShaders';
+import { TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
+import { voidAt, T0, METRES_PER_T, THIN_IN, THIN_OUT, COLS, ROWS, DT, AHEAD_MIN, AHEAD_MAX, ALONG, RIBBON_HOT } from './hyperspaceParts';
+import { RIBBON_VERT, RIBBON_OUTER_FRAG, RIBBON_FRAG } from './hyperspaceShaders';
 import { LevelDeck } from './levelDeck';
 import type { Strand } from './levelRoads';
 import { Ribbon, type RibbonShape, lerpTable } from './hyperspaceRibbon';
-import { VORTEX_P_MAX, primesTo } from './hyperspaceVortex';
 import * as fieldParts from './hyperspaceField';
 import * as vortexParts from './hyperspaceVortex';
 import * as updateParts from './hyperspaceUpdate';
@@ -222,42 +221,14 @@ export class Hyperspace {
     this.deck = new LevelDeck(this.aheads);
     this.group.add(this.main.mesh, this.main.outer, this.deck.mesh);
 
-    const primes = primesTo(VORTEX_P_MAX);
-    // one quad, x along the streak (0 tail, 1 head), y across; one instance a prime
-    const vgeo = new THREE.InstancedBufferGeometry();
-    vgeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, -0.5, 0, 1, -0.5, 0, 1, 0.5, 0, 0, 0.5, 0]), 3));
-    vgeo.setIndex([0, 1, 2, 0, 2, 3]);
-    vgeo.setAttribute('aP', new THREE.InstancedBufferAttribute(Float32Array.from(primes), 1));
-    const directions = new Float32Array(primes.length * 2);
-    for (let i = 0; i < primes.length; i++) {
-      directions[2 * i] = Math.cos(primes[i]);
-      directions[2 * i + 1] = Math.sin(primes[i]);
-    }
-    vgeo.setAttribute('aDir', new THREE.InstancedBufferAttribute(directions, 2));
-    vgeo.instanceCount = primes.length;
-    this.vortexMat = new THREE.ShaderMaterial({
-      vertexShader: PTS_VERT,
-      fragmentShader: PTS_FRAG,
-      side: THREE.DoubleSide,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      uniforms: {
-        uTurn: { value: 0 }, uCount: { value: 1500 }, uFlow: { value: 0 }, uLen: { value: 0.02 }, uNear: { value: TUNNEL_NEAR },
-        uFar: { value: TUNNEL_FAR }, uR0: { value: 30 }, uR1: { value: 70 }, uWidthPx: { value: 2.5 }, uViewport: { value: new THREE.Vector2(1280, 720) },
-        uOpacity: { value: 0 }, uA: c(), uHot: c(), uOpen: { value: 0 },
-        uWinkT: { value: 1e3 }, uWinkDur: { value: 1 }, uDotScale: { value: 1.4 },
-      },
-    });
-    keepUntwisted(this.vortexMat);
-    this.vortex = new THREE.Mesh(vgeo, this.vortexMat);
-    this.vortex.frustumCulled = false;
+    const { mesh, material } = vortexParts.makeVortex();
+    this.vortexMat = material;
+    this.vortex = mesh;
     // Drawn before the strip (Ed, 2026-12-08: "sometimes I see the front edge of the ribbon"): the strip fades out far
     // ahead but writes depth, so drawn after it the vortex was cut away wherever the faded strip lay, even where it was
     // nearly transparent, leaving the strip's far end as a dark edge against the streaks. Drawn first, the strip blends
     // over it as it fades (and still covers it wholly where it is solid).
     this.vortex.renderOrder = 0.5;
-    this.vortex.name = 'vortex';
     // (pinned to the middle of the screen each frame by pinVortex, not turned with the far group)
     this.skyGroup.add(this.vortex);
     this.vortex.visible = false;

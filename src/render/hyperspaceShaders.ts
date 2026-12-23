@@ -221,6 +221,9 @@ void main() {
   // share the head's fade, so a streak goes whole. Many in the faint middle and over the strip go this way, which keeps
   // the vortex cheap now it is drawn before the strip, where the strip cannot hide them from the GPU)
   if (vA < 0.004) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+#ifdef SKY
+  gl_Position.z = gl_Position.w * 0.99999;
+#endif
 }
 `;
 

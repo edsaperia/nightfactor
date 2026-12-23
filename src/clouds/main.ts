@@ -18,7 +18,7 @@ import { CAVE_REACH, caveBow, caveHash, CAVES, smooth, STATION, type CaveRoad, t
 import { CLOUD_LOOK, nightNow, setNight, skyUniforms, updateSky } from '../render/cloudLight';
 import { NightBodies } from '../render/nightBodies';
 import { DriftSchedule } from '../render/drift';
-import { nightRow, NIGHTS, Nights, PHASES, type Joined, type NightId } from '../render/nights';
+import { MAKE_WAY, nightRow, NIGHTS, Nights, PHASES, type Joined, type NightId } from '../render/nights';
 import { Clouds } from '../render/clouds';
 import { CLOUD_LAY } from '../render/cloudView';
 import { CloudSky } from '../render/cloudSky';
@@ -34,6 +34,9 @@ import type { StrokeKind } from '../render/lightningPlan';
 import { PALETTES } from '../render/palettes';
 import { NO_REFLECT } from '../render/world';
 import { ZetaRange } from '../render/zetaRange';
+import { Spiral } from './spiral';
+import { tuning } from '../sim/tuning';
+import { MAX_SCORE } from '../sim/primes';
 import { buildSky, CLOUD_NAMES, LANE, legsOf, LEVEL_UP, RIDE_NAMES, WEATHERS, type Level, type RideId, type SkyMap, type SkyStand } from './maps';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -68,11 +71,13 @@ const sky = new CloudSky();
 const range = new ZetaRange();
 const far = new THREE.Group();
 const bodies = new NightBodies();
+const spiral = new Spiral(), stars = spiral.state.vortex;
+stars.renderOrder = -14;
 far.add(sky.mesh, range.mesh);
 const clouds = new Clouds();
 const lightning = new Lightning(seed + 2);
 const caves = new Caves();
-scene.add(far, bodies.mesh, clouds.group, lightning.group, caves.group);
+scene.add(far, bodies.mesh, stars, clouds.group, lightning.group, caves.group);
 /**
  * The middle level's ground (Ed, 2026-12-22, of the levels: "Can you think about the horizon and how it relates to the road? It doesn't
  * stay level how I expect, and I can see 'through the floor'"): dark and solid, level, running out to the mountains and hiding all
@@ -291,11 +296,15 @@ function middle(D: number, up: number, out: THREE.Vector3): number {
 
 /** what is up, and what is to come after it; the change here takes a few seconds, in the game the whole of a palette's fade */
 const CHANGE = 7;
-const shown_ = { id: st.night, phase: 0.32, up: 1, azimuth: 0.14 };
+const shown_ = { id: st.night, phase: 0.32, up: 1, azimuth: 0.14, fade: 1, stars: st.night === 'spiral' ? 1 : 0 };
+/** how far the mountains have given way to the stars, 0 to 1: in a couple of seconds, as the game has it (view.ts backdropMix) */
+let given = shown_.stars;
+/** metres ahead the Spiral's middle is on the road (viewParts.ts ROAD_AIM) */
+const ROAD_AIM = 700;
 let coming: { id: NightId; phase: number; aside: number } | null = null;
 let phases = 0;
-/** Next night: a pack of its own, its later parts joining after six nights and eleven, as if the number had grown */
-const pack = new Nights(seed + 40), JOINS: Joined = [0, 6, 11];
+/** Next night: a pack of its own, its later parts joining after six nights and nine, as if the number had grown */
+const pack = new Nights(seed + 40), JOINS: Joined = [0, 6, 9];
 let nth = -1, order = new DriftSchedule(currentPalette().id, Math.random);
 /** Run by itself: the game's own clock, the drift dealing the palettes and nights.ts the nights, three times as fast */
 let running: { nights: Nights; joined: Joined; n: number } | null = null;
@@ -309,10 +318,10 @@ function nextNight(): void {
   change(d.id, d.phase, d.aside);
   drifting = false;
   setPalette(order.palette(nth + 1));
-  say(`Night ${nth + 1}, from ${nth < 6 ? 'ten billion' : nth < 11 ? 'a trillion' : 'the starfield'}: ${nightRow(d.id).name}, ${currentPalette().name}`);
+  say(`Night ${nth + 1}, from ${nth < 6 ? 'ten billion' : nth < 9 ? 'a trillion' : 'the starfield'}: ${nightRow(d.id).name}, ${currentPalette().name}`);
 }
 function runNights(on: boolean): void {
-  running = on ? { nights: new Nights(Math.floor(Math.random() * 1e9)), joined: [0, 6 * 3 * DRIFT_STEP, 11 * 3 * DRIFT_STEP], n: -1 } : null;
+  running = on ? { nights: new Nights(Math.floor(Math.random() * 1e9)), joined: [0, 6 * 3 * DRIFT_STEP, 8.5 * 3 * DRIFT_STEP], n: -1 } : null;
   if (on) { drift.deal(Math.floor(Math.random() * 1e9)); drift.start(currentPalette().id); coming = null; }
   drifting = on;
 }
@@ -322,14 +331,25 @@ function nightHere(dt: number): void {
     const a = running.nights.at(drift.seconds, DRIFT_STEP, running.joined);
     // (where it stands is settled as it comes up, by the way ridden then, and is the world's from there on)
     if (a.n !== running.n) { running.n = a.n; now.azimuth = yawNow + a.aside; st.night = a.id; say(`Night ${a.n + 1}: ${nightRow(a.id).name}`); press(); }
-    Object.assign(now, { id: a.id, phase: a.phase, up: a.up });
+    Object.assign(now, { id: a.id, phase: a.phase, up: a.up, fade: a.fade, stars: a.stars });
+  } else if (coming?.id === 'spiral' && now.id !== 'spiral') {
+    // (chosen, it comes as it first does in a run: at once, what was up making way)
+    now.stars = 1;
+    now.fade = Math.max(0, now.fade - dt / MAKE_WAY);
+    if (!now.fade) { Object.assign(now, { id: 'spiral', up: 0, fade: 1 }); coming = null; }
   } else if (coming) {
     now.up = Math.max(0, now.up - (dt * 2) / CHANGE);
-    if (!now.up) { Object.assign(now, { id: coming.id, phase: coming.phase, azimuth: yawNow + coming.aside }); coming = null; }
+    if (!now.up) { Object.assign(now, { id: coming.id, phase: coming.phase, azimuth: yawNow + coming.aside, fade: 1 }); coming = null; }
+    now.stars = Math.min(now.stars, now.up);
   } else now.up = Math.min(1, now.up + (dt * 2) / CHANGE);
   const e = running ? now.up : now.up * now.up * (3 - 2 * now.up);
-  setNight(now.id, e, now.phase, now.azimuth);
+  setNight(now.id, e, now.phase, now.azimuth, now.fade, now.stars);
   bodies.update();
+  given += Math.max(-dt / 2, Math.min(dt / 2, now.stars - given));
+  range.update(d, 1 - smooth(0, 1, given));
+  middle(d + ROAD_AIM, 0, A);
+  A.applyMatrix4(camera.matrixWorldInverse).normalize();
+  spiral.update(now.stars, d, riding ? speed : 0, dt, camera, renderer.domElement.width, renderer.domElement.height, A);
 }
 const stormy = () => (nightNow.id === 'storm' ? nightNow.up : 0);
 let saying = 0;
@@ -372,7 +392,6 @@ function look(dt: number): void {
   ground.position.set(camera.position.x, 0, camera.position.z);
   ground.visible = !caves.group.visible;
   recolour();
-  range.update(d, 1);
   yawNow = yaw;
   nightHere(dt);
   updateSky(dt, Math.exp(-((clock * 2) % 1) * 4));
@@ -477,7 +496,9 @@ const drawn = (name: string, k: keyof typeof CLOUD_LOOK, lo: number, hi: number,
 const SLIDERS: Slider[] = [
   solid('Spacing', 'spacing', 0.6, 2.2), solid('How many', 'many', 0.3, 1.35), solid('Size', 'size', 0.6, 1.5), solid('Depth of folds', 'billow', 0.3, 1.5), solid('Room round the road', 'room', 0, 60, (v) => `${Math.round(v)} m`),
   drawn('Flat tones', 'tones', 4, 16, (v) => String(Math.round(v))), drawn('Softness of their edges', 'soft', 0, 0.5), drawn('Small folds', 'folds', 0, 1), drawn('Brightness', 'bright', 0.4, 1.6), drawn('Brightness from below', 'below', 0.2, 1),
-  drawn('Green in the aurora', 'green', 0, 1), drawn('Shafts at sunset', 'shafts', 0, 1), drawn('Size of the moons', 'body', 0.5, 1.6), drawn('Size of the black hole', 'hole', 0.5, 2.2), drawn('Rain far off', 'rain', 0, 1), drawn('Storm glow on the beat', 'beat', 0, 1),
+  drawn('Green in the aurora', 'green', 0, 1), drawn('Shafts at sunset', 'shafts', 0, 1), drawn('Size of the moons', 'body', 0.5, 1.6), drawn('Size of the black hole', 'hole', 0.5, 2.2),
+  { name: 'Number, for the Spiral', lo: 0, hi: 1, show: () => `10^${Math.log10(spiral.score).toFixed(1)}`, get: () => Math.log(spiral.score / tuning.starfieldAt) / Math.log(MAX_SCORE / tuning.starfieldAt), set: (v) => { spiral.score = tuning.starfieldAt * (MAX_SCORE / tuning.starfieldAt) ** v; } },
+  drawn('Rain far off', 'rain', 0, 1), drawn('Storm glow on the beat', 'beat', 0, 1),
   { name: 'Far lightning', lo: 0, hi: 1.5, show: share, get: () => lightning.strength, set: (v) => { lightning.strength = v; } },
   { name: 'How often', lo: 0.3, hi: 3, show: share, get: () => lightning.often, set: (v) => { lightning.often = v; } },
   { name: 'Speed', lo: 20, hi: 270, show: (v) => `${Math.round(v)} m/s`, get: () => speed, set: (v) => { speed = v; } },
@@ -512,7 +533,7 @@ press();
 if (!STILL) renderer.setAnimationLoop(frame);
 
 /** For frame scripts: a place on a ride, drawn once its clouds are in; and what it cost. */
-export interface Shot { clouds?: Weather; night?: NightId; up?: number; phase?: number; aside?: number; ride?: RideId; level?: Level; d: number; palette?: string; stroke?: StrokeKind | 'any'; t?: number; look?: Partial<typeof CLOUD_LOOK>; hide?: boolean }
+export interface Shot { clouds?: Weather; night?: NightId; up?: number; phase?: number; aside?: number; ride?: RideId; level?: Level; d: number; palette?: string; stroke?: StrokeKind | 'any'; t?: number; /** the Spiral: how far the number is from the starfield's start to the ceiling, 0 to 1; and seconds since it opened over `night` */ far?: number; since?: number; look?: Partial<typeof CLOUD_LOOK>; hide?: boolean }
 const LOOK0 = { ...CLOUD_LOOK };
 let was = '';
 const shot = async (s: Shot) => {
@@ -523,7 +544,12 @@ const shot = async (s: Shot) => {
   if (now !== was) begin(s.d); else rideFrom(s.d);
   was = now;
   coming = running = null;
-  Object.assign(shown_, { id: st.night, up: s.up ?? 1, phase: s.phase ?? 0.32, azimuth: s.aside ?? 0.14 });
+  Object.assign(shown_, { id: st.night, up: s.up ?? 1, phase: s.phase ?? 0.32, azimuth: s.aside ?? 0.14, fade: 1, stars: st.night === 'spiral' ? 1 : 0 });
+  if (s.since !== undefined) Object.assign(shown_, { stars: 1, fade: Math.max(0, 1 - s.since / MAKE_WAY) });
+  given = s.since === undefined ? shown_.stars : Math.min(1, s.since / 2);
+  spiral.score = tuning.starfieldAt * (MAX_SCORE / tuning.starfieldAt) ** (s.far ?? 0);
+  nightHere(0);
+  spiral.state.winkT = s.since ?? 99;
   do { layRoads(); look(0); await new Promise((r) => setTimeout(r, 4)); } while (!whole());
   let stroke = null;
   if (s.stroke) stroke = lightning.hold(clouds.solid, s.stroke === 'any' ? null : s.stroke, eye(), hx, hz, levelOf(P.y), s.t ?? 0.06);
@@ -538,7 +564,7 @@ const shot = async (s: Shot) => {
 const cost = async (kind: Weather, night: NightId, level: Level) => {
   await shot({ clouds: kind, night, level, d: 700, stroke: night === 'storm' ? 'any' : undefined });
   const gl = renderer.getContext(), px = new Uint8Array(4);
-  const parts: Record<string, THREE.Object3D[]> = { clouds: [clouds.group], sky: [sky.mesh, bodies.mesh], lightning: [lightning.group], all: [clouds.group, sky.mesh, bodies.mesh, lightning.group] };
+  const parts: Record<string, THREE.Object3D[]> = { clouds: [clouds.group], sky: [sky.mesh, bodies.mesh, stars], lightning: [lightning.group], all: [clouds.group, sky.mesh, bodies.mesh, stars, lightning.group] };
   const time = (off: THREE.Object3D[]) => {
     for (const o of off) o.visible = false;
     renderer.info.reset();
@@ -572,16 +598,18 @@ const rideOn = async (metres: number) => {
   lightning.group.visible = stands.visible = true;
 };
 /** Every night in every palette, its sky alone (no clouds, mountains or road): how bright it gets, there and low down over the road's end, beside an arch; and how much of it is near the hazard's red. */
-const nightsCheck = async (palettes: string[], nights: NightId[]) => {
-  await shot({ clouds: 'clear', d: 500 });
+const nightsCheck = async (palettes: string[], nights: NightId[], far = 0) => {
+  await shot({ clouds: 'clear', d: 500, far });
   const rt = new THREE.WebGLRenderTarget(480, 270, { type: THREE.FloatType }), px = new Float32Array(480 * 270 * 4), out: unknown[] = [];
   const hide: THREE.Object3D[] = [clouds.group, lightning.group, caves.group, range.mesh, ground, deck, stands, riders], was_ = hide.map((o) => o.visible);
   hide.forEach((o) => (o.visible = false));
   const lum = (i: number) => 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
   for (const palette of palettes) for (const night of nights) {
     setPalette(palette);
-    Object.assign(shown_, { id: night, up: 1, phase: 0, azimuth: yawNow });
+    Object.assign(shown_, { id: night, up: 1, phase: 0, azimuth: yawNow, fade: 1, stars: night === 'spiral' ? 1 : 0 });
     nightHere(0);
+    if (shown_.stars) { spiral.state.winkT = 99; nightHere(0); }
+    range.mesh.visible = false;
     updateSky(0);
     renderer.setRenderTarget(rt);
     renderer.render(scene, camera);
@@ -609,13 +637,15 @@ const nightsCost = async (nights: NightId[], rounds = 5) => {
   const draw = () => { const t0 = performance.now(); for (let i = 0; i < 3; i++) { composer.render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); } return (performance.now() - t0) / 3; };
   const got = Object.fromEntries(nights.map((n) => [n, { on: [] as number[], off: [] as number[], calls: 0 }])), programs = renderer.info.programs!.length;
   for (let r = 0; r <= rounds; r++) for (const n of nights) {
-    Object.assign(shown_, { id: n, up: 1, phase: 0.32 });
+    Object.assign(shown_, { id: n, up: 1, phase: 0.32, fade: 1, stars: n === 'spiral' ? 1 : 0 });
+    given = shown_.stars;
     nightHere(0);
+    if (shown_.stars) { spiral.state.winkT = 99; nightHere(0); }
     renderer.info.reset();
     const on = draw(), calls = renderer.info.render.calls / 3, was_ = bodies.mesh.visible;
-    sky.mesh.visible = bodies.mesh.visible = false;
+    sky.mesh.visible = bodies.mesh.visible = stars.visible = false;
     const off = draw();
-    sky.mesh.visible = true;
+    sky.mesh.visible = stars.visible = true;
     bodies.mesh.visible = was_;
     // (the first round warms up)
     if (r) { got[n].on.push(on); got[n].off.push(off); got[n].calls = calls; }

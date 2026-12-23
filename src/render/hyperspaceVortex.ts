@@ -8,8 +8,13 @@ import * as THREE from 'three';
 import type { Stretch } from '../sim/sim';
 import { live } from './colors';
 import { MAX_SCORE } from '../sim/primes';
+import { keepUntwisted } from './bend';
+import { PTS_FRAG, PTS_VERT } from './hyperspaceShaders';
 import { T0, METRES_PER_T, LEAD_EASE, leadTargets, horizonOf, VORTEX_TURN_M, TUNNEL_FAR, TUNNEL_NEAR, TUNNEL_CURVE } from './hyperspaceParts';
 import type { Hyperspace, HyperspaceScene } from './hyperspace';
+
+/** what the vortex needs kept for it: hyperspace keeps it, or whoever else shows it in their sky (src/clouds/spiral.ts) */
+export type VortexState = Pick<Hyperspace, 'vortex' | 'vortexMat' | 'vortexGlow' | 'winkT' | 'starStage' | 'starDim' | 'endGlow' | 'endWiden' | 'horizon' | 'speed' | 'zeros' | 'tAt' | 'placeVortex' | 'pinRoll' | 'aimQ' | 'zAxis' | 'forward' | 'white'> & { current: Pick<Stretch, 'from'> | null };
 
 /**
  * The vortex (Ed, 2026-12-07: "by dirichlet spiral I mean something like this, that goes all the way off the edge of
@@ -56,6 +61,43 @@ export function primesTo(n: number): number[] {
   return out;
 }
 
+/** The vortex's mesh, one draw call, not yet placed. `sky`: as far off as the stars, so that everything in the world stands before it. */
+export function makeVortex(sky = false): { mesh: THREE.Mesh; material: THREE.ShaderMaterial } {
+  const primes = primesTo(VORTEX_P_MAX);
+  // one quad, x along the streak (0 tail, 1 head), y across; one instance a prime
+  const vgeo = new THREE.InstancedBufferGeometry();
+  vgeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, -0.5, 0, 1, -0.5, 0, 1, 0.5, 0, 0, 0.5, 0]), 3));
+  vgeo.setIndex([0, 1, 2, 0, 2, 3]);
+  vgeo.setAttribute('aP', new THREE.InstancedBufferAttribute(Float32Array.from(primes), 1));
+  const directions = new Float32Array(primes.length * 2);
+  for (let i = 0; i < primes.length; i++) {
+    directions[2 * i] = Math.cos(primes[i]);
+    directions[2 * i + 1] = Math.sin(primes[i]);
+  }
+  vgeo.setAttribute('aDir', new THREE.InstancedBufferAttribute(directions, 2));
+  vgeo.instanceCount = primes.length;
+  const material = new THREE.ShaderMaterial({
+    defines: sky ? { SKY: 1 } : {},
+    vertexShader: PTS_VERT,
+    fragmentShader: PTS_FRAG,
+    side: THREE.DoubleSide,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uTurn: { value: 0 }, uCount: { value: 1500 }, uFlow: { value: 0 }, uLen: { value: 0.02 }, uNear: { value: TUNNEL_NEAR },
+      uFar: { value: TUNNEL_FAR }, uR0: { value: 30 }, uR1: { value: 70 }, uWidthPx: { value: 2.5 }, uViewport: { value: new THREE.Vector2(1280, 720) },
+      uOpacity: { value: 0 }, uA: { value: new THREE.Color() }, uHot: { value: new THREE.Color() }, uOpen: { value: 0 },
+      uWinkT: { value: 1e3 }, uWinkDur: { value: 1 }, uDotScale: { value: 1.4 },
+    },
+  });
+  keepUntwisted(material);
+  const mesh = new THREE.Mesh(vgeo, material);
+  mesh.frustumCulled = false;
+  mesh.name = 'vortex';
+  return { mesh, material };
+}
+
 /**
  * The lead-in on the horizon (Ed, 2026-12-09; leadTargets, horizonOf): eased, so it never jumps, and turning back
  * smoothly if what it was heading for is taken away (a wipeout before the strip was reached forgets it).
@@ -79,7 +121,7 @@ export function leadOn(v: Hyperspace, p: HyperspaceScene, cur: Stretch | null): 
  * moment the strip's end is placed). It hangs in the camera's own frame (pinVortex), apart from the strip's group, so
  * it is drawn while the strip is not yet, and eases away if a wipeout forgets the strip coming.
  */
-export function drawVortex(v: Hyperspace, p: HyperspaceScene): void {
+export function drawVortex(v: VortexState, p: Pick<HyperspaceScene, 'vortexShare' | 'speed' | 'starStage' | 'dt' | 'dist' | 'score'>): void {
   const sky = v.horizon * p.vortexShare;
   v.vortex.visible = sky > 0.01;
   v.speed = p.speed;
@@ -113,7 +155,7 @@ export function drawVortex(v: Hyperspace, p: HyperspaceScene): void {
  * towards you with the bikes' speed (each fading out before it reaches the camera and in again at the far centre).
  * It turns as t climbs, widens a little as the bikes ride deeper in and as the number grows (primes further out).
  */
-export function placeVortex(v: Hyperspace, dist: number, score: number, dt: number): void {
+export function placeVortex(v: VortexState, dist: number, score: number, dt: number): void {
   const t = v.tAt(dist + 1150);
   const deep = Math.min(1, Math.max(0, dist - (v.current?.from ?? dist)) / 3000);
   // (powers of ten past hyperspace's start, ten billion: about six to the ceiling)
@@ -155,7 +197,7 @@ export function placeVortex(v: Hyperspace, dist: number, score: number, dt: numb
  * a lot; I think the center should be pinned to the middle of the screen and it rotates as you rotate"). Each frame,
  * once the camera is placed.
  */
-export function pinVortex(v: Hyperspace, camera: THREE.Camera, roll: number, width: number, height: number, aim: THREE.Vector3 | null = null): void {
+export function pinVortex(v: VortexState, camera: THREE.Camera, roll: number, width: number, height: number, aim: THREE.Vector3 | null = null): void {
   if (!v.vortex.visible) return;
   camera.updateMatrixWorld();
   // the tunnel's frame is the camera's own: its far centre on the line of sight, its points coming round past it

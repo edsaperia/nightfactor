@@ -180,7 +180,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   hyperspaceShaders.ts hyperspace's shaders: the floor, the surface beyond it, the vortex's stars
   hyperspaceRibbon.ts hyperspace's floor: its mesh, its shape, and its geometry along the road (the bow, a road's edges as lanes come and go, the camera's roll on it)
   hyperspaceField.ts the critical strip's surface: ζ's heat a row at a time into its texture, the zeros ahead
-  hyperspaceVortex.ts the vortex on hyperspace's horizon: the prime spiral's dots, the streaking stars (STARS), turned and pinned to the camera; the lead-in to the horizon
+  hyperspaceVortex.ts the vortex on hyperspace's horizon: the prime spiral's dots, the streaking stars (STARS), turned and pinned to the camera; the lead-in to the horizon; made by makeVortex, for hyperspace and for the clouds' page's sky
   hyperspaceUpdate.ts hyperspace each frame: update sets everything drawn from the scene's state (the void, the floor, where the side roads are, the vortex); shape lays the strip's curve along the road
   hyperspaceParts.ts hyperspace's numbers and pure parts: the cooled colours, the lead-in, the void along the road
   ribbonWidth.ts the wider ribbon: the drawn lane's width in hyperspace, eased with the void (drawing only; view.ts `lane`)

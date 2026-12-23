@@ -16,7 +16,8 @@ void main() { vP = position; gl_Position = projectionMatrix * modelViewMatrix * 
 `;
 const FRAG = /* glsl */ `
 varying vec3 vP;
-uniform vec3 uLamp, uFill, uHalo, uAurora, uAuroraTop;
+uniform vec4 uFill;
+uniform vec3 uLamp, uHalo, uAurora, uAuroraTop;
 uniform float uTime, uShafts, uRain;
 ${TONES_GLSL}
 float h1(float n) { return fract(sin(n * 127.1) * 43758.5453); }
@@ -35,6 +36,8 @@ void main() {
   da -= 6.28318 * floor(da / 6.28318 + 0.5);
   float to = max(0.0, dot(r, uLamp));
   float shaft = 0.0, q = 0.07 + 0.16 * low5 - 0.03 * uFill.y;
+  // (the Spiral's space is black, and has no stars but its own)
+  q *= 1.0 - 0.65 * uFill.w;
   if (uFill.x > 0.001) {
     // the sunset: flat rings of light one in another over where the sun has gone, dimmer low down, where the road goes
     float e = length(vec2(da * 0.62, (y - 0.03) * 1.25)), low = 0.62 + 0.38 * smoothstep(0.02, 0.16, y);
@@ -54,7 +57,7 @@ void main() {
   // stars, fewer in a sunset's light and behind a storm
   vec3 p = r * 90.0, cell = floor(p);
   float s = h3(cell);
-  if (s > 0.945 && y > 0.04) c += vec3(0.62, 0.62, 0.85) * smoothstep(0.10, 0.03, length(p - cell - 0.3 - 0.4 * vec3(h3(cell + 1.0), h3(cell + 2.0), h3(cell + 3.0)))) * (0.2 + 0.8 * h3(cell + 5.0)) * smoothstep(0.04, 0.2, y) * (1.0 - 0.6 * uFill.x) * (1.0 - 0.9 * uFill.y) * (1.0 - 0.45 * uFill.z);
+  if (s > 0.945 && y > 0.04) c += vec3(0.62, 0.62, 0.85) * smoothstep(0.10, 0.03, length(p - cell - 0.3 - 0.4 * vec3(h3(cell + 1.0), h3(cell + 2.0), h3(cell + 3.0)))) * (0.2 + 0.8 * h3(cell + 5.0)) * smoothstep(0.04, 0.2, y) * (1.0 - 0.6 * uFill.x) * (1.0 - 0.9 * uFill.y) * (1.0 - 0.45 * uFill.z) * (1.0 - uFill.w);
   // the aurora: three curtains, each hanging from a folded foot, rayed, in the same few tones; they drift slowly
   if (uFill.z > 0.001) for (int k = 0; k < 3; k++) {
     float f = float(k), x = a + f * 2.1, t = uTime * 0.020;

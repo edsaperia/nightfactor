@@ -305,7 +305,7 @@ export class NightBodies {
     if (!on) return;
     u.uWhich.value = d[0];
     // (a body sets whole; what fills the sky fades)
-    u.uUp.value = nightNow.id === 'nebula' ? nightNow.up : 1;
+    u.uUp.value = (nightNow.id === 'nebula' ? nightNow.up : 1) * nightNow.fade;
     u.uPhase.value = nightNow.phase;
     u.uPatch.value.set(d[1], d[2], Math.tan(nightNow.size), 0);
   }

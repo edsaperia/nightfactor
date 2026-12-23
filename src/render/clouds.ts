@@ -55,7 +55,8 @@ void main() {
 `;
 const FRAG = /* glsl */ `
 uniform vec4 uLampA, uLampB, uLampC;
-uniform vec3 uLamp, uAurora, uFill;
+uniform vec3 uLamp, uAurora;
+uniform vec4 uFill;
 uniform float uFolds, uBright, uBelow, uBeat;
 varying vec3 vPos, vFace;
 varying vec3 vOpen;

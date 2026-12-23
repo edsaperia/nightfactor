@@ -90,6 +90,8 @@ A barrel roll is **seen coming** (Ed, 2026-12-07: "barrel rolls need to be drawn
 **Nothing jumps going into a roll** (Ed, 2026-12-07: "I see the ribbon up ahead curl and then the screen jumps and I'm on it"): a dive's drop is added up along the dive in the strip's frame where it falls, so once behind it is the same drop everywhere; it used to be turned by the strip's angle at every point ahead, so after a dive the road ahead swung round in loops through a roll and snapped back when the dive was forgotten (`test/hyperspaceShape.test.ts` samples the strip's roll, the camera's and where the road lies ahead every frame). (Round a fork the twist used to hold still and the bow ease away so the branches parted cleanly; with no forks in hyperspace that is now only a safeguard.) None of it within 150 m of the strip's ends, so never through the transition; on the way out the twist eases to the nearest whole turn, so it never unwinds.
 ### The vortex
 
+(To become one of [the nights](#the-nights), the Spiral, once those are in the game: Ed, 2026-12-23.)
+
 **The vortex** (Ed, 2026-12-07: a field of glowing dots on curved arms that "goes all the way off the edge of the screen and grows and glows in a bright colour"; "I think it might have to do with polar coordinates"): the prime spiral of Dirichlet's theorem, as 3Blue1Brown draws it. Every prime p is a dot at polar coordinates (r, θ) = (p, p), θ in radians.
 
 Since 2π is very nearly 44/7, the whole numbers up to a few thousand lie on 44 curved arms, one for each remainder on division by 44, and the primes keep to the 20 arms whose remainder shares no factor with 44 (Dirichlet's theorem: those are the arms with primes, in equal shares): twenty-odd arms of glowing dots sweeping out from a dense centre.
@@ -324,21 +326,23 @@ Of the coordinator's sketches: "These look good! I don't like the way that the c
 
 ## The nights
 
-**Not in the game yet**: on the clouds' test page. Ed, 2026-12-23, of the first moon, two hoops round a disc: "We can do better than this moon." Then, of the coordinator's sketch of eleven, question 736: **each night has one thing in the sky, and that thing is the light.** It colours the clouds' edges.
+**Not in the game yet**: on the clouds' test page. Ed, 2026-12-23, of the first moon, two hoops round a disc: "We can do better than this moon." Then, of the coordinator's sketch of eleven, question 736: **each night has one thing in the sky, and that thing is the light.** It colours the clouds' edges. A twelfth the same day, of [the vortex](#the-vortex): "The spiral is another sky."
 
 | In the pack | Nights |
 | --- | --- |
 | from hyperspace's start | Layers, Crescent, Rising, Aurora, Sunset, Storm |
 | from a trillion (`SECOND_FROM`) | Twins, Nebula, Primes |
-| from the starfield (`tuning.starfieldAt`) | Broken, Black hole |
+| from the starfield (`tuning.starfieldAt`) | Spiral, Broken, Black hole |
 
 **Dealt as the palettes are** (`src/render/nights.ts`, pure): by the run's seed, each once before any repeats, newcomers first from the next night on, and by turns a body and what fills the sky, where that can be. It goes by the drift's clock and by when the number first got far enough (`joining`), so a replay has the same nights, and nothing leaves the pack when the number falls. Layers and Twins show another phase each time.
 
 **A night lasts three palettes** and changes in the last one's fade: out in its first half, the next in over its second, so there are never two; between them the clouds have only the dark of the sky. Bodies (Layers, Crescent, Rising, Primes, Broken, Twins, the Black hole) set and rise behind the mountains; the rest fade.
 
-**In the world's sky.** Each stands at a heading of its own, settled as it comes up by the way ridden then, a little to one side, and turns as you turn; from every level, behind mountains, cloud and rock.
+**The Spiral opens the starfield.** It is no longer what the starfield always has, but the first night of it: it comes at the transition itself, its dots winking in as the trees flash, while what was up goes, where it stands, in a second. The nights are counted afresh from that palette. After that it is dealt like the rest, and comes and goes in the fades. While it is up the mountains give way to it, and the sky behind is black, with no stars but its own; on every other night at the starfield the mountains stay. It is the game's own vortex (`makeVortex(true)` in `hyperspaceVortex.ts`: as far off as the stars, so clouds and rock stand before it), its streaks growing with the number; it lights the clouds faintly along every edge.
 
-**The road comes first.** Nothing in the sky is as bright as a scoring arch in any palette, none is near the hazard red, and all of it is dim where the road goes out of sight: `nightsCheck` on the test page measures every night in every palette.
+**In the world's sky.** Each of the others stands at a heading of its own, settled as it comes up by the way ridden then, a little to one side, and turns as you turn; from every level, behind mountains, cloud and rock.
+
+**The road comes first.** Nothing in the sky is as bright as a scoring arch in any palette (but for the Spiral's sparks at the screen's long edges, as they always were), none is near the hazard red, and all of it is dim where the road goes out of sight: `nightsCheck` on the test page measures every night in every palette.
 
 **Drawn** by the sky (`cloudSky.ts`: sunset, storm's cloud, aurora, and the rings round a body) and one patch just large enough for the body that is up (`nightBodies.ts`), after the coordinator's sketch: one draw and one program for all of them, made at load. The primes are the real ones to 961, on Ulam's spiral wrapped over a ball. The nebula's shape is baked once, before play, into a small map with no colour in it. How each lights the clouds is a row of `LAMPS`. The black hole's size is a setting (`CLOUD_LOOK.hole`), as it may one day grow towards the ceiling.
 

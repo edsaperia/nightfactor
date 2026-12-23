@@ -6,11 +6,15 @@
  *
  * They come as the palettes do (drift.ts): a shuffled pack, each once before any repeats. A night lasts NIGHT_PALETTES of the
  * drift's steps, and changes in the last one's fade: out in its first half, the next in over its second, so there are never two.
+ *
+ * But for the Spiral, the prime spiral that was all the starfield had ("The spiral is another sky", Ed, 2026-12-23): it is the
+ * starfield's first night and comes at the transition itself, its stars winking in while what was up goes in a second. The nights
+ * are counted afresh from there, so it too lasts to the end of its third palette.
  */
 import { DRIFT_HOLD_SHARE } from './drift';
 import { chance, makeRng, pick, rand } from '../sim/rng';
 
-export type NightId = 'layers' | 'crescent' | 'rising' | 'aurora' | 'sunset' | 'storm' | 'twins' | 'nebula' | 'primes' | 'broken' | 'hole';
+export type NightId = 'layers' | 'crescent' | 'rising' | 'aurora' | 'sunset' | 'storm' | 'twins' | 'nebula' | 'primes' | 'broken' | 'hole' | 'spiral';
 export interface NightRow {
   id: NightId;
   name: string;
@@ -33,6 +37,7 @@ export const NIGHTS: readonly NightRow[] = [
   { id: 'primes', name: 'Primes', from: 1, body: true },
   { id: 'broken', name: 'Broken', from: 2, body: true },
   { id: 'hole', name: 'Black hole', from: 2, body: true },
+  { id: 'spiral', name: 'Spiral', from: 2, body: false },
 ];
 export const nightRow = (id: NightId): NightRow => NIGHTS.find((n) => n.id === id)!;
 /** the number at which the pack's second part joins (its third at tuning.starfieldAt) */
@@ -43,6 +48,8 @@ export const NIGHT_PALETTES = 3;
 export const PHASES = [0.32, 0.12, 0, 0.62, 0.8] as const;
 /** seconds the first night takes to come, as hyperspace opens */
 const FIRST_IN = 8;
+/** seconds what is up takes to go when the starfield opens under it: as long as the stars take to wink in (STARS.wink) */
+export const MAKE_WAY = 1;
 
 /**
  * When each part of the pack joined, seconds on the drift's clock: hyperspace's start, the first time the number reached
@@ -61,6 +68,10 @@ export interface NightAt extends Dealt {
   n: number;
   /** how much of it there is: 0 gone (set, or faded), 1 all there */
   up: number;
+  /** 1 but in the second in which it makes way for the starfield, where it stands: 0 gone */
+  fade: number;
+  /** how much of the Spiral there is; the mountains are gone while there is any */
+  stars: number;
 }
 const smooth = (x: number) => { const k = Math.max(0, Math.min(1, x)); return k * k * (3 - 2 * k); };
 
@@ -80,13 +91,14 @@ export class Nights {
     for (let n = 0; n < many; n++) {
       let now = 1;
       while (now < 3 && joined[now] <= when(n)) now++;
+      const opens = now === 3 && parts < 3;
       if (now > parts) { const came = NIGHTS.filter((r) => r.from >= parts && r.from < now); pack.push(...came); if (parts) came.forEach((r) => fresh.add(r)); parts = now; }
       const last = out[n - 1]?.id;
       if (!pack.length) pack = NIGHTS.filter((r) => r.from < parts);
       // newcomers first; then, of those, not the kind the last was, if there is one; and never the same again
       const of = (fresh.size ? [...fresh] : pack).filter((r) => r.id !== last);
       const turn = last ? of.filter((r) => r.body !== nightRow(last).body) : of;
-      const r = pick(rng, turn.length ? turn : of);
+      const r = opens ? nightRow('spiral') : pick(rng, turn.length ? turn : of);
       pack.splice(pack.indexOf(r), 1);
       fresh.delete(r);
       const times = shown.get(r.id) ?? 0;
@@ -98,19 +110,30 @@ export class Nights {
   }
 
   /** The night at t, on the drift's clock whose steps are `step` seconds. Written into `out` if given (the game asks every frame). */
-  at(t: number, step: number, joined: Joined, out: NightAt = { id: 'layers', phase: 0, aside: 0, n: 0, up: 0 }): NightAt {
-    const len = Math.max(1, step), k0 = Math.floor(joined[0] / len), long = NIGHT_PALETTES * len, start = k0 * len;
+  at(t: number, step: number, joined: Joined, out: NightAt = { id: 'layers', phase: 0, aside: 0, n: 0, up: 0, fade: 1, stars: 0 }): NightAt {
+    const len = Math.max(1, step), long = NIGHT_PALETTES * len, opened = joined[2];
     // a night's change: over its last palette's fade, half of it for the going and half for the coming
     const hold = long - len * (1 - DRIFT_HOLD_SHARE), half = (long - hold) / 2;
-    const into = Math.max(0, t - start), n0 = Math.floor(into / long), local = into - n0 * long;
-    const coming = local >= hold + half, n = n0 + (coming ? 1 : 0);
-    const d = this.deal(n + 1, joined, (i) => (i ? start + i * long - half : joined[0]))[n];
+    // counted from the palette hyperspace began in, and afresh from the one the starfield opened in, `before` nights on
+    const from = (s: number) => Math.floor(s / len) * len, start = from(joined[0]), again = from(opened);
+    const before = opened === Infinity ? Infinity : opened <= joined[0] ? 0 : Math.max(1, Math.ceil((opened - start + half) / long));
+    const when = (n: number) => (n > before ? again + (n - before) * long - half : n === before ? opened : n ? start + n * long - half : joined[0]);
+    const inStars = t >= opened, way = inStars && before > 0 && t < opened + MAKE_WAY;
+    // (while it makes way it stays as it was when the starfield opened)
+    const now = way ? opened : t, late = inStars && !way, into = Math.max(0, now - (late ? again : start));
+    const n0 = Math.floor(into / long), local = into - n0 * long, coming = local >= hold + half;
+    const n = way ? before - 1 : (late ? before : 0) + n0 + (coming ? 1 : 0);
+    const d = this.deal(n + 1, joined, when)[n];
     out.id = d.id;
     out.phase = d.phase;
     out.aside = d.aside;
     out.n = n;
     out.up = coming ? smooth((local - hold - half) / half) : local > hold ? smooth(1 - (local - hold) / half) : 1;
-    if (!n) out.up = Math.min(out.up, smooth((t - joined[0]) / FIRST_IN));
+    out.fade = way ? 1 - smooth((t - opened) / MAKE_WAY) : 1;
+    // the Spiral's stars come at once as the starfield opens, and what they give the clouds once the last light has gone
+    out.stars = way ? 1 : d.id === 'spiral' ? out.up : 0;
+    if (n === before) out.up = Math.min(out.up, smooth((t - opened - (before ? MAKE_WAY : 0)) / 2));
+    else if (!n) out.up = Math.min(out.up, smooth((now - joined[0]) / FIRST_IN));
     return out;
   }
 }

@@ -40,6 +40,8 @@ export const LAMPS: Record<NightId, Lamp> = {
   primes: { ...MOON, high: 17.5 * deg, size: 9 * deg, dark: 0.03, thin: 0.06, thinTo: 0.12, edge: 0.03, edgeTo: 0.22, faced: 0.16, most: 0.84, halo: 0.9, haloTone: 0.55 },
   broken: { ...MOON, high: 17.5 * deg, size: 9 * deg, dark: 0.03, thin: 0.09, thinTo: 0.15, edge: 0.03, edgeTo: 0.24, faced: 0.28, halo: 0.9, haloTone: 0.66 },
   hole: { ...MOON, high: 17.5 * deg, size: 9 * deg, dark: 0.025, thin: 0.10, thinTo: 0.24, edge: 0.08, edgeTo: 0.42, faced: 0.06, halo: 0.8, haloTone: 0.66 },
+  // (a tunnel of stars round the road: a little along every edge, whichever way it faces)
+  spiral: { high: 40 * deg, size: 0, dark: 0.028, open: 0.14, up: 0.03, openUp: 0, thin: 0.03, thinTo: 0, edge: 0.13, edgeTo: 0, near: 0, faced: 0, most: 0.82, halo: 0, haloTone: 0 },
 };
 /** cloud with no light but the night's own, between one thing and the next */
 const DARK: Partial<Lamp> = { dark: 0.022, open: 0.13, up: 0.05, edge: 0.03, most: 0.8 };
@@ -68,8 +70,8 @@ export const skyUniforms = {
   /** the light: which way it is, and how it lights the clouds (Lamp, in its order) */
   uLamp: { value: new THREE.Vector3(0, 0.4, -1).normalize() },
   uLampA: { value: new THREE.Vector4() }, uLampB: { value: new THREE.Vector4() }, uLampC: { value: new THREE.Vector4() },
-  /** how much there is of each that fills the sky: a sunset, a storm, the aurora */
-  uFill: { value: new THREE.Vector3() },
+  /** how much there is of each that fills the sky: a sunset, a storm, the aurora, the Spiral */
+  uFill: { value: new THREE.Vector4() },
   /** the glow round a body: how strong, its tone, and the body's half width */
   uHalo: { value: new THREE.Vector3() },
   uTones: { value: 9 }, uSoft: { value: 0.1 }, uTime: { value: 0 },
@@ -113,22 +115,25 @@ export function updateSky(dt: number, beat = 0): void {
   u.uAuroraTop.value.setRGB(...auroraTop);
 }
 /** what is up: for nightBodies.ts, and whoever asks (a storm's lightning, a readout) */
-export const nightNow = { id: 'sunset' as NightId, up: 1, phase: 0, azimuth: 0, /** its middle's height now, radians */ high: 0, size: 0 };
+export const nightNow = { id: 'sunset' as NightId, up: 1, phase: 0, azimuth: 0, fade: 1, /** its middle's height now, radians */ high: 0, size: 0 };
 const mix = (k: keyof Lamp, l: Lamp, up: number) => { const d = DARK[k] ?? 0; return d + (l[k] - d) * up; };
 /**
  * Each frame: the night, how much of it there is (nights.ts `up`), its phase, and the heading it stands at in the world, which must
- * not change while there is any of it. A body goes down behind the mountains as `up` falls; the rest fade.
+ * not change while there is any of it. A body goes down behind the mountains as `up` falls; the rest fade. `fade` puts out whatever it is
+ * where it stands, and `stars` is how much of the Spiral there is (both nights.ts's).
  */
-export function setNight(id: NightId, up = 1, phase = 0, azimuth = 0): void {
+export function setNight(id: NightId, up = 1, phase = 0, azimuth = 0, fade = 1, stars = id === 'spiral' ? up : 0): void {
   const l = LAMPS[id], u = skyUniforms, body = nightRow(id).body;
   const size = l.size * (id === 'hole' ? CLOUD_LOOK.hole : CLOUD_LOOK.body);
   const high = l.high - (body ? (1 - up) * (l.high + size * (id === 'hole' ? 1.3 : 1.1)) : 0);
-  Object.assign(nightNow, { id, up, phase, azimuth, high, size });
+  Object.assign(nightNow, { id, up, phase, azimuth, fade, high, size });
   u.uLamp.value.set(Math.sin(azimuth) * Math.cos(high), Math.sin(high), -Math.cos(azimuth) * Math.cos(high));
+  // (from here on, how much light there is)
+  up *= fade;
   u.uLampA.value.set(mix('dark', l, up), mix('open', l, up), mix('up', l, up), mix('openUp', l, up));
   u.uLampB.value.set(mix('thin', l, up), mix('thinTo', l, up), mix('edge', l, up), mix('edgeTo', l, up));
   u.uLampC.value.set(mix('near', l, up), mix('faced', l, up), mix('most', l, up), 0);
-  u.uFill.value.set(id === 'sunset' ? up : 0, id === 'storm' ? up : 0, id === 'aurora' ? up : 0);
+  u.uFill.value.set(id === 'sunset' ? up : 0, id === 'storm' ? up : 0, id === 'aurora' ? up : 0, stars);
   // (a halo goes out as its body nears the ground)
   u.uHalo.value.set(l.halo * up, l.haloTone, size);
 }
