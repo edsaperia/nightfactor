@@ -167,7 +167,7 @@ export class CavePlan {
       if (joined && joined.d < r.to) {
         const { to } = r;
         this.jobs.push(() => this.piece(r, r.from, joined.d, { from: whole, into: joined }), () => this.piece(r, joined.d, to, { rift: joined.rift }));
-      } else { const { to } = r, into = r.own ? this.wholeOf(r) : null; this.jobs.push(() => this.piece(r, r.from, to, { from: r.own ? null : whole, into })); }
+      } else { const { to } = r, into = r.own ? this.wholeOf(r) : null; this.jobs.push(() => this.piece(r, r.from, to, { from: r.own ? null : whole, into, loose: !!r.own })); }
       g.to = r.to;
       return;
     }
@@ -184,7 +184,7 @@ export class CavePlan {
     return r?.part[1] ?? null;
   }
 
-  private piece(r: Road, from: number, to: number, o: { from?: { left: number; right: number } | null; into?: { left: number; right: number } | null; rift?: Rift }): void {
+  private piece(r: Road, from: number, to: number, o: { from?: { left: number; right: number } | null; into?: { left: number; right: number } | null; rift?: Rift; loose?: boolean }): void {
     if (!(to - from > 1)) return;
     const lane = this.lane, { c, low } = sections(r, from, to, this.roads.ground, lane);
     if (low > HIGH) return;
@@ -196,6 +196,7 @@ export class CavePlan {
     if (p !== q && p + q === 1 && o.from) c.way = caveHash(this.seed + 5, textHash(r.key)) < 0.5 ? 'ravine' : 'tunnel';
     // (any of it under the ground, or the next stretch's would begin with a step)
     if (low < 0.25) c.seen = roadSight(r, c.x.length, from, to, lane, true);
+    if (o.loose) c.loose = true;
     if (o.rift) this.leap(r, c, from, o.rift);
     this.add(c, from, to);
   }

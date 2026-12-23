@@ -33,6 +33,8 @@ const FAR_OUT = 56;
  * at stations STATION apart, never changed once given. `left` and `right` are its edges from the centre line, metres (left below 0).
  */
 export interface CaveRoad {
+  /** it starts out of nothing, with no other piece before it: the land kept under it begins in a round end */
+  loose?: boolean;
   id: number;
   /** its distance along at its first station, as the rules measure it: what kind of cave it is goes by this, so two branches agree */
   d: number;
@@ -322,6 +324,8 @@ export type Column = Section[] & {
   /** how gently that ground runs into the hollows, metres: hardly at all where a hollow is only as deep as that itself, or none of it would open */
   soft?: number;
 };
+/** the land kept under a road that starts out of nothing reaches this far before it, metres */
+const LOOSE = 24;
 /** The ground is kept whole this far past the edges of a road on it, and this far down: a cave's roof never opens under one, and a ravine passes beneath as under a bridge of rock */
 const BRIDGE = { side: 9, deep: 26, /** how gently it runs into a hollow's side, metres */ soft: 7 };
 /**
@@ -465,22 +469,32 @@ export class CaveRock {
   column(x: number, z: number, out: Column = []): Column {
     out.length = 0;
     let keep = -DEEP, lanes = DEEP, soft = BRIDGE.soft;
+    /** The land kept under a road, `less` metres narrower each way: round where it narrows to nothing, and before where a loose road begins. */
+    const held = (r: CaveRoad, s: number, u: number, l: number, e: number, less: number) => {
+      const k = BRIDGE.side - less + smin(u - l, e - u, 16);
+      keep = smax(keep, r.loose && s < 60 ? smin(k, s + LOOSE, 14) : k, 5);
+    };
     for (const r of this.roads) {
       const p = CaveRock.place(r, x, z);
-      if (!p) continue;
+      if (!p) {
+        if (!r.loose || r.y[0] <= 0.25 || r.y[0] >= 12) continue;
+        const h = r.heading[0], dx = x - r.x[0], dz = z - r.z[0], s = dx * Math.sin(h) - dz * Math.cos(h);
+        if (s < 0 && s > -LOOSE - 60) held(r, s, dx * Math.cos(h) + dz * Math.sin(h), r.left[0], r.right[0], 60 * smooth(3, 12, r.y[0]));
+        continue;
+      }
       const f = p.s / STATION, i = Math.min(r.x.length - 2, Math.floor(f)), t = f - i;
       if (!r.bare) {
         const y = mix(r.y[i], r.y[i + 1], t), l = mix(r.left[i], r.left[i + 1], t), e = mix(r.right[i], r.right[i + 1], t), out_ = Math.max(l - p.u, p.u - e);
         if (y > 0.25) {
           // (a road on the surface has no hollow: its verge is not a rim; and the ground under it stays, less and less as it climbs away)
-          if (y < 12 && !(r.gap && p.s > r.gap.from - 4 && p.s < r.gap.to + 4)) keep = Math.max(keep, BRIDGE.side - 60 * smooth(3, 12, y) - out_);
+          if (y < 12 && !(r.gap && p.s > r.gap.from - 4 && p.s < r.gap.to + 4)) held(r, p.s, p.u, l, e, 60 * smooth(3, 12, y));
           continue;
         }
         if (y > -BRIDGE.deep - CAVE_CLEAR.up) {
           // (as it comes up the ground beside it is held up more and more, up to its own opening's edge: SHOAL)
           const deep = Math.max(0, -y);
           lanes = Math.min(lanes, out_ - Math.min(9, shoalAt(deep / SHOAL.deep)));
-          keep = Math.max(keep, BRIDGE.side - 60 * smooth(0, 3, deep) - out_);
+          held(r, p.s, p.u, l, e, 60 * smooth(0, 3, deep));
           soft = Math.min(soft, Math.max(0.05, deep));
         }
       }

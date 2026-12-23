@@ -159,6 +159,8 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   levelRoads.ts  the levels' roads, each laid once at real places in space, 1,540 m ahead, and never changed; the one function that says where a point on a road is (place); and where the trees below the top road stand
   levelDeck.ts   the levels' roads: every road a deck with lit edges, solid on the ground and the middle, glass on the top (two draws)
   caveRock.ts    the caves of the ground level as one solid: what is rock, from the roads near; the one table of kinds (CAVES). Pure
+  cubes.ts       marching cubes' tables, for the rock and the clouds. Pure
+  tileStore.ts   the tiles of either: asked of workers (or built on the page if one fails), kept in one mesh that grows when full, dropped, and moved every 16 km
   caveMesh.ts    ...its mesh, in tiles on a grid fixed in the world. Pure
   caveColours.ts ...its colours from the live palette, as dark in every one and never near the hazard red. Pure
   caveRoads.ts   ...roads laid in space with the game's own shapes (a split's Y, a climb, a merge), hollows without a road, and a ravine leapt, for the test page and tests (the game: levelCaves.ts)
