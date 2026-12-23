@@ -508,7 +508,7 @@ const SLIDERS: Slider[] = [
   shape('Winding', 'sway', 0, 30, metres),
   shape('Swelling walls', 'bulge', 0, 0.4, share),
   shape('Roughness', 'rough', 0, 1.5, share),
-  shape('Pillars', 'pillars', 0, 1, share),
+  shape('Pillars (how many)', 'pillars', 0, 0.8, share),
   { name: 'Depth of the ground', lo: 50, hi: 180, show: metres, get: () => settings.depth, set: (v) => { settings.depth = v; again(); } },
   { name: 'Layer thickness', lo: 2, hi: 30, show: metres, get: () => CAVE_LOOK.layer, set: (v) => { CAVE_LOOK.layer = v; } },
   { name: 'Rock brightness', lo: 0.2, hi: 2, show: share, get: () => CAVE_LOOK.rock, set: (v) => { CAVE_LOOK.rock = v; } },
@@ -533,7 +533,7 @@ box.readOnly = true;
 box.hidden = true;
 $('sliders').append(box);
 function showSliders(): void {
-  title.textContent = `All to Pillars change this kind, ${KIND_NAMES[kindNow()].toLowerCase()}; roof heights are shares of the depth, and over 100% is open sky.`;
+  title.textContent = `All to the pillars change this kind, ${KIND_NAMES[kindNow()].toLowerCase()}; roof heights are shares of the depth, and over 100% is open sky.`;
   SLIDERS.forEach((s, n) => { const { i, b } = inputs[n]; if (document.activeElement !== i || !i.matches(':active')) i.value = String(s.get()); b.textContent = s.show!(s.get()); });
 }
 

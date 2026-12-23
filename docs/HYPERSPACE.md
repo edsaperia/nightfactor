@@ -279,8 +279,10 @@ The ground surface is the middle level's land, dark and solid, and the horizon i
 | ravine | steep walls, open to the sky; the odd arch |
 | arches | wide, holes between arches at uneven distances, some close together, some left out |
 | cavern | closed; the odd hole |
-| hall, hallLeft, hallRight | a cavern too wide to see across: both walls out of sight, or only the left, or only the right. Pillars, hanging rock and crystals stand further and further off, until the light has gone |
+| hall, hallLeft, hallRight | a cavern too wide to see across: both walls out of sight, or only the left, or only the right. Crystals stand further and further off, until the light has gone. Now and then a pillar or hanging rock, one to three together and then none for some hundreds of metres |
 | cut, tunnel | a road between levels |
+
+**How many pillars** is `pillars`, the share of the land's 105 m squares with one: 0.15 in the halls since Ed rode them (2026-12-22: "I think the vast cavern has too many pillars"; it was 0.55, whatever the setting said). The groups come first as it rises, the squares between them after (`pillarOf`).
 
 **How far apart the arches and holes are** is each kind's own (Ed: "Sometimes arches should be far apart, i.e. mostly a cave with the occasional hole, or mostly a ravine with the occasional arch"): `every`, how uneven (`loose`), how many are left out (`miss`) and how long each is.
 
