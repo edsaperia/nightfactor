@@ -11,7 +11,7 @@ import {
 } from '../src/render/colorMath';
 import { cityLights, PaletteChooser, PALETTES, paletteById, primeHex, type Palette } from '../src/render/palettes';
 import {
-  applyRemap, blendPalette, DRIFT_AVOID, DriftSchedule, driftPairAllowed, mixHex, primeHexAt, remapMatrix,
+  applyRemap, blendPalette, DRIFT_ALIKE, DRIFT_AVOID, DriftSchedule, driftPairAlike, driftPairAllowed, mixHex, primeHexAt, remapMatrix,
 } from '../src/render/drift';
 
 /** A small seeded generator, so draws repeat. */
@@ -117,24 +117,37 @@ describe('the drift schedule', () => {
     expect(s.at(30 + 30, 90).w).toBeCloseTo(0.5, 6);
   });
 
-  it('never moves on to a palette the run has just shown (the last three) while the hazard allows another, and never repeats one', () => {
-    for (let seed = 1; seed <= 40; seed++) {
-      const s = new DriftSchedule(PALETTES[seed % PALETTES.length].id, seeded(seed));
-      const shown: string[] = [];
-      for (let k = 0; k < 30; k++) {
-        const id = s.at(k * STEP + 1, STEP).from;
-        if (shown.length) {
-          const last = shown[shown.length - 1];
-          expect(id).not.toBe(last);
-          const fresh = PALETTES.map((p) => p.id).filter((p) => !shown.slice(-3).includes(p) && driftPairAllowed(last, p));
-          if (fresh.length) expect(shown.slice(-3), `seed ${seed} step ${k}`).not.toContain(id);
-        }
-        shown.push(id);
-      }
+  it('deals every palette once before any comes again, starting with the run\'s first, and none within three of itself', () => {
+    const N = PALETTES.length;
+    for (let seed = 1; seed <= 200; seed++) {
+      const first = seed % 2 ? 'ink' : PALETTES[seed % N].id;
+      const s = new DriftSchedule(first, seeded(seed));
+      const shown = Array.from({ length: 4 * N }, (_, k) => s.at(k * STEP + 1, STEP).from);
+      expect(shown[0]).toBe(first);
+      for (let r = 0; r < 4; r++) expect(new Set(shown.slice(r * N, (r + 1) * N)).size, `seed ${seed} round ${r}`).toBe(N);
+      shown.forEach((id, k) => expect(shown.slice(Math.max(0, k - 3), k), `seed ${seed} step ${k}`).not.toContain(id));
     }
   });
 
-  it('only ever blends between pairs that keep the hazard colour apart', () => {
+  it('never shows two that look alike one after the other', () => {
+    for (let seed = 1; seed <= 200; seed++) {
+      const s = new DriftSchedule('ink', seeded(seed));
+      for (let k = 1; k < 44; k++) expect(driftPairAlike(s.palette(k - 1), s.palette(k)), `seed ${seed}: ${s.palette(k - 1)}, ${s.palette(k)}`).toBe(false);
+    }
+  });
+
+  it('every palette can come second, and different runs have different orders', () => {
+    const orders = Array.from({ length: 200 }, (_, seed) => { const s = new DriftSchedule('ink', seeded(seed * 7919 + 1)); return PALETTES.map((_p, k) => s.palette(k)); });
+    expect(new Set(orders.map((o) => o.join())).size).toBeGreaterThan(190);
+    const can = PALETTES.map((p) => p.id).filter((id) => driftPairAllowed('ink', id) && !driftPairAlike('ink', id));
+    for (const id of can) expect(orders.some((o) => o[1] === id), id).toBe(true);
+  });
+
+  it('names only palettes there are in its lists of pairs', () => {
+    for (const [a, b] of [...DRIFT_AVOID, ...DRIFT_ALIKE]) for (const id of [a, b]) expect(paletteById(id), id).toBeDefined();
+  });
+
+  it('only ever blends between pairs that blend cleanly', () => {
     for (let seed = 1; seed <= 40; seed++) {
       const s = new DriftSchedule(PALETTES[seed % PALETTES.length].id, seeded(seed));
       for (let k = 0; k < 30; k++) {
@@ -201,7 +214,8 @@ describe('primes stay matchable mid-blend', () => {
  * across so many hues that, for nearly every pair, nothing stays that far from all of them (only
  * Ink and vermilion with Paper lantern does). So the drift blended only between pairs that kept the
  * weaker guarantees below all the way across, and never between the others (DRIFT_AVOID). Since 2026-12-14 the hazard is
- * one pure red in every palette (Ed, question 641) and those guarantees are gone; DRIFT_AVOID is kept as it was.
+ * one pure red in every palette (Ed, question 641) and those guarantees are gone; since 2026-12-22 DRIFT_AVOID holds only
+ * the pairs whose neighbouring primes come too close part way.
  */
 const MID_NEIGHBOUR_MIN_DELTA_E = 2;
 /** every 5% of the blend */
@@ -228,13 +242,12 @@ describe('the hazard colour mid-blend', () => {
       expect(driftPairAllowed(a, b)).toBe(false);
       expect(driftPairAllowed(b, a)).toBe(false);
     }
-    expect(allowed.length).toBe(2 * (21 - DRIFT_AVOID.length));
+    expect(allowed.length).toBe(2 * (153 - DRIFT_AVOID.length));
   });
 
   // Until 2026-12-14 each allowed pair also kept the blended hazard ΔE 10 from every blended prime and city light, and the
   // avoided pairs were the ones that did not. Ed made the hazard one pure red in every palette (question 641): it no
-  // longer blends, and several palettes' primes and lights are red, so that rule went. DRIFT_AVOID is kept as it was,
-  // so the drift still blends between the same pairs and every palette can still be drifted into.
+  // longer blends, so that rule went, and on 2026-12-22 the pairs avoided only for it did too.
   for (const [a, b] of allowed) {
     it(`${a.name} to ${b.name}: neighbouring primes stay ${MID_NEIGHBOUR_MIN_DELTA_E} apart all the way across, and the hazard stays pure red`, () => {
       for (const w of FINE) {

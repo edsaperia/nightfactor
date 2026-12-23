@@ -654,6 +654,17 @@ Behind the zeta range is **the sky** (Ed, 2026-12-06), and each palette has its 
 | Ink and vermilion | the sun just gone: a red band along the horizon and the first stars high up |
 | Moonlight and ice | **night**: sharp stars (a few twinkling), a soft diagonal band of the Milky Way, a full moon, and a **galaxy made of zeta**: the partial sums Σₙ₌₁ᴺ n^−(½ + it) at t = 1,000, N up to 1,500, which curl in the complex plane into whorls joined by arms, drawn as soft light and dust and turning slowly (worked out once, when the sky first shows) |
 | Paper lantern | a warm haze and a big low amber moon |
+| Poppy and verdigris | an orange aurora, like petals of light, in a deep teal sky |
+| Violet and aurora | a bright aurora, mint low down and violet above, among sharp stars |
+| Still water and rose | dusk: rose cloud over the range, with no lightning in it |
+| Signal and slate | smog: a pale grey-green light behind fog, with no stars |
+| Cabernet and butter | a butter-yellow sun low in a wine-red sky |
+| Vine and aubergine | a small bright sun in a green haze |
+| Pastel and black | black, with a faint pink glow and a few stars |
+| Midnight and neon | a thin pink crescent moon over navy |
+| Mesa and magenta | dusk: a wide magenta glow |
+| Mulberry and ice | a big ice-white moon, stars and a faint Milky Way |
+| Coral and stormcloud | heavy pink cloud, with no lightning in it |
 | Acid on graphite | a green aurora folding over the range |
 | Sodium and jade | a thin crescent moon, the stars and a fainter Milky Way and galaxy |
 | Steel to ember | a **storm**: low cloud over the range and, every 6 to 16 s, a forked bolt behind it whose flash lights the clouds and the haze over the city and leaves the spires dark against it, with thunder rolling in a second or two later |
