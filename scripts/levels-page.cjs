@@ -27,6 +27,8 @@ html = html.replace(/<script type="module"[^>]*>([\s\S]*?)<\/script>/g, (all, co
 if (held !== 1) throw new Error(`${held} game scripts`);
 // five riders wide (2, 3, 5, 7 and a big prime), and big enough that losing one does not end hyperspace
 const NUMBER = 315000000210;
+// the first prime past where hyperspace starts (tuning.hyperspaceEnter; Ed, 2026-12-23: "Make one that loads us at the first prime after hyperspace starts")
+const FIRST = 10000000019;
 const LEVELS = [
   ['Ground', 'crystals, a shallow half-pipe', '#19bfff'],
   ['Middle', 'crystal trees, curves left and right', '#d940ff'],
@@ -41,6 +43,7 @@ const chooser = `
 </style>
 <div id="nf-levels"><h1>Hyperspace on three levels</h1><p>With the caves, the clouds, the nights and the lightning. The ride starts in the city just before hyperspace; its first three seconds are calm.</p>
 ${LEVELS.map(([n, w, c], k) => `<button data-l="${k}" style="--c:${c}"><b>${n}</b><small>${w}</small></button>`).reverse().join('\n')}
+<button data-l="first" style="--c:#efe9ff"><b>From the start of hyperspace</b><small>one bike, 10,000,000,019: the first prime past ten billion, and whichever level the road is on</small></button>
 <p>Swipe or use the arrow keys, as in the game. If something jumps or looks wrong, pause and tap <b style="display:inline;font-size:inherit">debug</b>, then paste the text to the coordinator. <b style="display:inline;font-size:inherit">Choices</b>, top right, holds the ride still and switches between ways things could be. To begin again on another level, reload the page.</p></div>
 <script>
 document.getElementById('nf-levels').addEventListener('click', (e) => {
@@ -48,7 +51,7 @@ document.getElementById('nf-levels').addEventListener('click', (e) => {
   if (!b) return;
   const s = document.createElement('script');
   s.type = 'module';
-  s.textContent = document.getElementById('nf-game').textContent.replaceAll('${HOLE.slice(0, 4)}' + '${HOLE.slice(4)}', 'score=${NUMBER}&notitle&hyperspace=soon&jumps&choices&level=' + b.dataset.l);
+  s.textContent = document.getElementById('nf-game').textContent.replaceAll('${HOLE.slice(0, 4)}' + '${HOLE.slice(4)}', b.dataset.l === 'first' ? 'score=${FIRST}&notitle&hyperspace=soon&jumps&choices' : 'score=${NUMBER}&notitle&hyperspace=soon&jumps&choices&level=' + b.dataset.l);
   document.getElementById('nf-levels').remove();
   document.body.append(s);
 });
