@@ -165,6 +165,41 @@ export const SKIES: Record<string, SkyLook> = {
     haze: 0.9, hazeColor: '#5c6864',
     lightAz: 0, lightEl: 6 * DEG, lightColor: '#c8d2cc', rim: 0.3, streak: 0.3,
   },
+  /** Cabernet and butter: a butter-yellow sun low in a wine-red sky. */
+  cabernet: {
+    ...EMPTY,
+    sun: 1, sunAz: 0, sunEl: 6 * DEG, sunR: 7 * DEG, sunTop: '#fff0b0', sunBottom: '#f0a860', stripes: 0, glow: 0.8, glowColor: '#a03044', glowWidth: 70 * DEG, glowHeight: 9 * DEG, stars: 0.3, starsFrom: 24 * DEG, haze: 0.5, hazeColor: '#7a2a40', lightAz: 0, lightEl: 4 * DEG, lightColor: '#ffe0a0', rim: 0.7, streak: 0.7,
+  },
+  /** Vine and aubergine: a small bright sun in a green haze. */
+  vine: {
+    ...EMPTY,
+    sun: 1, sunAz: 0, sunEl: 4 * DEG, sunR: 4.5 * DEG, sunTop: '#fffbd8', sunBottom: '#ffe070', stripes: 0, glow: 1, glowColor: '#8aa428', glowWidth: 70 * DEG, glowHeight: 13 * DEG, stars: 0.3, starsFrom: 28 * DEG, haze: 0.5, hazeColor: '#5c6a30', lightAz: 0, lightEl: 4 * DEG, lightColor: '#fff0a0', rim: 0.6, streak: 0.6,
+  },
+  /** Pastel and black: black, with a faint pink glow and a few stars. */
+  pastel: {
+    ...EMPTY,
+    glow: 0.8, glowColor: '#9a6084', glowWidth: 60 * DEG, glowHeight: 7 * DEG, stars: 0.5, starsFrom: 12 * DEG, haze: 0.35, hazeColor: '#5a7a90', lightAz: 0, lightEl: 5 * DEG, lightColor: '#f8c8dc', rim: 0.4, streak: 0.4,
+  },
+  /** Midnight and neon: a thin pink crescent moon over navy. */
+  neon: {
+    ...EMPTY,
+    glow: 0.8, glowColor: '#d04460', glowWidth: 80 * DEG, glowHeight: 6 * DEG, stars: 0.6, starsFrom: 14 * DEG, moon: 1, moonAz: 10 * DEG, moonEl: 15 * DEG, moonR: 2.2 * DEG, moonPhase: 0.2, moonColor: '#ffb0b4', haze: 0.35, hazeColor: '#3a4a90', lightAz: 10 * DEG, lightEl: 12 * DEG, lightColor: '#ff8a98', rim: 0.45, streak: 0.45,
+  },
+  /** Mesa and magenta: dusk: a wide magenta glow. */
+  mesa: {
+    ...EMPTY,
+    glow: 1, glowColor: '#d0608c', glowWidth: 90 * DEG, glowHeight: 14 * DEG, stars: 0.35, starsFrom: 26 * DEG, haze: 0.6, hazeColor: '#8a5a9c', lightAz: 0, lightEl: 5 * DEG, lightColor: '#ff9aa8', rim: 0.6, streak: 0.5,
+  },
+  /** Mulberry and ice: a big ice-white moon, stars and a faint Milky Way. */
+  mulberry: {
+    ...EMPTY,
+    glow: 0.8, glowColor: '#8a2e58', glowWidth: 85 * DEG, glowHeight: 8 * DEG, stars: 0.9, starsFrom: 10 * DEG, milky: 0.5, moon: 1, moonAz: -9 * DEG, moonEl: 13 * DEG, moonR: 3.2 * DEG, moonPhase: 0.5, moonColor: '#d4e6ff', haze: 0.3, hazeColor: '#3a4a70', lightAz: -9 * DEG, lightEl: 13 * DEG, lightColor: '#cfe2ff', rim: 0.45, streak: 0.5,
+  },
+  /** Coral and stormcloud: heavy pink cloud, with no lightning in it. */
+  coral: {
+    ...EMPTY,
+    glow: 1, glowColor: '#ff7a72', glowWidth: 90 * DEG, glowHeight: 6 * DEG, stars: 0.15, starsFrom: 30 * DEG, storm: 1, cloudColor: '#b08488', haze: 0.4, hazeColor: '#6a8088', lightAz: 0, lightEl: 5 * DEG, lightColor: '#ffb0a4', rim: 0.45, streak: 0.45,
+  },
 };
 
 /** Each palette's own sky (Ed's suggestions, refined; steel and jade added). */
@@ -180,6 +215,13 @@ export const PALETTE_SKY: Record<string, string> = {
   violet: 'curtains',
   lake: 'rose',
   signal: 'smog',
+  cabernet: 'cabernet',
+  vine: 'vine',
+  pastel: 'pastel',
+  neon: 'neon',
+  mesa: 'mesa',
+  mulberry: 'mulberry',
+  coral: 'coral',
 };
 
 /** The sky a palette has (or a named sky). */

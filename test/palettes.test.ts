@@ -61,8 +61,9 @@ describe('choosing a palette for each run', () => {
     }
   });
 
-  it('there are the four chosen directions and seven more, each with its own id', () => {
-    expect(PALETTES.map((p) => p.id)).toEqual(['ink', 'steel', 'jade', 'dusk', 'acid', 'moon', 'lantern', 'poppy', 'violet', 'lake', 'signal']);
+  it('there are the four chosen directions and fourteen more, each with its own id', () => {
+    expect(PALETTES.map((p) => p.id)).toEqual(['ink', 'steel', 'jade', 'dusk', 'acid', 'moon', 'lantern', 'poppy', 'violet', 'lake', 'signal',
+      'cabernet', 'vine', 'pastel', 'neon', 'mesa', 'mulberry', 'coral']);
     expect(paletteById('ink')!.name).toBe('Ink and vermilion');
     expect(paletteById('nope')).toBeUndefined();
   });

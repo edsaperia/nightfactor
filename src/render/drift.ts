@@ -137,7 +137,8 @@ export function applyRemap(m: readonly number[], c: RGB): RGB {
  * 2026-12-14 (Ed, question 641).
  */
 export const DRIFT_AVOID: readonly (readonly [string, string])[] = [
-  ['ink', 'steel'], ['steel', 'dusk'], ['steel', 'poppy'],
+  ['ink', 'steel'], ['steel', 'dusk'], ['steel', 'poppy'], ['steel', 'cabernet'], ['steel', 'pastel'], ['steel', 'neon'],
+  ['steel', 'mesa'], ['steel', 'coral'], ['ink', 'pastel'], ['moon', 'vine'],
 ];
 
 /**
@@ -150,6 +151,13 @@ export const DRIFT_ALIKE: readonly (readonly [string, string])[] = [
   ['jade', 'acid'], ['jade', 'violet'], ['jade', 'poppy'], ['acid', 'violet'],
   ['steel', 'moon'], ['steel', 'lake'], ['moon', 'lake'],
   ['dusk', 'lake'], ['dusk', 'violet'],
+  ['cabernet', 'ink'], ['cabernet', 'lantern'], ['cabernet', 'vine'], ['cabernet', 'mulberry'],
+  ['vine', 'acid'], ['vine', 'violet'], ['vine', 'lantern'],
+  ['pastel', 'coral'], ['pastel', 'lake'],
+  ['mesa', 'dusk'], ['mesa', 'lake'], ['mesa', 'neon'], ['mesa', 'coral'], ['mesa', 'mulberry'],
+  ['neon', 'dusk'], ['neon', 'lake'], ['neon', 'coral'], ['neon', 'mulberry'],
+  ['mulberry', 'moon'], ['mulberry', 'steel'],
+  ['coral', 'lake'], ['coral', 'dusk'], ['coral', 'signal'],
 ];
 
 const listed = (list: readonly (readonly [string, string])[], a: string, b: string) => list.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
@@ -173,6 +181,8 @@ export interface DriftAt {
 export const DRIFT_HOLD_SHARE = 1 / 3;
 /** Across the join of two rounds, how many of the palettes just shown the drift will not go back to. */
 const RECENT = 3;
+/** Dealing a round: how many steps before it is shuffled afresh, and how many times. */
+const TRIES = 80, GOES = 40;
 
 /**
  * The order a run's palettes come in, and where the drift is at any moment.
@@ -207,24 +217,33 @@ export class DriftSchedule {
     this.seq.push(...round);
   }
 
-  /** One random order of the pack in which each may follow the one before (null if there is none): try, and step back where stuck. */
+  /**
+   * One random order of the pack in which each may follow the one before (null if there is none): try, and step back
+   * where stuck. A bad start can take long to back out of (a quarter of a second, with eighteen palettes), so after TRIES
+   * steps it is shuffled afresh; only the last go looks at every way.
+   */
   private order(pack: readonly string[], may: (a: string, b: string) => boolean): string[] | null {
-    const out: string[] = [];
     const shown = this.seq.slice(-RECENT);
-    const step = (left: readonly string[]): boolean => {
-      if (!left.length) return true;
-      const last = out.length ? out[out.length - 1] : shown[shown.length - 1];
-      const recent = shown.slice(out.length);
-      const ways = left.filter((id) => may(last, id) && !(pack.length > RECENT && recent.includes(id)));
-      while (ways.length) {
-        const [id] = ways.splice(Math.min(ways.length - 1, Math.floor(this.random() * ways.length)), 1);
-        out.push(id);
-        if (step(left.filter((x) => x !== id))) return true;
-        out.pop();
-      }
-      return false;
-    };
-    return step(pack) ? out : null;
+    for (let go = 0; go < GOES; go++) {
+      const out: string[] = [];
+      let steps = go < GOES - 1 ? TRIES : Infinity;
+      const step = (left: readonly string[]): boolean => {
+        if (!left.length) return true;
+        const last = out.length ? out[out.length - 1] : shown[shown.length - 1];
+        const recent = shown.slice(out.length);
+        const ways = left.filter((id) => may(last, id) && !(pack.length > RECENT && recent.includes(id)));
+        while (ways.length && steps > 0) {
+          steps--;
+          const [id] = ways.splice(Math.min(ways.length - 1, Math.floor(this.random() * ways.length)), 1);
+          out.push(id);
+          if (step(left.filter((x) => x !== id))) return true;
+          out.pop();
+        }
+        return false;
+      };
+      if (step(pack)) return out;
+    }
+    return null;
   }
 
   /**
