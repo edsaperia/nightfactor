@@ -6,7 +6,8 @@
  */
 import * as THREE from 'three';
 import { type SimState } from '../sim/sim';
-import { bowRise, bend, BEND_START, twistBow, twistOn, twistTable, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
+import { bowRise, bend, BEND_START, GRID, roadTexture, setRoadEntry, twistBow, twistFrom, twistOn, twistTable, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
+import { type Road, SPAN } from './levelRoads';
 import { followRoll } from './hyperspace';
 import { type Crossing } from './rivers';
 import { bascule } from '../sim/crossings';
@@ -40,7 +41,7 @@ export function sideShot(v: View, state: SimState, dist: number, camPos: THREE.V
     // (The leap now takes off out of sight, far back: the aim does not follow it there, or it would be seen.)
     fz = (lead.leapT ?? -1) >= 0 && wreck ? (Math.min(lz, wz + LEAP_FROM) + wz) / 2 : lz;
   }
-  const goal = v.sideTarget.set(fx, SIDE_LOOK_Y + v.lift(dist - fz), fz);
+  const goal = v.sideTarget.set(fx, SIDE_LOOK_Y + v.rise(dist - fz), fz);
   if (!v.sideAimSet) {
     v.sideAim.copy(goal);
     v.sideAimSet = true;
@@ -126,7 +127,7 @@ export function sightFloorLift(v: View, state: SimState, camPos: THREE.Vector3, 
     const ex = v.sightExempt(state);
     if (!ex.jump && !ex.drawbridge) {
       const targetDepth = camPos.z + ahead;
-      const targetY = v.lift(state.dist + ahead) + SIGHT_TARGET_UP;
+      const targetY = v.rise(state.dist + ahead) + SIGHT_TARGET_UP;
       for (const slot of v.slots) {
         for (const r of slot.pack) {
           if (!v.settled(slot, r, camPos.z)) continue;
@@ -190,6 +191,7 @@ export function twistCamera(v: View, dt: number): boolean {
     return false;
   }
   const cam = v.camera;
+  if (v.rings.levels && v.levelRoads.way) return levelsCamera(v, dt);
   // the strip's centre line across where the camera is (the road's own middle, smoothed)
   const axisX = strip.axisAt(-cam.position.z * 0.5);
   // The camera rolls as the strip is at the bikes, a touch late; it is carried as the strip is where the camera is.
@@ -221,6 +223,53 @@ export function twistCamera(v: View, dt: number): boolean {
   if (v.jumps) v.horizonAim = aim1 ? (v.horizonAim ?? new THREE.Vector3()).copy(aim1) : null;
   strip.pinVortex(v.camera, v.camRoll, v.renderer.domElement.width, v.renderer.domElement.height, aim1);
   v.zeta.pin(v.camera, aim1, strip.here);
+  return true;
+}
+
+/** metres the ground lies under the roads on it */
+const GROUND_UNDER = 0.6;
+
+/**
+ * The same on hyperspace's levels: the roads lie where they were laid (levelRoads.ts), and the camera travels. Each road's
+ * places near the bikes go into its own row of the shaders' table (bend.ts setRoadEntry) as the camera sees them: from where
+ * the bikes are, the way they head and the camera's roll, the same for every road, so nothing moves against anything else.
+ */
+function levelsCamera(v: View, dt: number): boolean {
+  const cam = v.camera, strip = v.hyperspace, roads = v.levelRoads, way = roads.way!, dist = v.bendDist;
+  twistOn.value = 2;
+  // (the camera rolls only part of the way with the road, so the top's roll is seen)
+  v.camRoll = followRoll(v.camRoll, way.at(dist, 3) * strip.rollShare, dt);
+  const carry = dist + cam.position.z * 0.5, h = roads.heading(dist);
+  const axisX = v.laneToX(way.at(carry, 5)), y0 = way.at(dist, 1), cy = way.at(carry, 1) - y0;
+  // (from the camera to the bikes, half way: twistCamera)
+  const x0 = way.at(carry, 0) - h * (carry - dist), ry = way.at(carry, 2);
+  const lift = way.at(carry, 4) * bowRise(cam.position.x - axisX) + Math.tan(way.at(carry, 3) - v.camRoll) * (cam.position.x - axisX);
+  const cr = Math.cos(-v.camRoll), sr = Math.sin(-v.camRoll);
+  const first = Math.floor((dist + TWIST_FROM) / GRID), last = Math.floor((dist + SPAN) / GRID);
+  twistFrom.value = first * GRID - dist;
+  const row = (r: Road, n: number) => {
+    const end = Math.min(last, Math.ceil(r.to / GRID) + 1);
+    for (let i = 0; i < TWIST_SAMPLES; i++) {
+      const k = Math.min(end, first + i), [x, y, ripple, angle, bow, axis] = r.sample(k), ax = v.laneToX(axis);
+      const vx = x - x0 - h * (k * GRID - dist) + ax - axisX, vy = y - y0 - cy + ripple - ry;
+      setRoadEntry(n, i, angle - v.camRoll, axisX + cr * vx - sr * vy, cy + sr * vx + cr * vy - lift, bow, ax);
+    }
+  };
+  row(way, 0);
+  for (const r of roads.roads) if (r.row) row(r, r.row);
+  roadTexture.needsUpdate = true;
+  strip.far.rotation.z = -v.camRoll;
+  // The ground lies level at its own height, and what is far beyond everything stands at the horizon: straight out from the
+  // camera's own height, turned by the way it heads and by nothing else.
+  cam.updateMatrixWorld();
+  const from = v.stateNow?.hyperspace.find((x) => x === strip.current)?.from ?? 0;
+  const under = roads.ground - y0 - ry - lift - GROUND_UNDER;
+  strip.deck.ground = under;
+  strip.ground.update(cam, { height: under, from: from - dist, to: strip.zone.y, fade: strip.fade, head: h, across: x0 - axisX + v.laneToX(0), dist }, roads.openings());
+  const aim = v.aimV.set(cam.position.x - h * 1e5, cam.position.y, -1e5).applyMatrix4(cam.matrixWorldInverse).normalize();
+  if (v.jumps) v.horizonAim = (v.horizonAim ?? new THREE.Vector3()).copy(aim);
+  strip.pinVortex(cam, v.camRoll, v.renderer.domElement.width, v.renderer.domElement.height, aim);
+  v.zeta.stand(cam, h, strip.here);
   return true;
 }
 

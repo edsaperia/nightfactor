@@ -63,7 +63,7 @@ describe('where the strip starts and ends', () => {
     expect(s.hyperspace).toEqual([]);
     step(s, [], tuning);
     expect(s.hyperspace.length).toBe(1);
-    expect(s.hyperspace[0].from).toBeCloseTo(s.dist + tuning.hyperspaceAhead, 6);
+    expect(s.hyperspace[0].from).toBeCloseTo(s.dist + 1000, 6); // (on its levels, past where any of it is first seen; before them hyperspaceAhead)
     expect(s.hyperspace[0].to).toBe(Infinity);
     // Rows are placed spawnAhead (320 m) ahead: none yet at the strip's start.
     expect(placedBefore()).toBeLessThan(s.hyperspace[0].from);

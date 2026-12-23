@@ -23,7 +23,8 @@ import { TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
 import { voidAt, T0, METRES_PER_T, THIN_IN, THIN_OUT, COLS, ROWS, DT, AHEAD_MIN, AHEAD_MAX, ALONG, RIBBON_HOT } from './hyperspaceParts';
 import { RIBBON_VERT, RIBBON_OUTER_FRAG, RIBBON_FRAG } from './hyperspaceShaders';
 import { LevelDeck } from './levelDeck';
-import type { Strand } from './levelRoads';
+import { LevelGround } from './levelGround';
+import type { LevelRoads, Strand } from './levelRoads';
 import { Ribbon, type RibbonShape, lerpTable } from './hyperspaceRibbon';
 import * as fieldParts from './hyperspaceField';
 import * as vortexParts from './hyperspaceVortex';
@@ -70,12 +71,10 @@ export interface HyperspaceScene {
   twistRate: number;
   rollTime: number;
   shape: RibbonShape;
-  /** on the levels: the shape at d (levelLook.ts shapeAtLevel), over `shape` */
-  shapeAt?: (d: number) => RibbonShape;
   /** on the levels: every road as drawn (levelRoads.ts; undefined without them: one floor, no decks) */
   strands?: readonly Strand[];
-  /** on the levels: the middle of your road at d, in lanes (levelRoads.ts) */
-  centreAt?: (d: number) => number;
+  /** on the levels: the roads as laid (levelRoads.ts), from which the strip's shape under the bikes is read */
+  levels?: LevelRoads;
   /** false: the floor is not drawn */
   floor?: boolean;
   /** look.hyperLead (view.ts): the lead-in's strength on the horizon, 0 to 1 (0: the horizon follows the void alone) */
@@ -126,6 +125,8 @@ export class Hyperspace {
   readonly main: Ribbon;
   /** the levels' roads (rules 31) */
   readonly deck: LevelDeck;
+  /** the levels' ground */
+  readonly ground = new LevelGround();
   /** by a fork's d: the side its branch not taken left by, and where that branch is out of sight */
   readonly branchGone = new Map<number, { side: number; d: number }>();
   /**
@@ -167,13 +168,10 @@ export class Hyperspace {
   /** barrel rolls placed along the road: where each starts, how long it is, and how far it has eased in (0 to 1) */
   rolls: { d: number; full: number; length: number; dir: 1 | -1; morph: number }[] = [];
   /** the stretches round forks where the twist holds still, and how much twist distance is held behind them */
-  holds: { fork: number; a: number; b: number; morph: number; open?: number }[] = [];
+  holds: { fork: number; a: number; b: number; morph: number }[] = [];
   heldBehind = 0;
   /** how far the strip's end, once placed, has come over the shape ahead, 0 to 1 (on the levels) */
   endK = 1;
-  /** the stretch the shape was last laid for, by its start, and how far that has come in */
-  shapedFrom = NaN;
-  startK = 1;
   /** dives placed along the road (Ed, 2026-12-07: "sometimes curve downwards"): where each starts, how long, how deep, eased in */
   dives: { d: number; length: number; depth: number; morph: number }[] = [];
   /** how much of the strip's roll the camera follows (1 all of it; levelLook.ts LEVELS.follow on the levels) */
@@ -219,7 +217,7 @@ export class Hyperspace {
     });
     this.main = new Ribbon(this.mat, this.aheads, outerMat);
     this.deck = new LevelDeck(this.aheads);
-    this.group.add(this.main.mesh, this.main.outer, this.deck.mesh);
+    this.group.add(this.main.mesh, this.main.outer, this.deck.mesh, this.deck.glass, this.ground.mesh);
 
     const { mesh, material } = vortexParts.makeVortex();
     this.vortexMat = material;
@@ -266,7 +264,6 @@ export class Hyperspace {
     this.dives = [];
     this.holds = [];
     this.heldBehind = 0;
-    this.shapedFrom = NaN;
     this.ends.clear();
     this.twisting = false;
     this.here = 0;

@@ -55,6 +55,13 @@ export interface Fork {
    * your branch's lanes (rules 30, tuning.joinsFromBranch; forkSideRoads). Set when a city fork is planned.
    */
   joinsFromBranch?: boolean;
+  /**
+   * On hyperspace's levels: metres from its merges to the next split, whichever half is taken, and that split as it will be
+   * on each half, planned while this one is still ahead (planNextSplits), so the road past both merges is known before it
+   * comes into sight and never changes there (Ed, 2026-12-22: "we just don't want things to change while we can see them").
+   */
+  gap?: number;
+  next?: { left: Fork; right: Fork };
 }
 
 export interface RoadJoin {

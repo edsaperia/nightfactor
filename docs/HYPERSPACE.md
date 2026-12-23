@@ -175,33 +175,55 @@ The road runs on three levels, as the city's does. What each is to the rules is 
 | --- | --- | --- | --- |
 | ground | crystals | bowed up at its edges, a shallow half-pipe (`cup`) | cyan |
 | middle | crystal trees | curving left and right (`sweep`) | magenta |
-| top | lightning | rolling left and right (`bank`) | gold |
+| top | lightning, where there is cloud | rolling left and right (`bank`) | gold |
 
-**How high they are.** The top is 140 m above the middle (`TOP_RISE` in `src/render/elevation.ts`; Ed, 2026-12-22: "When I go to the top level I should see trees below.") and the ground as far below it, 140 m (`GROUND_SINK`; it was 18 m: Ed, the same day, "The bottom level should be deeper"). A climb or a dive starts 45 m past its divide, once the halves are a metre and a half apart, and takes 560 m, either way (`src/sim/levelRamps.ts`). A strip entered on the top or the ground goes the rest of the way over its first 700 m, and comes back to the city's height by its end.
+**How high they are.** The top is 140 m above the middle (Ed, 2026-12-22: "When I go to the top level I should see trees below.") and the ground as far below it (Ed, the same day, "The bottom level should be deeper"; `STOREY` in `src/sim/levelRamps.ts`). A climb or a dive starts 45 m past its divide, once the halves are a metre and a half apart, and takes 560 m, either way. Hyperspace begins at whatever height the city's road is on, and leaves the city there: nothing climbs to meet it.
 
-Setting a shape's number to 0 there turns it off on its own. Each eases into the next as the road climbs or dives. The half-pipe and the roll ease away where a split's halves part, and the camera follows only 0.3 of the roll (`LEVELS.follow`), so the horizon stays level and the road tips.
+Setting a shape's number to 0 there turns it off on its own. Each eases into the next as the road climbs or dives. The half-pipe and the roll ease away where a split's halves part.
+
+### One space
+
+Ed, 2026-12-22: "We can throw away what's behind the camera. We don't need continuity; we just don't want things to change while we can see them / are heading towards them." **A road is laid before it can be seen, stays exactly as laid while it is ahead, and is forgotten behind the camera** (`src/render/levelRoads.ts`).
+
+- **Laid once.** Each road (yours, both halves of a split, what is past their merges, the next split on each) has a place worked out once at every 25 m along it: its line across, its height, its bank, its half-pipe and the line they are about. It is laid 1,540 m ahead (`LAID`; the caves need that, #632) and seen from 960 m. The way into hyperspace is laid 1,000 m ahead, as it is placed.
+- **One function gives the place of a point on a road** (`LevelRoads.place`: which road, how far across, along and up). The shaders have the same one: a table with a row a road (`src/render/bend.ts`), and everything drawn says whose row it stands on. Decks, dots, crystals, trees, lightning, arches, riders and the camera all go by it.
+- **The rules know it all in time.** A split is planned 1,700 m ahead (`tuning.splitAhead`), on both halves of one not yet taken; trees and arches are placed past both halves' merges.
+- **A half not taken** stays where it is until it is behind. What is known past it ends 960 m past the divide, beyond all that was in sight as it was left. Merging roads come in from the outer side, away from the other half, and each half bends most of the way back after its merge, so no two roads in sight cut through each other and none heads far from where it set out.
+- **Where hyperspace ends**, nothing before the end changes. It ends about five seconds on, a little sooner where that is short of a split, or past the merge ahead, which can make it up to about ten. What was laid past it fades where it lies, and the city stands on the road as it goes on from there, straightening out over 200 m. A crash is the same, from where it happened. There is no emptied calm stretch before the end on the levels, and the road closes its extra lanes past it.
+
+### The horizon, the ground, and what hides what
+
+Ed, 2026-12-22, after riding: "Can you think about the horizon and how it relates to the road? It doesn't stay level how I expect, and I can see "through the floor" to see it and road ahead", and "This may also affect upcoming road, obstacles, mountains, etc." Everything stands in real places in one space, seen by one camera.
+
+- **The horizon is level**, straight out from the camera's own height. It moves on the screen only as the camera looks up or down. The camera never rolls: the road tips under you. On a climb or a dive it looks half of the way up or down the slope (`LEVELS.tilt` in `levelLook.ts`), at most about 10 degrees.
+- **The mountains stand far off on the ground**, their feet at the horizon. They turn with the way the camera heads, and do not go by or come nearer.
+- **The ground** (`src/render/levelGround.ts`) is one level plane, dark and solid, that the middle's roads and trees stand on. Under it nothing above shows, the mountains included. A road that dives or climbs through it goes by a plain cut round the road, open until it is 32 m under. The caves are to be cut into the same surface.
+- **The roads are solid** on the ground and the middle. The top's is glass, but only down to what truly lies under it: looked along rather than down through, it is solid too, so neither the horizon nor the road past a crest shows in it.
+- **Fair warning.** A crest now hides what is past it. No obstacle or arch stands, and no split comes, where a crest would hide it until less than 1.9 s before it is reached (`inPlainSight`; the least set before was 1.7 s, for trees on the way up from the ground). `test/levelsWarning.test.ts` measures it.
+
+`npm run horizon` checks the horizon and that no mountain shows below it or through a road ([DEVELOPING](DEVELOPING.md#what-jumps-ahead-in-hyperspace)).
 
 ### The road, and the floor
 
-**The floor and the road are two things**: the *floor* is the purple surface, the *road* the lanes. The floor is off "for now" (`LEVELS.floor`, 1 brings it back); the zeta mountains and the starfield stay. Every road, yours and the side roads, is a deck of dark glass with lit edges in its level's colour (`src/render/levelDeck.ts`, from the `floor-road` branch), the lane dots on it as ever. Which roads there are, and where, is one module, `src/render/levelRoads.ts`; the decks, the dots, the arches, the trees and the lightning are all placed by it.
+**The floor and the road are two things**: the *floor* is the purple surface, the *road* the lanes. The floor is off "for now" (`LEVELS.floor`, 1 brings it back); the zeta mountains and the starfield stay. Every road, yours and the side roads, is a dark deck with lit edges in its level's colour (`src/render/levelDeck.ts`, from the `floor-road` branch), the lane dots on it as ever. Which roads there are, and where, is one module, `src/render/levelRoads.ts`; the decks, the dots, the arches, the trees and the lightning are all placed by it.
 
-**The mountains are not seen from the ground** (Ed, 2026-12-22: "When I go to the bottom level I should stop seeing the mountains"): they fade as the bikes dive and come back as they climb out (`mountainsAt` in `levelLook.ts`), and behind the ground there is only the dark. Past the transition the starfield is still there.
+**The mountains are not seen from the ground** (Ed, 2026-12-22: "When I go to the bottom level I should stop seeing the mountains"): the ground is over you, and hides them. Past the transition the starfield is still there.
 
 ### Splits
 
-A true Y as before. At three splits in four (`tuning.splitChange`; Ed: at most splits) one half climbs or dives to the next level, 140 m, and the other stays; the merge after it is from a road on the half's own level. This replaces Ed's of 2026-12-16, that both halves stay on the floor for now.
+A true Y as before. At three splits in four (`tuning.splitChange`; Ed: at most splits) one half climbs or dives to the next level, 140 m, and the other stays; the merge after it is from a road on the half's own level, on its outer side. This replaces Ed's of 2026-12-16, that both halves stay on the floor for now.
 
 **Two roads, coming apart** (Ed, 2026-12-22: "the way that lane splits were drawn was wrong - I saw lanes overlapping instead of two sides coming apart"). One road up to the divide; from there two, each its own lanes wide, their inner edges starting at one point and only ever moving apart. (An edge that narrows gently over 180 m, right where a lane leaves, had been used at splits too, on the half the bikes were lined up for.)
 
-**Nothing ahead depends on your lanes** (Ed, the same day: "The things ahead changed as I swapped lanes between two sides of a split"). Until you pass the divide both halves are drawn alike, each with its own height, colour, obstacles and arches, turning equally off the line you came along. They fade out short of their merges; what lies past yours comes in once you are through. The road's shape past the divide is the level's you arrive on, with no half-pipe or roll, and goes over to your half's once it is taken. Only the lights that answer to your own lanes change: the hazard colour on what you would hit, and an arch's sides as you fill it.
+**Nothing ahead depends on your lanes** (Ed, the same day: "The things ahead changed as I swapped lanes between two sides of a split"). Both halves are laid alike, with all that is past them. Only the lights that answer to your own lanes change: the hazard colour on what you would hit, and an arch's sides as you fill it.
 
-**Which half goes where is told early.** A split is planned up to 950 m ahead (`tuning.splitAhead`; it was 620 m), or as soon as the last one is taken, never under 660 m. From 500 m before the divide that side's edge of the road goes over to the colour of the level it leads to (`SPLIT_SIGN`); that, and the road itself climbing or diving, tells the halves apart. (There were arrows over them for a day: Ed, 2026-12-22, "Remove the up and down arrows from splits.")
+**Which half goes where is told early.** A split is known long before it is seen. From 500 m before the divide that side's edge of the road goes over to the colour of the level it leads to (`SPLIT_SIGN`); that, and the road itself climbing or diving, tells the halves apart. (There were arrows over them for a day: Ed, 2026-12-22, "Remove the up and down arrows from splits.")
 
 ### Arches, apart from the splits
 
 Ed, 2026-12-22: "I think we should disassociate splits from arches; arches are just placed in random lanes, not necessarily near or far from splits. You go fast in hyperspace so splits are still dangerous even when not that close to arches."
 
-Arches have a spacing of their own, 660 to 1,350 m from one to the next (`tuning.levelArchGap`), drawn apart from the splits' 660 to 1,800 m (`splitGapMin`, `splitGapMax`), so only one is ever on screen and about as many come a minute as before. Each spans any run of 4 to 7 lanes, the edges included, never the width last scored, and stands wholly on one road: at least 60 m from a divide, 60 m before a merge and 190 m past one. Scoring is as it was. Between a split and its merge an arch stands on one of the halves; on the half you don't take it goes with that branch.
+Arches have a spacing of their own, 660 to 1,350 m from one to the next (`tuning.levelArchGap`), drawn apart from the splits' 660 to 1,800 m (`splitGapMin`, `splitGapMax`; further after a climb or a dive, whose crest would hide the next), so only one is ever on screen and about as many come a minute as before. Each spans any run of 4 to 7 lanes, the edges included, never the width last scored, and stands wholly on one road: at least 60 m from a divide, 60 m before a merge and 190 m past one. Scoring is as it was. Between a split and its merge an arch stands on one of the halves; on the half you don't take it goes with that branch.
 
 - **Never red** (Ed, 2026-12-22: "I don't think we need red lights on arches anymore, since they don't line up with splits"): a side is lit when it is filled and unlit when it is not. The warning on riders about to be lost at a split stays, timed from the divide.
 - **Raised, two thirds of their height above the road** (Ed, 2026-12-22, question 721: "Okay, 2/3."): the centre a third of the radius up and the radius 1.0607 times as big, so each still meets the road at the outer edges of its lanes. The polygons, the +1 and the burst follow. The +1 fades as the bikes reach it; raised, it went through the camera.
@@ -210,15 +232,27 @@ Arches have a spacing of their own, 660 to 1,350 m from one to the next (`tuning
 
 To the rules everything is a pole. The wave that plants the trees plants whatever the level has.
 
-**Trees are the middle's alone** (Ed, 2026-12-22: "I saw trees on levels that weren't the middle one"). On a climb or a dive stands what the other level has (`standsAt` in `hyperspaceLevels.ts`), and from the ground no tree is in view: they fade as you dive (`treesAt`). Coming back up they come into view from the start of the climb, all there halfway, and none stands in a lane until it has been seen for 1.7 s (`CLIMB_SIGHT`).
+**Trees are the middle's alone** (Ed, 2026-12-22: "I saw trees on levels that weren't the middle one"). On a climb or a dive stands what the other level has (`standsAt` in `hyperspaceLevels.ts`), and from the ground no tree is in view: the ground hides them. Coming back up, none stands in a lane until it has been seen for 1.7 s (`CLIMB_SIGHT`).
 
-**From the top you look down on them.** The rules plant nothing there but lightning, so the trees below are drawn only (`FOREST` in `levelLook.ts`), a stand every 50 m, lit brighter than the trees beside a road and seen through the top road's glass, which is thinner than the others'. They are drawn under the road, never over it, so they do not look like something to hit. On the levels a tree is at most about 105 m tall in all (`groveKnobs.levelTo`; on one level they reach 430 m near the starfield), so every one is well under the top road, at every number.
+**From the top you look down on them.** The rules plant nothing there but lightning, so the trees below are drawn only (`FOREST` in `levelLook.ts`), a stand every 50 m, lit brighter than the trees beside a road and seen past the top road and down through its glass. They stand upright on the ground, however the road above rolls. On the levels a tree is at most about 105 m tall in all (`groveKnobs.levelTo`; on one level they reach 430 m near the starfield), so every one is well under the top road, at every number.
 
 **In the outer two lanes until the starfield** (Ed, 2026-12-22: "Obstacles should stay in the outer two lanes before starfield"): the band no longer widens as the number climbs; from the starfield on, anywhere, as before, at once. On a half of four lanes or fewer the outer two each side are the whole of it. Ed on the clear middle of a wide road: "basically ok - note that splits interrupt this".
 
-**Crystals** (Ed, 2026-12-22: "they're just fat, short, hexagonal crystals with points sticking out of the ground at slight angles."; then, after riding ones that grew as the trees do, "Crystals should be about 3x higher than a bike, and 2-4 lanes wide."): a cluster about 7.5 m tall, three times a bike with its rider, and two to four lanes wide, at every number (`LEVEL_RULES`' `wide`, `groveKnobs.clusterHigh`). Each lane it covers has a crystal as wide as the lane and is a pole, so what is drawn is what hits (`clusterPieces` in `src/render/crystalTree.ts`). Before the starfield it covers at most the outer two lanes and the rest of it overhangs the edge. The trees' own glass, lit in the hazard colour the same way; no shader of their own. Those beside the road are the same size.
+**Crystals** (Ed, 2026-12-22: "they're just fat, short, hexagonal crystals with points sticking out of the ground at slight angles."; then, after riding ones that grew as the trees do, "Crystals should be about 3x higher than a bike, and 2-4 lanes wide."): a cluster about 7.5 m tall, three times a bike with its rider, and two to four lanes wide, at every number (`LEVEL_RULES`' `wide`, `groveKnobs.clusterHigh`). Each lane it covers has a crystal as wide as the lane and is a pole, so what is drawn is what hits (`clusterPieces` in `src/render/crystalTree.ts`). Before the starfield it covers at most the outer two lanes and the rest of it overhangs the edge. They grow as you approach, over the same distance as the trees (Ed, 2026-12-22: "I think the crystals should grow as you approach in the same way that the trees do"; `groveKnobs.grownAt` is both's), not all at once, each as wide as it will be from the moment it breaks the ground: about 4.2 m tall at 300 m, 5.7 m at 200 m and 7.4 m at 100 m. The trees' own glass, lit in the hazard colour the same way; no shader of their own. Those beside the road are the same size.
+
+**How they join the ground** (Ed, 2026-12-23, question 731, choosing from a sketch: "Set in, dim at the foot. Also roots for trees."; drawing only, `groveKnobs` in `src/render/grove.ts`, on the levels alone):
+- *Set in.* A crystal's foot goes on 1.4 m under the surface and a trunk's 2.5 m (`setIn`), enough that a leaning one never lifts a corner. The road and the ground hide what is below. Under the bottom road there is no floor yet, so there the crystals are cut at the surface (`sunk`); the caves (#632), which bring one, set `sunk` for the crystals to the trees' value.
+- *Dim at the foot.* The glass goes towards the ground's own colour over its lowest 3.4 m (crystals) or 5 m (trees), in five flat steps (`footDim`). The hazard's red is laid over that, so it reads all the way down.
+- *The flare*, trees only: the trunk widens over its last metres into uneven toes, part of its own mesh. Across the road no toe leaves the lanes the tree shuts; along it they run further. (The mirrored tree under the ground on the crystal test page is what the code calls *roots*.)
 
 **Lightning** (`src/render/bolts.ts`): its lane glows from the moment it is planted, 650 m ahead, and half to three quarters of a second later the bolt comes down and stands there, steady, 150 m tall. It creeps rather than flickers, brightens once as it strikes, and lights nothing but itself. None stands beside the road.
+
+**No clouds, no lightning** (Ed, 2026-12-22: "We can just not have lightning when there are no clouds around."). The sky over hyperspace is laid by the rules in stretches, cloudy or clear, from the seed and at least 3,000 m ahead, and never changed (`planSkies` in `src/sim/hyperspaceLevels.ts`, `SimState.skies`). Under cloud, lightning stands in the top level's lanes. Under a clear sky nothing does, nor for 3 s of riding either side of it (`stormy`); arches, splits and merges go on. A stretch is 8 to 15 s of riding at the speed it is laid at. After a cloudy one the next is clear one time in three, and never two clear running, so about a quarter is clear. The stretches go by distance, whichever level you are on. The clouds as drawn (#633) read them (`skyAt`) and never decide them. How much it eases the top, obstacles a minute over 40 rides of five minutes:
+
+| | Ground | Middle | Top before | Top now |
+| --- | --- | --- | --- | --- |
+| Before the starfield | 3.6 | 3.6 | 4.8 | 2.9 |
+| At the starfield | 7.2 | 8.3 | 10.0 | 6.1 |
 
 **The starfield** is only the backdrop so far, the levels carrying on in front of it (Ed: "Maybe it's just the skybox").
 
@@ -227,10 +261,6 @@ To the rules everything is a pole. The wave that plants the trees plants whateve
 `node scripts/levels-page.cjs` makes one HTML file with a choice of the level to begin on, starting just before hyperspace (`?hyperspace=soon`). In the game's address, `?level=0`, `1` or `2` starts the road on that level.
 
 **Reporting what looked wrong.** Pause and tap *debug*: the text has a replay code, which says how the ride began (`U` and a digit in front: [SCREENS](SCREENS.md#the-pause-screen)), and with `?jumps`, which the page has on, what jumped ahead in the last ten seconds ([the jump watcher](DEVELOPING.md#what-jumps-ahead-in-hyperspace)). Where the browser will not copy, a box shows the text to copy by hand.
-
-### Next: roads with fixed places
-
-Ed, 2026-12-22: "We can throw away what's behind the camera. We don't need continuity; we just don't want things to change while we can see them / are heading towards them." To come, on #630: a piece of the world is laid down before it can be seen, stays exactly as laid while it is ahead, and is forgotten behind the camera, in place of the shapes that ease in over time.
 
 ## Caves on the ground level
 

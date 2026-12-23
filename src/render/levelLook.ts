@@ -3,7 +3,6 @@
  * row a level, so a level is changed in one place. Read by how far up a road is, so everything eases from one
  * level to the next as the road climbs or dives (levelAt).
  */
-import type { RibbonShape } from './hyperspaceRibbon';
 
 export interface LevelLook {
   name: string;
@@ -24,8 +23,11 @@ export const LEVEL_LOOK: LevelLook[] = [
   { name: 'top', shape: { cup: 0, sweep: 0.3, bank: 1 }, body: [0.02, 0.025, 0.04], edge: [1.0, 0.85, 0.5], cover: 0.66 },
 ];
 
-/** hyperspace's levels, drawn: `floor` 1 brings the purple floor back under them (Ed, 2026-12-22: off "for now"); `follow` how much of the top's roll the camera follows */
-export const LEVELS = { floor: 0, follow: 0.3 };
+/** (the middle's trees, about 105 m tall, stand well under the top road) */
+export { STOREY } from '../sim/levelRamps';
+
+/** hyperspace's levels, drawn: `floor` 1 brings the purple floor back under them (Ed, 2026-12-22: off "for now"); `follow` how much of the top's roll the camera follows, and `tilt` how much of a climb's or a dive's slope it looks up or down (Ed, 2026-12-22, on the horizon: "It doesn't stay level how I expect": the road tips under you, the horizon does not) */
+export const LEVELS = { floor: 0, follow: 0, tilt: 0.5 };
 
 /**
  * A split ahead where one half climbs or dives (Ed, 2026-12-22: the player must see early which half goes where): `from`
@@ -33,15 +35,6 @@ export const LEVELS = { floor: 0, follow: 0.3 };
  * the road itself climbing or diving, is all that tells the halves apart (Ed, the same day: "Remove the up and down arrows from splits").
  */
 export const SPLIT_SIGN = { from: 500 };
-
-/**
- * What goes as the bikes leave the middle, by the level they are on (between two on a climb or a dive), 0 gone to 1 all
- * there: the mountains and the middle's trees, neither of them seen from the ground (Ed, 2026-12-22: "When I go to the
- * bottom level I should stop seeing the mountains").
- */
-const ease = (a: number, b: number, x: number) => { const k = Math.max(0, Math.min(1, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
-export const mountainsAt = (level: number): number => ease(0.08, 0.85, level);
-export const treesAt = (level: number): number => ease(0.1, 0.5, level);
 
 /**
  * The middle's trees below the top road, drawn only (the rules plant nothing there): one stand of them every `every`
@@ -57,22 +50,10 @@ export function levelAt(level: number): [LevelLook, LevelLook, number] {
   return [LEVEL_LOOK[i], LEVEL_LOOK[i + 1], h - i];
 }
 
-/** The road's shape at `level`: `base` with the level's parts over it, eased between levels. */
-export function shapeAtLevel(level: number, base: RibbonShape, out: RibbonShape): RibbonShape {
-  const [a, b, u] = levelAt(level);
-  const mix = (k: 'cup' | 'sweep' | 'bank') => a.shape[k] + (b.shape[k] - a.shape[k]) * u;
-  Object.assign(out, base);
-  out.bow = 0;
-  out.cup = mix('cup');
-  out.sweep = mix('sweep');
-  out.bank = mix('bank');
-  return out;
-}
-
 /** The colour of a road's edge at d (levelRoads.ts Strand): its level's, or the level's a half leads to; before a split where a half changes level, that side's going over to it (SPLIT_SIGN). */
-export function roadEdgeColour(s: { level(d: number): number; tint?: number; sign?: { d: number; side: 'left' | 'right'; to: number; w?: number } }, d: number, side: 'left' | 'right'): [number, number, number] {
+export function roadEdgeColour(s: { level(d: number): number; tint?: number; sign?: { d: number; side: 'left' | 'right'; to: number } }, d: number, side: 'left' | 'right'): [number, number, number] {
   const [a, b, u] = levelAt(s.level(d));
-  const near = s.sign && s.sign.side === side ? Math.max(0, Math.min(1, (d - (s.sign.d - SPLIT_SIGN.from)) / 160)) * (s.sign.w ?? 1) : 0;
+  const near = s.sign && s.sign.side === side ? Math.max(0, Math.min(1, (d - (s.sign.d - SPLIT_SIGN.from)) / 160)) : 0;
   const go = LEVEL_LOOK[s.sign?.to ?? 0].edge;
   const col = (j: 0 | 1 | 2) => { const own = s.tint !== undefined ? LEVEL_LOOK[s.tint].edge[j] : a.edge[j] + (b.edge[j] - a.edge[j]) * u; return own + (go[j] - own) * near; };
   return [col(0), col(1), col(2)];

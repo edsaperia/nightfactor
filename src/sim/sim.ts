@@ -23,8 +23,8 @@ import { crossingReach, crossingRoom, drawbridgeClear, kindAt, planCrossing, RIV
 import { shutAt, PASS_SPLIT, type Footprint } from './passable';
 import { inRampLanes } from './rampLanes';
 import { type AuxRoad, type Fork, forkBranches, forkSideRoads, headingFor, roadAt, type RoadJoin, type RoadSegment, TOP_LEVEL } from './road';
-import { aimSpeed, calmZoneEnd, clearStrip, endAtWipeout, HYPERSPACE_SLIDE_MAX, HYPERSPACE_VOID, inHyperspace, narrowToCity, nearHyperspace, planHyperspace, planSplit, POLE_HALF_LENGTH, splitTaken, type Stretch, stripRowDice, targetSpeed } from './hyperspace';
-import { planArches, planLevelSplit } from './hyperspaceLevels';
+import { aimSpeed, calmZoneEnd, clearStrip, closePastEnd, endAtWipeout, HYPERSPACE_SLIDE_MAX, HYPERSPACE_VOID, inHyperspace, narrowToCity, nearHyperspace, planHyperspace, planSplit, POLE_HALF_LENGTH, splitTaken, type Stretch, stripRowDice, targetSpeed, widenAtEntry } from './hyperspace';
+import { planArches, planLevelSplit, planNextSplits, planSkies, type Sky } from './hyperspaceLevels';
 import { type Planting, plantTrees } from './hyperspaceTrees';
 
 // (the rules' parts in files of their own, read by everyone through here)
@@ -627,6 +627,8 @@ export interface SimState {
   archScored?: number;
   /** on hyperspace's levels, where the next arch is due (planArches) */
   nextArchD?: number;
+  /** on hyperspace's levels, the sky's stretches, cloudy and clear, in order (planSkies) */
+  skies?: Sky[];
   /** hyperspace's crystal trees' wave (plantTrees): where the next stands, its place round the wave, and its beat */
   treeWave?: { d: number; phase: number; beat?: number };
   /**
@@ -923,7 +925,7 @@ export function step(
   planCrossings(s, t);
   placeRamps(s, t);
   spawnRows(s, t);
-  if (t.hyperLevels) planArches(s, t);
+  if (t.hyperLevels) { planSkies(s, t); planArches(s, t); }
   plantTrees(s, t);
   moveRiders(s, t);
   moveWalkers(s, t);
@@ -1065,7 +1067,7 @@ function prove(s: SimState, events: SimEvent[], how: 'reached' | 'pushed'): void
  */
 function planRoad(s: SimState, t: Tuning): void {
   // (on hyperspace's levels a split is planned further ahead, so which half climbs or dives is seen early)
-  const forkLead = t.hyperLevels && inHyperspace(s, s.nextForkD) && inHyperspace(s, s.dist) ? t.splitAhead : t.spawnAhead + 300;
+  const forkLead = t.hyperLevels && inHyperspace(s, s.nextForkD) ? t.splitAhead : t.spawnAhead + 300;
   if (t.forks && !s.fork && s.nextForkD < s.dist + forkLead) {
     const road = s.road[s.road.length - 1];
     const d = Math.max(s.nextForkD, road.d + 200);
@@ -1085,6 +1087,7 @@ function planRoad(s: SimState, t: Tuning): void {
       s.nextForkD = d + t.forkMaxGap;
     }
   }
+  if (t.hyperLevels) planNextSplits(s, t);
   // Forget stretches, side roads and stranded things that are well behind.
   while (s.road.length > 1 && s.road[1].d < s.dist - 200) s.road.shift();
   // (on hyperspace's levels a climb is longer, and is known from its split's side road)
@@ -1136,20 +1139,31 @@ function takeFork(s: SimState, t: Tuning, events: SimEvent[]): void {
   const heading = headingFor(s);
   const b = forkBranches(f)[heading];
   s.fork = null;
+  // (a stretch of hyperspace placed while this fork was still ahead already has its road, widening over its entry: it goes after
+  // this fork's, worked out again from there. Pushed on the end, as codes from before the levels have it, the fork's lay over it)
+  const entry = t.hyperLevels ? s.hyperspace.find((x) => x.from > f.joinD && x.from > s.dist) : undefined;
+  if (entry) s.road = s.road.filter((r) => r.d < entry.from);
   s.road.push(b.road, b.joined);
+  if (entry) widenAtEntry(s, t, entry);
   s.aux.push(...forkSideRoads(f, heading));
-  if (f.free) splitTaken(s, b.joined);
+  if (f.free) splitTaken(s, b.joined, f.gap !== undefined);
   // A merge widened in hyperspace still goes back within the city's corridor where hyperspace ends (once that is placed).
-  for (const x of s.hyperspace) if (x.to !== Infinity && x.to > s.dist) narrowToCity(s, x.to);
+  for (const x of s.hyperspace) if (x.to !== Infinity && x.to > s.dist) { if (f.gap !== undefined) closePastEnd(s, x); else narrowToCity(s, x.to); }
   s.nextForkD = f.joinD + s.forkGap;
+  // (on the levels the next split on this half may be planned already; none once the end is placed)
+  const ending = s.hyperspace.find((x) => x.to !== Infinity && x.to > s.dist);
+  if (f.gap !== undefined && ending) s.nextForkD = Math.max(s.nextForkD, ending.to + 301);
+  else if (f.next) { s.fork = f.next[heading]; s.forkGap = s.fork.gap!; }
   s.noRamp.push({ from: f.d - t.rampForkClear, to: f.joinD + t.rampMergeClear });
   s.noWall.push({ from: f.d - t.wallForkClear, to: f.joinD + t.wallMergeClear });
   // Things on the other branch carry on up it, out of reach.
-  const stranded = (o: Obstacle) => o.d >= f.d - 3 && (o.lane < b.road.left - 0.5 || o.lane > b.road.right + 0.5);
+  // (on the levels both halves are planted past their merges, whose new lanes come in from outside: a side of the divide)
+  const astray = (lo: number, hi: number) => (f.gap !== undefined ? (heading === 'left' ? hi > f.boundary + 0.5 : lo < f.boundary + 0.5) : lo < b.road.left || hi > b.road.right);
+  const stranded = (o: Obstacle) => o.d >= f.d - 3 && (f.gap !== undefined ? astray(o.lane, o.lane) : o.lane < b.road.left - 0.5 || o.lane > b.road.right + 0.5);
   s.offRoad.push(...s.obstacles.filter(stranded));
   s.obstacles = s.obstacles.filter((o) => !stranded(o));
   // (an arch on the other half goes with it; without the levels none ever stands past a split)
-  for (const r of s.ramps) if (r.arch && r.d > f.d && (r.lane < b.road.left || r.lane > b.road.right)) r.away = f.d;
+  for (const r of s.ramps) if (r.arch && r.d > f.d && astray(r.lane, r.lane)) r.away = f.d;
   // (the trees beside the half not taken stay where they were planted, going up that branch as it bends away, as its
   // poles do; those beside the half taken are the road's now: Ed, 2026-12-12, "The trees can stay at their position
   // once they're placed")

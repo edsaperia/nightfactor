@@ -9,7 +9,7 @@ import { rand } from './rng';
 import { forkBranches, roadAt, type AuxRoad, type RoadSegment } from './road';
 import type { Tuning } from './tuning';
 import { sizeForLevel } from './sizeClasses';
-import { CLIMB_SIGHT, type LevelObstacle, standsAt } from './hyperspaceLevels';
+import { CLIMB_SIGHT, inPlainSight, type LevelObstacle, standsAt, stormy } from './hyperspaceLevels';
 import { climbAt, LEVEL_RAMP_START, levelRamp } from './levelRamps';
 import type { SimState } from './sim';
 
@@ -80,13 +80,14 @@ export function plantTrees(s: SimState, t: Tuning): void {
     const d = k.d;
     if (d >= s.dist + POLE_AHEAD) break;
     // (beyond a merge whose split is not yet taken, or a split not yet planned, the road is not known: wait)
-    if (s.fork ? d >= s.fork.joinD - 30 : t.forks && d >= s.nextForkD - 30) break;
+    // (on the levels both halves are known past their merges, as far as the next split, and planted alike)
+    if (s.fork ? d >= s.fork.joinD + (t.hyperLevels ? s.forkGap : 0) - 30 : t.forks && d >= s.nextForkD - 30) break;
     const strip = s.hyperspace.find((y) => d >= y.from && d < y.to);
     if (strip && d >= (strip.quietTo ?? strip.from) && !(strip.calmFrom !== undefined && d >= strip.calmFrom)) {
       // (past a split not yet taken each half has the whole wave across its own lanes, so whichever is taken the wave
       // goes on unbroken: across both together, half of it stood on the half not taken)
       const split = s.fork && d >= s.fork.d ? forkBranches(s.fork) : null;
-      const roads = split ? [split.left.road, split.right.road] : [roadAt(s, d)];
+      const roads = split ? d >= s.fork!.joinD ? [split.left.joined, split.right.joined] : [split.left.road, split.right.road] : [roadAt(s, d)];
       roads.forEach((_, i) => plantTree(s, t, roads, i, d, p, swing, k.phase));
     }
     const gap = beatGap * v;
@@ -104,6 +105,7 @@ function plantTree(s: SimState, t: Tuning, roads: RoadSegment[], i: number, d: n
   const half = roads.length > 1 ? (i === 0 ? 'left' : 'right') : undefined;
   // (on the levels, what stands here is the road's level's, and on a climb or a dive never a tree: hyperspaceLevels.ts standsAt)
   const level = t.hyperLevels ? standsAt(s, road.level, d, half) : null;
+  if (level?.obstacle === 'bolt' && !stormy(s, d)) return;
   const form = level ? { form: level.obstacle } : {};
   const trunk = level?.wide ? widthOf(level.wide, d, i) : trunkLanes(t, p, d, i);
   const onRoad = (lo: number, hi: number) => roads.some((r) => hi > r.left - 0.5 && lo < r.right + 0.5);
@@ -147,6 +149,8 @@ function plantTree(s: SimState, t: Tuning, roads: RoadSegment[], i: number, d: n
   // CLIMB_SIGHT seconds, from halfway up)
   const climb = level && road.level === 1 ? climbAt(s, d, half) : null;
   if (climb && climb.from === 0 && d < climb.d + LEVEL_RAMP_START + levelRamp(0, 1) / 2 + CLIMB_SIGHT * Math.max(s.speed, targetSpeed(s.score, t))) return;
+  // (nor past a crest that would hide it too long)
+  if (level && !inPlainSight(s, t, d, half, level.obstacle)) return;
   const poles = lanes.map((lane) => {
     const id = s.nextId++;
     s.obstacles.push({
@@ -205,6 +209,7 @@ export function treeClear(s: SimState, roads: RoadSegment[], lo: number, hi: num
   if (s.fork) {
     const b = forkBranches(s.fork);
     if (d >= s.fork.d - TREE_CLEAR_ALONG && d < s.fork.d && ![b.left.road, b.right.road].every(off)) return false;
+    if (s.fork.gap !== undefined && Math.abs(d - s.fork.joinD) < TREE_CLEAR_ALONG && ![b.left.joined, b.right.joined].every(off)) return false;
   }
   return !onJoiningRoad(s, lo - TREE_CLEAR, hi + TREE_CLEAR, d);
 }

@@ -95,11 +95,12 @@ scene.add(ground);
 
 const deck = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({
   vertexShader: `attribute float aSide, aHalf, aAlong; attribute vec4 aBody, aEdge;
-    varying float vSide, vHalf, vAhead, vAlong; varying vec4 vBody, vEdge;
-    void main() { vSide = aSide; vHalf = aHalf; vBody = aBody; vEdge = aEdge; vAlong = aAlong;
-      vec4 mv = modelViewMatrix * vec4(position, 1.0); vAhead = -mv.z;
+    varying float vSide, vHalf, vAhead, vAlong, vSolid; varying vec4 vBody, vEdge; varying vec3 vView;
+    void main() { vSide = aSide; vSolid = step(0.999, aBody.a); vHalf = aHalf; vBody = aBody; vEdge = aEdge; vAlong = aAlong;
+      vec4 mv = modelViewMatrix * vec4(position, 1.0); vAhead = -mv.z; vView = mv.xyz;
       gl_Position = projectionMatrix * vec4(mv.xyz * 0.998, 1.0); }`,
-  fragmentShader: DECK_FRAG.replace('void main() {', 'varying float vAlong;\nvoid main() {').replace('float a = vAhead + uDist;', 'float a = vAlong + uDist;')
+  // (solid and glass in one, where the game draws them apart)
+  fragmentShader: DECK_FRAG.replace('if (uGlass > 0.5 ? solid >= 0.995 : solid < 0.995) discard;', '').replace('void main() {', 'varying float vAlong;\nvoid main() {').replace('float a = vAhead + uDist;', 'float a = vAlong + uDist;')
     .replace('float far =', `vec2 dot2 = vec2((fract((vSide * vHalf + vHalf) / ${LANE.toFixed(1)} + 0.5) - 0.5) * ${LANE.toFixed(1)}, (fract(vAlong / 6.0) - 0.5) * 6.0);
   float dots = (1.0 - smoothstep(0.1, 0.1 + 1.5 * px, abs(dot2.x))) * (1.0 - smoothstep(0.5, 0.5 + fa, abs(dot2.y))) * step(1.0, e) * (1.0 - smoothstep(1.5, 5.0, fa));
   col += vEdge.rgb * dots * 0.9;
@@ -108,7 +109,7 @@ const deck = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial
     .replace('gl_FragColor = vec4(min', 'if (cover < 0.02) discard;\n  gl_FragColor = vec4(min'),
   // (it hides what is under and behind it: drawn after the ground, the trees and the clouds, which show through the top level's glass
   // alone; and its own nearer parts first, so that no road further on shows through a crest)
-  uniforms: { uDist: { value: 0 } }, transparent: true, depthWrite: true, side: THREE.DoubleSide,
+  uniforms: { uDist: { value: 0 }, uGround: { value: 0 }, uGlass: { value: 0 } }, transparent: true, depthWrite: true, side: THREE.DoubleSide,
 }));
 deck.frustumCulled = false;
 deck.renderOrder = 2.5;
