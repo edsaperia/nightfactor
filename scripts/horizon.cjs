@@ -3,8 +3,9 @@
  * Rides hyperspace's levels and checks the horizon and what is solid (Ed, 2026-12-22: "It doesn't stay level how I expect, and
  * I can see 'through the floor' to see it and road ahead"):
  *
- * - every frame: the camera never rolls, the mountains stand upright with their feet at the camera's own height, so the horizon's
- *   height on the screen follows from the camera's tilt alone;
+ * - every frame: the camera rolls as the road under the bikes does and by nothing else (Ed, 2026-12-23: "the camera rolls with the
+ *   road"; only the top's rolls), and the mountains stand upright with their feet at the camera's own height, so the horizon on
+ *   the screen is the true one, tilted by that roll;
  * - twice a second: the scene drawn with and without the mountains. Where a
  *   pixel differs, the camera must be looking above the level line, and past no solid road nearer by.
  *
@@ -18,7 +19,7 @@ const dist = path.resolve(arg('dist', 'dist')), seconds = Number(arg('seconds', 
 
 async function ride(r) {
   const b = window.battlebike, v = b.view, gl = v.renderer;
-  const out = { frames: 0, tilt: [9, -9], roll: 0, foot: 0, looks: 0, seen: 0, under: 0, through: 0, levels: new Set() };
+  const out = { frames: 0, tilt: [9, -9], roll: 0, off: 0, late: 0, flat: 0, foot: 0, looks: 0, seen: 0, under: 0, through: 0, levels: new Set() };
   const W = 90, H = 195;
   const RT = v.composer.readBuffer.constructor, V3 = v.camera.position.constructor;
   const rt = new RT(W, H), buf = [0, 1].map(() => new Uint8Array(W * H * 4));
@@ -61,6 +62,10 @@ async function ride(r) {
       if (quads.some((q) => inside(q, nx, ny))) out.through++;
     }
   };
+  // (the camera is rolled only while a frame is made: looked at then, by way of the jump watcher)
+  let e = null, foot = 0;
+  const watch = v.jumps.frame.bind(v.jumps);
+  v.jumps.frame = (...a) => { e = v.unrolled ? v.camera.matrixWorld.elements.slice() : null; foot = Math.max(Math.abs(zeta.position.y - v.camera.position.y), Math.abs(zeta.quaternion.x), Math.abs(zeta.quaternion.z)); return watch(...a); };
   let h = r.seed * 7919 + 13;
   const rnd = () => { h = (Math.imul(h ^ (h >>> 15), 2246822519) + 0x9e3779b9) >>> 0; return h / 2 ** 32; };
   for (i = 0; i < r.seconds * 60; i++) {
@@ -70,12 +75,15 @@ async function ride(r) {
     if (!s.alive) break;
     if (rnd() < 0.03) window.nfScene.act(rnd() < 0.5 ? 'left' : 'right');
     window.nfScene.step(1, { draw: i % 30 === 0 ? 'last' : 'none' });
-    if (!(v.hyperspace.here >= 1) || !v.levelRoads.way || v.levelRoads.ended !== null) continue;
-    const e = v.camera.matrixWorld.elements;
+    if (!(v.hyperspace.here >= 1) || !v.levelRoads.way || v.levelRoads.ended !== null || !e) continue;
+    const road = v.levelRoads.way.at(b.state.dist, 3), roll = Math.asin(e[1]);
     out.frames++;
     out.levels.add(Math.round(v.levelNow));
-    out.roll = Math.max(out.roll, Math.abs(e[1]));
-    out.foot = Math.max(out.foot, Math.abs(zeta.position.y - v.camera.position.y), Math.abs(zeta.quaternion.x), Math.abs(zeta.quaternion.z));
+    out.roll = Math.max(out.roll, Math.abs(roll));
+    out.off = Math.max(out.off, Math.abs(roll - v.camRoll));
+    out.late = Math.max(out.late, Math.abs(roll - road));
+    if (v.levelNow < 0.99) out.flat = Math.max(out.flat, Math.abs(roll));
+    out.foot = Math.max(out.foot, foot);
     const tilt = Math.asin(-e[9]);
     out.tilt = [Math.min(out.tilt[0], tilt), Math.max(out.tilt[1], tilt)];
   }
@@ -96,9 +104,9 @@ async function ride(r) {
         const s = await h.open('phone');
         await s.load({ scene: 'custom', query: `seed=${r.seed}&score=1000000000039&noHits&hyperspace=near&quality=2&palette=ink&jumps&level=${r.level}` });
         const o = await s.page.evaluate(`(${ride.toString()})(${JSON.stringify(r)})`);
-        const ok = o.roll < 2e-3 && o.foot < 1e-3 && o.under === 0 && o.through === 0 && o.frames > 0;
+        const ok = o.off < 8e-3 && o.late < 0.08 && o.flat < 3e-3 && o.foot < 1e-3 && o.under === 0 && o.through === 0 && o.frames > 0;
         if (!ok) bad++;
-        console.log(`${ok ? 'ok  ' : 'FAIL'} from level ${r.level}, seed ${r.seed}: ${o.frames} frames on levels ${o.levels.join(', ')}; roll at most ${o.roll.toFixed(5)}, mountains off the level line at most ${o.foot.toFixed(5)}, camera tilted ${(o.tilt[0] * 57.3).toFixed(1)} to ${(o.tilt[1] * 57.3).toFixed(1)} degrees; ${o.looks} pictures, ${o.seen} mountain pixels, ${o.under} below the horizon, ${o.through} through a solid road`);
+        console.log(`${ok ? 'ok  ' : 'FAIL'} from level ${r.level}, seed ${r.seed}: ${o.frames} frames on levels ${o.levels.join(', ')}; rolled at most ${(o.roll * 57.3).toFixed(1)} degrees, ${(o.late * 57.3).toFixed(1)} from the road's, ${(o.off * 57.3).toFixed(2)} from what it was set, ${(o.flat * 57.3).toFixed(2)} at most below the middle; mountains off the level line at most ${o.foot.toFixed(5)}, camera tilted ${(o.tilt[0] * 57.3).toFixed(1)} to ${(o.tilt[1] * 57.3).toFixed(1)} degrees; ${o.looks} pictures, ${o.seen} mountain pixels, ${o.under} below the horizon, ${o.through} through a solid road`);
       }
     } finally { await h.close(); }
   };

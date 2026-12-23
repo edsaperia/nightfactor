@@ -93,7 +93,7 @@ export class JumpWatch {
   private camera(view: View, dt: number, dist: number): void {
     const c = view.camera, e = this.e.setFromQuaternion(c.quaternion, 'YXZ');
     const aim = view.horizonAim;
-    const now = { x: c.position.x - this.slide, y: c.position.y, z: c.position.z, yaw: e.y, pitch: e.x, roll: e.z + view.camRoll, hx: aim ? Math.atan2(aim.x, -aim.z) : 0, hy: aim ? Math.atan2(aim.y, -aim.z) : 0 };
+    const now = { x: c.position.x - this.slide, y: c.position.y, z: c.position.z, yaw: e.y, pitch: e.x, roll: e.z + (view.unrolled ? 0 : view.camRoll), hx: aim ? Math.atan2(aim.x, -aim.z) : 0, hy: aim ? Math.atan2(aim.y, -aim.z) : 0 };
     const [q, p] = this.cams;
     if (q && p) {
       const k = dt / this.dt0;

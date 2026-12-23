@@ -26,8 +26,8 @@ export const LEVEL_LOOK: LevelLook[] = [
 /** (the middle's trees, about 105 m tall, stand well under the top road) */
 export { STOREY } from '../sim/levelRamps';
 
-/** hyperspace's levels, drawn: `floor` 1 brings the purple floor back under them (Ed, 2026-12-22: off "for now"); `follow` how much of the top's roll the camera follows, and `tilt` how much of a climb's or a dive's slope it looks up or down (Ed, 2026-12-22, on the horizon: "It doesn't stay level how I expect": the road tips under you, the horizon does not) */
-export const LEVELS = { floor: 0, follow: 0, tilt: 0.5 };
+/** hyperspace's levels, drawn: `floor` 1 brings the purple floor back under them (Ed, 2026-12-22: off "for now"); `follow` how much of the top's roll the camera follows, the horizon and all else tilting on the screen (Ed, 2026-12-23: "the camera rolls with the road"; 0 the day before, the road tipping under you and the horizon level), and `tilt` how much of a climb's or a dive's slope it looks up or down (Ed, 2026-12-22, on the horizon: "It doesn't stay level how I expect") */
+export const LEVELS = { floor: 0, follow: 1, tilt: 0.5 };
 
 /**
  * A split ahead where one half climbs or dives (Ed, 2026-12-22: the player must see early which half goes where): `from`
