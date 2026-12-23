@@ -4,6 +4,7 @@
  * the city's it clears away. Its obstacles, the crystal trees, are in hyperspaceTrees.ts; sim.ts calls both from its step.
  * An arch is paid as a jump ramp is, in sim.ts (jumpRamps).
  */
+import { RIFT_HOLD, RIFT_SPEED } from './rifts';
 import { citySpeed } from './citySpeed';
 import { crossingReach } from './crossings';
 import { MAX_SCORE } from './primes';
@@ -22,6 +23,8 @@ export interface Stretch {
   from: number;
   to: number;
   wipe?: boolean;
+  /** on the levels: a crash called it off before its start (which stays past its end, so it holds nothing); kept until this time, for the drawing to fade what was in sight of it */
+  calledOff?: number;
   /** its entry is calm up to here: no split and no pole, the road growing at its edges (tuning.hyperspaceQuietSeconds) */
   quietTo?: number;
   /** from here to the end its exit is calm: no split, merge, arch or pole (tuning.archExitCalmSeconds) */
@@ -66,7 +69,13 @@ export function targetSpeed(n: number, t: Tuning = defaultTuning): number {
  * The speed the bikes are easing towards now: the number's (targetSpeed), or, in a hyperspace strip the number has
  * fallen back below its start, hyperspace's entry speed. (The cruise bot, src/cruise.ts, reads it too.)
  */
-export function aimSpeed(s: Pick<SimState, 'score' | 'dist' | 'hyperspace'>, t: Tuning = defaultTuning): number {
+export function aimSpeed(s: Pick<SimState, 'score' | 'dist' | 'hyperspace'> & Partial<Pick<SimState, 'road'>>, t: Tuning = defaultTuning): number {
+  const aim = aimAt(s, t);
+  // (a ravine is never leapt slowly, however the number has fallen: rifts.ts)
+  const rift = s.road?.find((r) => r.rift && r.rift.to > s.dist && r.rift.from < s.dist + RIFT_HOLD)?.rift;
+  return rift && s.hyperspace.some((x) => !x.wipe && x.to > rift.to && x.from < rift.from) ? Math.max(aim, RIFT_SPEED * rift.speed) : aim;
+}
+function aimAt(s: Pick<SimState, 'score' | 'dist' | 'hyperspace'>, t: Tuning): number {
   return s.score < t.hyperspaceEnter && s.score >= t.hyperspaceLeave && inHyperspace(s, s.dist)
     ? t.hyperspaceSpeedEntry : targetSpeed(s.score, t);
 }
@@ -96,6 +105,7 @@ const ARCH_MERGE_SOON = 300;
  */
 export function planHyperspace(s: SimState, t: Tuning): void {
   if (s.hyperspace.length && s.hyperspace[0].to < s.dist - 1500) s.hyperspace.shift();
+  if (s.hyperspace.some((x) => x.calledOff! < s.time)) s.hyperspace = s.hyperspace.filter((x) => !(x.calledOff! < s.time));
   if (!s.alive) return;
   const last = s.hyperspace[s.hyperspace.length - 1];
   if (last && last.to === Infinity) {
@@ -197,6 +207,11 @@ function endLevels(s: SimState, t: Tuning, x: Stretch, end: number): void {
     delete f.next;
   }
   for (const a of s.aux) if (a.kind === 'join' && a.d > s.dist) end = Math.max(end, a.d + LEVEL_END_PAST);
+  // (nor over a ravine to leap, nor just before or after one)
+  for (const r of s.road) if (r.rift && r.rift.to > s.dist && end > r.rift.from - LEVEL_END_RIFT[0] && end < r.rift.to + LEVEL_END_RIFT[1]) {
+    const before = r.rift.from - LEVEL_END_RIFT[0];
+    end = before >= least ? before : r.rift.to + LEVEL_END_RIFT[1];
+  }
   x.to = x.calmFrom = end;
   if (!s.fork) {
     s.nextForkD = Math.max(s.nextForkD, end + 301);
@@ -225,6 +240,8 @@ const LEVEL_CLOSES = 300;
 /** metres before a split called off, and past a merge, hyperspace's end may be */
 const LEVEL_END_SHORT = 10;
 const LEVEL_END_PAST = 60;
+/** ... and never this near a ravine across the road, before it and past it */
+const LEVEL_END_RIFT: readonly [number, number] = [300, 140];
 const LEVEL_END_LEAST = 0.65;
 
 /** Hyperspace begun `ahead` metres on with its calm entry cut to `quiet` seconds (`?hyperspace=soon`, for trying it out; not the game's own way in). */
@@ -276,6 +293,7 @@ export function widenAtEntry(s: SimState, t: Tuning, x: Stretch): void {
 export function calmZoneEnd(s: SimState, d0: number, d1: number): number | null {
   let end: number | null = null;
   for (const x of s.hyperspace) {
+    if (x.calledOff) continue;
     const zones: [number, number][] = [[x.from - 300, (x.quietTo ?? x.from) + 100]];
     if (x.to !== Infinity) zones.push([x.calmFrom ?? x.to, x.to + 300]);
     for (const [a, b] of zones) if (d1 > a && d0 < b) end = Math.max(end ?? -Infinity, b);
@@ -436,10 +454,14 @@ export function narrowToCity(s: SimState, d: number): void {
   }
 }
 
+/** seconds a stretch called off by a crash is kept: as long as its fade can take (src/render/hyperspaceParts.ts WIPE_FADE, and the wait for the road to settle) */
+const CALLED_OFF = 4;
+
 /** A wipeout ends hyperspace where the bikes crashed (and any planned beyond is forgotten): the new 2 rides in the city. */
 export function endAtWipeout(s: SimState, t: Tuning): void {
   if (!s.hyperspace.length) return;
-  s.hyperspace = s.hyperspace.filter((x) => x.from <= s.dist);
+  if (t.hyperLevels) for (const x of s.hyperspace) if (x.from > s.dist) x.calledOff = s.time + CALLED_OFF;
+  s.hyperspace = s.hyperspace.filter((x) => x.from <= s.dist || x.calledOff);
   for (const x of s.hyperspace) if (x.to > s.dist) { x.to = s.dist; x.wipe = true; }
   // (a free split still ahead is a city fork now: each merge from the side with more room in the corridor, and no wider)
   if (s.fork?.free) {

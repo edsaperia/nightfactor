@@ -6,6 +6,8 @@
 import { describe, expect, it } from 'vitest';
 import { clusterHeights } from '../src/render/crystalTree';
 import { groveKnobs } from '../src/render/grove';
+import { CaveRock, type Column } from '../src/render/caveRock';
+import { CavePlan, GAME_CAVES, GROUND_UNDER } from '../src/render/levelCaves';
 import { LevelRoads, type Road } from '../src/render/levelRoads';
 import { CLIMB_SIGHT } from '../src/sim/hyperspaceLevels';
 import { createState, step, type SimState } from '../src/sim/sim';
@@ -16,40 +18,53 @@ const BACK = 13.4, OVER = 5.6;
 /** how high the road `r` (and the one it comes from) is at d */
 const high = (r: Road, d: number) => r.at(d, 1) + r.at(d, 2);
 /** whether a point `up` metres over the road `r` at d is seen from the camera at `dist`, the road and the ground between them solid */
-function seen(roads: LevelRoads, r: Road, dist: number, d: number, up: number): boolean {
+function seen(roads: LevelRoads, r: Road, dist: number, d: number, up: number, rock?: { rock: CaveRock; from: number; to: number }): boolean {
   const cam = high(r, dist) + OVER - roads.steep(dist) * BACK, at = high(r, d) + up, from = dist - BACK;
+  const col: Column = [];
   for (let x = dist + 2; x < d - 4; x += 6) {
     const line = cam + ((at - cam) * (x - from)) / (d - from), road = high(r, x);
     if (line < road) return false;
+    // (the rock itself, walls and pillars and roofs: from the camera's place across to the thing's)
+    if (rock) {
+      const across = rock.from + ((rock.to - rock.from) * (x - from)) / (d - from), y = line - roads.ground + GROUND_UNDER;
+      if (y < -5 && rock.rock.field(rock.rock.column(across, -x, col), across, y, -x) > 0) return false;
+      if (y > -5 && y < 0 && (cam - roads.ground) * (at - roads.ground) < 0 && rock.rock.solid(across, y, -x)) return false;
+      continue;
+    }
     // (the ground, but where the road itself is cut through it)
     if ((line - roads.ground) * (cam - roads.ground) < 0 && Math.abs(road - roads.ground) > 32) return false;
   }
   return true;
 }
 
-export function warnings(seeds: number[], score: number): { least: Map<string, { s: number; m: number; at: string }>; n: number } {
+export function warnings(seeds: number[], score: number, caves = false, seconds = 70): { least: Map<string, { s: number; m: number; at: string }>; n: number } {
   const least = new Map<string, { s: number; m: number; at: string }>();
   let n = 0;
   for (const seed of seeds) {
     const t = { ...base, startScore: score, noHits: true };
-    const s: SimState = createState(seed, t), roads = new LevelRoads();
+    const s: SimState = createState(seed, t), roads = new LevelRoads(), rock = new CaveRock(GAME_CAVES, seed);
+    let plan: CavePlan | null = null, strip = NaN;
     // (each thing ahead on a road the bikes may ride, and since when it has been in sight without a break)
     const since = new Map<string, { dist: number; time: number; road: string; what: string; d: number }>();
     const past = new Set<string>();
-    for (let i = 0; i < 60 * 70; i++) {
+    for (let i = 0; i < 60 * seconds; i++) {
       step(s, i % 47 === 0 ? [{ type: 'lane', dir: (i * 7919 + seed) % 3 ? 1 : -1 }] : [], t);
       roads.update(s, s.dist, 1 / 60, true, 3);
+      if (caves && roads.way) {
+        if (strip !== roads.strip) { strip = roads.strip; plan = new CavePlan(roads, 3, seed, (r) => rock.lay(r), (id) => rock.forget(id)); }
+        plan!.update(s.dist);
+      }
       const x = s.hyperspace[0];
       if (!s.alive || !roads.on || !x || x.wipe || x.to !== Infinity || s.dist < x.from) { since.clear(); continue; }
-      if (i % 3) continue;
-      const things: { key: string; what: string; d: number; up: number; road: Road }[] = [];
+      if (i % (caves ? 6 : 3)) continue;
+      const things: { key: string; what: string; d: number; up: number; road: Road; lane?: number }[] = [];
       for (const pl of s.plantings ?? []) {
         if (!pl.poles || pl.away !== undefined || pl.d < s.dist) continue;
         const g = Math.max(0, Math.min(1, (groveKnobs.plantAt - (pl.d - s.dist)) / (groveKnobs.plantAt - groveKnobs.grownAt)));
         // (seen once two fifths of what there is of it by now is)
         const up = 0.6 * (pl.form === 'bolt' ? 150 : pl.form === 'crystals' ? clusterHeights(g)[0] : Math.max(3, 60 * g));
         const road = roads.roadOf(pl.d, pl.half, undefined);
-        if (road) things.push({ key: `p${pl.id}`, what: pl.form!, d: pl.d, up, road });
+        if (road) things.push({ key: `p${pl.id}`, what: pl.form!, d: pl.d, up, road, lane: pl.x });
       }
       if (s.fork?.free) things.push({ key: `f${s.fork.d}`, what: 'split', d: s.fork.d, up: 0.3, road: roads.on });
       for (const r of s.ramps) if (r.arch && !r.passed && r.away === undefined && r.d > s.dist && r.d < s.dist + 640) {
@@ -58,7 +73,8 @@ export function warnings(seeds: number[], score: number): { least: Map<string, {
       }
       for (const q of things) {
         if (past.has(q.key)) continue;
-        if (seen(roads, q.road, s.dist, q.d, q.up)) { if (!since.has(q.key)) since.set(q.key, { dist: s.dist, time: s.time, road: q.road.key, what: q.what, d: q.d }); }
+        const near = caves ? { rock, from: roads.place(roads.on, s.leadX, s.dist).x, to: roads.place(q.road, q.lane ?? s.leadX, q.d).x } : undefined;
+        if (seen(roads, q.road, s.dist, q.d, q.up, near)) { if (!since.has(q.key)) since.set(q.key, { dist: s.dist, time: s.time, road: q.road.key, what: q.what, d: q.d }); }
         else since.delete(q.key);
       }
       for (const [k, w] of since) if (w.d <= s.dist + s.speed * 0.06) {
@@ -85,5 +101,13 @@ describe('fair warning on the levels', () => {
       if (node.env.WARN) node.stderr.write(`${score}\n${[...least].sort().map(([k, v]) => `  ${k}: ${v.s.toFixed(2)} s, ${v.m.toFixed(0)} m (${v.at})`).join('\n')}\n`);
       for (const [k, v] of least) expect(v.s, `${k}: ${v.at}`).toBeGreaterThan(CLIMB_SIGHT);
     }
+  });
+
+  it.each([1000000000039, 30000000000011, 4000000000000037])('gives no less with the caves\' own walls, pillars and roofs in the way of the eye, at %s', { timeout: 60000 }, (score) => {
+    const { least, n } = warnings([1, 2, 3, 4, 5, 6], score, true, 50);
+    expect(n).toBeGreaterThan(50);
+    const node = (globalThis as unknown as { process: { env: Record<string, string | undefined>; stderr: { write(x: string): void } } }).process;
+    if (node.env.WARN) node.stderr.write(`caves, ${score}\n${[...least].sort().map(([k, v]) => `  ${k}: ${v.s.toFixed(2)} s, ${v.m.toFixed(0)} m (${v.at})`).join('\n')}\n`);
+    for (const [k, v] of least) expect(v.s, `${k}: ${v.at}`).toBeGreaterThan(CLIMB_SIGHT);
   });
 });

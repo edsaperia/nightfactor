@@ -4,21 +4,23 @@
  * smooth motion. Off in play unless asked for (`?jumps`, and the levels' page); the last ten seconds' are in the pause
  * screen's debug text, and `npm run jumps` (scripts/jumps.cjs) rides many minutes with it.
  *
- * It looks at the edges of every road at fixed places along it, every tree, crystal, bolt and arch (and an arch's polygons
+ * It looks at the edges of every road at fixed places along it, the rock and every opening in it (levelCaves.ts), every tree, crystal, bolt and arch (and an arch's polygons
  * and the near end of its chevrons), and the horizon. Each is put on the screen as the shaders put it (bend.ts twistPoint)
  * and its speed there compared with the frame before; what everything far off did alike is the camera's own turn and is
  * taken away. What is left, past what its own approach allows, is a jump. Drawing only; it changes nothing.
  */
 import * as THREE from 'three';
 import { twistPoint } from './bend';
-import { roadEdgeColour } from './levelLook';
+import { live } from './colors';
 import type { View } from './view';
 
-interface Spot { x: number; y: number; w: [number, number, number]; ahead: number; alpha: number; kind: string; size: number; near: number; off?: number; colour?: [number, number, number] }
+interface Spot { x: number; y: number; w: [number, number, number]; ahead: number; alpha: number; kind: string; size: number; near: number; off?: number; colour?: [number, number, number]; /** out of the picture to a side */ beside?: boolean }
 export interface Jump { t: number; dist: number; what: 'moved' | 'came' | 'went' | 'faded' | 'colour' | 'kind' | 'size' | 'hitch'; thing: string; ahead: number; by: number }
 
-/** on a screen this many pixels tall: how far a thing may be off its smooth motion in one frame */
+/** the screen it goes by, this many pixels tall; and how far out from its middle is still looked at */
 const TALL = 844;
+const wide = TALL * 0.75;
+/** how far a thing may be off its smooth motion in one frame */
 const MOVED = 2.5;
 /** the most a thing's opacity may change in one frame, and the least it is seen at */
 const FADED = 0.16;
@@ -43,6 +45,7 @@ export class JumpWatch {
   private before: Map<string, Spot> | null = null;
   private dt0 = 1 / 60;
   private t = 0;
+  private at = 0;
   private readonly v = new THREE.Vector3();
 
   /** Called by the View once a frame, the camera and the twist set (view.ts). */
@@ -50,7 +53,15 @@ export class JumpWatch {
     const s = view.stateNow;
     if (!s || !(dt > 0)) return;
     this.t += dt;
-    if (!s.hyperspace.length || !view.rings.levels) { this.prev = this.before = null; this.cams = []; return; }
+    const on = s.dist - this.at;
+    this.at = s.dist;
+    if (!s.hyperspace.length || !view.rings.levels) {
+      // (hyperspace forgotten: whatever of it was still seen has gone at once; not when the game begins again elsewhere)
+      if (this.prev && on >= 0 && on < 30) this.gone(this.prev, null, s.dist);
+      this.prev = this.before = null;
+      this.cams = [];
+      return;
+    }
     const t0 = performance.now();
     const now = this.look(view, s.dist);
     this.frames++;
@@ -82,7 +93,7 @@ export class JumpWatch {
   private camera(view: View, dt: number, dist: number): void {
     const c = view.camera, e = this.e.setFromQuaternion(c.quaternion, 'YXZ');
     const aim = view.horizonAim;
-    const now = { x: c.position.x - this.slide, y: c.position.y, z: c.position.z, yaw: e.y, pitch: e.x, roll: e.z + view.camRoll, hx: aim ? Math.atan2(aim.x, -aim.z) : 0, hy: aim ? Math.atan2(aim.y, -aim.z) : 0 };
+    const now = { x: c.position.x - this.slide, y: c.position.y, z: c.position.z, yaw: e.y, pitch: e.x, roll: e.z + (view.unrolled ? 0 : view.camRoll), hx: aim ? Math.atan2(aim.x, -aim.z) : 0, hy: aim ? Math.atan2(aim.y, -aim.z) : 0 };
     const [q, p] = this.cams;
     if (q && p) {
       const k = dt / this.dt0;
@@ -110,20 +121,25 @@ export class JumpWatch {
       if (ahead < 5) return;
       v.set(x, 0, -ahead);
       twistPoint(v, cam, row);
+      put(key, kind, ahead, alpha, size, colour);
+    };
+    /** what is at `v` in the view's own space */
+    const put = (key: string, kind: string, ahead: number, alpha: number, size = 1, colour?: [number, number, number], inPicture = false) => {
       // (across from where the lanes lie: they, the bikes and the camera slide together after a split)
       const w: [number, number, number] = [v.x - slide, v.y, v.z];
       const at = this.onScreen(w, cam);
       if (!at) return;
-      out.set(key, { x: at[0], y: at[1], w, ahead, alpha: Math.max(0, Math.min(1, alpha)), kind, size, near: Math.max(Math.abs(v.x), Math.abs(v.y)), colour });
+      out.set(key, { x: at[0], y: at[1], w, ahead, alpha: Math.max(0, Math.min(1, alpha)), kind, size, near: Math.max(Math.abs(v.x), Math.abs(v.y)), colour, beside: inPicture && Math.abs(at[0]) > (TALL / 2) * cam.aspect * 1.15 });
     };
     const fade = (d: number) => view.hyperspace.roadVoid(d);
+    const c = live.roadEdge.color, edge: [number, number, number] = [c.r, c.g, c.b];
     for (const r of view.levelRoads.strands) {
       for (let d = Math.ceil((D + 20) / EVERY) * EVERY; d < D + 900; d += EVERY) {
         if (d < r.from || d > r.to) continue;
         const e = r.edges(d), row = r.row;
         const alpha = r.alpha(d) * fade(d) * (1 - THREE.MathUtils.smoothstep(d - D, 500, 960));
-        add(`${r.key}@${d}:L`, 'road', view.laneToX(e.left - 0.5), row, d - D, alpha, 1, roadEdgeColour(r, d, 'left'));
-        add(`${r.key}@${d}:R`, 'road', view.laneToX(e.right + 0.5), row, d - D, alpha, 1, roadEdgeColour(r, d, 'right'));
+        add(`${r.key}@${d}:L`, 'road', view.laneToX(e.left - 0.5), row, d - D, alpha, 1, edge);
+        add(`${r.key}@${d}:R`, 'road', view.laneToX(e.right + 0.5), row, d - D, alpha, 1, edge);
       }
     }
     for (const [id, m] of view.grove?.drawn() ?? []) {
@@ -134,6 +150,18 @@ export class JumpWatch {
     for (const b of view.boltsNow) add(`bolt:${b.id}`, 'bolt', b.x, b.row, b.ahead, b.fade * view.bolts.shownOf(b.id));
     for (const p of view.rings.spots) add(`arch:${p.id}:${p.k}`, p.k ? 'polygon' : 'arch', p.x, p.row, p.ahead, p.fade);
     for (const p of view.rowLanes.chevEnds) add(`chevrons:${p.id}:${p.side}`, 'chevrons', p.x, p.row, p.ahead, p.fade * Math.max(0, Math.min(1, (620 - p.ahead) / 140)));
+    // (the rock, a tile at a time, and the openings of the caves and hollows: as bright as it is lit that far off)
+    const caves = view.hyperspace.caves;
+    if (caves.up && view.hyperspace.ground.mesh.visible) {
+      const at = (key: string, kind: string, x: number, y: number, z: number) => {
+        caves.toView(v.set(x, y, z));
+        const far = v.distanceTo(cam.position), ahead = -v.z;
+        // (judged only where the picture goes, or nearly: none is built much past that)
+        if (ahead > 5) put(key, kind, ahead, Math.max(0, 1 - far / 900) ** 1.3 * fade(D + ahead) * caves.lit, 1, undefined, true);
+      };
+      for (const [key, x, z] of caves.caves.drawn()) at(`tile:${key}`, 'rock', x, 0, z);
+      for (const [id, o] of caves.caves.openings) for (let i = 0; i < o.length; i += 3) at(`opening:${id}:${i}`, 'rim', o[i] + o[i + 2], 0, o[i + 1]);
+    }
     void dist;
     return out;
   }
@@ -150,8 +178,7 @@ export class JumpWatch {
       const at = this.onScreen(p.w.map((x, i) => x + (x - q.w[i]) * k), cam);
       return at ? Math.hypot(n.x - at[0], n.y - at[1]) : 0;
     };
-    const say = (what: Jump['what'], key: string, s: Spot, by: number) => this.jumps.push({ t: this.t, dist, what, thing: `${s.kind} ${key}`, ahead: s.ahead, by });
-    const wide = TALL * 0.75;
+    const say = (what: Jump['what'], key: string, s: Spot, by: number) => this.say(what, key, s, by, dist);
     // (a longer frame than a sixtieth of a second has further to go: what fades or swings over time does more of it)
     const long = Math.max(1, dt * 60), swing = long * long;
     const v = this.speedOf(a, b);
@@ -160,7 +187,7 @@ export class JumpWatch {
       if (n.ahead < NEAR * (n.kind === 'tree below' ? 1.7 : 1) || Math.abs(n.x) > wide) continue;
       const p = b.get(key);
       if (!p) {
-        if (n.alpha > SEEN && n.ahead < 890) say('came', key, n, n.alpha);
+        if (n.alpha > SEEN && !n.beside && n.ahead < 890) say('came', key, n, n.alpha);
         continue;
       }
       if (Math.max(n.alpha, p.alpha) < SEEN) continue;
@@ -174,7 +201,13 @@ export class JumpWatch {
       // (a jump is one frame's: what swings hard for many frames together, a tree far below as the road rolls, is not)
       if (by > MOVED * swing + (30 * v) / n.ahead + rush(key, n) && by > 1 + 2 * (p.off ?? 0)) say('moved', key, n, by);
     }
-    for (const [key, p] of b) if (!now.has(key) && p.alpha > SEEN && p.ahead > NEAR && Math.abs(p.x) < wide) say('went', key, p, p.alpha);
+    this.gone(b, now, dist);
+  }
+  private say(what: Jump['what'], key: string, s: Spot, by: number, dist: number): void { this.jumps.push({ t: this.t, dist, what, thing: `${s.kind} ${key}`, ahead: s.ahead, by }); }
+
+  /** What was seen in the last frame and is not there in this one (null: nothing is). */
+  private gone(b: Map<string, Spot>, now: Map<string, Spot> | null, dist: number): void {
+    for (const [key, p] of b) if (!now?.has(key) && !p.beside && p.alpha > SEEN && p.ahead > NEAR && Math.abs(p.x) < wide) this.say('went', key, p, p.alpha, dist);
   }
 
   /** metres the bikes rode in the last frame */

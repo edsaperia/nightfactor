@@ -21,11 +21,11 @@ export class Spiral {
       pinRoll: new THREE.Quaternion(), aimQ: new THREE.Quaternion(), zAxis: new THREE.Vector3(0, 0, 1), forward: new THREE.Vector3(0, 0, -1), white: new THREE.Color(1, 1, 1),
     };
   }
-  /** Each frame, the camera placed: how much of it there is, and the way the road goes, in the camera's own frame. */
-  update(share: number, dist: number, speed: number, dt: number, camera: THREE.Camera, width: number, height: number, aim: THREE.Vector3): void {
+  /** Each frame, the camera placed: how much of it there is, how far the camera is rolled, and the way the road goes, in its own frame. */
+  update(share: number, dist: number, speed: number, dt: number, camera: THREE.Camera, roll: number, width: number, height: number, aim: THREE.Vector3): void {
     const v = this.state;
     drawVortex(v, { vortexShare: share, starStage: starStage(this.score, tuning.starfieldAt), speed, score: this.score, dist, dt });
-    pinVortex(v, camera, 0, width, height, aim);
+    pinVortex(v, camera, roll, width, height, aim);
     // (with none of it it draws nothing, but is not hidden: its program is made at load with the rest)
     (v.vortex.geometry as THREE.InstancedBufferGeometry).instanceCount = v.vortex.visible ? this.all : 0;
     v.vortex.visible = true;

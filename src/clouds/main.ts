@@ -27,8 +27,9 @@ import { redness } from '../render/caveColours';
 import { currentPalette, drift, forceBlend, live, liveColorVersion, setPalette } from '../render/colors';
 import { buildTree } from '../render/crystalTree';
 import { CrystalMesh, GLASS_DEFAULTS, makeCrystalMaterial, ringColours, setColours, setGlass, treeGeometry } from '../render/crystals';
-import { DECK_FRAG } from '../render/levelDeck';
-import { LEVEL_LOOK } from '../render/levelLook';
+import { DECK_FRAG, roadColours } from '../render/levelDeck';
+import { LEVEL_LOOK, LEVELS } from '../render/levelLook';
+import { followRoll } from '../render/hyperspaceRibbon';
 import { Lightning, type LaneArc } from '../render/lightning';
 import type { StrokeKind } from '../render/lightningPlan';
 import { PALETTES } from '../render/palettes';
@@ -94,22 +95,22 @@ scene.add(ground);
 // --- The roads: the game's deck, laid along the map ---------------------------------------------------------------------
 
 const deck = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({
-  vertexShader: `attribute float aSide, aHalf, aAlong; attribute vec4 aBody, aEdge;
-    varying float vSide, vHalf, vAhead, vAlong, vSolid; varying vec4 vBody, vEdge; varying vec3 vView;
-    void main() { vSide = aSide; vSolid = step(0.999, aBody.a); vHalf = aHalf; vBody = aBody; vEdge = aEdge; vAlong = aAlong;
+  vertexShader: `attribute float aSide, aHalf, aAlong; attribute vec2 aRow;
+    varying float vSide, vHalf, vAhead, vAlong; varying vec3 vRow, vView;
+    void main() { vSide = aSide; vHalf = aHalf; vRow = vec3(step(0.999, aRow.x), aRow); vAlong = aAlong;
       vec4 mv = modelViewMatrix * vec4(position, 1.0); vAhead = -mv.z; vView = mv.xyz;
       gl_Position = projectionMatrix * vec4(mv.xyz * 0.998, 1.0); }`,
   // (solid and glass in one, where the game draws them apart)
   fragmentShader: DECK_FRAG.replace('if (uGlass > 0.5 ? solid >= 0.995 : solid < 0.995) discard;', '').replace('void main() {', 'varying float vAlong;\nvoid main() {').replace('float a = vAhead + uDist;', 'float a = vAlong + uDist;')
     .replace('float far =', `vec2 dot2 = vec2((fract((vSide * vHalf + vHalf) / ${LANE.toFixed(1)} + 0.5) - 0.5) * ${LANE.toFixed(1)}, (fract(vAlong / 6.0) - 0.5) * 6.0);
   float dots = (1.0 - smoothstep(0.1, 0.1 + 1.5 * px, abs(dot2.x))) * (1.0 - smoothstep(0.5, 0.5 + fa, abs(dot2.y))) * step(1.0, e) * (1.0 - smoothstep(1.5, 5.0, fa));
-  col += vEdge.rgb * dots * 0.9;
+  col += uEdge * dots * 0.9;
   float far =`)
     // (what is not there hides nothing)
     .replace('gl_FragColor = vec4(min', 'if (cover < 0.02) discard;\n  gl_FragColor = vec4(min'),
   // (it hides what is under and behind it: drawn after the ground, the trees and the clouds, which show through the top level's glass
   // alone; and its own nearer parts first, so that no road further on shows through a crest)
-  uniforms: { uDist: { value: 0 }, uGround: { value: 0 }, uGlass: { value: 0 } }, transparent: true, depthWrite: true, side: THREE.DoubleSide,
+  uniforms: { uDist: { value: 0 }, uGround: { value: 0 }, uGlass: { value: 0 }, uBody: { value: new THREE.Color() }, uEdge: { value: new THREE.Color() } }, transparent: true, depthWrite: true, side: THREE.DoubleSide,
 }));
 deck.frustumCulled = false;
 deck.renderOrder = 2.5;
@@ -128,10 +129,10 @@ const levelOf = (y: number) => (y < LEVEL_UP[1] ? (y - LEVEL_UP[0]) / (LEVEL_UP[
 
 function layDeck(m: SkyMap): void {
   const N = 9;
-  const pos: number[] = [], side: number[] = [], half: number[] = [], along: number[] = [], body: number[] = [], edge: number[] = [], idx: number[] = [];
+  const pos: number[] = [], side: number[] = [], half: number[] = [], along: number[] = [], row: number[] = [], idx: number[] = [];
   const v = new THREE.Vector3();
   for (const r of m.roads) for (let i = 0; i < r.x.length; i++) {
-    const l = Math.max(0, Math.min(1.9999, levelOf(r.y[i]))), a = LEVEL_LOOK[Math.floor(l)], b = LEVEL_LOOK[Math.floor(l) + 1], k2 = l - Math.floor(l);
+    const l = Math.max(0, Math.min(1.9999, levelOf(r.y[i])));
     const last = i === r.x.length - 1;
     for (let k = 0; k < N; k++) {
       const q = (k / (N - 1)) * 2 - 1, w = (r.right[i] - r.left[i]) / 2;
@@ -141,19 +142,17 @@ function layDeck(m: SkyMap): void {
       side.push(q);
       half.push(w);
       along.push(r.d + i * STATION);
-      for (let c = 0; c < 3; c++) body.push(a.body[c] + (b.body[c] - a.body[c]) * k2);
       // (solid on the ground and the middle, glass at the top)
-      body.push(l <= 1 ? 1 : 1 + (LEVEL_LOOK[2].cover - 1) * smooth(1, 1.9, l));
-      for (let c = 0; c < 3; c++) edge.push(a.edge[c] + (b.edge[c] - a.edge[c]) * k2);
+      const cover = l <= 1 ? 1 : 1 + (LEVEL_LOOK[2].cover - 1) * smooth(1, 1.9, l);
       // (a branch not taken fades out at its end, and a joining road in at its start)
       const left = (r.x.length - 1 - i) * STATION;
-      edge.push(m.route.includes(r) ? 1 : Math.min(1, (r.into ? i * STATION : left) / 200));
+      row.push(cover, m.route.includes(r) ? 1 : Math.min(1, (r.into ? i * STATION : left) / 200));
       if (k < N - 1 && !last) idx.push(n, n + 1, n + N, n + 1, n + N + 1, n + N);
     }
   }
   const b = new THREE.BufferGeometry();
   const set = (name: string, a: number[], size: number) => b.setAttribute(name, new THREE.Float32BufferAttribute(a, size));
-  set('position', pos, 3); set('aSide', side, 1); set('aHalf', half, 1); set('aAlong', along, 1); set('aBody', body, 4); set('aEdge', edge, 4);
+  set('position', pos, 3); set('aSide', side, 1); set('aHalf', half, 1); set('aAlong', along, 1); set('aRow', row, 2);
   b.setIndex(idx);
   deck.geometry.dispose();
   deck.geometry = b;
@@ -167,6 +166,7 @@ let coloured = -1;
 function recolour(): void {
   if (coloured === liveColorVersion()) return;
   coloured = liveColorVersion();
+  roadColours(deck.material.uniforms.uBody.value, deck.material.uniforms.uEdge.value);
   setColours(glass, ringColours(currentPalette(), 'spectral'), currentPalette().sky[3], currentPalette().sky[5]);
 }
 glass.uniforms.uFogNear.value = 500;
@@ -292,7 +292,9 @@ function layRoads(): void {
   laid = laid.filter((r) => { if (r.d + (r.x.length - 1) * STATION > d - 900) return true; clouds.forget(r.id); if (caves.group.visible) caves.forget(r.id); return false; });
 }
 
-const P = new THREE.Vector3(), A = new THREE.Vector3(), V = new THREE.Vector3();
+const P = new THREE.Vector3(), A = new THREE.Vector3(), V = new THREE.Vector3(), M = new THREE.Vector3(), BACK = new THREE.Vector3(), TURN = new THREE.Quaternion();
+/** how far the camera is rolled now, radians */
+let roll = 0;
 const roadAt = (D: number): CaveRoad => { for (const r of map.route) if (D < r.d + (r.x.length - 1) * STATION) return r; return map.route[map.route.length - 1]; };
 function middle(D: number, up: number, out: THREE.Vector3): number {
   const r = roadAt(D), s = Math.max(0, D - r.d), i = Math.min(r.x.length - 1, Math.round(s / STATION));
@@ -355,7 +357,7 @@ function nightHere(dt: number): void {
   range.update(d, 1 - smooth(0, 1, given));
   middle(d + ROAD_AIM, 0, A);
   A.applyMatrix4(camera.matrixWorldInverse).normalize();
-  spiral.update(now.stars, d, riding ? speed : 0, dt, camera, renderer.domElement.width, renderer.domElement.height, A);
+  spiral.update(now.stars, d, riding ? speed : 0, dt, camera, roll, renderer.domElement.width, renderer.domElement.height, A);
 }
 const stormy = () => (nightNow.id === 'storm' ? nightNow.up : 0);
 let saying = 0;
@@ -382,13 +384,22 @@ function look(dt: number): void {
   const slope = (middle(d + 20, 0, A), middle(d - 14, 0, V), (A.y - V.y) / 34);
   riders.rotation.x = Math.atan(slope);
   riders.rotation.z = bank;
-  camera.position.set(P.x - Math.sin(h) * 13, P.y + (tall ? 6.4 : 5.6) - slope * 13, P.z + Math.cos(h) * 13);
+  // (carried and rolled with the road below: here as if it lay flat)
+  place(r, d - r.d, (r.left[i] + r.right[i]) / 2, 0, M);
+  const off = across - (r.left[i] + r.right[i]) / 2, flat = P.y - 26 * Math.tanh(off / 26) * bank;
+  camera.position.set(P.x - Math.sin(h) * 13, flat + (tall ? 6.4 : 5.6) - slope * 13, P.z + Math.cos(h) * 13);
   middle(d + 70, 0, A);
   const yaw = h + (Math.atan2(A.x - P.x, -(A.z - P.z)) - h) * 0.5;
   hx = Math.sin(yaw);
   hz = -Math.cos(yaw);
-  // (the horizon is level and still: the camera never rolls, and tilts only part of the way with a climb or a dive)
+  // (it tilts only part of the way with a climb or a dive)
   camera.lookAt(camera.position.x + hx * 40, camera.position.y - 3.2 + slope * 40 * TILT, camera.position.z + hz * 40);
+  // It rolls with the road under the bikes, about the road's middle, and all the rest tilts on the screen by being where it is (Ed,
+  // 2026-12-23: "the camera rolls with the road"; as viewCamera.ts has it).
+  roll = STILL && !stepping ? bank : followRoll(roll, bank * LEVELS.follow, dt);
+  BACK.set(-Math.sin(h), 0, Math.cos(h));
+  camera.position.sub(M).applyAxisAngle(BACK, roll).add(M);
+  camera.quaternion.premultiply(TURN.setFromAxisAngle(BACK, roll));
   camera.fov = tall ? 92 : 74;
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();

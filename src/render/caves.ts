@@ -12,16 +12,18 @@ import CaveWorker from './caves.worker?worker&inline';
 import { caveWork, type CaveBuilt, type CaveJob, type CaveOpen } from './caves.worker';
 import { TILE, type CaveTile } from './caveMesh';
 import { CAVE_PRIMES, caveColours, tame, type RGB } from './caveColours';
-import { liveColorVersion, primeColor } from './colors';
+import { keepUntwisted } from './bend';
+import { liveColorVersion, primeColor, quietly } from './colors';
+import { GROUND_GLSL } from './levelGround';
 import type { CaveRoad, CaveSettings } from './caveRock';
 
 /** Rock is built this far ahead, and dark from CAVE_FAR, so none is seen to come. Roads must be laid CAVE_REACH and a tile further than CAVE_BUILT. */
 export const CAVE_BUILT = 1040;
 export const CAVE_FAR = 900;
 const BEHIND = 170;
-/** room for this many points and corners at once */
-const POINTS = 130_000;
-const CORNERS = 750_000;
+/** room for this many points and corners at once, to begin with: as many as a phone's picture has been seen to want, and grown by half if ever more are (a wide screen's) */
+const POINTS = 135_000;
+const CORNERS = 720_000;
 
 /** how the rock is filled: with lines on black (the first version), in bands round each hollow, or in the rock's own layers */
 export const CAVE_FILLS = ['lines', 'bands', 'strata'] as const;
@@ -38,6 +40,7 @@ varying vec4 vLine;
 varying vec4 vFace;
 varying vec3 vBed;
 varying float vDown, vFar;
+varying vec3 vAt, vSpot;
 void main() {
   vLine = aLine;
   vFace = aFace;
@@ -45,7 +48,9 @@ void main() {
   vDown = -position.y;
   vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
   vFar = length(mvPosition.xyz);
+  vAt = (modelMatrix * vec4(position, 1.0)).xyz;
   gl_Position = projectionMatrix * mvPosition;
+  vSpot = gl_Position.xyw;
 }
 `;
 const FRAG = /* glsl */ `
@@ -55,6 +60,9 @@ varying vec4 vLine;
 varying vec4 vFace;
 varying vec3 vBed;
 varying float vDown, vFar;
+varying vec3 vAt, vSpot;
+uniform float uLand, uLit;
+${GROUND_GLSL}
 // how much of a line half as wide as w pixels there is, d pixels from its middle
 float ink(float d, float w) { return 1.0 - smoothstep(max(0.0, w - 0.7), w + 0.7, d); }
 float hash(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
@@ -71,6 +79,7 @@ float level(float x, float w) {
   return mix(i - 0.5 + k, x, smoothstep(0.45, 1.1, w));
 }
 void main() {
+  if (gone(-vAt.z)) discard;
   bool ground = vLine.x < -0.5;
   float fog = pow(max(0.0, 1.0 - vFar / ${CAVE_FAR.toFixed(1)}), 1.3);
   vec3 n = normalize(vFace.xyz);
@@ -111,8 +120,11 @@ void main() {
     lit = mix(0.8, lit, 0.4 + 0.6 * open);
     col *= max(0.12, lit) * (0.45 + 0.75 * h) * (0.42 + 0.68 * open) * (1.0 + tone * 1.3) * uRock;
     // (the land: near black, a little of the palette, its slopes just told apart)
-    if (ground) col = uCool * (0.24 + 0.5 * clamp(n.x * 2.0 + n.z * 1.2, -0.3, 0.8));
-    col = mix(dark, col, fog * side * smoothstep(-0.02, 0.10, vBed.z + (ground ? 1.0 : 0.0)));
+    float tilt = clamp(n.x * 2.0 + n.z * 1.2, -0.3, 0.8);
+    if (ground) col = uCool * (0.24 + 0.5 * tilt);
+    col = mix(dark, col, fog * side * uLit * smoothstep(-0.02, 0.10, vBed.z + (ground ? 1.0 : 0.0)));
+    // (in the game the same land as runs on to the horizon: levelGround.ts)
+    if (ground && uLand > 0.5) col = landColour(vAt.x, -vAt.z, vFar) * (1.0 + 1.6 * tilt * (1.0 - smoothstep(350.0, 850.0, vFar)));
   }
   if (!ground && uFill < 0.5) {
     // (widths in the screen's pixels: a line is never lost far off, and grows as it nears)
@@ -133,10 +145,13 @@ void main() {
   // (on the ground, seen all but edge on, a pixel is many metres deep: let it be, so that a near rim is an unbroken line)
   float fe = fwidth(e), most = ground ? 9.0 : 4.0;
   float r = ink(abs(e) / max(fe, 1e-6), min(3.0, 1.1 + 0.14 * near)) * (1.0 - smoothstep(0.5 * most, 1.6 * most, e)) * (1.0 - smoothstep(0.3 * most, most, fe));
-  col = mix(col, uEdge * uRim, r * sqrt(fog) * min(1.0, uRim * 4.0));
+  // (towards the picture's edge the game's speed blur draws so thin and bright a line several times over: there it is faint)
+  if (uLand > 0.5) r *= 1.0 - 0.9 * smoothstep(0.35, 0.85, length(vSpot.xy / max(vSpot.z, 0.1)));
+  col = mix(col, uEdge * uRim, r * sqrt(fog) * uLit * min(1.0, uRim * 4.0));
   // (nor is any of it ever brighter than white: rock does not bloom)
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
   if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+  #include <colorspace_fragment>
 }
 `;
 
@@ -145,18 +160,20 @@ export const CAVE_MIST = { most: 220, bright: 0.1, high: 18 };
 const MIST_VERT = /* glsl */ `
 #define TWIST_SURFACE
 attribute vec4 aSpot;
-uniform float uHigh;
+uniform float uHigh, uFrom, uTo, uFade;
 varying vec2 vQ;
 varying float vK;
 void main() {
   vQ = position.xy;
   float wide = aSpot.z * 1.5 + 8.0, high = uHigh + aSpot.z * 0.22;
-  vec4 mvPosition = viewMatrix * vec4(aSpot.x, -3.0, aSpot.y, 1.0);
+  vec4 at = modelMatrix * vec4(aSpot.x, -3.0, aSpot.y, 1.0);
+  vec4 mvPosition = viewMatrix * at;
   float far = length(mvPosition.xyz);
   // (standing up and facing the camera; none close by, where the hollow itself is seen)
   mvPosition.x += position.x * wide;
   mvPosition.xyz += (viewMatrix * vec4(0.0, position.y * high, 0.0, 0.0)).xyz;
-  vK = smoothstep(45.0, 190.0, far) * (1.0 - smoothstep(620.0, 890.0, far)) * aSpot.w;
+  vK = smoothstep(45.0, 190.0, far) * (1.0 - smoothstep(620.0, 890.0, far)) * aSpot.w
+    * uFade * smoothstep(uFrom, uFrom + 220.0, -at.z) * (1.0 - smoothstep(uTo, uTo + 260.0, -at.z));
   gl_Position = projectionMatrix * mvPosition;
 }
 `;
@@ -176,7 +193,9 @@ void main() {
 /** Free room in a buffer, first fit; what is given back joins its neighbours. */
 export class Room {
   private free: { at: number; size: number }[];
-  constructor(readonly size: number) { this.free = [{ at: 0, size }]; }
+  constructor(public size: number) { this.free = [{ at: 0, size }]; }
+  /** More room at the end. */
+  grow(to: number): void { const was = this.size; this.size = to; this.give(was, to - was); }
   take(size: number): number {
     for (let i = 0; i < this.free.length; i++) {
       const f = this.free[i];
@@ -206,6 +225,9 @@ export class Room {
   }
 }
 
+/** points are kept no further than this from what they are measured from, metres: a 32-bit number holds a 512th of one there */
+const SWING = 16384;
+
 interface Placed { points: number; pointCount: number; corners: number; cornerCount: number }
 const KEY = 1 << 20;
 const keyOf = (ix: number, iz: number) => (ix + KEY / 2) * KEY + (iz + KEY / 2);
@@ -215,11 +237,16 @@ export class Caves {
   readonly material: THREE.ShaderMaterial;
   private readonly rock: THREE.Mesh;
   private readonly beyond: THREE.Mesh;
+  /** what the rock's points are measured from */
+  private ox = 0;
+  private oz = 0;
+  /** seconds the rock has been whole since `start`: its light comes up over the first of them */
+  private up = 0;
   private readonly mist: THREE.Mesh;
   private readonly spots = new THREE.InstancedBufferAttribute(new Float32Array(CAVE_MIST.most * 4), 4);
   /** each road's openings */
   private readonly open = new Map<number, number[]>();
-  private readonly at: { position: THREE.BufferAttribute; aFace: THREE.BufferAttribute; aLine: THREE.BufferAttribute; aBed: THREE.BufferAttribute; index: THREE.BufferAttribute };
+  private at: { position: THREE.BufferAttribute; aFace: THREE.BufferAttribute; aLine: THREE.BufferAttribute; aBed: THREE.BufferAttribute; index: THREE.BufferAttribute };
   private points = new Room(POINTS);
   private corners = new Room(CORNERS);
   private readonly tiles = new Map<number, Placed>();
@@ -235,14 +262,20 @@ export class Caves {
   /** for the readout */
   readonly stats = { tiles: 0, triangles: 0, built: 0, ms: 0, slowest: 0, full: 0 };
 
-  constructor() {
-    this.material = new THREE.ShaderMaterial({
+  /** @param land the game's ground (levelGround.ts), whose colours, fade and place this shares; without it a page's own */
+  constructor(land?: THREE.ShaderMaterial) {
+    const own = { uFrom: { value: -1e6 }, uTo: { value: 1e7 }, uFade: { value: 1 }, uHead: { value: 0 }, uOver: { value: new THREE.Vector2() }, uColour: { value: new THREE.Color() } };
+    const u = land?.uniforms as typeof own | undefined, shared = u ? { uFrom: u.uFrom, uTo: u.uTo, uFade: u.uFade, uHead: u.uHead, uOver: u.uOver, uColour: u.uColour } : own;
+    this.game = !!land;
+    this.material = quietly(() => new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG,
       uniforms: {
         uFill: { value: 2 }, uLines: { value: 0 }, uLayer: { value: 9 }, uLine: { value: 0 }, uRim: { value: 0 }, uCrest: { value: 0 }, uRock: { value: 0 }, uPx: { value: 900 }, uDepth: { value: 140 },
         uCool: { value: new THREE.Color() }, uMid: { value: new THREE.Color() }, uWarm: { value: new THREE.Color() }, uEdge: { value: new THREE.Color() },
+        uLand: { value: land ? 1 : 0 }, uLit: { value: 1 }, ...shared,
       },
-    });
+    }));
+    keepUntwisted(this.material);
     const g = new THREE.BufferGeometry();
     const attr = (a: THREE.TypedArray, n: number, normalised = false) => new THREE.BufferAttribute(a, n, normalised).setUsage(THREE.DynamicDrawUsage) as THREE.BufferAttribute;
     this.at = { position: attr(new Float32Array(POINTS * 3), 3), aFace: attr(new Int8Array(POINTS * 4), 4, true), aLine: attr(new Float32Array(POINTS * 4), 4), aBed: attr(new Float32Array(POINTS * 3), 3), index: attr(new Uint32Array(CORNERS), 1) };
@@ -254,7 +287,7 @@ export class Caves {
     g.setDrawRange(0, 0);
     this.rock = new THREE.Mesh(g, this.material);
     this.rock.name = 'caves';
-    this.beyond = new THREE.Mesh(beyondGeometry(), this.material);
+    this.beyond = new THREE.Mesh(beyondGeometry(this.game), this.material);
     this.beyond.name = 'caves beyond';
     for (const m of [this.rock, this.beyond]) { m.frustumCulled = false; this.group.add(m); }
     const card = new THREE.InstancedBufferGeometry();
@@ -262,10 +295,12 @@ export class Caves {
     card.setIndex([0, 1, 2, 0, 2, 3]);
     card.setAttribute('aSpot', this.spots);
     card.instanceCount = 0;
-    this.mist = new THREE.Mesh(card, new THREE.ShaderMaterial({
+    const mist = quietly(() => new THREE.ShaderMaterial({
       vertexShader: MIST_VERT, fragmentShader: MIST_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      uniforms: { uWarm: this.material.uniforms.uWarm, uMid: this.material.uniforms.uMid, uBright: { value: 0 }, uHigh: { value: 0 } },
+      uniforms: { uWarm: this.material.uniforms.uWarm, uMid: this.material.uniforms.uMid, uBright: { value: 0 }, uHigh: { value: 0 }, uFrom: shared.uFrom, uTo: shared.uTo, uFade: shared.uFade },
     }));
+    keepUntwisted(mist);
+    this.mist = new THREE.Mesh(card, mist);
     this.mist.name = 'caves mist';
     this.mist.frustumCulled = false;
     this.mist.renderOrder = 1.1;
@@ -279,16 +314,27 @@ export class Caves {
     // Every job so far that shapes the rock, should the worker fail and the page have to take over from it.
     const said: CaveJob[] = [];
     try {
-      const w = new CaveWorker();
-      w.onmessage = ({ data }: MessageEvent<CaveBuilt | CaveOpen>) => got(data);
-      w.onerror = () => {
-        w.terminate();
+      // (two, where the machine has the cores: at the ceiling's speed a row of tiles comes every third of a second)
+      const all = Array.from({ length: (navigator.hardwareConcurrency ?? 4) > 2 ? 2 : 1 }, () => new CaveWorker());
+      const owed = all.map(() => 0);
+      let failed = false;
+      all.forEach((w, i) => { w.onmessage = ({ data }: MessageEvent<CaveBuilt | CaveOpen>) => { if ('tile' in data) { owed[i]--; got(data); } else if (!i) got(data); }; });
+      const fail = () => {
+        if (failed) return;
+        failed = true;
+        for (const w of all) w.terminate();
         post = inline();
         for (const j of said) post(j);
         this.asked.clear();
         this.x = NaN;
       };
-      post = (job) => w.postMessage(job);
+      for (const w of all) w.onerror = fail;
+      post = (job) => {
+        if (job.do !== 'build') { for (const w of all) w.postMessage(job); return; }
+        const i = owed.indexOf(Math.min(...owed));
+        owed[i]++;
+        all[i].postMessage(job);
+      };
     } catch {
       post = inline();
     }
@@ -304,10 +350,13 @@ export class Caves {
     this.turn++;
     this.material.uniforms.uDepth.value = settings.depth;
     this.post({ do: 'start', settings, seed });
+    this.ox = this.oz = NaN;
+    this.up = 0;
     this.at.index.array.fill(0);
     this.at.index.needsUpdate = true;
-    this.points = new Room(POINTS);
-    this.corners = new Room(CORNERS);
+    this.rock.geometry.setDrawRange(0, 0);
+    this.points = new Room(this.points.size);
+    this.corners = new Room(this.corners.size);
     this.tiles.clear();
     this.open.clear();
     this.lift();
@@ -324,16 +373,34 @@ export class Caves {
   private lift(): void {
     const a = this.spots.array as Float32Array;
     let n = 0;
-    for (const o of this.open.values()) for (let i = 0; i < o.length && n < CAVE_MIST.most; i += 3, n++) a.set([o[i], o[i + 1], o[i + 2], Math.min(1, 26 / o[i + 2])], n * 4);
+    for (const o of this.open.values()) for (let i = 0; i < o.length && n < CAVE_MIST.most; i += 3, n++) a.set([o[i] - this.ox, o[i + 1] - this.oz, o[i + 2], Math.min(1, 26 / o[i + 2])], n * 4);
     (this.mist.geometry as THREE.InstancedBufferGeometry).instanceCount = n;
     this.spots.needsUpdate = true;
   }
 
+  private readonly game: boolean;
+  /** Whether it has all been in since `start`: from then on it is only ever built out of sight, and can be shown. */
+  get shown(): boolean { return this.up > 0; }
+  /** the curtain that closes the view past the rock, for the game to stand round its camera (its place is not the rock's) */
+  get curtain(): THREE.Mesh { return this.beyond; }
+  /** the tiles up now, by their middles (jumpWatch.ts) */
+  *drawn(): Iterable<[number, number, number]> { for (const key of this.tiles.keys()) yield [key, (Math.floor(key / KEY) - KEY / 2 + 0.5) * TILE, ((key % KEY) - KEY / 2 + 0.5) * TILE]; }
+  /** the openings known (jumpWatch.ts): x, z and half the width, in threes, by road */
+  get openings(): ReadonlyMap<number, readonly number[]> { return this.open; }
+
+  /** how many tiles the worker still owes */
+  get owed(): number { return this.asked.size + this.want.length; }
   /** Whether all the rock wanted here is in. */
   get whole(): boolean { return !this.want.length && !this.asked.size && !this.ready.length; }
 
+  /** how far across the world slides past the camera's own frame a metre along (the game carries it so: viewCamera.ts) */
+  private shear = 0;
+  /** metres across the picture is a metre from the camera, each way */
+  private side = 1e3;
   /** Each frame: the camera's place (y 0 the land), the way it looks along the ground (a unit), and the height of the picture in pixels over twice the tangent of half its angle. */
-  update(x: number, y: number, z: number, hx: number, hz: number, px: number): void {
+  update(x: number, y: number, z: number, hx: number, hz: number, px: number, dt = 1, shear = 0, side = 1e3): void {
+    this.shear = shear;
+    this.side = side;
     const u = this.material.uniforms;
     u.uFill.value = CAVE_FILLS.indexOf(CAVE_LOOK.fill);
     u.uLayer.value = CAVE_LOOK.layer;
@@ -349,7 +416,10 @@ export class Caves {
     mist.uBright.value = CAVE_MIST.bright * Math.max(0, Math.min(1, (y + 6) / 8));
     mist.uHigh.value = CAVE_MIST.high;
     this.mist.visible = mist.uBright.value > 0;
-    this.beyond.position.set(x, 0, z);
+    if (!(Math.abs(x - this.ox) < SWING && Math.abs(z - this.oz) < SWING)) this.swing(Math.round(x / TILE) * TILE, Math.round(z / TILE) * TILE);
+    if (!this.game) this.beyond.position.set(x, 0, z);
+    if (this.up > 0 || this.whole) this.up += dt;
+    if (this.game) u.uLit.value = Math.min(1, this.up / 1.2);
     // (the list is made again every 20 m)
     if (!(Math.hypot(x - this.x, z - this.z) < 20)) this.look(x, z, hx, hz);
     // one tile to the card a frame, more only while there is catching up to do
@@ -357,12 +427,23 @@ export class Caves {
     this.ask();
   }
 
+  /** Measure the points from somewhere nearer. */
+  private swing(ox: number, oz: number): void {
+    const dx = Number.isNaN(this.ox) ? 0 : this.ox - ox, dz = Number.isNaN(this.oz) ? 0 : this.oz - oz;
+    this.ox = ox;
+    this.oz = oz;
+    const a = this.at.position.array as Float32Array;
+    if (dx || dz) for (let i = 0; i < a.length; i += 3) { a[i] += dx; a[i + 2] += dz; }
+    this.at.position.needsUpdate = true;
+    for (const m of [this.rock, this.mist]) m.position.set(ox, 0, oz);
+    this.lift();
+  }
   /** Keep a few tiles in hand, the nearest first. */
   private ask(): void {
-    while (this.asked.size < 6 && this.want.length) {
+    while (this.asked.size < 8 && this.want.length) {
       const t = this.want.pop()!;
       this.asked.add(keyOf(t.ix, t.iz));
-      this.post({ do: 'build', turn: this.turn, ix: t.ix, iz: t.iz });
+      this.post({ do: 'build', turn: this.turn, ix: t.ix, iz: t.iz, ox: this.ox, oz: this.oz });
     }
   }
 
@@ -385,14 +466,17 @@ export class Caves {
     this.z = z;
     // (how far a tile's middle is ahead of the camera, and from it)
     const along = (ix: number, iz: number) => ((ix + 0.5) * TILE - x) * hx + ((iz + 0.5) * TILE - z) * hz;
-    const away = (ix: number, iz: number) => Math.hypot((ix + 0.5) * TILE - x, (iz + 0.5) * TILE - z);
-    const keep = (ix: number, iz: number, more: number) => along(ix, iz) > -BEHIND - more && away(ix, iz) < CAVE_BUILT + more;
+    const away = (ix: number, iz: number) => { const dz = (iz + 0.5) * TILE - z; return Math.hypot((ix + 0.5) * TILE - x + this.shear * dz, dz); };
+    // (nor what is far to the side of the picture, with room for the road to turn and the camera to lean: the nearer the camera comes to
+    // a tile out there, the further out of the picture it is)
+    const beside = (ix: number, iz: number) => Math.abs(((ix + 0.5) * TILE - x) * hz - ((iz + 0.5) * TILE - z) * hx + (hx ? 0 : -this.shear * ((iz + 0.5) * TILE - z)));
+    const keep = (ix: number, iz: number, more: number) => along(ix, iz) > -BEHIND - more && away(ix, iz) < CAVE_BUILT + more && beside(ix, iz) < 260 + (this.side + 0.3) * Math.max(0, along(ix, iz)) + more;
     for (const [key, p] of this.tiles) {
       const ix = Math.floor(key / KEY) - KEY / 2, iz = (key % KEY) - KEY / 2;
       if (!keep(ix, iz, TILE)) this.drop(key, p);
     }
     this.want.length = 0;
-    const r = Math.ceil(CAVE_BUILT / TILE), cx = Math.floor(x / TILE), cz = Math.floor(z / TILE);
+    const r = Math.ceil((CAVE_BUILT * (1 + Math.abs(this.shear))) / TILE), cx = Math.floor(x / TILE), cz = Math.floor(z / TILE);
     for (let ix = cx - r; ix <= cx + r; ix++) for (let iz = cz - r; iz <= cz + r; iz++) {
       const key = keyOf(ix, iz);
       if (keep(ix, iz, 0) && !this.tiles.has(key) && !this.asked.has(key) && !this.ready.some((t) => t.ix === ix && t.iz === iz)) this.want.push({ ix, iz, far: away(ix, iz) });
@@ -410,15 +494,39 @@ export class Caves {
     this.ask();
   }
 
+  /** Larger buffers, what is in them kept. */
+  private grow(points: boolean, corners: boolean, n: number, m: number): void {
+    const g = this.rock.geometry;
+    g.dispose();
+    const more = <T extends THREE.TypedArray>(a: THREE.BufferAttribute, count: number): THREE.BufferAttribute => {
+      const to = new (a.array.constructor as new (n: number) => T)(count * a.itemSize);
+      to.set(a.array as T);
+      return new THREE.BufferAttribute(to, a.itemSize, a.normalized).setUsage(THREE.DynamicDrawUsage) as THREE.BufferAttribute;
+    };
+    if (points) {
+      const size = Math.ceil(this.points.size * 1.5) + n;
+      for (const k of ['position', 'aFace', 'aLine', 'aBed'] as const) g.setAttribute(k, (this.at[k] = more(this.at[k], size)));
+      this.points.grow(size);
+    }
+    if (corners) {
+      const size = Math.ceil(this.corners.size * 1.5) + m;
+      g.setIndex((this.at.index = more(this.at.index, size)));
+      this.corners.grow(size);
+    }
+  }
+
   private place(t: CaveTile): void {
     const n = t.position.length / 3, m = t.index.length;
-    const points = this.points.take(n), corners = this.corners.take(m);
+    let points = this.points.take(n), corners = this.corners.take(m);
     if (points < 0 || corners < 0) {
-      if (points >= 0) this.points.give(points, n);
-      if (corners >= 0) this.corners.give(corners, m);
       this.stats.full++;
-      return;
+      this.grow(points < 0, corners < 0, n, m);
+      if (points < 0) points = this.points.take(n);
+      if (corners < 0) corners = this.corners.take(m);
     }
+    // (built before what they are measured from moved on)
+    const dx = t.ox - this.ox, dz = t.oz - this.oz;
+    if (dx || dz) for (let i = 0; i < t.position.length; i += 3) { t.position[i] += dx; t.position[i + 2] += dz; }
     const put = (a: THREE.BufferAttribute, from: ArrayLike<number>, at: number) => { (a.array as Float32Array).set(from, at); a.addUpdateRange(at, from.length); a.needsUpdate = true; };
     put(this.at.position, t.position, points * 3);
     put(this.at.aFace, t.normal, points * 4);
@@ -446,15 +554,17 @@ export class Caves {
 }
 
 /** What is past the rock built, all of it further than CAVE_FAR and so dark: the ground going on to the horizon, and rock below it. */
-function beyondGeometry(): THREE.BufferGeometry {
+function beyondGeometry(game: boolean): THREE.BufferGeometry {
   const pos: number[] = [], face: number[] = [], line: number[] = [], bed: number[] = [], idx: number[] = [];
   const N = 40, near = CAVE_FAR + 5, far = 8800;
   for (let i = 0; i <= N; i++) {
     const a = (i / N) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
     pos.push(c * near, 0, s * near, c * far, 0, s * far, c * near, -600, s * near);
-    for (let k = 0; k < 3; k++) { face.push(0, 1, 0, 0); line.push(-1, 40, 1e3, 0); bed.push(0, 0, 1); }
+    // (in the game the ground beyond is levelGround.ts's: here only the curtain under it, of rock)
+    for (let k = 0; k < 3; k++) { face.push(0, 1, 0, 0); line.push(game ? 0 : -1, 40, 1e3, 0); bed.push(0, 0, 1); }
     const v = i * 3;
-    if (i < N) idx.push(v, v + 3, v + 1, v + 1, v + 3, v + 4, v, v + 2, v + 3, v + 3, v + 2, v + 5);
+    if (i < N && !game) idx.push(v, v + 3, v + 1, v + 1, v + 3, v + 4);
+    if (i < N) idx.push(v, v + 2, v + 3, v + 3, v + 2, v + 5);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

@@ -8,6 +8,7 @@ import { inArchClear, targetSpeed } from './hyperspace';
 import { climbAt, CREST_OVER, seenFrom } from './levelRamps';
 import { MAX_SCORE } from './primes';
 import { chance, rand, range } from './rng';
+import { planRift, RIFT_LEAP } from './rifts';
 import { type Fork, forkBranches, roadAt, TOP_LEVEL, type RoadJoin, type RoadSegment } from './road';
 import type { Tuning } from './tuning';
 import type { SimState } from './sim';
@@ -106,6 +107,8 @@ function hash01(seed: number, d: number, n: number): number {
 export const ARCH_OFF_DIVIDE = 60;
 /** metres before a merge, and after it (its new lanes taper in: EDGE_TAPER), where no arch stands */
 export const ARCH_OFF_MERGE: readonly [number, number] = [60, 190];
+/** seconds of riding before an arch over which its count-in stands on the road (src/render/rings.ts) */
+const ARCH_COUNT_IN = 2.3;
 /** an arch is placed this far ahead (past the trees already planted and its own clear stretch), and never nearer than the second */
 export const ARCH_PLACED: readonly [number, number] = [1200, 500];
 
@@ -147,7 +150,12 @@ function levelSplit(s: SimState, t: Tuning, road: RoadSegment, d: number): Fork 
     const to = least + Math.floor(rand(s.rng) * (Math.max(least, t.archMergeTo[1]) - least + 1));
     return { side, lanes: to - width };
   };
+  // (a ravine to leap on either half, once in a while: no draw from the run's random numbers)
+  const speed = Math.max(s.speed, targetSpeed(s.score, t)), to = change ? road.level + (up ? 1 : -1) : road.level;
+  const rift = (side: 'left' | 'right', n: number) => planRift(d, joinD, d + gap, road.level, side === ramp ? to : road.level, speed, hash01(s.seed, d, n), hash01(s.seed, d, n + 1));
+  const rifts = { left: rift('left', 11), right: rift('right', 13) };
   return {
+    ...(rifts.left || rifts.right ? { rifts } : {}),
     d, joinD, gap: d + gap - joinD, left: road.left, right: road.right, boundary, level: road.level, ramp,
     rampTo: change ? road.level + (up ? 1 : -1) : road.level,
     joins: { left: joinFor(-1, boundary - road.left + 1), right: joinFor(1, road.right - boundary) }, free: true, byLarger: true,
@@ -196,6 +204,9 @@ export function planArches(s: SimState, t: Tuning): void {
       s.nextArchD = d + 50;
       continue;
     }
+    // (nor in the air over a ravine, nor its count-in there, which stands on the road before it)
+    const rift = roads.find((r) => r.rift && d > r.rift.from - RIFT_LEAP.clearBefore - 20 && d < r.rift.to + RIFT_LEAP.clearAfter + ARCH_COUNT_IN * r.rift.speed)?.rift;
+    if (rift) { s.nextArchD = rift.to + RIFT_LEAP.clearAfter + ARCH_COUNT_IN * rift.speed; continue; }
     const road = roads[Math.floor(rand(s.rng) * roads.length)];
     const widths = widthsOn(road);
     const span = widths[Math.floor(rand(s.rng) * widths.length)];

@@ -9,6 +9,7 @@ src/sim/       The rules. Plain data, fixed 60 Hz step, seeded randomness. No Th
   hyperspace.ts  hyperspace's rules: where the strip starts and ends, its speed, its road (entry, splits with their arches, merges, exit), what of the city's it clears away
   hyperspaceTrees.ts hyperspace's obstacles: the crystal trees planted along the wave, in a lane (poles) or beside the road (scenery)
   hyperspaceLevels.ts hyperspace's three levels (rules 31): what each level is (LEVEL_RULES), its splits (planLevelSplit) and the arches on their own spacing (planArches), what stands on a climb or a dive (standsAt), and the cloudy and clear stretches of the top's sky (planSkies)
+  rifts.ts       the ravines across the middle level's road, leapt: where one is, how wide, and the flight over it
   levelRamps.ts  where a climb or a dive between hyperspace's levels begins and how long it is; the drawing goes by it too
   rampLanes.ts   which lanes a ramp or an arch stands in (`inRampLanes`), asked by the rules and the drawing alike
   primes.ts      factorising, primality and counting primes, fast at any number up to the ceiling (2⁵³ − 1)
@@ -153,15 +154,17 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   runup.ts       the ramp run-up: the chevrons painted along a ramp's lane for the 2.5 s before it, at least 100 m (one draw each, painted in its shader)
   rings.ts       the arches of light over a split's wider half, their count-in of polygons and the +1 (one instanced draw, the shape in its shader, and a sprite)
   jumpWatch.ts   the jump watcher (?jumps): what stands ahead in hyperspace compared frame by frame, and what of it jumped
-  levelGround.ts the ground of hyperspace's levels: one dark level plane out to the horizon, cut where a road goes through it
-  levelLook.ts   hyperspace's three levels as drawn: one table of each level's shape and colours (LEVEL_LOOK), eased by height; the sign of a split's half that changes level
+  levelGround.ts the ground of hyperspace's levels: one dark level plane out to the horizon, past where the rock is drawn (caves.ts)
+  levelLook.ts   hyperspace's three levels as drawn: one table of each level's shape (LEVEL_LOOK), eased by height; what the roads' one colour is mixed from (ROAD_BODY)
   levelRoads.ts  the levels' roads, each laid once at real places in space, 1,540 m ahead, and never changed; the one function that says where a point on a road is (place); and where the trees below the top road stand
   levelDeck.ts   the levels' roads: every road a deck with lit edges, solid on the ground and the middle, glass on the top (two draws)
-  caveRock.ts    the caves of the ground level as one solid (not in the game yet): what is rock, from the roads near; the one table of kinds (CAVES). Pure
+  caveRock.ts    the caves of the ground level as one solid: what is rock, from the roads near; the one table of kinds (CAVES). Pure
   caveMesh.ts    ...its mesh, in tiles on a grid fixed in the world. Pure
   caveColours.ts ...its colours from the live palette, as dark in every one and never near the hazard red. Pure
-  caveRoads.ts   ...roads laid in space with the game's own shapes (a split's Y, a climb, a merge), hollows without a road, and a ravine leapt, for the test page and tests
-  caves.ts       ...drawn: tiles from the worker (caves.worker.ts) in one mesh, and the dark beyond them and the mist from openings (three draws, two programs)
+  caveRoads.ts   ...roads laid in space with the game's own shapes (a split's Y, a climb, a merge), hollows without a road, and a ravine leapt, for the test page and tests (the game: levelCaves.ts)
+  caves.ts       ...drawn: tiles from two workers (caves.worker.ts) in one mesh, and the dark beyond them and the mist from openings (three draws, two programs)
+  levelCaves.ts  ...in the game: the levels' roads given to the rock as they are laid, the land's hollows, where things stand on it (stand), and its place in the camera's view
+  roofCrystals.ts ...the crystals hanging from their roofs (one instanced draw)
   cloudSolid.ts  the clouds of hyperspace's sky as one solid (not in the game yet): what is cloud, by the place in the world and the roads near; its settings (CLOUDS). Pure
   cloudForms.ts  ...the clouds that stand by themselves, ready made: heaps of round lobes on a flat base, and discs, each a solid with its own mesh, in a finer and a lighter sort. Pure
   cloudMesh.ts   ...its mesh, in tiles of two grains, fine beside a road among the clouds, that meet without a crack. Pure
