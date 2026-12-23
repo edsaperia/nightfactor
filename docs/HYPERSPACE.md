@@ -200,6 +200,7 @@ Ed, 2026-12-15, through the coordinator: "Let's make lane dots a bit clearer (ma
 - **Dim to start**: the +1's grey (`PLUS_GREY`) times `ARCHCHEV.dim` (0.45; the debug panel's Look folder).
 - **Each side lights with its half of the arch**, read from the arch's own state as the rings draw it (`archLights`: its fill code and each half's flash), never worked out again: lit, in the arch's colour a third of the way to white, as soon as that edge lane is held with nothing of yours beyond it, with the arch's own flash as it lights (about a quarter of a second, brighter). **Never red** (Ed, 2026-12-15: "I don't think the chevrons should go red if you're crossing the split"): on a side your formation overlaps across the split they stay dim, while the arch's half (and its polygons) glow the hazard colour.
 - **Then flare**: once both halves are lit (the arch will pay, the +1 white), both sides' chevrons white and brighter still.
+- **Gone before the riders**: each fades out between 34 m and 14 m from the camera (`CHEVRON_NEAR`), so none passes under the riders and off the foot of the screen. One comes every 18 m, and lit up they flashed the lower screen about ten times a second there; the published rule (WCAG 2.3.1) allows three. `node scripts/flash-wcag.cjs` counts it ([DEVELOPING](DEVELOPING.md)).
 - `?archchev=0` turns them off; `?polys=0` leaves them on (they are their own).
 
 ### The count-in before an arch

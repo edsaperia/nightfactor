@@ -59,6 +59,12 @@ const CHEVRON_BAND = 0.8;
 /** the soft glow round each chevron: its strength at the band's edge, and metres over which it falls off */
 const CHEVRON_GLOW_A = '0.35';
 const CHEVRON_GLOW_M = '0.25';
+/**
+ * metres from the camera over which a chevron fades out as it comes to the riders: none is drawn passing under them and off the
+ * foot of the screen. One comes every CHEVRON_GAP metres, so there, lit up, they flashed the lower screen some ten times a second
+ * (the most allowed is three: WCAG 2.3.1; scripts/flash-wcag.cjs)
+ */
+export const CHEVRON_NEAR: readonly [number, number] = [14, 34];
 /** metres behind the lead bike the lines are drawn from (past the camera, which backs off up to about 85 m for a long pack) */
 const BEHIND = 100;
 /** seconds an arch's chevrons take to fade in if it appears nearer */
@@ -194,9 +200,9 @@ void main() {
   float out_ = max(max(outA, outX), 0.0);
   float glow = ${CHEVRON_GLOW_A} * exp(-out_ / ${CHEVRON_GLOW_M}) * step(0.001, out_) * seen;
   float cover = max(along * across * seen, glow);
-  // fading in at its far start, and ending sharply at the arch; nothing in the camera's face or beyond the arches' reach
+  // fading in at its far start, and ending sharply at the arch; gone before the riders (CHEVRON_NEAR), and none beyond the arches' reach
   float ends = smoothstep(-1.0, 1.0, vP.y) * (1.0 - smoothstep(vBefore - 80.0, vBefore, vP.y));
-  cover *= ends * vFade * smoothstep(1.0, 4.0, vDepth) * (1.0 - smoothstep(${(RING_SHOW - 140).toFixed(1)}, ${RING_SHOW.toFixed(1)}, vDepth));
+  cover *= ends * vFade * smoothstep(${CHEVRON_NEAR[0].toFixed(1)}, ${CHEVRON_NEAR[1].toFixed(1)}, vDepth) * (1.0 - smoothstep(${(RING_SHOW - 140).toFixed(1)}, ${RING_SHOW.toFixed(1)}, vDepth));
   gl_FragColor = vec4(col, clamp(cover, 0.0, 1.0));
   if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0);
   gl_FragColor.rgb = clamp(gl_FragColor.rgb, 0.0, 8.0);
