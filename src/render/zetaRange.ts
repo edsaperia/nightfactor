@@ -25,7 +25,8 @@
  */
 import * as THREE from 'three';
 import { perfEnd, perfNote, perfStart } from '../perf';
-import { live, liveColorVersion, livePrime, quietly } from './colors';
+import { live, liveColorVersion, livePrime, PaletteColours, paletteRgb, quietly } from './colors';
+import { primeHex, type Palette } from './palettes';
 import { bend, BEND_START } from './bend';
 import { NO_REFLECT } from './world';
 import { skyLight } from './skyLight';
@@ -34,6 +35,9 @@ import { HEIGHT_MAX, HEIGHT_MIN, METRES_PER_SPIRE, RAMP_STOPS, SIGMA_MAX, SIGMA_
 
 /** Ed's choice 744: the mountains' colours as the palette has them (0), or where they near the hazard's red turned to amber (1) or plum (2), as bright as they were */
 export const RANGE: { offRed: 0 | 1 | 2 } = { offRed: 0 };
+
+/** the mountains' four colours in one palette, turned `aside` where they near the hazard's red */
+export const rangeIn = (p: Palette, aside: RGB): RGB[] => RAMP_STOPS.slice(1).map((s) => { const c = paletteRgb(primeHex(p, s.prime!)); return tame(c, luminance(c), aside); });
 
 /** how much of the strip is in view at once (units of t): the first eleven zeros, at the start (Ed, from the tuner) */
 export const RANGE_WINDOW = 47;
@@ -384,14 +388,14 @@ export class ZetaRange {
   /** its four colours turned off red, where they are (RANGE), and the live colours they were made from */
   private readonly turned = RAMP_STOPS.slice(1).map(() => new THREE.Color());
   private turnedAt = '';
+  private turnedTo = 0;
+  private readonly offRed = new PaletteColours((p) => rangeIn(p, RANGE.offRed === 1 ? AMBER : PLUM));
   private recolour(): void {
     const key = RANGE.offRed ? `${RANGE.offRed} ${liveColorVersion()}` : '';
     if (key === this.turnedAt) return;
     this.turnedAt = key;
-    RAMP_STOPS.slice(1).forEach((s, i) => {
-      const own = livePrime(s.prime!).color, rgb: RGB = [own.r, own.g, own.b];
-      this.uniforms[`uC${i + 1}`].value = key ? this.turned[i].setRGB(...tame(rgb, luminance(rgb), RANGE.offRed === 1 ? AMBER : PLUM)) : own;
-    });
+    if (key && RANGE.offRed !== this.turnedTo) { this.turnedTo = RANGE.offRed; this.offRed.forget(); }
+    RAMP_STOPS.slice(1).forEach((s, i) => { this.uniforms[`uC${i + 1}`].value = key ? this.turned[i].setRGB(...this.offRed.get()[i]) : livePrime(s.prime!).color; });
   }
 
   update(dist: number, amount: number): void {
