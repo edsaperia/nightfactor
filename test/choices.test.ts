@@ -50,7 +50,7 @@ describe('the choices', () => {
     for (const c of CHOICES) choose(c.id, 0, t);
     expect(t).toEqual(base);
     expect(LEVELS.roll).toBe(0);
-    for (const k of ruleKeys) expect(base[k as keyof Tuning]).toBe(false);
+    for (const k of ruleKeys) expect(base[k as keyof Tuning]).toEqual(k === 'splitSeconds' ? [10, 18] : false);
   });
 });
 
@@ -137,9 +137,39 @@ describe('a ravine to leap', () => {
   it('is quick to go to: one within 13 seconds, ridden straight on', () => {
     const p = PLACES[3];
     let at = 0;
-    ride(p.seed!, tuned({ startScore: p.score, noHits: false }), 14, (s) => { const r = roadAt(s, s.dist).rift; if (!at && r && s.dist > r.from && s.dist < r.to) at = s.time; }, p.level);
+    ride(p.seed!, tuned({ startScore: p.score, noHits: false }), 14, (s) => { const r = roadAt(s, s.dist).rifts?.find((q) => q.to > s.dist); if (!at && r && s.dist > r.from && s.dist < r.to) at = s.time; }, p.level);
     expect(at).toBeGreaterThan(6);
     expect(at).toBeLessThan(13);
+  });
+});
+
+describe('750: how often the road splits', () => {
+  /** seconds from one split to the next, over rides held at a number */
+  const between = (n: number, score: number) => {
+    const t = tuned({ startScore: score }), out: number[] = [];
+    choose(750, n, t);
+    for (let seed = 1; seed <= 4; seed++) {
+      let last = 0, was: number | null = null;
+      ride(seed, t, 120, (s) => {
+        if (s.score !== score) { s.score = score; s.factors = factorise(score); }
+        const d = s.fork?.free ? s.fork.d : null;
+        if (was !== null && s.dist >= was) { if (last) { out.push(s.time - last); expect(was - lastD).toBeGreaterThanOrEqual(base.splitGapMin - 1); } last = s.time; lastD = was; }
+        was = d;
+      }, 1);
+    }
+    return out;
+  };
+  let lastD = 0;
+  it('10 to 18 seconds apart at every speed, 16 to 28, or by distance as it was', { timeout: 60000 }, () => {
+    for (const score of [10000000019, 35000000000071, PLACES[1].score]) for (const [n, least, most] of [[0, 10, 18], [1, 16, 28]]) {
+      const x = between(n, score);
+      expect(x.length).toBeGreaterThan(8);
+      expect(Math.min(...x)).toBeGreaterThan(least - 0.3);
+      expect(Math.max(...x)).toBeLessThan(most + 0.3);
+    }
+    const was = between(2, PLACES[1].score);
+    expect(Math.min(...was)).toBeLessThan(4);
+    expect(Math.max(...was)).toBeLessThan(7.5);
   });
 });
 
@@ -164,7 +194,7 @@ describe('746: climbs and dives', () => {
     return { share: some / all, all, near };
   };
   it('about two in three have something on them, with never two arches in sight', { timeout: 60000 }, () => {
-    const off = full(false, 24, 1000000000039), on = full(true, 24, 1000000000039);
+    const off = full(false, 48, 1000000000039), on = full(true, 48, 1000000000039);
     expect(off.all).toBeGreaterThan(50);
     expect(off.share).toBeLessThan(0.55);
     expect(on.share).toBeGreaterThan(0.62);
@@ -175,7 +205,7 @@ describe('746: climbs and dives', () => {
     const ups = [false, true].map((climbArches) => {
       const list: string[] = [];
       let last = -1, on = 0;
-      ride(p.seed!, tuned({ startScore: p.score, noHits: false, climbArches }), 30, (s) => {
+      ride(p.seed!, tuned({ startScore: p.score, noHits: false, climbArches }), 36, (s) => {
         const c = climbAt(s, s.dist);
         if (c && c.d !== last) { last = c.d; list.push(`${c.from}>${c.to}`); }
         if (c && s.dist < c.end && s.ramps.some((r) => r.arch && r.away === undefined && Math.abs(r.d - s.dist) < 3)) on++;

@@ -39,6 +39,7 @@ export const CHOICES: readonly Choice[] = [
   { id: 747, what: 'The Spiral, crossing ten trillion again', options: ['opens once a ride', 'opens again after a minute below'], set: (n) => { REOPEN.on = n === 1; } },
   { id: 748, what: 'Trees and crystals', options: ['the same colours in every palette', 'the palette\'s own, kept off red'], set: (n) => { GLASS_COLOUR.live = n === 1; } },
   { id: 749, what: 'A Storm night', options: ['very dark', 'somewhat lighter'], set: (n) => { STORM.light = n as 0 | 1; } },
+  { id: 750, what: 'How often the road splits', options: ['every 10 to 18 seconds', 'rarer still, every 16 to 28', 'as it was: by distance, sooner the faster you go'], rule: 'splitSeconds', set: (n, t) => { t.splitSeconds = ([[10, 18], [16, 28], null] as const)[n] as Tuning['splitSeconds']; } },
 ];
 
 /** Places to judge them from: a ride begun just before hyperspace. `seed`, if the road matters; `palette` and `night`, held until another place is gone to. */
@@ -50,7 +51,7 @@ export const PLACES: readonly Place[] = [
   // (a road that climbs and dives by itself, ridden straight on: test/choices.test.ts)
   { name: 'A climb and two dives', score: 1000000000039, level: 1, seed: 48 },
   // (a ravine to leap about 12 seconds on, ridden straight on: the same)
-  { name: 'A ravine jump', score: 1000000000039, level: 1, seed: 79 },
+  { name: 'A ravine jump', score: 1000000000039, level: 1, seed: 34 },
   // (one bike of a big prime, so that no split can end hyperspace; the seeds have trees beside the road, and cloud with lightning, soon)
   { name: 'An aurora, middle', score: 1000000000039, level: 1, seed: 31, palette: 'ink', night: 'aurora' },
   { name: 'A sunset, middle', score: 1000000000039, level: 1, seed: 31, palette: 'coral', night: 'sunset' },

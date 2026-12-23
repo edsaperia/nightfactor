@@ -106,7 +106,7 @@ export const CROWD_GAP = 6;
 function plantTree(s: SimState, t: Tuning, roads: RoadSegment[], i: number, d: number, p: number, swing: number, phase: number): void {
   const road = roads[i];
   // (nothing near a ravine to leap)
-  if (inRift(road.rift, d, 10)) return;
+  if (inRift(road.rifts, d, 10)) return;
   const mid = (road.left + road.right) / 2;
   const x = mid + ((road.right - road.left) / 2 + 0.5) * swing * Math.sin(phase);
   const half = roads.length > 1 ? (i === 0 ? 'left' : 'right') : undefined;
@@ -247,7 +247,7 @@ function plantBeside(s: SimState, roads: RoadSegment[], pl: Planting, side: numb
       // it far out on the left, and when the left branch was taken it went right with the other, across the riders.)
       const half = roads.length === 2 ? (x < (roads[0].right + roads[1].left) / 2 ? 'left' : 'right') : pl.half;
       // (nor in a ravine's clear stretch there: plantTree has looked only at the half whose wave this is)
-      if (half !== pl.half && half && inRift(roads[half === 'left' ? 0 : 1].rift, pl.d, 10)) return;
+      if (half !== pl.half && half && inRift(roads[half === 'left' ? 0 : 1].rifts, pl.d, 10)) return;
       // (and on the levels it is what stands on that half's own level, if anything does)
       const other = pl.form && half !== pl.half && half ? standsAt(s, roads[half === 'left' ? 0 : 1].level, pl.d, half) : null;
       if (other && !other.scenery) return;

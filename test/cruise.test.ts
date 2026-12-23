@@ -62,7 +62,7 @@ describe('cruise: the cycle (nightf.actor/cruise)', () => {
   });
 
   it('climbs through hyperspace by its arches', () => {
-    const { s, log } = ride(String(N(200)), 240, 8, 48_074_850_288); // (on the levels it gets there on about a third of rides, as its splits fall)
+    const { s, log } = ride(String(N(200)), 240, 15, 48_074_850_288); // (on the levels it gets there on about a quarter of rides, as its splits fall)
     expect(s.proved).toBe(false);
     expect(log.some((r) => r.held)).toBe(true);
   });

@@ -40,7 +40,7 @@ function go([w, n]) {
     const x = s.hyperspace[0];
     if (!x || s.dist < x.from + 500 || !r.on) continue;
     const l = r.on.level(s.dist), ahead = s.fork ? s.fork.d - s.dist : 1e9;
-    if (w === 'leap') { const g = s.road.find((q) => q.rift && q.rift.from > s.dist)?.rift; if (g && g.from - s.dist < 260) got = { rift: g }; }
+    if (w === 'leap') { const g = s.road.flatMap((q) => q.rifts || []).find((q) => q.from > s.dist); if (g && g.from - s.dist < 260) got = { rift: g }; }
     else if (w === 'dive') { if (l < 0.995 && l > 0.9 && r.on.levels[1] === 0) got = {}; }
     else if (w === 'climb') { if (l > 0.3 && l < 0.4 && r.on.levels[1] === 1) got = {}; }
     else if (w === 'top') { if (l > 1.25 && l < 1.4 && r.on.levels[1] === 2) got = {}; }

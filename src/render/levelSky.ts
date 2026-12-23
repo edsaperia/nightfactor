@@ -18,7 +18,7 @@ import { CLOUDS, type CloudSettings, type Front } from './cloudSolid';
 import { Clouds } from './clouds';
 import { cloudAside, CLOUD_BEHIND, CLOUD_BUILT_AT } from './cloudView';
 import { quietly } from './colors';
-import { GROUND_UNDER, roadSight, sections } from './levelCaves';
+import { GROUND_UNDER, pieceEnd, roadSight, sections } from './levelCaves';
 import { LAID, type LevelRoads, type Road } from './levelRoads';
 import { Lightning, type LaneArc } from './lightning';
 import { stormSeed } from './lightningPlan';
@@ -65,10 +65,10 @@ export class CloudPlan {
       let g = this.given.get(r.key);
       if (!g) this.given.set(r.key, (g = { road: r, to: Math.max(r.from, this.roads.strip - 60) }));
       if (r.left && g.to !== r.from) continue;
-      if (r.to !== Infinity && g.to === r.from && !r.whole) {
-        const { from, to } = r;
-        g.to = to;
-        this.jobs.push(() => this.piece(r, from, to));
+      if (r.to !== Infinity && !r.whole) while (g.to < r.to && g.to < known) {
+        const a = g.to, b = pieceEnd(r, a);
+        g.to = b;
+        this.jobs.push(() => this.piece(r, a, b));
       } else while (g.to < r.to) {
         const end = r.to - g.to < PIECE * 1.4 ? r.to : g.to + PIECE;
         if (end > known) break;

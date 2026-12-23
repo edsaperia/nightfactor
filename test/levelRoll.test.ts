@@ -65,7 +65,7 @@ describe('the camera\'s roll', () => {
     expect(x.climbs).toBeGreaterThan(5);
     expect(x.dives).toBeGreaterThan(5);
     expect(x.angle).toBeLessThan(22.2 * DEG);
-    expect(x.angle).toBeGreaterThan((speed > 250 ? 14 : 20) * DEG);
+    expect(x.angle).toBeGreaterThan(21.5 * DEG);
     expect(x.rate).toBeLessThan(15.2 * DEG);
     expect(x.change).toBeLessThan(10.5 * DEG);
     // (one frame to the next: a step in how it changes would be all of it at once)

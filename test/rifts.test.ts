@@ -16,6 +16,8 @@ const ride = (seed: number, score: number, seconds: number, each: (s: SimState) 
   }
 };
 
+const all = (s: SimState): Rift[] => s.road.flatMap((g) => g.rifts ?? []);
+
 describe('a ravine across the road', () => {
   it('is known 1,540 m ahead, on the middle level only, with nothing near it; an event, but not a rare one', { timeout: 60000 }, () => {
     let leapt = 0, minutes = 0;
@@ -26,14 +28,12 @@ describe('a ravine across the road', () => {
         const x = s.hyperspace[0];
         if (!s.alive || !x || x.wipe || x.to !== Infinity || s.dist < x.from) return;
         minutes += 1 / 3600;
-        const halves = [s.fork, s.fork?.next?.left, s.fork?.next?.right].flatMap((f) => (f ? [f.rifts?.left, f.rifts?.right] : []));
-        for (const r of halves) if (r && !seen.has(r.from)) { seen.set(r.from, r); expect(r.from).toBeGreaterThan(s.dist + 1540); }
-        for (const g of s.road) {
-          const r = g.rift;
-          if (!r) continue;
+        const halves = [s.fork, s.fork?.next?.left, s.fork?.next?.right].flatMap((f) => (f ? [...(f.rifts?.left ?? []), ...(f.rifts?.right ?? [])] : []));
+        for (const r of halves) if (!seen.has(r.from)) { seen.set(r.from, r); expect(r.from).toBeGreaterThan(s.dist + 1540); }
+        for (const g of s.road) for (const r of g.rifts ?? []) {
           expect(seen.has(r.from)).toBe(true);
           expect(g.level).toBe(1);
-          for (const pl of s.plantings ?? []) if (pl.away === undefined && !pl.half) expect(inRift(r, pl.d)).toBe(false);
+          for (const pl of s.plantings ?? []) if (pl.away === undefined && !pl.half) expect(inRift([r], pl.d)).toBe(false);
           for (const o of s.obstacles) expect(o.d > r.from - RIFT_LEAP.clearBefore && o.d < r.to + RIFT_LEAP.clearAfter, `${o.kind} at ${o.d}`).toBe(false);
           for (const a of s.ramps) if (a.away === undefined) expect(a.d > r.from - RIFT_LEAP.clearBefore && a.d < r.to + RIFT_LEAP.clearAfter).toBe(false);
           if (s.fork) expect(s.fork.d < r.from || s.fork.d > r.to + 150).toBe(true);
@@ -55,11 +55,11 @@ describe('a ravine across the road', () => {
       let fell = false;
       const at = 40 + (seed * 53) % 460;
       ride(seed, 1000000000039, 60, (s) => {
-        const r = s.road.find((g) => g.rift && g.rift.to > s.dist)?.rift, x = s.hyperspace[0];
+        const r = all(s).find((g) => g.to > s.dist), x = s.hyperspace[0];
         if (!fell && r && x && r.from - s.dist < at) { fell = true; falls++; s.score = 1009; s.factors = [{ p: 1009, e: 1 }]; }
         if (!fell || !x || x.to === Infinity) return;
-        for (const g of s.road) if (g.rift && g.rift.to > s.dist) expect(x.to < g.rift.from - 250 || x.to > g.rift.to + 100, `end at ${x.to}, ravine ${g.rift.from} to ${g.rift.to}`).toBe(true);
-        for (const g of s.road) if (g.rift && x.to > g.rift.to && s.dist > g.rift.from && s.dist < g.rift.to && s.alive) expect(s.speed).toBeGreaterThan(0.75 * g.rift.speed);
+        for (const g of all(s)) if (g.to > s.dist) expect(x.to < g.from - 250 || x.to > g.to + 100, `end at ${x.to}, ravine ${g.from} to ${g.to}`).toBe(true);
+        for (const g of all(s)) if (x.to > g.to && s.dist > g.from && s.dist < g.to && s.alive) expect(s.speed).toBeGreaterThan(0.75 * g.speed);
       });
     }
     expect(falls).toBeGreaterThan(5);
@@ -85,7 +85,7 @@ describe('a ravine across the road', () => {
         ride(seed, score, 90, (s) => {
           if (s.score !== score) { s.score = score; s.factors = [{ p: score, e: 1 }]; }
           roads.update(s, s.dist, 1 / 60, true, 3);
-          const on = roads.on, part = on?.part.find((p) => p.rift && p.rift.from > s.dist && p.rift.from < s.dist + 300), r = part?.rift;
+          const on = roads.on, part = on?.part[1], r = part?.rifts?.find((q) => q.from > s.dist && q.from < s.dist + 300);
           if (!on || !r || seen.has(r.from) || roads.ended !== null) return;
           seen.add(r.from);
           leapt++;
@@ -113,7 +113,7 @@ describe('a ravine across the road', () => {
       const roads = new LevelRoads();
       ride(seed, 1000000000039, 60, (s) => {
         roads.update(s, s.dist, 1 / 60, true, 3);
-        const r = s.road.find((g) => g.rift && g.rift.from > s.dist && g.rift.from < s.dist + 600)?.rift;
+        const r = all(s).find((g) => g.from > s.dist && g.from < s.dist + 600);
         if (!r || !roads.on || roads.ended !== null || Math.round(s.time * 60) % 20) return;
         const mine = roads.strands.filter((x) => x.road === roads.on);
         for (const [d, on] of [[r.from - 1, true], [r.from + 1, false], [r.to - 1, false], [r.to + 1, true]] as const) expect(mine.some((x) => d >= x.from && d <= x.to)).toBe(on);

@@ -68,7 +68,7 @@ describe('the road out of hyperspace and back into it', () => {
         for (let d = s.dist - 10; d < s.dist + 600; d += 30) {
           // (as far as the void has come, and what is on the way ahead: not past a split not yet taken, nor over a ravine to leap)
           if (s.fork && d > s.fork.d) break;
-          const rift = roadAt(s, d).rift;
+          const rift = roadAt(s, d).rifts?.find((q) => d < q.to);
           if (voidAt(s.hyperspace, d) < 0.05 || (rift && d > rift.from && d < rift.to)) continue;
           // (all that lies where the way does there: one road going as another comes)
           const at = roads.wayAt(d)!, p = roads.place(at, 3, d);

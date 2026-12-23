@@ -17,7 +17,7 @@ export interface RoadSegment {
   right: number;
   level: number;
   /** on hyperspace's middle level: a ravine across it, leapt (rifts.ts) */
-  rift?: Rift;
+  rifts?: readonly Rift[];
 }
 
 /** Roads run at ground level or on one of this many levels above it. */
@@ -65,8 +65,8 @@ export interface Fork {
    */
   gap?: number;
   next?: { left: Fork; right: Fork };
-  /** the ravine across each half past its merge, where it has one (rifts.ts) */
-  rifts?: { left?: Rift; right?: Rift };
+  /** the ravines across each half past its merge, nearest first, where either has any (rifts.ts) */
+  rifts?: { left: readonly Rift[]; right: readonly Rift[] };
 }
 
 export interface RoadJoin {
@@ -116,7 +116,7 @@ export function forkBranches(f: Fork): Record<'left' | 'right', { road: RoadSegm
     const { left: joinedLeft, right: joinedRight } = widened(branch, left, right);
     return {
       road: { d: f.d, left, right, level },
-      joined: { d: f.joinD, left: joinedLeft, right: joinedRight, level, ...(f.rifts?.[branch] ? { rift: f.rifts[branch] } : {}) },
+      joined: { d: f.joinD, left: joinedLeft, right: joinedRight, level, ...(f.rifts?.[branch].length ? { rifts: f.rifts[branch] } : {}) },
       other: {
         kind: 'split' as const, d: f.d, left: otherLeft, right: otherRight,
         side: (branch === 'left' ? 1 : -1) as -1 | 1, fromLevel: f.level, level: levelOf(otherBranch),

@@ -749,12 +749,17 @@ export const tuning = {
    */
   hyperLevels: true,
   /**
-   * metres from one split to the next on the levels, least and most; and, drawn apart from it, from one arch to the next
-   * (the least further than an arch is seen from, RING_SHOW, so only one is ever on screen; the most set so that about as
-   * many come a minute as when each split had one)
+   * Seconds of riding from one split to the next on the levels, least and most, at the speed the bikes are to have there (Ed,
+   * 2026-12-23: "splits happen too often"), and never nearer than splitGapMin metres; null: by distance alone, splitGapMin to
+   * splitGapMax, as it was (question 750).
    */
+  splitSeconds: [10, 18] as [number, number] | null,
   splitGapMin: 660,
   splitGapMax: 1800,
+  /**
+   * metres from one arch to the next on the levels, least and most, drawn apart from the splits (the least further than an arch is
+   * seen from, RING_SHOW, so only one is ever on screen); with splitSeconds, further the faster the bikes (hyperspaceLevels.ts archSpread)
+   */
   levelArchGap: [660, 1350] as [number, number],
   /** the share of splits where one half climbs or dives a level (Ed: "at most splits") */
   splitChange: 0.75,

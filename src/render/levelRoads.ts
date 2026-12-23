@@ -376,7 +376,7 @@ export class LevelRoads {
   private headingOf(r: Road, d: number): number { return r.parent && d < r.from ? this.headingOf(r.parent, d) : this.lines.get(r)!.slope(d); }
 
   /** A road along `line`, with its level's shape on it: its swings, its rise and fall, its roll and its half-pipe, by its level at each place. */
-  private shaped(strip: number, upright: boolean, line: (d: number) => number, height: (d: number) => number, road: () => Road, split: number | null, rolls: readonly [number, number] | null, was: Road | null = null, rift?: Rift): Making {
+  private shaped(strip: number, upright: boolean, line: (d: number) => number, height: (d: number) => number, road: () => Road, split: number | null, rolls: readonly [number, number] | null, was: Road | null = null, rifts: readonly Rift[] = []): Making {
     const env = (d: number) => smooth(strip + 150, strip + 450, d);
     const pace = FASTER * Math.max(1, this.speed), side = was?.leant === -1 ? 1 : -1;
     // (worked out again should LEVELS.roll change)
@@ -400,7 +400,7 @@ export class LevelRoads {
     };
     const sw = (d: number) => (d - strip) * SWEEP_TIGHT;
     const straights = [...(was?.swings?.straights.filter((q) => q.to + q.ease[1] > split!) ?? [])];
-    if (rift && split !== null) {
+    if (split !== null) for (const rift of rifts) {
       const [from, to] = riftStraight(rift), most = Math.max(EASES.least, EASES.seconds * rift.speed);
       straights.push({ from, to, ease: [Math.min(most, from - split - EASES.off), most] });
     }
@@ -439,7 +439,7 @@ export class LevelRoads {
         const { road, joined, joining } = b[h];
         // (the line it carries on: the road's it comes from, straight on past its end, turning off it; and its height)
         const s = 0.5 * signOf(h), x0 = this.lineOf(r, f.d), h0 = this.headingOf(r, f.d), y0 = this.heightOf(r, f.d);
-        const to = f.joinD + (f.gap ?? Infinity), straight = joined.rift && riftStraight(joined.rift);
+        const to = f.joinD + (f.gap ?? Infinity), rifts = joined.rifts ?? [], straight = rifts.length ? riftStraight(rifts[0]) : null;
         // (with a ravine across it, it turns back before that, the halves by then well apart, for there it is straight)
         const b1 = Math.min(straight ? straight[0] : f.joinD + BACK.from + BACK.over, to), b0 = straight ? Math.max(f.d + BACK.apart, b1 - BACK.over) : f.joinD + BACK.from;
         const turn = -BACK.share * (h0 + s * ySlope(1e6));
@@ -449,8 +449,8 @@ export class LevelRoads {
           slope: (d: number) => h0 + s * ySlope(d - f.d) + turn * smooth(b0, b1, d),
         };
         const half: Road = new Road(strandKey(r.key, f.d, h), r, f.d, to, [{ ...road }, { ...joined }], [f.level, road.level], this.shaped(
-          this.strip, this.upright, line.x, (d) => y0 + STOREY * (half.level(d) - f.level) + (joined.rift ? riftRise(joined.rift, d) : 0), () => half, f.d,
-          top === null ? null : [top, to], r, joined.rift,
+          this.strip, this.upright, line.x, (d) => y0 + STOREY * (half.level(d) - f.level) + rifts.reduce((y, q) => y + riftRise(q, d), 0), () => half, f.d,
+          top === null ? null : [top, to], r, rifts,
         ));
         half.centre = mid(r.part[r.part.length - 1]);
         this.lines.set(half, line);
@@ -555,11 +555,11 @@ export class LevelRoads {
     const own = r.own ? (d: number) => Math.max(0, Math.min(1, (d - r.from) / JOIN_FADE)) * gone(r, d)
       : (d: number) => gone(r, d);
     // (a stretch with a ravine across it is two, one up to its edge and one on from the far edge: rifts.ts)
-    const cuts = r.whole ? [r.from] : r.part.flatMap((p) => (p.rift ? [p.d, p.rift.to] : [p.d]));
+    const cuts = r.whole ? [r.from] : r.part.flatMap((p) => [p.d, ...(p.rifts ?? []).map((q) => q.to)]);
     const alpha = r.over ? (d: number) => own(d) * (d >= r.over!.d ? past : 1) : own;
     cuts.forEach((from, i) => {
-      const at = r.whole ? 0 : r.part.reduce((a, p, k) => (p.d <= from ? k : a), 0), rift = r.whole ? undefined : r.part[at].rift;
-      const to = Math.min(rift && from < rift.from ? rift.from : cuts[i + 1] ?? Infinity, r.to, past <= 0 ? r.over!.d : Infinity);
+      const at = r.whole ? 0 : r.part.reduce((a, p, k) => (p.d <= from ? k : a), 0), rift = r.whole ? undefined : r.part[at].rifts?.find((q) => q.from > from);
+      const to = Math.min(rift ? rift.from : cuts[i + 1] ?? Infinity, r.to, past <= 0 ? r.over!.d : Infinity);
       if (!(to > from) || to < this.dist - BEHIND || from > this.dist + SPAN) return;
       const part = r.whole ? r.part : [r.part[at]];
       out.push({

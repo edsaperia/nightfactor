@@ -60,7 +60,7 @@ describe('the caves in the game', () => {
         next = s.dist + 260;
         for (const r of roads.roads) {
           if (r.bare) continue;
-          const rift = r.part.find((p) => p.rift)?.rift;
+          const rifts = r.part.flatMap((p) => p.rifts ?? []);
           for (let d = Math.max(r.from + 1, s.dist + 20); d < Math.min(r.to - 1, s.dist + 700); d += 33) {
             const e = r.lanes(d);
             for (let lane = e.left - 0.4; lane <= e.right + 0.41; lane += (e.right - e.left + 0.8) / 6) {
@@ -69,8 +69,8 @@ describe('the caves in the game', () => {
               for (const up of [0, 2, 6]) if (rock.solid(p.x, y + up, -d)) bad.push(`seed ${seed}: rock ${up} m over ${r.key} at ${Math.round(d)}`);
               if (y < 0) { below++; continue; }
               if (y > 8) continue;
-              const gap = !!rift && d > rift.from && d < rift.to;
-              if (rift && (Math.abs(d - rift.from) < 8 || Math.abs(d - rift.to) < 8)) continue;
+              const gap = rifts.some((q) => d > q.from && d < q.to);
+              if (rifts.some((q) => Math.abs(d - q.from) < 8 || Math.abs(d - q.to) < 8)) continue;
               if (rock.solid(p.x, -4, -d) === gap) bad.push(`seed ${seed}: ${gap ? 'ground in the gap of' : 'no ground under'} ${r.key} at ${Math.round(d)}`);
               if (gap) gaps++; else on++;
             }
