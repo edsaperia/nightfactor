@@ -328,7 +328,7 @@ if (params.has('treedim')) look.treeDim = params.get('treedim') === '' ? 0.35 : 
 for (const [k, key] of [['archclear', 'archClearSeconds'], ['archmax', 'archMaxLanes']] as const) {
   if (params.has(k) && Number.isFinite(Number(params.get(k)))) tuning[key] = Number(params.get(k));
 }
-// ?choices (the ride page): Ed's choices by riding, src/choices.ts; `?choices=742:1,743:2` begins with some chosen, a replay too.
+// ?choices (the ride page): Ed's choices by riding, src/choices.ts; `?choices=742:1,743:1` begins with some chosen, a replay too.
 if (params.has('choices')) readChoices(params.get('choices')!, tuning);
 let state: SimState = createState(replay ? replay.seed : Number(params.get('seed')) || newSeed(), tuning);
 drift.deal(state.seed);
