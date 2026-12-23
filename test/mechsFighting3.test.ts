@@ -1,11 +1,11 @@
-/** Fighting mechs stay in their lanes: the catalogue's light and war mechs, and how a torso turns in a fight (see mechFights.ts). */
+/** Fighting mechs stay in their lanes: the catalogue's light and war mechs, and how a torso turns in a fight (see mechReach.ts). */
 import { describe, expect, it } from 'vitest';
 import { CATALOGUE, variantModel, type Variant } from '../src/render/obstacleCatalogue';
 import { COLUMN } from '../src/render/obstacleKit';
 import { MECH_CLEAR, MECH_LANE } from '../src/render/mechs';
 import { mechTurns, MOTIONS, type Duel } from '../src/render/motion';
 import type { SizeClass } from '../src/sim/sizeClasses';
-import { beatTimes, reachDuel } from './mechFights';
+import { beatTimes, reachDuel } from './mechReach';
 
 const byId = (id: string): Variant => CATALOGUE.find((v) => v.id === id)!;
 

@@ -1,9 +1,9 @@
-/** Fighting mechs stay in their lanes: the first, third and fifth designs, and so on (the others: mechsFighting2.test.ts; see mechFights.ts). */
+/** Fighting mechs stay in their lanes: the first, third and fifth designs, and so on (the others: mechsFighting2.test.ts; see mechReach.ts). */
 import { describe, expect, it } from 'vitest';
 import { MECH_VARIANTS, variantModel } from '../src/render/obstacleCatalogue';
 import { MECH_CLEAR, MECH_LANE } from '../src/render/mechs';
 import type { Duel } from '../src/render/motion';
-import { beatTimes, reachDuel, spinReach, yaws } from './mechFights';
+import { beatTimes, reachDuel, spinReach, yaws } from './mechReach';
 
 describe('heavy mechs fighting', () => {
   for (const v of MECH_VARIANTS.filter((_, i) => i % 2 === 0)) {
