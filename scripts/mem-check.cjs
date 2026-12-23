@@ -65,16 +65,24 @@ async function measure(name, query) {
   page.on('pageerror', (e) => errors.push(String(e)));
   const t0 = Date.now();
   await page.goto(`http://localhost:${srv.address().port}/${query}`);
-  let tapped = false, loadedAt = -1, heap = 0;
+  let tapped = false, loadedAt = -1, heap = 0, started = false, rode = 0, inHyper = 0;
   while (Date.now() - t0 < secs * 1000) {
     const r = await page.evaluate(() => {
       const n = window.__glmem.now();
       const l = document.querySelector('#loader');
       n.loading = !!l && !l.classList.contains('gone');
+      const b = window.battlebike;
+      n.started = !!(b && b.view && b.state);
+      n.dist = n.started ? b.state.dist : 0;
+      n.here = n.started ? b.view.hyperspace.here : 0;
       return n;
     }).catch(() => null);
     if (r) {
       heap = Math.max(heap, r.heap);
+      // (a page with no game on it has no loading screen either: nothing is loaded until the game is there)
+      started ||= r.started;
+      if (!r.started) r.loading = true;
+      if (tapped) { rode = Math.max(rode, r.dist); inHyper = Math.max(inHyper, r.here); }
       if (!r.loading && loadedAt < 0) loadedAt = (Date.now() - t0) / 1000;
       if (!r.loading && !tapped && (Date.now() - t0) / 1000 > loadedAt + 2) { tapped = true; await page.click('#play').catch(() => {}); }
     }
@@ -84,15 +92,18 @@ async function measure(name, query) {
   await browser.close();
   const MB = (x) => Math.round(x / 1048576);
   const got = { gpuMB: MB(g.peakGL), heapMB: MB(Math.max(heap, g.peakHeap)), canvas2dMB: MB(g.peakC2), programs: g.programs, contexts: g.contexts };
-  console.log(`${name}${query ? ` (${query})` : ''}: loaded at ${loadedAt.toFixed(1)} s; shader source compiled ${g.shaderKB} KB`);
-  let fail = false;
+  console.log(`${name}${query ? ` (${query})` : ''}: ${loadedAt < 0 ? 'never loaded' : `loaded at ${loadedAt.toFixed(1)} s, rode ${Math.round(rode)} m`}; shader source compiled ${g.shaderKB} KB`);
+  // (the ride must have been ridden, or figures of nothing pass: until 2026-12-23 a page with no game on it was "ok", 0 MB of everything)
+  const not = !started ? 'the game never started: these are figures of nothing' : loadedAt < 0 ? 'the loading screen never went' : !(rode > 0) ? 'the game loaded but nobody rode' : !(g.peakGL > 0) || !g.programs ? 'nothing was ever drawn' : name === 'hyperspace' && !(inHyper > 0) ? 'the ride never came into hyperspace' : '';
+  if (not) console.log(`FAIL ${not}`);
+  if (!started) { if (errors.length) console.log('FAIL page errors:', errors.slice(0, 3).join(' | ')); return false; }
+  let fail = !!not;
   for (const k of Object.keys(BUDGET)) {
     const over = got[k] > BUDGET[k];
     if (over) fail = true;
     const near = !over && k !== 'contexts' && got[k] > BUDGET[k] * NEAR;
     console.log(`${over ? 'OVER' : near ? 'NEAR' : 'ok  '} ${k.padEnd(11)} ${String(got[k]).padStart(5)}  (budget ${BUDGET[k]})${near ? '  <- within 15% of its budget: find what grew before it fails' : ''}`);
   }
-  if (loadedAt < 0) { fail = true; console.log('FAIL the loading screen never went'); }
   if (errors.length) { fail = true; console.log('FAIL page errors:', errors.slice(0, 3).join(' | ')); }
   return !fail;
 }

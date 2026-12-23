@@ -50,7 +50,7 @@ async function ride(r) {
   const levels = [0, 0, 0];
   let fork = null, taken = 0, start = null, since = 0, swiped = 0;
   const act = (a) => window.nfScene.act(a);
-  let dead = 0;
+  let dead = 0, here = 0;
   const planned = r.kind === 'before' || r.kind === 'tilted';
   for (let i = 0; i < r.seconds * 60; i++) {
     const s = b.state;
@@ -92,10 +92,11 @@ async function ride(r) {
     window.nfScene.step(1, { draw: 'none' });
     // (the ride is begun with hyperspace a few hundred metres off, already in sight: what is laid as it opens has not come into it)
     if (i === 30) w.jumps.length = 0;
+    here = Math.max(here, b.view.hyperspace.here);
     if (b.view.grove?.building) await window.__bench.waitForGrove();
     levels[Math.max(0, Math.min(2, Math.round(b.view.levelNow)))]++;
   }
-  return { most: b.view.levelRoads.most, jumps: w.jumps.slice(), frames: w.frames, ms: w.ms, notes, taken, levels: levels.map((x) => Math.round(x / 60)) };
+  return { here, most: b.view.levelRoads.most, jumps: w.jumps.slice(), frames: w.frames, ms: w.ms, notes, taken, levels: levels.map((x) => Math.round(x / 60)) };
 }
 
 (async () => {
@@ -114,6 +115,8 @@ async function ride(r) {
         await s.load({ scene: 'custom', query: `seed=${r.seed}&score=${r.score}${choices ? `&choices=${choices}` : ''}&jumps&hyperspace=${r.how || 'near'}&quality=2${r.kind === 'drift' ? '' : '&palette=ink'}&level=${r.level}${r.kind === 'hits' || r.kind === 'again' || r.kind === 'before' || r.kind === 'tilted' ? '' : '&autopilot'}` });
         const out = await s.page.evaluate(`(${ride.toString()})(${JSON.stringify(r)})`);
         most = Math.max(most, out.most);
+        // (a ride that watched nothing, or never came into hyperspace, says nothing of jumps)
+        if (!out.frames || (!(out.here > 0) && r.kind !== 'before')) { failed = true; console.log(`FAIL ${r.kind} level ${r.level} seed ${r.seed}: ${out.frames ? 'never came into hyperspace' : 'no frame watched'}`); }
         frames += out.frames; ms += out.ms; taken += out.taken;
         out.levels.forEach((x, i) => { secs[i] += x; });
         // (one event a frame and kind: the many edges that jump together count once)
@@ -146,6 +149,7 @@ async function ride(r) {
     console.log(`${key}: ${t.events}`);
     for (const x of t.list.sort((a, b) => b.by - a.by).slice(0, show)) console.log(`   ${x.text}`);
   }
-  console.log(n ? `${n} jumps` : 'nothing jumped');
+  if (!rides.length) { failed = true; console.log(`FAIL no rides: --only ${only.join()} names none`); }
+  console.log(n ? `${n} jumps` : failed ? 'FAIL: no jumps found, but not every ride was a ride' : 'nothing jumped');
   process.exit(n || failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

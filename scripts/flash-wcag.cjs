@@ -125,6 +125,7 @@ async function ride({ score, level, hide, cross, look, k }) {
     if (look) Object.assign(b.look, look);
     window.__bench.step(1);
     window.__meter.frame();
+    K.here = Math.max(K.here ?? 0, v.hyperspace.here);
   }
   await window.__bench.waitForGrove();
 }
@@ -140,13 +141,15 @@ async function ride({ score, level, hide, cross, look, k }) {
       for (let k = 0; k < r.skip; k += 20) { await s.step(20, { draw: 'none' }); await s.page.evaluate(() => window.__bench.waitForGrove()); }
       await s.page.evaluate(`(${meter.toString()})(${JSON.stringify({ css: Number(arg('css', hh > w ? 390 : 1280)), cell: Number(arg('cell', 2)), win: Number(arg('window', 1)) })})`);
       for (let k = 0; k < r.secs * 4; k++) await s.page.evaluate(`(${ride.toString()})(${JSON.stringify({ score: r.score, level: r.level, hide, cross: Number(arg('cross', 0)), look: JSON.parse(arg('look', 'null')), k })})`);
-      const got = await s.page.evaluate(() => ({ ...window.__meter.report(), on: window.battlebike.view.levelRoads?.on?.level(window.battlebike.state.dist), alive: window.battlebike.state.alive }));
+      const got = await s.page.evaluate(() => ({ ...window.__meter.report(), frames: window.__meter.frames, here: window.__ride?.here ?? 0, on: window.battlebike.view.levelRoads?.on?.level(window.battlebike.state.dist), alive: window.battlebike.state.alive }));
       const say = (t) => { const g = got[t]; if (g.most > 3) failed = true; return `${t} ${g.most}${g.most > 3 ? ` FAILS (at ${(g.when / 60).toFixed(1)} s; ${g.over} frames over)` : ''}, most of a field at once ${Math.round(100 * g.area)}%`; };
       console.log(`level ${r.level} seed ${r.seed} ${r.night} ${r.palette} ${r.size}, ${r.secs} s: flashes in the worst second: ${say('general')}; ${say('red')}  [ended on level ${Number(got.on ?? -1).toFixed(1)}${got.alive ? '' : ', wiped out'}; ${Math.round((Date.now() - t0) / 1000)} s]`);
+      // (a ride with no frames, or none in hyperspace, says nothing of its flashes)
+      if (!got.frames || !(got.here > 0)) { failed = true; console.log(`  FAIL: ${got.frames ? 'never came into hyperspace' : 'no frame measured'}`); }
       if (s.errors.length) { failed = true; console.log('  page errors:', s.errors.slice(0, 3).join(' | ')); }
       await s.close?.();
     }
   } finally { await h.close(); }
-  console.log(failed ? 'FAILS: more than three flashes in a second (or an error) somewhere above' : 'ok: never more than three in a second');
+  console.log(failed ? 'FAILS: more than three flashes in a second (or an error, or nothing measured) somewhere above' : 'ok: never more than three in a second');
   process.exitCode = failed ? 1 : 0;
 })().catch((e) => { console.error(e); process.exit(1); });
