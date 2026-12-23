@@ -470,7 +470,8 @@ export class Caves {
     // (nor what is far to the side of the picture, with room for the road to turn and the camera to lean: the nearer the camera comes to
     // a tile out there, the further out of the picture it is)
     const beside = (ix: number, iz: number) => Math.abs(((ix + 0.5) * TILE - x) * hz - ((iz + 0.5) * TILE - z) * hx + (hx ? 0 : -this.shear * ((iz + 0.5) * TILE - z)));
-    const keep = (ix: number, iz: number, more: number) => along(ix, iz) > -BEHIND - more && away(ix, iz) < CAVE_BUILT + more && beside(ix, iz) < 260 + (this.side + 0.3) * Math.max(0, along(ix, iz)) + more;
+    // (one that is up is let go only behind the camera, or as far off as it was built: after a crash the camera looks round to the wreck)
+    const keep = (ix: number, iz: number, more: number) => along(ix, iz) > -BEHIND - more && away(ix, iz) < CAVE_BUILT + more && (more > 0 || beside(ix, iz) < 260 + (this.side + 0.3) * Math.max(0, along(ix, iz)));
     for (const [key, p] of this.tiles) {
       const ix = Math.floor(key / KEY) - KEY / 2, iz = (key % KEY) - KEY / 2;
       if (!keep(ix, iz, TILE)) this.drop(key, p);

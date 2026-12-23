@@ -66,6 +66,9 @@ export class CavePlan {
   /** laid and not yet forgotten */
   pieces: Piece[] = [];
   private id = 0;
+  /** pieces still to be worked out: one a frame, for a split brings six at once, and there are 300 m to spare */
+  private readonly jobs: (() => void)[] = [];
+  private begun = false;
   /** how far along each road has been given; and its hollows */
   private readonly given = new Map<string, { road: Road; to: number; hollows: { list: Hollow[]; to: number }[]; bare: number }>();
 
@@ -84,6 +87,8 @@ export class CavePlan {
       if (!r.left || g.to === r.from) this.stretch(r, g, known);
       if (!r.own) this.hollows(r, g, known);
     }
+    for (let n = this.begun ? 1 : Infinity; n > 0 && this.jobs.length; n--) this.jobs.shift()!();
+    this.begun = true;
     if (this.pieces.length && this.pieces[0].to < dist - BEHIND - 200) {
       this.pieces = this.pieces.filter((p) => { if (p.to > dist - BEHIND) return true; this.drop(p.id); return false; });
     }
@@ -102,9 +107,9 @@ export class CavePlan {
     if (r.to !== Infinity && g.to === r.from && !r.whole) {
       const joined = r.part[1], whole = r.parent ? r.parent.lanes(r.from - 1e-6) : null;
       if (joined && joined.d < r.to) {
-        this.piece(r, r.from, joined.d, { from: whole, into: joined });
-        this.piece(r, joined.d, r.to, { rift: joined.rift });
-      } else this.piece(r, r.from, r.to, { from: r.own ? null : whole, into: r.own ? this.wholeOf(r) : null });
+        const { to } = r;
+        this.jobs.push(() => this.piece(r, r.from, joined.d, { from: whole, into: joined }), () => this.piece(r, joined.d, to, { rift: joined.rift }));
+      } else { const { to } = r, into = r.own ? this.wholeOf(r) : null; this.jobs.push(() => this.piece(r, r.from, to, { from: r.own ? null : whole, into })); }
       g.to = r.to;
       return;
     }
