@@ -658,6 +658,13 @@ Behind the zeta range is **the sky** (Ed, 2026-12-06), and each palette has its 
 | Violet and aurora | a bright aurora, mint low down and violet above, among sharp stars |
 | Still water and rose | dusk: rose cloud over the range, with no lightning in it |
 | Signal and slate | smog: a pale grey-green light behind fog, with no stars |
+| Cabernet and butter | a butter-yellow sun low in a wine-red sky |
+| Vine and aubergine | a small bright sun in a green haze |
+| Pastel and black | black, with a faint pink glow and a few stars |
+| Midnight and neon | a thin pink crescent moon over navy |
+| Mesa and magenta | dusk: a wide magenta glow |
+| Mulberry and ice | a big ice-white moon, stars and a faint Milky Way |
+| Coral and stormcloud | heavy pink cloud, with no lightning in it |
 | Acid on graphite | a green aurora folding over the range |
 | Sodium and jade | a thin crescent moon, the stars and a fainter Milky Way and galaxy |
 | Steel to ember | a **storm**: low cloud over the range and, every 6 to 16 s, a forked bolt behind it whose flash lights the clouds and the haze over the city and leaves the spires dark against it, with thunder rolling in a second or two later |
