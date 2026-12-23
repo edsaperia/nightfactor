@@ -36,14 +36,14 @@ const LEVELS = [
 ];
 const chooser = `
 <style>
-#nf-levels{position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;justify-content:center;gap:14px;padding:24px;background:#05030d;color:#efe9ff;font:17px/1.45 system-ui,sans-serif;align-items:center}
+#nf-levels{position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;justify-content:safe center;overflow-y:auto;gap:11px;padding:18px 24px;background:#05030d;color:#efe9ff;font:17px/1.45 system-ui,sans-serif;align-items:center}
 #nf-levels h1{font-size:30px;line-height:1.1;margin:0}#nf-levels p{margin:0;max-width:34em;text-align:center;color:#b9aede;font-size:15px}
-#nf-levels button{width:min(400px,100%);padding:15px 18px;border:0;border-left:5px solid var(--c);border-radius:4px;background:#17112e;color:inherit;font:inherit;text-align:left;cursor:pointer}
+#nf-levels button{width:min(400px,100%);padding:11px 18px;flex:none;border:0;border-left:5px solid var(--c);border-radius:4px;background:#17112e;color:inherit;font:inherit;text-align:left;cursor:pointer}
 #nf-levels button:hover,#nf-levels button:focus-visible{background:#261c4b;outline:2px solid var(--c)}#nf-levels b{display:block;font-size:20px}#nf-levels small{font-size:14px;color:#b9aede}
 </style>
 <div id="nf-levels"><h1>Hyperspace on three levels</h1><p>With the caves, the clouds, the nights and the lightning. The ride starts in the city just before hyperspace; its first three seconds are calm.</p>
 ${LEVELS.map(([n, w, c], k) => `<button data-l="${k}" style="--c:${c}"><b>${n}</b><small>${w}</small></button>`).reverse().join('\n')}
-<button data-l="first" style="--c:#efe9ff"><b>From the start of hyperspace</b><small>one bike, 10,000,000,019: the first prime past ten billion, and whichever level the road is on</small></button>
+<button data-l="first" style="--c:#efe9ff"><b>From the start of hyperspace</b><small>one bike: 10,000,000,019, the first prime past ten billion</small></button>
 <p>Swipe or use the arrow keys, as in the game. If something jumps or looks wrong, pause and tap <b style="display:inline;font-size:inherit">debug</b>, then paste the text to the coordinator. <b style="display:inline;font-size:inherit">Choices</b>, top right, holds the ride still and switches between ways things could be. To begin again on another level, reload the page.</p></div>
 <script>
 document.getElementById('nf-levels').addEventListener('click', (e) => {
