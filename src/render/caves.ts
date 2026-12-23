@@ -21,9 +21,9 @@ import type { CaveRoad, CaveSettings } from './caveRock';
 export const CAVE_BUILT = 1040;
 export const CAVE_FAR = 900;
 const BEHIND = 170;
-/** room for this many points and corners at once */
-const POINTS = 200_000;
-const CORNERS = 1_050_000;
+/** room for this many points and corners at once, to begin with: as many as a phone's picture has been seen to want, and grown by half if ever more are (a wide screen's) */
+const POINTS = 135_000;
+const CORNERS = 720_000;
 
 /** how the rock is filled: with lines on black (the first version), in bands round each hollow, or in the rock's own layers */
 export const CAVE_FILLS = ['lines', 'bands', 'strata'] as const;
@@ -193,7 +193,9 @@ void main() {
 /** Free room in a buffer, first fit; what is given back joins its neighbours. */
 export class Room {
   private free: { at: number; size: number }[];
-  constructor(readonly size: number) { this.free = [{ at: 0, size }]; }
+  constructor(public size: number) { this.free = [{ at: 0, size }]; }
+  /** More room at the end. */
+  grow(to: number): void { const was = this.size; this.size = to; this.give(was, to - was); }
   take(size: number): number {
     for (let i = 0; i < this.free.length; i++) {
       const f = this.free[i];
@@ -244,7 +246,7 @@ export class Caves {
   private readonly spots = new THREE.InstancedBufferAttribute(new Float32Array(CAVE_MIST.most * 4), 4);
   /** each road's openings */
   private readonly open = new Map<number, number[]>();
-  private readonly at: { position: THREE.BufferAttribute; aFace: THREE.BufferAttribute; aLine: THREE.BufferAttribute; aBed: THREE.BufferAttribute; index: THREE.BufferAttribute };
+  private at: { position: THREE.BufferAttribute; aFace: THREE.BufferAttribute; aLine: THREE.BufferAttribute; aBed: THREE.BufferAttribute; index: THREE.BufferAttribute };
   private points = new Room(POINTS);
   private corners = new Room(CORNERS);
   private readonly tiles = new Map<number, Placed>();
@@ -353,8 +355,8 @@ export class Caves {
     this.at.index.array.fill(0);
     this.at.index.needsUpdate = true;
     this.rock.geometry.setDrawRange(0, 0);
-    this.points = new Room(POINTS);
-    this.corners = new Room(CORNERS);
+    this.points = new Room(this.points.size);
+    this.corners = new Room(this.corners.size);
     this.tiles.clear();
     this.open.clear();
     this.lift();
@@ -492,14 +494,35 @@ export class Caves {
     this.ask();
   }
 
+  /** Larger buffers, what is in them kept. */
+  private grow(points: boolean, corners: boolean, n: number, m: number): void {
+    const g = this.rock.geometry;
+    g.dispose();
+    const more = <T extends THREE.TypedArray>(a: THREE.BufferAttribute, count: number): THREE.BufferAttribute => {
+      const to = new (a.array.constructor as new (n: number) => T)(count * a.itemSize);
+      to.set(a.array as T);
+      return new THREE.BufferAttribute(to, a.itemSize, a.normalized).setUsage(THREE.DynamicDrawUsage) as THREE.BufferAttribute;
+    };
+    if (points) {
+      const size = Math.ceil(this.points.size * 1.5) + n;
+      for (const k of ['position', 'aFace', 'aLine', 'aBed'] as const) g.setAttribute(k, (this.at[k] = more(this.at[k], size)));
+      this.points.grow(size);
+    }
+    if (corners) {
+      const size = Math.ceil(this.corners.size * 1.5) + m;
+      g.setIndex((this.at.index = more(this.at.index, size)));
+      this.corners.grow(size);
+    }
+  }
+
   private place(t: CaveTile): void {
     const n = t.position.length / 3, m = t.index.length;
-    const points = this.points.take(n), corners = this.corners.take(m);
+    let points = this.points.take(n), corners = this.corners.take(m);
     if (points < 0 || corners < 0) {
-      if (points >= 0) this.points.give(points, n);
-      if (corners >= 0) this.corners.give(corners, m);
       this.stats.full++;
-      return;
+      this.grow(points < 0, corners < 0, n, m);
+      if (points < 0) points = this.points.take(n);
+      if (corners < 0) corners = this.corners.take(m);
     }
     // (built before what they are measured from moved on)
     const dx = t.ox - this.ox, dz = t.oz - this.oz;

@@ -161,7 +161,8 @@ describe('in the strip', () => {
       for (const p of s.plantings ?? []) {
         if (!p.poles || trees.has(p.id)) continue;
         const b = s.fork && p.d >= s.fork.d ? forkBranches(s.fork) : null;
-        const road = b ? (p.half === 'left' ? b.left.road : b.right.road) : roadAt(s, p.d);
+        // (past its merge a half is as wide as both roads)
+        const half = b && (p.half === 'left' ? b.left : b.right), road = half ? (p.d >= s.fork!.joinD ? half.joined : half.road) : roadAt(s, p.d);
         const lanes = s.obstacles.filter((o) => p.poles!.includes(o.id)).map((o) => o.lane);
         if (lanes.length) trees.set(p.id, { room: Math.max(Math.min(...lanes) - road.left, road.right - Math.max(...lanes)), width: s.factors.length });
       }
