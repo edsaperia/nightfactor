@@ -855,6 +855,12 @@ Back in the city after hits, geometries, textures and heap climb over the first 
 
 The sound effects rendered ahead of time and held for the whole visit: the smash and wall takes (35, mono, about 9 MB) and, since 2026-12-09, the pole crashes' (8, stereo, about 5 MB: four variants each of a lost bike's 1.15 s and a wipeout's 2.05 s, 48 kHz). What a real iPhone does (Safari's garbage collection of audio buffers, Metal's memory) cannot be measured here; the crash report ([DEVELOPING](DEVELOPING.md#the-crash-report)) records the next one.
 
+### Hyperspace's roads kept for the whole ride, and what the heap is made of
+
+**A leak, fixed 2026-12-23.** Every road of hyperspace's levels ever laid was kept: 802 after 12 minutes on the top, where about 23 are near. Each road's shape is functions, and those shared a scope with the road it came from, so each kept the one before (`levelRoads.ts` `half`). What stood along a road kept it too, until 600 things had stood. `test/levelRoadsKept.test.ts` counts the roads alive after a clean-up. On one large prime the heap rose by 2.7 MB (top) and 3.3 MB (ground) from minute 2 to minute 12, and now by 0.3 and 1.2.
+
+**What steps up and stops:** the pause screen's riders, built during play for each new formation, up to 18 kept (`pauseScene.ts` `KEEP`), about 2.5 MB each. After a ride with splits and losses they were 45 MB, the largest single thing. `npm run mem`'s heap figure is a peak with garbage in it: a ride that peaked at 166 MB there held 99 MB after a clean-up.
+
 ### The number caches and the obstacle models after a fall from a huge peak
 
 **The number caches and the obstacle models after a fall from a huge peak** (Ed's iPhone deaths of 2026-12-08 and 09, caught by the crash report: both in the city at about 95 m/s, after falling from 2^48 and 3^27, with 323 and 395 live textures).
