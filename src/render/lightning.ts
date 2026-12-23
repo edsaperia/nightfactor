@@ -5,16 +5,17 @@
  *
  * - **in the distance**, scenery (lightningPlan.ts says when and where): a faint leader feels its way, the stroke lights, it
  *   flickers once or twice and fades. Cool and pale, dimmer than anything on the road, and behind whatever is in front of it.
- * - **in a lane**, the obstacle: an arc that stands and writhes where it is, never leaving its lane (LANE_ARC), with a bright
- *   foot on the glass; the hazard colour when it is in your way. The timing is bolts.ts's, whose place it could take.
+ * - **in a lane**, the obstacle: the same spot struck again and again (laneStrikes.ts says when), each time by another bolt, never
+ *   leaving its lane (LANE_ARC); and between them a mark on the lane, dimming until the next. The hazard colour when it is in your way.
+ *   It could take the place of bolts.ts.
  *
  * One program and two draw calls (the far ones behind the glass roads, the lanes' in front of them): every bolt is an instance of
  * its sort's tree, turned, kinked and bent into its own shape in the vertex shader by its seed.
  */
 import * as THREE from 'three';
-import { BOLT_GLOW } from './bolts';
 import { STRIKES, skyUniforms } from './cloudLight';
 import type { CloudSolid } from './cloudSolid';
+import { LaneStrikes, type Struck } from './laneStrikes';
 import { BOLTS, boltShape } from './lightningShape';
 import { AFTER, FLASH_GAP, LEADER, placeStroke, strokeAfter, strokeLight, type Stroke } from './lightningPlan';
 
@@ -25,6 +26,8 @@ export const arcReach = (a = LANE_ARC): number => a.wide + Math.SQRT2 * a.kink +
 /** metres over the glass within which it keeps to its lane whatever its cloud's place: far over any rider or arch */
 export const ARC_CLEAR = 30;
 const MOST = 40;
+/** half the length of lane a spot marks, metres */
+const MARK = 13;
 
 const VERT = /* glsl */ `
 #define TWIST_SURFACE
@@ -34,6 +37,7 @@ attribute vec4 aWhen;  // when it starts and ends; how thick; 1 on the trunk's o
 attribute vec3 iA, iM, iB;
 attribute vec4 iWhat;  // seed; 1 in a lane, 0 far off, -1 crawling under a deck; how far it has grown, 0 to 1; how bright
 attribute vec4 iTint;  // its colour; and how much of its core is white
+attribute vec4 iLane;  // in a lane: the way across it there; and how bright its mark is (iM is then the way along it)
 uniform float uTime, uPixel, uWide;
 varying vec2 vAt;
 varying float vBright, vTip, vFoot, vThin;
@@ -83,19 +87,21 @@ void main() {
   vTip = 0.0;
   vThin = 1.0;
   vAt = vec2(0.0);
-  if (vBright < 0.002) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  bool mark = aWhen.w < -0.5;
+  if (mark ? lane < 0.5 || iLane.w < 0.002 : vBright < 0.002) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   vec3 end = iB - iA;
   if (lane > 0.5) end.xz = vec2(0.0);
   tall = length(end);
   along = end / max(tall, 1e-3);
   one = normalize(cross(along, abs(along.y) > 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0)));
   two = cross(along, one);
-  if (aWhen.w < -0.5) {
-    // the foot: a patch of light on the glass (a lane arc's; none under a far one)
+  if (mark) {
+    // the spot's mark on the glass: its lane's glow, and the foot
     vFoot = 1.0;
-    vAt = vec2(aWay.w, aFoot.w * 2.0 - 1.0);
-    vec4 mv = modelViewMatrix * vec4(iB + vec3(vAt.x * ${(LANE_ARC.lane * 0.47).toFixed(3)}, 0.05, vAt.y * 2.6), 1.0);
-    gl_Position = lane > 0.5 ? projectionMatrix * mv : vec4(2.0, 2.0, 2.0, 1.0);
+    vBright = iLane.w;
+    vAt = vec2(aWay.w, (aFoot.w * 2.0 - 1.0) * ${(MARK / 2.6).toFixed(3)});
+    vBright *= smoothstep(4.0, 10.0, distance(iB, cameraPosition));
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(iB + iLane.xyz * (vAt.x * ${(LANE_ARC.lane * 0.47).toFixed(3)}) + iM * (vAt.y * 2.6), 1.0);
     return;
   }
   // grown as a tree is (crystals.ts): each branch out from its foot between its own start and end
@@ -106,6 +112,8 @@ void main() {
   // (in a lane the pieces lie closer near its foot, where it is seen close to)
   float u = aFoot.w * s, by = 0.04;
   vec3 p0 = at(aFoot.xyz + aWay.xyz * u), p1 = at(aFoot.xyz + aWay.xyz * max(0.0, u - by)), p2 = at(aFoot.xyz + aWay.xyz * min(1.0, u + by));
+  // (one the camera is about to pass through does not fill the view)
+  vBright *= mix(1.0, smoothstep(3.5, 10.0, distance(p0, cameraPosition)), lane);
   vec4 mv = modelViewMatrix * vec4(p0, 1.0), mv1 = modelViewMatrix * vec4(p1, 1.0), mv2 = modelViewMatrix * vec4(p2, 1.0);
   vec2 way = mv2.xy / -mv2.z - mv1.xy / -mv1.z;
   way = length(way) > 1e-7 ? normalize(way) : vec2(0.0, -1.0);
@@ -132,7 +140,13 @@ void main() {
   vec3 col;
   if (vFoot > 0.5) {
     float d = length(vAt), ray = 0.6 + 0.4 * sin(atan(vAt.y, vAt.x) * 7.0 + uTime * 5.0);
-    col = (vTint.rgb * (exp(-d * d * 3.5) * 0.9 + ray * exp(-d * 3.0) * 0.4) + vec3(1.0) * exp(-d * d * 34.0) * 1.1 * vTint.a) * (1.0 - smoothstep(0.8, 1.0, max(abs(vAt.x), abs(vAt.y))));
+    float across = abs(vAt.x), along = abs(vAt.y) / ${(MARK / 2.6).toFixed(3)}, side = 1.0 - smoothstep(0.8, 1.0, across);
+    col = (vTint.rgb * (exp(-d * d * 3.5) * 0.9 + ray * exp(-d * 3.0) * 0.4) + vec3(1.0) * exp(-d * d * 34.0) * 1.1 * vTint.a) * side * vBright;
+    // (the lane's glow hardly changes as it is struck: it is large, and near)
+    col += vTint.rgb * (0.10 * side + 0.42 * smoothstep(0.74, 0.9, across) * (1.0 - smoothstep(0.93, 1.0, across))) * (1.0 - along) * min(1.0, vBright * 2.0) * (0.9 + 0.1 * vBright);
+    vec3 lit = clamp(col, 0.0, 3.0);
+    gl_FragColor = vec4(any(isnan(lit)) || any(isinf(lit)) ? vec3(0.0) : lit, 1.0);
+    return;
   } else {
     float d = abs(vAt.x), f = max(fwidth(vAt.x), 1e-3);
     float core = 1.0 - smoothstep(1.0 - min(0.6, f), 1.0 + f, d);
@@ -145,10 +159,10 @@ void main() {
 }
 `;
 
-/** an arc standing in a lane: its foot's place; the place in cloud it comes from (CloudSolid.source; none stands without one); seconds since it was planted; in the way or not, 0 to 1; how far faded in */
-export interface LaneArc { x: number; y: number; z: number; from: readonly number[] | null; id: number; age: number; lit: number; fade: number }
+/** an arc standing in a lane: its foot's place; the place in cloud it comes from (CloudSolid.source; none stands without one); metres of road from the riders to it; the way along its lane there and across it; in the way or not, 0 to 1; how far faded in */
+export interface LaneArc { x: number; y: number; z: number; from: readonly number[] | null; id: number; ahead: number; along: readonly number[]; across: readonly number[]; lit: number; fade: number }
 
-type Own = Record<'iA' | 'iM' | 'iB' | 'iWhat' | 'iTint', THREE.InstancedBufferAttribute>;
+type Own = Record<'iA' | 'iM' | 'iB' | 'iWhat' | 'iTint' | 'iLane', THREE.InstancedBufferAttribute>;
 interface Drawn { mesh: THREE.Mesh; geometry: THREE.InstancedBufferGeometry; at: Own }
 
 export class Lightning {
@@ -162,6 +176,11 @@ export class Lightning {
   private n = 0;
   private time = 0;
   private readonly light = { line: 0, glow: 0, reach: 0 };
+  /** the lanes' strikes, and seconds a beat of the rules' (tuning.archTreeBpm, the music's in hyperspace) */
+  readonly strikes = new LaneStrikes();
+  beat = 60 / 167.5;
+  private readonly struck: Struck = { line: 0, reach: 0, mark: 0, glow: 0, n: 0 };
+  private readonly flashes: number[] = [];
   /** its colours: far off; and in a lane out of danger (bolts.ts `calm`) */
   readonly far = new THREE.Color(0.5, 0.56, 0.95);
   readonly calm = new THREE.Color(0.55, 0.6, 1.0);
@@ -182,7 +201,7 @@ export class Lightning {
       tree.index.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
       const g = new THREE.InstancedBufferGeometry();
       const own = (n: number) => new THREE.InstancedBufferAttribute(new Float32Array(most * n), n).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute;
-      const o: Own = { iA: own(3), iM: own(3), iB: own(3), iWhat: own(4), iTint: own(4) };
+      const o: Own = { iA: own(3), iM: own(3), iB: own(3), iWhat: own(4), iTint: own(4), iLane: own(4) };
       g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array((tree.foot.length / 4) * 3), 3));
       g.setAttribute('aFoot', new THREE.Float32BufferAttribute(tree.foot, 4));
       g.setAttribute('aWay', new THREE.Float32BufferAttribute(tree.way, 4));
@@ -202,7 +221,7 @@ export class Lightning {
   }
 
   /** Forget the strokes alight (a jump along the ride). */
-  clear(): void { this.alight.fill(null); this.last = this.next = null; this.time = 0; this.n = 0; for (const g of skyUniforms.uGlow.value) g.w = 0; }
+  clear(): void { this.strikes.clear(); this.alight.fill(null); this.last = this.next = null; this.time = 0; this.n = 0; for (const g of skyUniforms.uGlow.value) g.w = 0; }
   /** The next stroke at once, but never sooner than the flashes' gap allows. */
   hurry(): void { const n = this.next; if (n) n.at = Math.max(this.time + LEADER, (this.last ? this.last.at + this.last.flashes[this.last.flashes.length - 1][0] : 0) + FLASH_GAP); }
   /** For a frame script: one stroke of a kind, held t seconds after it strikes, if there is somewhere near for it. */
@@ -222,9 +241,9 @@ export class Lightning {
 
   /**
    * Each frame. `storm` is how much of the sky's light is a storm's: with none of it no stroke begins. The camera's place (x y z) and the
-   * way it looks along the ground; its level (0 to 2); half a pixel's size a metre off; the arcs in the lanes; the hazard colour.
+   * way it looks along the ground; its level (0 to 2); half a pixel's size a metre off; the arcs in the lanes; the hazard colour; the riders' speed.
    */
-  update(dt: number, storm: number, solid: CloudSolid, eye: readonly number[], hx: number, hz: number, level: number, pixel: number, arcs: readonly LaneArc[], hazard: THREE.Color): void {
+  update(dt: number, storm: number, solid: CloudSolid, eye: readonly number[], hx: number, hz: number, level: number, pixel: number, arcs: readonly LaneArc[], hazard: THREE.Color, speed = 0): void {
     this.time += dt;
     this.uniforms.uPixel.value = pixel;
     const next = this.next ?? (this.next = strokeAfter(this.seed, this.n, this.last, this.often));
@@ -261,16 +280,30 @@ export class Lightning {
     }
     this.show(this.far_, n);
     n = 0;
-    const { iA, iM, iB, iWhat, iTint } = this.lanes.at;
+    // (the distant strokes' flashes, on the strikes' own clock, which began when this one did)
+    this.flashes.length = 0;
+    for (const s of this.alight) if (s) for (const [at] of s.flashes) this.flashes.push(s.at + at);
+    this.strikes.step(dt, speed, this.beat, arcs, this.flashes);
+    const { iA, iM, iB, iWhat, iTint, iLane } = this.lanes.at, now = this.struck;
+    // the light on the clouds over them has the places the distant strokes leave free
+    let free = 0;
     for (const a of arcs) {
       if (n >= MOST) break;
-      const own = ((a.id * 2654435761) >>> 0) / 4294967296, age = a.age - BOLT_GLOW[0] - BOLT_GLOW[1] * own;
-      if (age < 0 || a.fade < 0.002 || !a.from) continue;
+      if (a.fade < 0.002 || !a.from) continue;
+      this.strikes.read(a.id, now);
+      // (the same spot, never the same bolt)
+      const own = (((a.id * 97 + now.n) * 2654435761) >>> 0) / 4294967296;
       iA.setXYZ(n, a.from[0], a.from[1], a.from[2]);
-      iM.setXYZ(n, a.x, a.y, a.z);
+      iM.setXYZ(n, a.along[0], a.along[1], a.along[2]);
       iB.setXYZ(n, a.x, a.y + 0.05, a.z);
-      // (it comes down in 0.08 s and brightens once as it strikes, as bolts.ts's)
-      iWhat.setXYZW(n, own, 1, Math.min(1, age / 0.08), a.fade * (1 + 0.6 * Math.exp((-age / 0.35) * 3)));
+      iWhat.setXYZW(n, own, 1, now.reach, a.fade * now.line);
+      iLane.setXYZW(n, a.across[0], a.across[1], a.across[2], a.fade * now.mark);
+      if (now.glow > 0.02) {
+        while (free < glow.length && glow[free].w > 0) free++;
+        // (less the nearer it is, where one cloud can be half the sky)
+        const off = Math.hypot(a.from[0] - eye[0], a.from[1] - eye[1], a.from[2] - eye[2]), k = Math.max(0, Math.min(1, (off - 90) / 260));
+        if (free < glow.length) glow[free].set(a.from[0], a.from[1], a.from[2], 0.42 * k * now.glow * a.fade);
+      }
       const k = a.lit;
       iTint.setXYZW(n, this.calm.r + (hazard.r - this.calm.r) * k, this.calm.g + (hazard.g - this.calm.g) * k, this.calm.b + (hazard.b - this.calm.b) * k, 0.5 * (1 - k * 0.6));
       n++;
@@ -279,7 +312,7 @@ export class Lightning {
   }
   private show(s: Drawn, n: number): void {
     s.geometry.instanceCount = n;
-    if (n) { const o = s.at; o.iA.needsUpdate = o.iM.needsUpdate = o.iB.needsUpdate = o.iWhat.needsUpdate = o.iTint.needsUpdate = true; }
+    if (n) { const o = s.at; o.iA.needsUpdate = o.iM.needsUpdate = o.iB.needsUpdate = o.iWhat.needsUpdate = o.iTint.needsUpdate = o.iLane.needsUpdate = true; }
   }
   private next: ReturnType<typeof strokeAfter> | null = null;
 }

@@ -26,7 +26,8 @@ export const LANE = LANE_ARC.lane;
 const BRANCH = 1150;
 const bendOf = (most: number, length: number) => (s: number): number => most * Math.sin((Math.PI * 2 * s) / length) * smooth(0, 100, s) * (1 - smooth(length - 100, length, s));
 
-export function buildSky(legs: readonly SkyLeg[], level: Level): SkyMap {
+/** `every`: metres of road between one thing standing on the top and the next, all counted from the ride's start (so each is reached on a beat, as the rules have it) */
+export function buildSky(legs: readonly SkyLeg[], level: Level, every = 85): SkyMap {
   startIds();
   const roads: CaveRoad[] = [], route: CaveRoad[] = [], stands: SkyStand[] = [], plan: SkyMap['plan'] = [], marks: SkyMap['marks'] = [], skies: SkyMap['skies'] = [];
   let up = level as number;
@@ -50,7 +51,7 @@ export function buildSky(legs: readonly SkyLeg[], level: Level): SkyMap {
     marks.push({ leg, d: at.d });
     const dress = (road: CaveRoad, from: number, to: number, k: number) => {
       if (up !== 2) return;
-      for (let s = from, i = k; s < to; s += 85, i++) {
+      for (let s = Math.ceil((road.d + from) / every) * every - road.d, i = k; s < to; s += every, i++) {
         const j = Math.round(s / STATION), l = road.left[j], r = road.right[j], lanes = Math.round((r - l) / LANE);
         if (road.y[j] < TOP_UP - 1) continue;
         // (lightning only where it is wholly cloudy)

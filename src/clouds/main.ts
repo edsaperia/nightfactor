@@ -189,7 +189,7 @@ function standThings(m: SkyMap): void {
   const v = new THREE.Vector3();
   const put = (o: THREE.Object3D) => { stands.add(o); things.push({ mesh: o, x: o.position.x, z: o.position.z }); };
   m.stands.forEach((s: SkyStand, n) => {
-    if (s.what === 'arc') { place(s.road, s.s, s.u, 0, v); arcs.push({ x: v.x, y: v.y, z: v.z, from: null, id: n + 1, age: 0, lit: 0, fade: 1, d: s.road.d + s.s, u: s.u, planted: false }); return; }
+    if (s.what === 'arc') { place(s.road, s.s, s.u, 0, v); const at = v.toArray(), to = (ds: number, du: number) => { place(s.road, s.s + ds, s.u + du, 0.06, A); place(s.road, s.s - ds, s.u - du, 0.06, V); return A.sub(V).normalize().toArray(); }; arcs.push({ x: at[0], y: at[1], z: at[2], from: null, id: n + 1, ahead: 1e9, along: to(8, 0), across: to(0, 1), lit: 0, fade: 0, d: s.road.d + s.s, u: s.u, planted: false }); return; }
     const R = 1.0607 * (s.lanes * LANE) / 2;
     for (let i = 0; i < s.lanes; i++) {
       const at = s.s - (i * COUNT_IN * 120) / s.lanes;
@@ -246,6 +246,11 @@ const riders = new THREE.Group();
 // --- Riding ------------------------------------------------------------------------------------------------------------
 
 let map: SkyMap;
+/** the rules plant a bolt this far ahead, and so that it is reached on a beat: here every beat, or every other where they would stand too close */
+const PLANTED = 650, BEAT = 60 / tuning.archTreeBpm;
+const spacing = () => { const m = speed * BEAT; return m * Math.max(1, Math.ceil(62 / m)); };
+/** a frame script is riding (rideOn, strikesCheck) */
+let stepping = false;
 let length = 0, d = 0, across = 0, riding = !STILL, shown = 0;
 /** the roads laid with the clouds and the rock so far, and those not yet: each laid before it could be seen, forgotten once behind */
 let ahead: CaveRoad[] = [], laid: CaveRoad[] = [];
@@ -257,7 +262,7 @@ const caveSettings: CaveSettings = { ...structuredClone(CAVES), plan: [{ d: -1e9
 const inWay = (u: number) => Math.abs(u - across) < 2 * LANE;
 
 function begin(at: number): void {
-  map = buildSky(legsOf(st.ride, st.clouds), st.ride === 'all' || st.ride === 'climb' ? 1 : st.ride === 'dive' ? 2 : st.level);
+  map = buildSky(legsOf(st.ride, st.clouds), st.ride === 'all' || st.ride === 'climb' ? 1 : st.ride === 'dive' ? 2 : st.level, spacing());
   settings.plan = map.plan;
   const end = map.route[map.route.length - 1];
   length = end.d + (end.x.length - 1) * STATION - 1500;
@@ -276,7 +281,7 @@ function rideFrom(at: number): void {
   ahead = [...map.roads];
   laid = [];
   across = NaN;
-  for (const a of arcs) { a.planted = a.d < at + 650; a.age = a.planted ? 9 : 0; }
+  for (const a of arcs) { a.planted = a.d < at + PLANTED; a.fade = a.planted ? 1 : 0; }
   layRoads();
   for (const a of arcs) if (a.planted) a.from = clouds.solid.source(a.x, a.z);
 }
@@ -406,13 +411,14 @@ function look(dt: number): void {
   if (caves.group.visible) caves.update(camera.position.x, camera.position.y, camera.position.z, hx, hz, px);
   near.length = 0;
   for (const a of arcs) {
-    if (!a.planted && a.d < d + 650) { a.planted = true; a.from = clouds.solid.source(a.x, a.z); }
+    if (!a.planted && a.d < d + PLANTED) { a.planted = true; a.from = clouds.solid.source(a.x, a.z); }
     if (!a.planted || !a.from || a.d < d - 12) continue;
-    a.age += dt;
+    a.ahead = a.d - d;
+    a.fade = Math.min(1, a.fade + dt / 0.2);
     a.lit += ((inWay(a.u) && a.d > d - 2 ? 1 : 0) - a.lit) * (STILL ? 1 : Math.min(1, dt * 10));
     near.push(a);
   }
-  lightning.update(dt, stormy(), clouds.solid, eye(), hx, hz, levelOf(P.y), 1 / px, near, live.hazard.color);
+  lightning.update(dt, stormy(), clouds.solid, eye(), hx, hz, levelOf(P.y), 1 / px, near, live.hazard.color, riding || stepping ? speed : 0);
 }
 
 function resize(): void {
@@ -467,6 +473,7 @@ const runButton = button('deal', 'Run by itself', () => { runNights(!running); p
 presses.push(() => runButton.setAttribute('aria-pressed', String(!!running)));
 row('rides', RIDES, (k) => RIDE_NAMES[k], () => st.ride, (k) => { st.ride = k; again(); });
 row('levels', [2, 1, 0] as Level[], (k) => ['Ground', 'Middle', 'Top'][k], () => (st.ride === 'straight' || st.ride === 'split' ? st.level : -1) as Level, (k) => { st.level = k; const keep = st.ride === 'straight' || st.ride === 'split'; if (!keep) st.ride = 'straight'; again(keep ? d : 0); });
+row('speeds', [120, 195, 270], (v) => `${v} m/s`, () => Math.round(speed), (v) => ride(v));
 row('palettes', [...PALETTES.map((p) => p.id), 'drift'], (k) => PALETTES.find((p) => p.id === k)?.name ?? 'Drift through them', () => (drifting ? 'drift' : currentPalette().id), (k) => { running = null; drifting = k === 'drift'; if (!drifting) setPalette(k); });
 button('tools', 'Stop', (b) => { riding = !riding; b.textContent = riding ? 'Stop' : 'Ride'; });
 button('tools', 'Back 200 m', () => { shown = 0; rideFrom(Math.max(0, d - 200)); });
@@ -491,6 +498,8 @@ $('view').addEventListener('click', () => { if (!Q.has('bare')) document.body.cl
 type Slider = { name: string; lo: number; hi: number; get(): number; set(v: number): void; show(v: number): string };
 const share = (v: number) => `${Math.round(v * 100)}%`;
 let rebuild = 0;
+/** another speed: what stands on the road is laid again for it, a moment after the last change */
+function ride(v: number): void { speed = v; clearTimeout(rebuild); rebuild = window.setTimeout(() => { begin(d); press(); }, 250); }
 /** a setting of the solid: the clouds again a moment after the last change */
 const solid = (name: string, k: 'spacing' | 'many' | 'size' | 'billow' | 'room', lo: number, hi: number, show = share): Slider => ({ name, lo, hi, show, get: () => settings[k], set: (v) => { settings[k] = v; clearTimeout(rebuild); rebuild = window.setTimeout(() => rideFrom(d), 250); } });
 const drawn = (name: string, k: keyof typeof CLOUD_LOOK, lo: number, hi: number, show = share): Slider => ({ name, lo, hi, show, get: () => CLOUD_LOOK[k], set: (v) => { CLOUD_LOOK[k] = v; } });
@@ -502,7 +511,7 @@ const SLIDERS: Slider[] = [
   drawn('Rain far off', 'rain', 0, 1), drawn('Storm glow on the beat', 'beat', 0, 1),
   { name: 'Far lightning', lo: 0, hi: 1.5, show: share, get: () => lightning.strength, set: (v) => { lightning.strength = v; } },
   { name: 'How often', lo: 0.3, hi: 3, show: share, get: () => lightning.often, set: (v) => { lightning.often = v; } },
-  { name: 'Speed', lo: 20, hi: 270, show: (v) => `${Math.round(v)} m/s`, get: () => speed, set: (v) => { speed = v; } },
+  { name: 'Speed', lo: 20, hi: 270, show: (v) => `${Math.round(v)} m/s`, get: () => speed, set: (v) => ride(v) },
 ];
 const FIRST = SLIDERS.map((s) => s.get());
 for (const s of SLIDERS) {
@@ -515,6 +524,7 @@ for (const s of SLIDERS) {
   b.textContent = s.show(s.get());
   i.oninput = () => { s.set(s.name === 'Flat tones' ? Math.round(+i.value) : +i.value); b.textContent = s.show(+i.value); };
   l.append(s.name, b, i);
+  if (s.name === 'Speed') presses.push(() => { i.value = String(speed); b.textContent = s.show(speed); });
   $('sliders').append(l);
 }
 const box = document.createElement('textarea');
@@ -534,14 +544,17 @@ press();
 if (!STILL) renderer.setAnimationLoop(frame);
 
 /** For frame scripts: a place on a ride, drawn once its clouds are in; and what it cost. */
-export interface Shot { clouds?: Weather; night?: NightId; up?: number; phase?: number; aside?: number; ride?: RideId; level?: Level; d: number; palette?: string; stroke?: StrokeKind | 'any'; t?: number; /** the Spiral: how far the number is from the starfield's start to the ceiling, 0 to 1; and seconds since it opened over `night` */ far?: number; since?: number; look?: Partial<typeof CLOUD_LOOK>; hide?: boolean }
+export interface Shot { clouds?: Weather; night?: NightId; up?: number; phase?: number; aside?: number; ride?: RideId; level?: Level; d: number; palette?: string; stroke?: StrokeKind | 'any'; t?: number; /** the Spiral: how far the number is from the starfield's start to the ceiling, 0 to 1; and seconds since it opened over `night` */ far?: number; since?: number; /** then ridden on so many seconds, at this speed */ run?: number; speed?: number; look?: Partial<typeof CLOUD_LOOK>; hide?: boolean }
 const LOOK0 = { ...CLOUD_LOOK };
+/** one frame of riding, for a script */
+function onward(dt: number): void { stepping = true; d += dt * speed; layRoads(); look(dt); stepping = false; }
 let was = '';
 const shot = async (s: Shot) => {
   Object.assign(CLOUD_LOOK, LOOK0, s.look);
   if (s.palette?.includes('>')) { const [a, b, w] = s.palette.split('>'); forceBlend(a, b, +w); } else { forceBlend(null); setPalette(s.palette ?? 'ink'); }
   Object.assign(st, { clouds: s.clouds ?? 'sea', night: s.night ?? 'sunset', ride: s.ride ?? 'straight', level: s.level ?? 2 });
-  const now = [st.clouds, st.ride, st.level].join();
+  speed = s.speed ?? 120;
+  const now = [st.clouds, st.ride, st.level, speed].join();
   if (now !== was) begin(s.d); else rideFrom(s.d);
   was = now;
   coming = running = null;
@@ -555,6 +568,7 @@ const shot = async (s: Shot) => {
   let stroke = null;
   if (s.stroke) stroke = lightning.hold(clouds.solid, s.stroke === 'any' ? null : s.stroke, eye(), hx, hz, levelOf(P.y), s.t ?? 0.06);
   look(s.stroke ? 0 : 1 / 60);
+  for (let i = 0; i < Math.round((s.run ?? 0) * 60); i++) { onward(1 / 60); if (i % 20 === 0) await new Promise((r) => setTimeout(r, 1)); }
   $('veil').style.display = 'none';
   renderer.info.autoReset = false;
   renderer.info.reset();
@@ -653,4 +667,48 @@ const nightsCost = async (nights: NightId[], rounds = 5) => {
   }
   return { programs, after: renderer.info.programs!.length, nights: Object.fromEntries(nights.map((n) => [n, { frame: +mid(got[n].on).toFixed(1), sky: +(mid(got[n].on.map((v, i) => v - got[n].off[i]))).toFixed(1), calls: got[n].calls }])) };
 };
-Object.assign(window, { nightsCheck, nightsCost, cloudsShot: shot, cloudsCost: cost, cloudsRide: rideOn });
+/**
+ * How the lightning flashes, as drawn (for photosensitive players): so many seconds ridden at 60 frames a second, each drawn with the
+ * lightning and without. A pixel flashes where its light rises by a tenth of the screen's most and had fallen as much before; a
+ * flash is a quarter or more of some ten degree square of the view doing so within three frames. Its most in any second, and the
+ * largest share of a square any one frame lit up.
+ */
+const strikesCheck = async (s: Shot, seconds = 4) => {
+  await shot(s);
+  const W = 320, H = 180, n = W * H, c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true })!, line = Array.from({ length: 256 }, (_, i) => (i / 255 <= 0.04045 ? i / 255 / 12.92 : ((i / 255 + 0.055) / 1.055) ** 2.4));
+  c.width = W;
+  c.height = H;
+  const grab = (out: Float32Array) => { composer.render(); x.drawImage(renderer.domElement, 0, 0, W, H); const p = x.getImageData(0, 0, W, H).data; for (let i = 0; i < n; i++) out[i] = 0.2126 * line[p[i * 4]] + 0.7152 * line[p[i * 4 + 1]] + 0.0722 * line[p[i * 4 + 2]]; };
+  const on = new Float32Array(n), off = new Float32Array(n), low = new Float32Array(n).fill(1), high = new Float32Array(n), up = new Uint8Array(n), rose = new Int16Array(n).fill(-99);
+  const w = Math.round((10 / camera.fov) * H), flashes: number[] = [], seenIn: number[] = [];
+  /** each frame that lit a square: when, how much of it, and how far off the nearest spot was */
+  const wide: number[][] = [];
+  let widest = 0, last = -99;
+  const glow = skyUniforms.uGlow.value, kept = glow.map((g) => g.w);
+  for (let f = 0; f < seconds * 60; f++) {
+    onward(1 / 60);
+    grab(on);
+    lightning.group.visible = false;
+    glow.forEach((g, i) => { kept[i] = g.w; g.w = 0; });
+    grab(off);
+    lightning.group.visible = true;
+    glow.forEach((g, i) => { g.w = kept[i]; });
+    // (what the lightning adds, over a dark scene: what moves by itself is not its doing)
+    for (let i = 0; i < n; i++) {
+      const l = Math.max(0, on[i] - off[i]);
+      if (up[i]) { high[i] = Math.max(high[i], l); if (l < high[i] - 0.1) { up[i] = 0; low[i] = l; } } else { low[i] = Math.min(low[i], l); if (l > low[i] + 0.1) { up[i] = 1; high[i] = l; rose[i] = f; } }
+    }
+    let most = 0;
+    for (let y = 0; y + w <= H; y += w >> 1) for (let k = 0; k + w <= W; k += w >> 1) { let q = 0; for (let j = y; j < y + w; j++) for (let i = k; i < k + w; i++) if (rose[j * W + i] > f - 3) q++; most = Math.max(most, q / (w * w)); }
+    widest = Math.max(widest, most);
+    if (most >= 0.25) wide.push([+(f / 60).toFixed(2), +most.toFixed(2), Math.round(Math.min(...near.map((a) => Math.abs(a.ahead))))]);
+    if (most >= 0.25 && f - last > 3) flashes.push(f);
+    if (most >= 0.25) last = f;
+    const lines = near.filter((a) => a.ahead > 0).length;
+    seenIn.push(lines);
+    await new Promise((r) => setTimeout(r, 0));
+  }
+  const most = Math.max(0, ...flashes.map((f) => flashes.filter((g) => g >= f && g < f + 60).length));
+  return { flashesInASecond: most, flashes: flashes.length, widest: +widest.toFixed(3), spotsAhead: Math.max(...seenIn), wide };
+};
+Object.assign(window, { strikesCheck, nightsCheck, nightsCost, cloudsShot: shot, cloudsCost: cost, cloudsRide: rideOn });
