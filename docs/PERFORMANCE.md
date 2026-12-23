@@ -412,7 +412,7 @@ None of that was a leak: each is a fixed set that stops growing. It was simply n
 - **The city's signs and screens** (about 12 MB of canvases), each freed at its first upload.
 - **Rider jackets** (256x320 each) were freed too, and are kept again (2026-12-14): the pause screen draws the same textures in a graphics context of its own, which uploads them again from the canvas, so the posed riders' jackets came out blank (`WebGL: INVALID_VALUE: texSubImage2D: no canvas`). At most 20 are cached, about 6 MB.
 
-- **The road's texture** (4 MB) and **the facades** (2 MB), since 2026-12-23. The drawbridges' copy of the road's differs only in where it lies, so three.js draws it from the one on the card.
+- **The road's texture** (4 MB) and **the facades** (2 MB), since 2026-12-23. The drawbridges' copy of the road's differs only in where it lies, so three.js draws it from the one on the card. Should the graphics be lost and come back, both are painted again (`repaintFreed` in `freeCanvas.ts`): signs may stay blank until a reload, but not the road.
 
 Not freed: the dial's three layers and its liquid-crystal tiles (drawn from every frame), and the small caches.
 

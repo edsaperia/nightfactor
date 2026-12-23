@@ -1,7 +1,7 @@
 /** A painted texture's canvas is let go once the card has it (src/render/freeCanvas.ts; Ed, 2026-12-14, the memory creep). */
 import { describe, expect, it } from 'vitest';
 import type * as THREE from 'three';
-import { freeCanvasOnceUploaded, freedCanvases } from '../src/render/freeCanvas';
+import { freeCanvasOnceUploaded, freedCanvases, repaintFreed } from '../src/render/freeCanvas';
 
 /** A stand-in for a canvas texture: three.js calls onUpdate after each upload of the current version. */
 function fake(w = 1024, h = 512) {
@@ -23,6 +23,21 @@ describe('freeing a canvas texture\'s canvas', () => {
     expect(freedCanvases.bytes).toBe(before.bytes + 1024 * 512 * 4);
     upload();
     expect(freedCanvases.count).toBe(before.count + 1);
+  });
+
+  it('is painted again when lost graphics come back, if it says how, and let go again', () => {
+    const one = fake(), other = fake(), again = fake();
+    freeCanvasOnceUploaded(one.tex, false, () => again.tex);
+    freeCanvasOnceUploaded(other.tex);
+    one.upload();
+    other.upload();
+    expect(one.canvas.width).toBe(0);
+    repaintFreed();
+    expect(one.raw.image).toBe(again.canvas);
+    expect((one.raw as unknown as { needsUpdate: boolean }).needsUpdate).toBe(true);
+    expect(other.canvas.width).toBe(0);
+    one.upload();
+    expect(again.canvas.width).toBe(0);
   });
 
   it('with a repaint to come, keeps the canvas until that repaint is on the card', () => {

@@ -552,7 +552,7 @@ export class World {
     const roadZ = -(this.roadLength / 2 - ROAD_BEHIND);
     this.roadTex = makeRoadTexture();
     // (the drawbridges' copy of it, river.ts, only holds it still: three.js draws both from the one on the card)
-    freeCanvasOnceUploaded(this.roadTex);
+    freeCanvasOnceUploaded(this.roadTex, false, makeRoadTexture);
     this.roadTex.repeat.set(fullWidth / ROAD_TILE, this.roadLength / ROAD_TILE);
 
     // Ground beyond the barriers.

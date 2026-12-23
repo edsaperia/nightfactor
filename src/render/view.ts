@@ -2,6 +2,7 @@
  * Draws the simulation. It reads the state and listens to events; it never
  * changes the rules. Swap anything in here without touching src/sim.
  */
+import { repaintFreed } from './freeCanvas';
 import { FrameJudge } from './qualityHold';
 import { watchGpuMemory, type GpuMemory } from './gpuMemory';
 import { GameBodies, type BodyCandidate } from './gameBodies';
@@ -530,6 +531,7 @@ export class View {
     });
     canvas.addEventListener('webglcontextrestored', () => {
       noteGraphics('context restored');
+      repaintFreed();
       graphicsEvent(true);
       window.dispatchEvent(new CustomEvent('battlebike-graphics', { detail: 'restored' }));
     });
