@@ -41,12 +41,12 @@ const EIGHT = PLACES[0].score;
 describe('the choices', () => {
   it('are read, copied and put back; the first of each is the game as it is', () => {
     const t = structuredClone(base);
-    readChoices('742:1,743:1', t);
-    expect(choiceLine()).toBe('742 1, 743 1');
-    expect(t.crowdObstacles).toBe(true);
+    readChoices('746:1,743:1', t);
+    expect(choiceLine()).toBe('743 1, 746 1');
+    expect(t.climbArches).toBe(true);
     expect(LEVELS.roll).toBe(1);
-    readChoices('742 0, 743 0, 746 9, 999 1', t);
-    expect(choiceLine()).toBe('742 0, 743 0');
+    readChoices('746 0, 743 0, 750 9, 999 1', t);
+    expect(choiceLine()).toBe('743 0, 746 0');
     for (const c of CHOICES) choose(c.id, 0, t);
     expect(t).toEqual(base);
     expect(LEVELS.roll).toBe(0);
@@ -54,9 +54,9 @@ describe('the choices', () => {
   });
 });
 
-describe('742: obstacles for six bikes or more', () => {
-  it('changes nothing for fewer', () => {
-    for (const score of [1000000000039, 2 * 3 * 5 * 7 * 5000000029]) {
+describe('obstacles for four bikes or more (question 742, chosen)', () => {
+  it('changes nothing for three or fewer', () => {
+    for (const score of [1000000000039, 2 * 3 * 100000000003]) {
       const both = [false, true].map((crowdObstacles) => { const seen: number[] = []; ride(5, tuned({ startScore: score, crowdObstacles }), 60, (s) => { for (const o of s.obstacles) if (!seen.includes(o.id)) seen.push(o.id, o.lane, o.d); }); return seen; });
       expect(both[1]).toEqual(both[0]);
     }
@@ -114,7 +114,7 @@ describe('743: the top road\'s roll at speed', () => {
     expect(fast.turn).toBeLessThan(now.turn * 0.75);
   });
   it('begins the ride again, as 751 does and the rules: what stands round the roads in sight was laid by them', () => {
-    expect(CHOICES.filter(beginsAgain).map((c) => c.id)).toEqual([742, 743, 746, 750, 751]);
+    expect(CHOICES.filter(beginsAgain).map((c) => c.id)).toEqual([743, 746, 750, 751]);
   });
 });
 

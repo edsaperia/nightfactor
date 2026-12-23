@@ -30,8 +30,8 @@ const CORNERS = 720_000;
 /** how the rock is filled: with lines on black (the first version), in bands round each hollow, or in the rock's own layers */
 export const CAVE_FILLS = ['lines', 'bands', 'strata'] as const;
 export type CaveFill = (typeof CAVE_FILLS)[number];
-/** how it looks: `lines` how many lines or bands from floor to roof; `layer` metres a layer of rock is thick; how bright the wall lines, the rims, the arches' crests and the rock are */
-export const CAVE_LOOK = { fill: 'strata' as CaveFill, lines: 8, layer: 9, line: 0.5, rim: 0, crest: 0.6, rock: 1 };
+/** how it looks: `lines` how many lines or bands from floor to roof; `layer` metres a layer of rock is thick; how bright the wall lines, the rims, the arches' crests and the rock are; `lip`: metres either side of an opening's edge over which land and rock go over into each other (Ed, 2026-12-23: "round/smooth/blend them very slightly") */
+export const CAVE_LOOK = { fill: 'strata' as CaveFill, lines: 8, layer: 9, line: 0.5, rim: 0, crest: 0.6, rock: 1, lip: 4 };
 
 const VERT = /* glsl */ `
 #define TWIST_SURFACE
@@ -56,7 +56,7 @@ void main() {
 }
 `;
 const FRAG = /* glsl */ `
-uniform float uFill, uLines, uLayer, uLine, uRim, uCrest, uRock, uPx, uDepth;
+uniform float uFill, uLines, uLayer, uLine, uRim, uCrest, uRock, uPx, uDepth, uLip;
 uniform vec3 uCool, uMid, uWarm, uEdge;
 varying vec4 vLine;
 varying vec4 vFace;
@@ -136,6 +136,13 @@ void main() {
     col = mix(dark, col, fog * side * uLit * smoothstep(-0.02, 0.10, vBed.z + (ground ? 1.0 : 0.0)));
     // (in the game the same land as runs on to the horizon: levelGround.ts)
     if (ground && uLand > 0.5) col = landColour(vAt.x, -vAt.z, vFar) * (1.0 + 1.6 * tilt * (1.0 - smoothstep(350.0, 850.0, vFar)));
+    // the lip: the last of the rock goes over into the land's own colour, and the land by it takes a little of the rock's, so that it
+    // turns over and is not cut (vLine.y: metres from the edge, on both)
+    if (uLip > 0.0) {
+      float by = max(0.0, vLine.y) / uLip;
+      if (!ground) { if (by < 1.0) col = mix(uLand > 0.5 ? landColour(vAt.x, -vAt.z, vFar) : uCool * 0.24, col, 0.25 + 0.75 * smoothstep(0.0, 1.0, by)); }
+      else col += mix(uMid, uWarm, 0.5) * 0.16 * fog * uLit * (1.0 - smoothstep(0.0, 1.0, by)) * (1.0 - smoothstep(0.0, 1.0, by));
+    }
   }
   if (!ground && uFill < 0.5) {
     // (widths in the screen's pixels: a line is never lost far off, and grows as it nears)
@@ -222,7 +229,7 @@ export class Caves {
     this.material = quietly(() => new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG,
       uniforms: {
-        uFill: { value: 2 }, uLines: { value: 0 }, uLayer: { value: 9 }, uLine: { value: 0 }, uRim: { value: 0 }, uCrest: { value: 0 }, uRock: { value: 0 }, uPx: { value: 900 }, uDepth: { value: 140 },
+        uFill: { value: 2 }, uLines: { value: 0 }, uLayer: { value: 9 }, uLine: { value: 0 }, uRim: { value: 0 }, uCrest: { value: 0 }, uRock: { value: 0 }, uPx: { value: 900 }, uDepth: { value: 140 }, uLip: { value: 0 },
         uCool: { value: new THREE.Color() }, uMid: { value: new THREE.Color() }, uWarm: { value: new THREE.Color() }, uEdge: { value: new THREE.Color() },
         uLand: { value: land ? 1 : 0 }, uLit: { value: 1 }, ...levelLight, ...shared,
       },
@@ -322,6 +329,7 @@ export class Caves {
     if (this.colours !== liveColorVersion()) this.recolour();
     u.uLine.value = CAVE_LOOK.line;
     u.uRim.value = CAVE_LOOK.rim;
+    u.uLip.value = CAVE_LOOK.lip;
     u.uCrest.value = CAVE_LOOK.crest;
     u.uRock.value = CAVE_LOOK.rock;
     u.uPx.value = px;

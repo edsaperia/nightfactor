@@ -1,7 +1,7 @@
 /**
  * Ed's to choose by riding (Ed, 2026-12-23, of the review's nine questions: "These all need a play to judge."): each question a
  * switch, 0 always the game as it is now. On the ride page (scripts/levels-page.cjs) and with `?choices` only: the panel is
- * src/choicePanel.ts, and `?choices=742:1,743:1` begins with some chosen. In the ordinary game nothing here is ever set.
+ * src/choicePanel.ts, and `?choices=746:1,743:1` begins with some chosen. In the ordinary game nothing here is ever set.
  *
  * To add one: a line in CHOICES. `options` are its options in plain words, the first the game as it is now; `set` puts the n-th
  * into the game's own knob. A look is set at once, in the same place. One with `rule`, the tuning it changes, or `laid` begins the ride
@@ -35,7 +35,6 @@ export const beginsAgain = (c: Choice): boolean => !!c.rule || !!c.laid;
 export const CHOICES: readonly Choice[] = [
   { id: 740, what: 'The chevrons before an arch', options: ['they stream by under you, very bright, and flash', 'each fades out before it reaches you', 'all the way, but no brighter than white'], set: (n) => { CHEVRONS.calm = n as 0 | 1 | 2; } },
   { id: 741, what: 'The night\'s light on the land and rock', options: ['none: only clouds and sky are lit', 'its light on them, and haze far off', 'only the haze far off'], set: (n) => { LEVEL_LIGHT.night = n === 1 ? 1 : 0; LEVEL_LIGHT.haze = n ? 1 : 0; } },
-  { id: 742, what: 'Six bikes or more', options: ['almost no obstacles', 'some that can cost you one bike'], rule: 'crowdObstacles', set: (n, t) => { t.crowdObstacles = n === 1; } },
   { id: 743, what: 'The top road\'s roll', options: ['slow and smooth', 'slower still'], laid: true, set: (n) => { LEVELS.roll = n as RollChoice; } },
   { id: 744, what: 'Mountains near danger red', options: ['red-orange in some palettes', 'turned to amber', 'turned to plum'], set: (n) => { RANGE.offRed = n as 0 | 1 | 2; } },
   { id: 745, what: 'The road in Violet and aurora', options: ['teal, as many trails are', 'violet'], set: (n) => { ROAD_EDGE.violet = n === 1; refreshColors(); } },
@@ -85,12 +84,12 @@ export function choose(id: number, n: number, t: Tuning): Choice | null {
   return c;
 }
 
-/** `742:1,743:1`, or as the panel copies it, `742 1, 743 1`. */
+/** `743:1,746:1`, or as the panel copies it, `743 1, 746 1`. */
 export function readChoices(text: string, t: Tuning): void {
   for (const m of text.matchAll(/(\d+)\s*[: ]\s*(\d+)/g)) choose(Number(m[1]), Number(m[2]), t);
 }
 
-/** What has been chosen, for Ed to paste back: `742 1, 743 1`. */
+/** What has been chosen, for Ed to paste back: `743 1, 746 1`. */
 export const choiceLine = (): string => [...chosen].sort((a, b) => a[0] - b[0]).map(([id, n]) => `${id} ${n}`).join(', ');
 
 /** The rules' own settings a choice may change: not in a replay code, so its debug text says how to begin the replay with them. */

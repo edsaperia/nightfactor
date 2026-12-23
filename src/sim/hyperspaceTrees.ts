@@ -46,7 +46,7 @@ export const POLE_AHEAD = 650;
  * start, hardly any of them fall within the lanes. As you go faster, the pattern tightens and more fall in the lanes"),
  * one every archTreeBeats beats, each reached on its beat (none with archTreeBeats 0). A tree in a lane is a pole to the
  * rules, one in each lane its trunk covers; one beside the road is scenery (SimState.plantings). None in the strip's calm
- * entry or exit, in an arch's clear stretch, where the formation could not pass beside it, or beyond a merge whose split
+ * entry or exit, in an arch's clear stretch, where the formation could not pass beside it (all but one of four or more: tuning.crowdObstacles), or beyond a merge whose split
  * is not yet taken. Planted up to POLE_AHEAD ahead, never nearer than 60 m.
  */
 export function plantTrees(s: SimState, t: Tuning): void {
@@ -98,9 +98,9 @@ export function plantTrees(s: SimState, t: Tuning): void {
   }
 }
 
-/** tuning.crowdObstacles: how many bikes it is for, and the least seconds between two obstacles that cost one */
-const CROWD = 6;
-export const CROWD_GAP = 6;
+/** tuning.crowdObstacles: from how many bikes an obstacle may cost one (three always ride safely), and the least seconds between two that do */
+const CROWD = 4;
+export const CROWD_GAP = 3;
 
 /** One planting of the wave, at `phase` round it, `d` metres along, on `roads[i]` (a split not yet taken has two). */
 function plantTree(s: SimState, t: Tuning, roads: RoadSegment[], i: number, d: number, p: number, swing: number, phase: number): void {
@@ -133,7 +133,7 @@ function plantTree(s: SimState, t: Tuning, roads: RoadSegment[], i: number, d: n
   const L = road.left - 0.5;
   const R = road.right + 0.5;
   const hw = trunk / 2;
-  // (six bikes or more, tuning.crowdObstacles: where they would have no room past it, moved out until it covers no more than leaves
+  // (four bikes or more, tuning.crowdObstacles: where they would have no room past it, moved out until it covers no more than leaves
   // room for all but one; not within CROWD_GAP seconds of the last that did)
   const ride = Math.min(s.factors.length, width), spare = width - (ride - 1);
   const apart = s.crowdD === undefined || d === s.crowdD || d > s.crowdD + CROWD_GAP * Math.max(s.speed, targetSpeed(s.score, t));
