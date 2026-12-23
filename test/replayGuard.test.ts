@@ -1,6 +1,6 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CLASSIC, DEFAULT_SET, mixTuning, NAMED_SETS, type MixOptions } from '../src/obstacleMix';
-import { decodeReplay, encodeReplay, Recorder, replayFlags, Replayer, replayTuning, RULES, startPlay, stateCheck, type Replay } from '../src/replay';
+import { decodeReplay, encodeReplay, LEVELS_RULES, Recorder, replayFlags, Replayer, replayTuning, RULES, startPlay, stateCheck, TODAYS_RULES, type Replay } from '../src/replay';
 import { MAX_SCORE } from '../src/sim/primes';
 import { makeRng, rand, type Rng } from '../src/sim/rng';
 import { belowHyperspace, createState, handOverOf, handOverState, step, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
@@ -72,8 +72,10 @@ interface Setup {
 }
 
 /** The rules' settings as main.ts makes them for a run (the build's, and the obstacle mix). */
+/** the rules the game is on: today's, but where hyperspace's levels are asked for */
+let playing = TODAYS_RULES;
 function tuningFor(s: Setup): Tuning {
-  return { ...base, startScore: s.startScore, laneCount: s.laneCount, ...mixTuning(s.options) };
+  return { ...base, hyperLevels: playing >= LEVELS_RULES, startScore: s.startScore, laneCount: s.laneCount, ...mixTuning(s.options) };
 }
 
 /** The rules' settings as main.ts makes them for `?replay=` (the code's start, rules and options). */
@@ -108,7 +110,7 @@ class Game {
   /** replayFlags is the game's (one page, one run): set it for this game before anything records. */
   flags(): void {
     replayFlags.puzzle = true;
-    replayFlags.rules = RULES;
+    replayFlags.rules = playing;
   }
 
   /** main.ts beginRun */
@@ -220,7 +222,7 @@ function arrive(code: string, lead: number): { game: Game; replay: Replay; arriv
   const g = new Game({ seed: replay.seed, title: false, startScore: replay.startScore, laneCount: replay.laneCount, options: replay.options ?? { ...CLASSIC, cones: 0 } });
   g.t = t;
   g.state = createState(replay.seed, t);
-  replayFlags.rules = replay.rules ?? RULES;
+  replayFlags.rules = replay.rules ?? TODAYS_RULES;
   const replaying = new Replayer(replay, t, g.state);
   g.mix = { ...(replay.options ?? g.mix) };
   g.recorder = new Recorder(g.state.seed, t.startScore, t.laneCount, g.mix);
@@ -395,7 +397,9 @@ const STEPS = Number(ENV.REPLAY_GUARD_STEPS) || 2400;
 const savedFlags = { ...replayFlags };
 afterAll(() => Object.assign(replayFlags, savedFlags));
 
-describe('replay guard: random runs, paused at random, replay exactly', () => {
+describe.each([['the game', TODAYS_RULES], ['on hyperspace\'s levels', RULES]])('replay guard: random runs, paused at random, replay exactly: %s', (_name, rules) => {
+  beforeAll(() => { playing = rules; });
+  afterAll(() => { playing = TODAYS_RULES; });
   it(`${RUNS} runs of ${STEPS} steps from case ${FIRST}`, () => {
     const all: CaseResult = { pauses: 0, checked: 0, open: {}, failures: [], kinds: new Set(), steps: 0 };
     for (let c = FIRST; c < FIRST + RUNS; c++) {
