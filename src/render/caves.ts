@@ -11,11 +11,10 @@ import * as THREE from 'three';
 import CaveWorker from './caves.worker?worker&inline';
 import { caveUndo, caveWork, type CaveJob, type CaveOpen } from './caves.worker';
 import { TILE, type CaveTile } from './caveMesh';
-import { CAVE_PRIMES, caveColours } from './caveColours';
+import { rockIn } from './caveColours';
 import { levelLight } from './levelLight';
-import { tame, type RGB } from './offRed';
 import { keepUntwisted } from './bend';
-import { liveColorVersion, primeColor, quietly } from './colors';
+import { liveColorVersion, PaletteColours, quietly } from './colors';
 import { GROUND_GLSL } from './levelGround';
 import type { CaveRoad, CaveSettings } from './caveRock';
 import { TileStore, type Wanted } from './tileStore';
@@ -125,10 +124,10 @@ void main() {
     // (the land: near black, a little of the palette, its slopes just told apart)
     float tilt = clamp(n.x * 2.0 + n.z * 1.2, -0.3, 0.8);
     if (ground) col = uCool * (0.24 + 0.5 * tilt);
-    if (!ground && (uNightK.x > 0.0 || uAirK > 0.0)) {
+    if (!ground && (uNightUp > 0.0 || uAirK > 0.0)) {
       // the night's light in at the openings (levelLight.ts): on what faces a moon, in a few flat steps, or on all that is open where it fills the sky
       float faces = floor(max(0.0, dot(n, uNightDir)) * 4.0 + 0.5) / 4.0;
-      col += (uNight * 0.24 + col * 1.2) * uNightK.x * open * open * mix(faces * 18.0, 5.0 * (0.4 + 0.6 * h), uNightK.z);
+      col += (uNight * 0.24 + col * 1.2 * uNightUp) * uNightK.x * open * open * mix(faces * 18.0, 5.0 * (0.4 + 0.6 * h), uNightK.z);
       // and the air between, where a cave is open to the sky; a closed one still goes to black
       float air = uAirK * smoothstep(0.25, 0.8, open);
       col = mix(col, uAir, air * 0.8 * (1.0 - exp(-max(0.0, vFar - 180.0) / 520.0)));
@@ -337,18 +336,12 @@ export class Caves {
     this.store.update(x, z, () => this.wanted(x, z, hx, hz));
   }
 
+  private readonly palette = new PaletteColours(rockIn);
   /** The rock's colours from the live palette, each time it moves on. */
   private recolour(): void {
     this.colours = liveColorVersion();
-    const [low, middle, high] = CAVE_PRIMES.map((p) => { const c = primeColor(p); return [c.r, c.g, c.b] as RGB; });
-    const { cool, mid, warm } = caveColours(low, middle, high);
     const u = this.material.uniforms;
-    u.uCool.value.setRGB(...cool);
-    u.uMid.value.setRGB(...mid);
-    u.uWarm.value.setRGB(...warm);
-    // (the rims: the warm, most of the way to white)
-    const e = tame(warm, 1);
-    u.uEdge.value.setRGB(0.42 + 0.3 * e[0], 0.42 + 0.3 * e[1], 0.42 + 0.3 * e[2]);
+    [u.uCool, u.uMid, u.uWarm, u.uEdge].forEach((c, k) => c.value.setRGB(...this.palette.get()[k]));
   }
 
   private wanted(x: number, z: number, hx: number, hz: number): Wanted {

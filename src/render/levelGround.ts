@@ -22,7 +22,7 @@ export const GROUND_GLSL = /* glsl */ `
 uniform float uFrom, uTo, uFade, uHead;
 uniform vec2 uOver;
 uniform vec3 uColour, uAir, uNight, uNightDir, uNightK;
-uniform float uAirK;
+uniform float uAirK, uNightUp;
 float ghash(vec2 p) { p = mod(p, 256.0); return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 float gnoise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -40,7 +40,7 @@ vec3 landColour(float across, float ahead, float far) {
   float grain = mix(0.5, gnoise(w / 64.0) * 0.6 + gnoise(w / 16.0) * 0.4 * fine, fine);
   vec3 c = uColour * (0.45 + 1.1 * grain);
   // the night's light (levelLight.ts): over all the land, and a sheen on it towards what stands in the sky
-  if (uNightK.x > 0.0) {
+  if (uNightUp > 0.0) {
     float at = max(0.0, dot(normalize(vec2(across, -ahead) - cameraPosition.xz), normalize(uNightDir.xz)));
     float sheen = (pow(at, 60.0) * 0.6 + pow(at, 9.0) * 0.4) * (0.6 + 0.8 * grain) * smoothstep(40.0, 420.0, far);
     c += uNight * (uNightK.x * (0.5 + grain) + uNightK.y * sheen);

@@ -2,9 +2,11 @@
  * The clouds' and the sky's colours from the live palette (Ed, 2026-12-22, of the caves: "Actually we have palette cycling
  * still? how will that feature here?"): deep cloud from the palette's lowest prime, warmer and brighter up through its
  * middle ones to its highest where light comes through. As the caves' (caveColours.ts; both by offRed.ts): the same
- * brightnesses whatever the palette, or a blend of two, and turned to plum or amber as they near the hazard's red. Pure.
+ * brightnesses whatever the palette, or a blend of two, and turned to plum or amber as they near the hazard's red. Worked out palette by palette (`skyIn`) and mixed as the drift goes (colors.ts PaletteColours).
  */
+import { paletteRgb } from './colors';
 import { AMBER, PLUM, RED, tame, type RGB } from './offRed';
+import { primeHex, type Palette } from './palettes';
 
 /** the primes the four tones are taken from: the sketch's own */
 export const CLOUD_PRIMES = [2, 7, 23, 37] as const;
@@ -18,4 +20,9 @@ export function cloudColours(c: readonly RGB[], green = 0.65): CloudColours {
   const tones = c.map((v, i) => tame(v, CLOUD_TONES[i], i < 2 ? PLUM : AMBER, i < 2 ? 1 : 1.1, RED.plum)) as CloudColours['tones'];
   const foot = tame(c[2], 1, AMBER, 1, RED.plum), own = foot.map((v, i) => v + (GREEN[i] - v) * green) as RGB;
   return { tones, aurora: tame(own, 0.42, AMBER, 1, RED.plum), auroraTop: tame(c[1], 0.16, PLUM) };
+}
+/** The same in one palette, in a row: the four tones, the aurora and its top. */
+export function skyIn(p: Palette, green: number): RGB[] {
+  const { tones, aurora, auroraTop } = cloudColours(CLOUD_PRIMES.map((q) => paletteRgb(primeHex(p, q))), green);
+  return [...tones, aurora, auroraTop];
 }
