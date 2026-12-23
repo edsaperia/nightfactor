@@ -50,6 +50,19 @@ export interface Palette {
   hazard: string;
 }
 
+/**
+ * The one colour the edges of hyperspace's roads are lit in, at every level (Ed, 2026-12-23: "The same colour at all levels.
+ * Drawn from the palette."): of a palette's two `edge` colours the one further from the hazard's red, by how much red there is in
+ * it against the rest, in linear light. A palette's own, so while one drifts into the next the colour goes straight from the one to the other.
+ */
+export function roadEdge(p: Palette): string {
+  const red = (hex: string): number => {
+    const [r, g, b] = [1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2), 16) / 255) ** 2.2);
+    return r / Math.max(1e-6, g + b);
+  };
+  return red(p.edge[0]) <= red(p.edge[1]) ? p.edge[0] : p.edge[1];
+}
+
 export const PALETTES: readonly Palette[] = [
   {
     id: 'ink',

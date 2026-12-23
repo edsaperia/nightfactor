@@ -31,7 +31,7 @@ async function ride(r) {
     const pt = (i) => { p.set(at.position.getX(i), at.position.getY(i), at.position.getZ(i)); window.nfTwist(p, v.camera, Math.round((at.aRow.getX(i) - 1) * 16384)); p.applyMatrix4(v.camera.matrixWorldInverse); return [p.x, p.y, p.z]; };
     for (let k = 0; k < range; k += 3) {
       const t = [idx[k], idx[k + 1], idx[k + 2]];
-      if (t.some((i) => at.aRow.getY(i) < 0.999 || at.aEdge.getW(i) < 0.9 || -at.position.getZ(i) > 480 || -at.position.getZ(i) < -5)) continue;
+      if (t.some((i) => at.aRow.getY(i) < 0.999 || at.aRow.getW(i) < 0.9 || -at.position.getZ(i) > 480 || -at.position.getZ(i) < -5)) continue;
       const q = t.map(pt);
       if (q.some((c) => c[2] > -1)) continue;
       const P = v.camera.projectionMatrix.elements;

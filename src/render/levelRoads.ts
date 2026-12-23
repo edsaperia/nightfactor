@@ -161,10 +161,6 @@ export interface Strand {
   alpha(d: number): number;
   /** how far its deck reaches past its lanes, on the left and on the right */
   over(d: number): [number, number];
-  /** the level whose colour its edges are, all along (a half that changes level); none: its own level's */
-  tint?: number;
-  /** a split at its end where a half changes level: that side's edge goes over to the colour of the level it leads to */
-  sign?: { d: number; side: Half; to: number };
 }
 
 export class LevelRoads {
@@ -420,9 +416,6 @@ export class LevelRoads {
     // (a half's inner edge reaches past its lanes only as the gap leaves room; a merging road's runs up to yours, not under it)
     const over = r.own ? (): [number, number] => (r.key.endsWith('left') ? [OVERHANG, -OVERHANG] : [-OVERHANG, OVERHANG])
       : h ? (d: number): [number, number] => { const inner = Math.min(OVERHANG, 0.3 * yPart(d - r.from)); return h === 'left' ? [OVERHANG, inner] : [inner, OVERHANG]; } : outer;
-    const c = r.split;
-    const sign = c && c.to !== c.from ? { d: c.d, side: c.side, to: c.to } : undefined;
-    const tint = r.levels[0] !== r.levels[1] ? r.levels[1] : undefined;
     const past = this.lasts(r);
     if (r.over && r.from >= r.over.d && past <= 0) return out;
     const own = r.own ? (d: number) => Math.max(0, Math.min(1, (d - r.from) / JOIN_FADE)) * gone(r, d)
@@ -434,7 +427,7 @@ export class LevelRoads {
       if (!(to > from) || to < this.dist - BEHIND || from > this.dist + SPAN) return;
       const part = r.whole ? r.part : [r.part[i]];
       out.push({
-        key: r.key, road: r, from, to, part, own: r.own, row: r.row, alpha, over, level: (d) => r.level(d), ...(tint !== undefined ? { tint } : {}), ...(sign ? { sign } : {}),
+        key: r.key, road: r, from, to, part, own: r.own, row: r.row, alpha, over, level: (d) => r.level(d),
         edges: r.whole ? (d) => edgesAt(part, d) : () => part[0],
       });
     });

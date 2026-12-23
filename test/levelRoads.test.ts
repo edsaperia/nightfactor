@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { buildGroveShape, pickTree, TREE_RANGES } from '../src/render/crystalTree';
 import { groveKnobs } from '../src/render/grove';
 import { ROWS } from '../src/render/bend';
-import { FOREST, roadEdgeColour, STOREY } from '../src/render/levelLook';
+import { FOREST, STOREY } from '../src/render/levelLook';
 import { LAID, LevelRoads, SIGHT, type Road } from '../src/render/levelRoads';
 import { CLIMB_SIGHT, climbAt, createState, headingFor, LEVEL_RAMP_START, levelRamp, step, targetSpeed, type SimState } from '../src/sim/sim';
 import { tuning as defaults, type Tuning } from '../src/sim/tuning';
@@ -51,7 +51,7 @@ describe('the roads', () => {
           for (let d = Math.ceil(s.dist / 50) * 50; d < s.dist + SIGHT; d += 50) {
             if (d < x.from || d > x.to) continue;
             const e = x.edges(d), key = `${x.key}@${d}`;
-            const as = JSON.stringify([r.place(x.road, e.left - 0.5, d), r.place(x.road, e.right + 0.5, d, 5), x.alpha(d), x.level(d), roadEdgeColour(x, d, 'left'), roadEdgeColour(x, d, 'right')]);
+            const as = JSON.stringify([r.place(x.road, e.left - 0.5, d), r.place(x.road, e.right + 0.5, d, 5), x.alpha(d), x.level(d)]);
             const old = was.get(key);
             if (old !== undefined) { places++; expect(as, key).toBe(old); }
             was.set(key, as);
@@ -129,7 +129,7 @@ describe('the roads', () => {
         const r = new LevelRoads();
         r.update(s, s.dist, DT, true, LANE);
         const out = r.strands.flatMap((x) => [0, 40, 90, 200, 350, 600, 900].map((a) => s.dist + a).filter((d) => d >= x.from && d <= x.to)
-          .map((d) => [x.key, d, x.edges(d), r.place(x.road, 0, d), x.level(d), x.alpha(d), x.tint, x.sign]));
+          .map((d) => [x.key, d, x.edges(d), r.place(x.road, 0, d), x.level(d), x.alpha(d)]));
         const all = JSON.stringify([out, r.forest(645).map((f) => [f.id, f.d, f.x, f.alpha])]);
         s.lead = was;
         return { side, all };

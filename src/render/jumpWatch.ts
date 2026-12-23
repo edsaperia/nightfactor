@@ -11,7 +11,7 @@
  */
 import * as THREE from 'three';
 import { twistPoint } from './bend';
-import { roadEdgeColour } from './levelLook';
+import { live } from './colors';
 import type { View } from './view';
 
 interface Spot { x: number; y: number; w: [number, number, number]; ahead: number; alpha: number; kind: string; size: number; near: number; off?: number; colour?: [number, number, number] }
@@ -128,13 +128,14 @@ export class JumpWatch {
       out.set(key, { x: at[0], y: at[1], w, ahead, alpha: Math.max(0, Math.min(1, alpha)), kind, size, near: Math.max(Math.abs(v.x), Math.abs(v.y)), colour });
     };
     const fade = (d: number) => view.hyperspace.roadVoid(d);
+    const c = live.roadEdge.color, edge: [number, number, number] = [c.r, c.g, c.b];
     for (const r of view.levelRoads.strands) {
       for (let d = Math.ceil((D + 20) / EVERY) * EVERY; d < D + 900; d += EVERY) {
         if (d < r.from || d > r.to) continue;
         const e = r.edges(d), row = r.row;
         const alpha = r.alpha(d) * fade(d) * (1 - THREE.MathUtils.smoothstep(d - D, 500, 960));
-        add(`${r.key}@${d}:L`, 'road', view.laneToX(e.left - 0.5), row, d - D, alpha, 1, roadEdgeColour(r, d, 'left'));
-        add(`${r.key}@${d}:R`, 'road', view.laneToX(e.right + 0.5), row, d - D, alpha, 1, roadEdgeColour(r, d, 'right'));
+        add(`${r.key}@${d}:L`, 'road', view.laneToX(e.left - 0.5), row, d - D, alpha, 1, edge);
+        add(`${r.key}@${d}:R`, 'road', view.laneToX(e.right + 0.5), row, d - D, alpha, 1, edge);
       }
     }
     for (const [id, m] of view.grove?.drawn() ?? []) {

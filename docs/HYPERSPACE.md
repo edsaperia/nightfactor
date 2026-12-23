@@ -169,11 +169,11 @@ Ed, 2026-12-12: "a more defined transition between mountains and starfield, like
 
 The road runs on three levels, as the city's does. What each is to the rules is one table (`LEVEL_RULES` in `src/sim/hyperspaceLevels.ts`), how it is drawn another (`LEVEL_LOOK` in `src/render/levelLook.ts`), a row a level in each:
 
-| Level | In its lanes | Its road's shape | Its colour |
-| --- | --- | --- | --- |
-| ground | crystals | bowed up at its edges, a shallow half-pipe (`cup`) | cyan |
-| middle | crystal trees | curving left and right (`sweep`) | magenta |
-| top | lightning, where there is cloud | rolling left and right (`bank`) | gold |
+| Level | In its lanes | Its road's shape |
+| --- | --- | --- |
+| ground | crystals | bowed up at its edges, a shallow half-pipe (`cup`) |
+| middle | crystal trees | curving left and right (`sweep`) |
+| top | lightning, where there is cloud | rolling left and right (`bank`) |
 
 **How high they are.** The top is 140 m above the middle (Ed, 2026-12-22: "When I go to the top level I should see trees below.") and the ground as far below it (Ed, the same day, "The bottom level should be deeper"; `STOREY` in `src/sim/levelRamps.ts`). A climb or a dive starts 45 m past its divide, once the halves are a metre and a half apart, and takes 560 m, either way. Hyperspace begins at whatever height the city's road is on, and leaves the city there: nothing climbs to meet it.
 
@@ -205,7 +205,9 @@ Ed, 2026-12-22, after riding: "Can you think about the horizon and how it relate
 
 ### The road, and the floor
 
-**The floor and the road are two things**: the *floor* is the purple surface, the *road* the lanes. The floor is off "for now" (`LEVELS.floor`, 1 brings it back); the zeta mountains and the starfield stay. Every road, yours and the side roads, is a dark deck with lit edges in its level's colour (`src/render/levelDeck.ts`, from the `floor-road` branch), the lane dots on it as ever. Which roads there are, and where, is one module, `src/render/levelRoads.ts`; the decks, the dots, the arches, the trees and the lightning are all placed by it.
+**One colour at every level, from the palette** (Ed, 2026-12-23: "The same colour at all levels. Drawn from the palette."; until then cyan, magenta and gold). Every road's edges are lit in one of the palette's two `edge` colours, the one with less red in it against the rest, so it is never taken for the hazard (`roadEdge` in `src/render/palettes.ts`; gold in Ink and vermilion, grey in Signal and slate). It is chosen a palette, and the live colour goes from one palette's to the next's as they drift. No edge is brighter than a luminance of 0.5, or the palest palettes' glow drowns the riders' trails. The surface is three quarters of the palette's haze and a trace of the edge (`ROAD_BODY` in `levelLook.ts`).
+
+**The floor and the road are two things**: the *floor* is the purple surface, the *road* the lanes. The floor is off "for now" (`LEVELS.floor`, 1 brings it back); the zeta mountains and the starfield stay. Every road, yours and the side roads, is a dark deck with lit edges (`src/render/levelDeck.ts`, from the `floor-road` branch), the lane dots on it as ever. Which roads there are, and where, is one module, `src/render/levelRoads.ts`; the decks, the dots, the arches, the trees and the lightning are all placed by it.
 
 **The mountains are not seen from the ground** (Ed, 2026-12-22: "When I go to the bottom level I should stop seeing the mountains"): the ground is over you, and hides them. Past the transition the starfield is still there.
 
@@ -217,7 +219,7 @@ A true Y as before. At three splits in four (`tuning.splitChange`; Ed: at most s
 
 **Nothing ahead depends on your lanes** (Ed, the same day: "The things ahead changed as I swapped lanes between two sides of a split"). Both halves are laid alike, with all that is past them. Only the lights that answer to your own lanes change: the hazard colour on what you would hit, and an arch's sides as you fill it.
 
-**Which half goes where is told early.** A split is known long before it is seen. From 500 m before the divide that side's edge of the road goes over to the colour of the level it leads to (`SPLIT_SIGN`); that, and the road itself climbing or diving, tells the halves apart. (There were arrows over them for a day: Ed, 2026-12-22, "Remove the up and down arrows from splits.")
+**Which half goes where is told by the road itself**, climbing or diving; a split is known long before it is seen. (There were arrows over the halves for a day: Ed, 2026-12-22, "Remove the up and down arrows from splits."; and an edge in the colour of the level it led to, until the roads became one colour.)
 
 ### Arches, apart from the splits
 

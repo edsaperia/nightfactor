@@ -154,7 +154,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   rings.ts       the arches of light over a split's wider half, their count-in of polygons and the +1 (one instanced draw, the shape in its shader, and a sprite)
   jumpWatch.ts   the jump watcher (?jumps): what stands ahead in hyperspace compared frame by frame, and what of it jumped
   levelGround.ts the ground of hyperspace's levels: one dark level plane out to the horizon, cut where a road goes through it
-  levelLook.ts   hyperspace's three levels as drawn: one table of each level's shape and colours (LEVEL_LOOK), eased by height; the sign of a split's half that changes level
+  levelLook.ts   hyperspace's three levels as drawn: one table of each level's shape (LEVEL_LOOK), eased by height; what the roads' one colour is mixed from (ROAD_BODY)
   levelRoads.ts  the levels' roads, each laid once at real places in space, 1,540 m ahead, and never changed; the one function that says where a point on a road is (place); and where the trees below the top road stand
   levelDeck.ts   the levels' roads: every road a deck with lit edges, solid on the ground and the middle, glass on the top (two draws)
   bolts.ts       the top level's lightning and its lanes' glows (one instanced draw)
