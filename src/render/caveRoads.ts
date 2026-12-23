@@ -4,9 +4,11 @@
  * roads laid for the levels take their place. Pure.
  */
 import { LEVEL_RAMP_START } from '../sim/levelRamps';
-import { angleForGap, LEAP } from '../sim/crossings';
+import { flightOver, RIFT_LEAP, riftLeap } from '../sim/rifts';
 import { CaveRock, CAVES, type CaveRoad, type CaveSettings, smooth, STATION } from './caveRock';
 import { ySlope } from './curveAway';
+
+export { flightOver, RIFT_LEAP, riftLeap };
 
 /** where a road has got to: the next piece starts here */
 export interface RoadEnd { x: number; y: number; z: number; heading: number; d: number; left: number; right: number }
@@ -152,25 +154,6 @@ export function hollowAlong(pts: [number, number][], half: (k: number) => number
 }
 
 /**
- * A ravine across the road, leapt (Ed, 2026-12-22: "The edge of the ravine has a small upward lip with the road drawn up to it,
- * and then a blank gap where you just see the ravine, and then you land on the other side where the road is drawn again").
- * A true parabola, as over an open drawbridge (src/sim/crossings.ts LEAP), but shorter: the drawbridge's 3.0 s would be 810 m at
- * 270 m/s. The air time falls with the speed, so the flight grows slower than the speed does.
- */
-export const RIFT_LEAP = { slow: 120, fast: 270, airSlow: 2, airFast: 1.5, lip: 1.6, clearBefore: 40, clearAfter: 80 };
-/** how long the bikes are in the air over a ravine placed at `speed` (m/s), and how far that carries them */
-export function riftLeap(speed: number): { air: number; gap: number } {
-  const k = Math.max(0, Math.min(1, Math.log(speed / RIFT_LEAP.slow) / Math.log(RIFT_LEAP.fast / RIFT_LEAP.slow)));
-  const air = RIFT_LEAP.airSlow + (RIFT_LEAP.airFast - RIFT_LEAP.airSlow) * k;
-  return { air, gap: speed * air };
-}
-/** The flight over a gap at the speed it was made for: the angle it leaves at, and how high over the lips at x metres past the first. */
-export function flightOver(speed: number, gap: number): { angle: number; up(x: number): number } {
-  const angle = (angleForGap(speed, gap) * Math.PI) / 180, vx = speed * Math.cos(angle);
-  return { angle, up: (x) => x * Math.tan(angle) - (LEAP.g * x * x) / (2 * vx * vx) };
-}
-
-/**
  * Lay a ravine across a road on the surface, `s` metres along it, for bikes at `speed`; the road's lips and its gap are set to
  * where the solid itself is open, so that the road ends just where the rock does. Returns the ravine.
  */
@@ -183,7 +166,8 @@ export function layLeap(r: CaveRoad, s: number, speed: number, settings: CaveSet
     const along = k * reach, aside = 0.13 * reach * (Math.sin(k * 3.6) - 3.6 * k * Math.exp(-((k / 0.25) ** 2)) * 0.9);
     pts.push([cx + Math.sin(h) * along + Math.cos(h) * aside, cz - Math.cos(h) * along + Math.sin(h) * aside]);
   }
-  r.gap = { from: s, to: s };
+  // (wider than it will be, for the ground is kept whole under a road anywhere else)
+  r.gap = { from: s - gap * 0.65, to: s + gap * 0.65 };
   const make = (half: number) => hollowAlong(pts, (k) => half * (0.35 + 0.65 * Math.sin(Math.PI * Math.min(1, Math.max(0, k))) ** 0.5), o.deep ?? 140, { left: 0, right: 0, rough: 0.8 }, r.d + s);
   // (sized by what comes out open, as walls lean and turn)
   let half = gap / 2, ravine = make(half), open = { from: s, to: s };

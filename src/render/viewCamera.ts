@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { type SimState } from '../sim/sim';
 import { bowRise, bend, BEND_START, GRID, roadTexture, setRoadEntry, twistBow, twistFrom, twistOn, twistTable, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
+import { GROUND_UNDER } from './levelCaves';
 import { type Road, SPAN } from './levelRoads';
 import { followRoll } from './hyperspace';
 import { type Crossing } from './rivers';
@@ -226,9 +227,6 @@ export function twistCamera(v: View, dt: number): boolean {
   return true;
 }
 
-/** metres the ground lies under the roads on it */
-const GROUND_UNDER = 0.6;
-
 /**
  * The same on hyperspace's levels: the roads lie where they were laid (levelRoads.ts), and the camera travels. Each road's
  * places near the bikes go into its own row of the shaders' table (bend.ts setRoadEntry) as the camera sees them: from where
@@ -265,7 +263,10 @@ function levelsCamera(v: View, dt: number): boolean {
   const from = v.stateNow?.hyperspace.find((x) => x === strip.current)?.from ?? 0;
   const under = roads.ground - y0 - ry - lift - GROUND_UNDER;
   strip.deck.ground = under;
-  strip.ground.update(cam, { height: under, from: from - dist, to: strip.zone.y, fade: strip.fade, head: h, across: x0 - axisX + v.laneToX(0), dist }, roads.openings());
+  // (across: what of the world is at the middle of the view, so that its colours stay where they are as the lanes slide under it)
+  const across = x0 - v.laneToX(0);
+  strip.caves.frame(cam, { up: under, head: h, across, dist, fade: strip.fade, tall: v.renderer.domElement.height }, dt);
+  strip.ground.update(cam, { height: under, from: from - dist, to: strip.zone.y, fade: strip.fade, head: h, across, dist, near: strip.caves.near });
   const aim = v.aimV.set(cam.position.x - h * 1e5, cam.position.y, -1e5).applyMatrix4(cam.matrixWorldInverse).normalize();
   if (v.jumps) v.horizonAim = (v.horizonAim ?? new THREE.Vector3()).copy(aim);
   strip.pinVortex(cam, v.camRoll, v.renderer.domElement.width, v.renderer.domElement.height, aim);

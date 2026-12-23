@@ -74,8 +74,8 @@ export const groveKnobs = {
   /** on hyperspace's levels, how they join the ground (Ed, 2026-12-23, question 731: "Set in, dim at the foot. Also roots for trees."): how far under it a crystal's feet and a trunk's go on, metres, and how far up they are dimmed towards its colour */
   setIn: [1.4, 2.5],
   footDim: [3.4, 5],
-  /** and how far under the surface they are drawn: the ground hides a tree's foot; under the bottom road there is no floor yet, so the crystals stop at the surface until the caves (#632) bring one (then as much as the trees) */
-  sunk: [0, 100],
+  /** and how far under their own feet they are drawn: all of it, for the ground, a cave's floor or the road hides what is under it (levelCaves.ts) */
+  sunk: [100, 100],
   /** the trees fade out from here to `fogFar` metres from the camera */
   fogNear: 800,
   fogFar: 1400,
@@ -115,6 +115,8 @@ export interface GroveScene {
   starfield: boolean;
   /** on the levels: which road it stands on (its row of the shaders' table) */
   rowOf?(pl: Planting): number;
+  /** on the levels: how far above its road's own surface it stands, on the land's rise or a cave's floor */
+  upOf?(pl: Planting): number;
   /** hyperspace's levels: how much of the trees (the middle level's) is there, 0 on the ground; without them undefined, and the trees as tall as ever */
   trees?: number;
   /** on the levels: whether it stands under another road, well below it */
@@ -151,7 +153,9 @@ export class Grove {
   private readonly vis = new Map<number, { pl: Planting; k: number }>();
   lastUploadMs = 0;
   /** For fixed-step frame capture, where the browser otherwise gets no turns between frames. */
-  get building(): number { return this.pending.size; }
+  get building(): number { return this.pending.size + this.also(); }
+  /** what else is being built beside the page and must be waited for there: the caves' rock */
+  also: () => number = () => 0;
   private palette: Palette;
   /** milliseconds the last tree took to build */
   lastBuildMs = 0;
@@ -266,7 +270,7 @@ export class Grove {
       const x = p.toX(pl);
       s.mesh.visible = x !== null;
       if (x === null) continue;
-      s.mesh.position.set(x, 0, -ahead);
+      s.mesh.position.set(x, p.upOf?.(pl) ?? 0, -ahead);
       if (p.rowOf) standOn(s.mesh, p.rowOf(pl));
       // (one under a road is seen through it, never over it: before the levels' decks, 1.5)
       s.mesh.renderOrder = (p.under ? p.under(pl) : false) ? 1.2 : 2;

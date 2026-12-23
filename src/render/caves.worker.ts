@@ -6,7 +6,7 @@ export type CaveJob =
   | { do: 'start'; settings: CaveSettings; seed: number }
   | { do: 'lay'; turn: number; road: CaveRoad }
   | { do: 'forget'; id: number }
-  | { do: 'build'; turn: number; ix: number; iz: number };
+  | { do: 'build'; turn: number; ix: number; iz: number; ox: number; oz: number };
 export interface CaveBuilt { turn: number; tile: CaveTile; ms: number }
 /** a road laid: where the ground is open over it (CaveRock.openings) */
 export interface CaveOpen { turn: number; road: number; open: number[] }
@@ -23,7 +23,7 @@ export function caveWork(send: (b: CaveBuilt | CaveOpen) => void): (job: CaveJob
     else if (job.do === 'forget') rock!.forget(job.id);
     else {
       const t0 = performance.now();
-      const tile = buildCaveTile(rock!, job.ix, job.iz);
+      const tile = buildCaveTile(rock!, job.ix, job.iz, job.ox, job.oz);
       send({ turn: job.turn, tile, ms: performance.now() - t0 });
     }
   };

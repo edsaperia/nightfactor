@@ -44,6 +44,10 @@ export interface CaveRoad {
   bank: Float64Array;
   left: Float64Array;
   right: Float64Array;
+  /** how far along the rules' own measure one metre here is (stations are STATION apart, so a stretch of any length has its last one just at its end); 1 if not given */
+  pace?: number;
+  /** its line is what it is bowed and banked about, wherever its edges are (the game's roads: levelRoads.ts); else its middle is */
+  line?: boolean;
   /** at a divide or a merge: the edges, from this piece's own line, of the whole road it comes from or goes into */
   from?: { left: number; right: number };
   into?: { left: number; right: number };
@@ -53,9 +57,11 @@ export interface CaveRoad {
    * No road at all: a hollow in the land by itself, open to the sky (a sinkhole, a ravine). Its line runs along its floor,
    * coming up to the surface at both ends; `left` and `right` are its walls, and its rim is raised this much on each side, metres.
    */
-  bare?: { left: number; right: number; rough: number };
+  bare?: { left: number; right: number; rough: number; /** one of several that run on into each other: its line says where it comes up, not its ends */ runs?: boolean };
   /** where a ravine crosses it: no road from here to there, metres along; the bikes leap it (caveRoads.ts layLeap) */
   gap?: { from: number; to: number };
+  /** metres past its left and right edges kept clear however narrow the cave, where a bend would hide the way ahead (levelCaves.ts); CAVE_CLEAR.side is the least */
+  seen?: { left: Float64Array; right: Float64Array; /** ... and metres over it, for the way ahead up a climb */ up: Float64Array };
   /** metres the ground is raised with it (the lips of a gap) */
   swell?: Float64Array;
 }
@@ -125,7 +131,7 @@ export const CAVES: CaveSettings = {
     hallRight: { ...HALL, left: 34 },
     // a road between levels: an open cut, and a tunnel
     cut: { ...RAVINE, left: 17, right: 17, roof: 2.4, pinch: 0.05, rough: 0.6 },
-    tunnel: { ...CAVERN, left: 15, right: 15, roof: 0.21, open: 0.21, rough: 0.4 },
+    tunnel: { ...CAVERN, left: 15, right: 15, roof: 0.25, open: 0.25, rough: 0.4 },
   },
 };
 /** the light has gone from this many metres past the road's edge to that many */
@@ -254,10 +260,14 @@ interface Section {
   road: number;
   s: number;
   u: number;
-  /** the road's height at its centre line, and its surface under this column; half its width; from its middle */
+  /** the road's height at its centre line, and its surface under this column; half its width; from its middle; from the line it is bowed about */
   y0: number;
   surface: number;
   half: number;
+  /** metres clear of rock past its edge, on this side */
+  side: number;
+  up: number;
+  aside: number;
   off: number;
   slope: number;
   /** the hollow's middle and half-width, its roof, and the rest of its shape */
@@ -288,7 +298,12 @@ interface Section {
   /** its field at the point last asked about */
   h: number;
 }
-export type Column = Section[];
+export type Column = Section[] & {
+  /** metres into the ground kept whole under a road on the surface, across: above 0 under one */
+  keep?: number;
+};
+/** The ground is kept whole this far past the edges of a road on it, and this far down: a cave's roof never opens under one, and a ravine passes beneath as under a bridge of rock */
+const BRIDGE = { side: 9, deep: 26 };
 
 /** per station: the hollow's left and right edge, roof, lean, rough, crest, metres to it, sway, bulge, the pillars of the kind before, light, the road's edges as its pillars see them, the pillars of the kind after, how far over to it, and how much of either there is */
 const SHAPE = 16;
@@ -341,7 +356,7 @@ export class CaveRock {
       return out;
     }
     for (let i = 0; i < n; i++) {
-      const s = i * STATION, d = r.d + s;
+      const s = i * STATION, d = r.d + s * (r.pace ?? 1);
       const [a, b, k] = kindAt(c, this.seed, d);
       const A = c.kinds[a], B = c.kinds[b];
       const way = r.way ? c.kinds[r.way === 'ravine' ? 'cut' : 'tunnel'] : A;
@@ -390,7 +405,7 @@ export class CaveRock {
       out[o + 10] = roof('glow');
       out[o + 11] = oL;
       out[o + 12] = oR;
-      far[i] = Math.max(-out[o], out[o + 1]) * (1 + out[o + 8]) * (1 + Math.max(0, 1.43 * out[o + 3])) + 1.5 * out[o + 7] + 24;
+      far[i] = Math.max(-out[o], out[o + 1], r.seen ? r.seen.left[i] - r.left[i] : 0, r.seen ? r.seen.right[i] + r.right[i] : 0) * (1 + out[o + 8]) * (1 + Math.max(0, 1.43 * out[o + 3])) + 1.5 * out[o + 7] + 24;
     }
     this.far.set(r.id, far);
     return out;
@@ -403,7 +418,8 @@ export class CaveRock {
     const past = (i: number) => (x - r.x[i]) * Math.sin(r.heading[i]) - (z - r.z[i]) * Math.cos(r.heading[i]);
     let lo = 0, hi = n - 1;
     let a = past(0), b = past(hi);
-    if (a < 0 || b > 0) return null;
+    // (its last cross-section is the next piece's first)
+    if (a < 0 || b >= 0) return null;
     while (hi - lo > 1) {
       const m = (lo + hi) >> 1, g = past(m);
       if (g >= 0) { lo = m; a = g; } else { hi = m; b = g; }
@@ -417,16 +433,27 @@ export class CaveRock {
   /** The roads' hollows over one place on the plan. The answer is good until the next call. */
   column(x: number, z: number, out: Column = []): Column {
     out.length = 0;
+    let keep = -DEEP, lanes = DEEP;
     for (const r of this.roads) {
       const p = CaveRock.place(r, x, z);
       if (!p) continue;
       const f = p.s / STATION, i = Math.min(r.x.length - 2, Math.floor(f)), t = f - i;
-      // (a road on the surface has no hollow: its verge is not a rim)
-      if (!r.bare && mix(r.y[i], r.y[i + 1], t) > 0.25) continue;
+      if (!r.bare) {
+        const y = mix(r.y[i], r.y[i + 1], t), l = mix(r.left[i], r.left[i + 1], t), e = mix(r.right[i], r.right[i + 1], t), out_ = Math.max(l - p.u, p.u - e);
+        if (y > 0.25) {
+          // (a road on the surface has no hollow: its verge is not a rim; and the ground under it stays)
+          if (y < 12 && !(r.gap && p.s > r.gap.from - 4 && p.s < r.gap.to + 4)) keep = Math.max(keep, BRIDGE.side - out_);
+          continue;
+        }
+        if (y > -BRIDGE.deep - CAVE_CLEAR.up) lanes = Math.min(lanes, out_ - 9);
+      }
       const sh = this.shapes.get(r.id)!;
       const at = (k: number) => mix(sh[i * SHAPE + k], sh[(i + 1) * SHAPE + k], t);
       const of = (a: Float64Array) => mix(a[i], a[i + 1], t);
-      const left = of(r.left), right = of(r.right), middle = (left + right) / 2, off = p.u - middle;
+      const left = of(r.left), right = of(r.right), middle = (left + right) / 2, off = r.line ? p.u : p.u - middle;
+      // (past a road's edges in the game its curve does not go on up: the floor falls away a little, for it would rise into the sight
+      // of what is ahead round a bend)
+      const curl = r.seen ? Math.max(left, Math.min(right, off)) : off;
       const bow = of(r.bow), y0 = of(r.y), lean = 26 * Math.tanh(off / 26) * of(r.bank);
       const L = (r.x.length - 1) * STATION;
       const q = this.pool[out.length + 1] ?? (this.pool[out.length + 1] = {} as Section);
@@ -436,8 +463,11 @@ export class CaveRock {
       q.y0 = y0;
       q.half = (right - left) / 2;
       q.off = off;
-      q.surface = y0 + lean + bow * caveBow(off);
-      q.slope = (caveBow(off + 0.5) - caveBow(off - 0.5)) * bow;
+      q.aside = p.u - middle;
+      q.up = r.seen ? Math.max(CAVE_CLEAR.up, of(r.seen.up)) : CAVE_CLEAR.up;
+      q.side = r.seen ? Math.max(CAVE_CLEAR.side, of(q.aside < 0 ? r.seen.left : r.seen.right)) : CAVE_CLEAR.side;
+      q.surface = y0 + lean + bow * (caveBow(curl) - 7 * Math.min(8, Math.abs(off - curl)));
+      q.slope = curl === off ? (caveBow(off + 0.5) - caveBow(off - 0.5)) * bow : 0;
       const eL = at(0), eR = at(1);
       q.mid = (eL + eR) / 2;
       q.wide = Math.max(1.5, (eR - eL) / 2);
@@ -450,7 +480,7 @@ export class CaveRock {
       q.bulge = at(8);
       q.glow = at(10);
       q.beyond = Math.max(at(11) - p.u, p.u - at(12));
-      q.d = r.d + p.s;
+      q.d = r.d + p.s * (r.pace ?? 1);
       q.bare = !!r.bare;
       q.calm = 0;
       if (r.bare) for (const o of this.roads) {
@@ -463,6 +493,8 @@ export class CaveRock {
       q.share = (r.from ? 0.5 + 0.5 * smooth(0, 90, p.s) : 1) * (r.into ? 0.5 + 0.5 * smooth(0, 90, L - p.s) : 1);
       out.push(q);
     }
+    // (but never across the lanes of a road just below)
+    out.keep = Math.min(keep, lanes);
     return out;
   }
 
@@ -493,8 +525,8 @@ export class CaveRock {
   private hollow(q: Section, x: number, y: number, z: number): number {
     const v = Math.max(0, y - q.y0);
     // the floor: the road's own curve, running on
-    const o = Math.abs(q.off), out = o - q.half;
-    const w = q.half > 0 && !q.bare ? Math.max(0, 1 - (q.off / q.half) ** 2) : 0;
+    const out = Math.abs(q.aside) - q.half;
+    const w = q.half > 0 && !q.bare ? Math.max(0, 1 - (q.aside / q.half) ** 2) : 0;
     const bump = q.bare ? (1 - q.calm) * 2 * Math.sin(x / 13 + z / 17 + this.noise[7]) : q.beyond > 3 ? q.rough * smooth(3, 22, q.beyond) * 1.6 * (Math.sin(x / 9.1 + z / 13.7 + this.noise[7]) + Math.sin(z / 8.3 - x / 17 + this.noise[8])) * 0.5 : 0;
     // (rising gently away from the road, so that the floor beside another road is that road's own)
     const rise = 0.12 * (q.beyond > 6 ? q.beyond - 6 - 5 * Math.tanh((q.beyond - 6) / 5) : 0);
@@ -531,7 +563,7 @@ export class CaveRock {
     const inside = -smin(-floor, -wall, CORNER);
     if (q.bare) return inside;
     // (the clear way, cut whatever the rest says)
-    const way = Math.max(out - CAVE_CLEAR.side, y - q.surface - CAVE_CLEAR.up, floor);
+    const way = Math.max(out - q.side, y - q.surface - q.up, floor);
     return Math.min(inside, way);
   }
 
@@ -551,7 +583,9 @@ export class CaveRock {
     k = Math.max(k, 0.01);
     let sum = 0;
     for (let i = 0; i < c.length; i++) if (c[i].h < DEEP) sum += c[i].share * Math.exp((least - c[i].h) / k);
-    return Math.min(DEEP, least - k * Math.log(sum));
+    const f = Math.min(DEEP, least - k * Math.log(sum));
+    const keep = c.keep ?? -DEEP;
+    return keep > -DEEP / 2 ? -smin(-f, -smin(keep, y + BRIDGE.deep, 6), 3) : f;
   }
 
   /**
@@ -590,7 +624,7 @@ export class CaveRock {
       const f = this.hollow(q, x, 0, z);
       if (Math.abs(f) > DEEP) continue;
       const high = mix(r.bare!.left, r.bare!.right, smooth(-0.7, 0.7, (q.u - q.mid) / q.wide));
-      rim = Math.max(rim, high * Math.exp(-((f / 15) ** 2)) * smooth(0, 0.18, q.s / L) * (1 - smooth(0.82, 1, q.s / L)));
+      rim = Math.max(rim, high * Math.exp(-((f / 15) ** 2)) * (r.bare!.runs ? (1 - smooth(-30, -2, q.y0)) : smooth(0, 0.18, q.s / L) * (1 - smooth(0.82, 1, q.s / L))));
     }
     const N = this.noise;
     const roll = ROLL * (0.5 + 0.28 * Math.sin(x / 83 + 1.1 * Math.sin(z / 137 + N[0]) + N[1]) + 0.22 * Math.sin(z / 71 - x / 190 + N[2]));

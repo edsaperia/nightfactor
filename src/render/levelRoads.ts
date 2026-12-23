@@ -13,13 +13,16 @@
  * road's (`Road.row`), and is carried to where that road goes. So decks, dots, edges, crystals, trees,
  * lightning, arches, riders and the camera all agree, whatever they stand on.
  *
+ * A ravine across the middle's road (src/sim/rifts.ts) is a gap in its strands; its height goes on over it as the bikes fly, so
+ * they, the camera and all else on the road rise to its lip, cross and come down with nothing more said.
+ *
  * The bikes' own row, 0, is the way they ride: the road they are on, those behind it, and, where the rules end hyperspace (or a
  * crash does), a last piece laid from there, straightening out, that the city stands on.
  */
-import { LEVEL_RAMP_START, levelRamp, OPEN_DEEP } from '../sim/levelRamps';
+import { LEVEL_RAMP, LEVEL_RAMP_START, levelRamp } from '../sim/levelRamps';
+import { riftRise } from '../sim/rifts';
 import { forkBranches, type AuxRoad, type Fork, type RoadSegment, type SimState } from '../sim/sim';
 import { bowRise, GRID, ROWS } from './bend';
-import type { Opening } from './levelGround';
 import { yPart, ySlope } from './curveAway';
 import { JOIN_FADE, JOIN_FAR, JOIN_GAP, JOIN_SHOW, JOIN_SLIDE, SWEEP_TIGHT } from './hyperspaceParts';
 import { bankAlong, cupAlong, edgesAt } from './hyperspaceRibbon';
@@ -37,8 +40,6 @@ export const LAID = 1540;
 const BEHIND = 150;
 /** a half not taken, and what is known past it, ends past all that was in sight as it was left, fading over this many metres */
 const TAIL = 180;
-/** a road through the ground (OPEN_DEEP): open this far past its edges */
-const OPEN_WIDE = 7;
 /** metres the last piece takes to straighten out, where hyperspace ends */
 const STRAIGHTEN = 200;
 /** a split's two halves part, and the half-pipe and the roll ease away for it, over these metres from the divide, and come back over those */
@@ -85,8 +86,6 @@ export class Road {
   /** no road of its own, only what stands there: the middle's floor under a road above it (`floor`, that road's) */
   bare = false;
   floor: Road | null = null;
-  /** where it goes through the ground */
-  cut: { from: number; to: number; half: number } | null = null;
   /** the middle of the road it comes from, in lanes, where it begins */
   centre: number | null = null;
   /** hyperspace ended at `d` along it (or a crash did it), `at` this time: what of it is past there fades where it lies */
@@ -180,7 +179,8 @@ export class LevelRoads {
   ground = 0;
   private time = 0;
   private dist = 0;
-  private strip = NaN;
+  /** where the stretch of hyperspace they are in began */
+  strip = NaN;
   private lane = 3;
   /** where each thing the rules put beside a road or on it was first seen to stand, kept ever after */
   private readonly stood = new Map<number, { road: Road; hidden: boolean }>();
@@ -250,6 +250,8 @@ export class LevelRoads {
   get bent(): boolean {
     return !!this.way && this.dist + SPAN > this.first && (this.ended === null || this.dist - BEHIND < this.ended + STRAIGHTEN + 2 * GRID);
   }
+  /** this stretch began with some of the last still about: the ground is the same */
+  again = false;
   /** where the first of the stretches still about began */
   private first = Infinity;
 
@@ -282,10 +284,14 @@ export class LevelRoads {
     const seg = s.road.reduce((a, r) => (r.d <= from ? r : a));
     const level = seg.level;
     const x0 = before ? before.at(from, 0) : 0, h0 = before ? this.headingOf(before, from) : 0, y0 = before ? before.at(from, 1) : 0;
-    this.ground = y0 - STOREY * (level - 1);
+    // (the ground stays where it was if any of the last stretch is still about: the road eases to its own height over it, were it
+    // left part of the way up or down a climb)
+    if (!before) this.ground = y0 - STOREY * (level - 1);
+    const off = this.ground + STOREY * (level - 1) - y0;
+    this.again = !!before;
     const part = s.road.filter((r) => r.d >= seg.d).map((r) => ({ ...r }));
     const root: Road = new Road(`in:${from}`, before, before ? from : -Infinity, Infinity, part, [level, level], this.shaped(
-      from, upright, (d) => x0 + h0 * (d - from), (d) => y0 + STOREY * (root.level(d) - level), () => root, null,
+      from, upright, (d) => x0 + h0 * (d - from), (d) => y0 + STOREY * (root.level(d) - level) + off * smooth(from, from + LEVEL_RAMP[0], d), () => root, null,
     ));
     root.whole = true;
     this.lines.set(root, { x: (d) => x0 + h0 * (d - from), slope: () => h0 });
@@ -352,7 +358,7 @@ export class LevelRoads {
           slope: (d: number) => h0 + s * ySlope(d - f.d) + turn * smooth(b0, b1, d),
         };
         const half: Road = new Road(strandKey(r.key, f.d, h), r, f.d, to, [{ ...road }, { ...joined }], [f.level, road.level], this.shaped(
-          this.strip, this.upright, line.x, (d) => y0 + STOREY * (half.level(d) - f.level), () => half, f.d,
+          this.strip, this.upright, line.x, (d) => y0 + STOREY * (half.level(d) - f.level) + (joined.rift ? riftRise(joined.rift, d) : 0), () => half, f.d,
         ));
         half.centre = mid(r.part[r.part.length - 1]);
         this.lines.set(half, line);
@@ -427,12 +433,14 @@ export class LevelRoads {
     if (r.over && r.from >= r.over.d && past <= 0) return out;
     const own = r.own ? (d: number) => Math.max(0, Math.min(1, (d - r.from) / JOIN_FADE)) * gone(r, d)
       : (d: number) => gone(r, d);
-    const cuts = r.whole ? [r.from] : r.part.map((p) => p.d);
+    // (a stretch with a ravine across it is two, one up to its edge and one on from the far edge: rifts.ts)
+    const cuts = r.whole ? [r.from] : r.part.flatMap((p) => (p.rift ? [p.d, p.rift.to] : [p.d]));
     const alpha = r.over ? (d: number) => own(d) * (d >= r.over!.d ? past : 1) : own;
     cuts.forEach((from, i) => {
-      const to = Math.min(cuts[i + 1] ?? Infinity, r.to, past <= 0 ? r.over!.d : Infinity);
+      const at = r.whole ? 0 : r.part.reduce((a, p, k) => (p.d <= from ? k : a), 0), rift = r.whole ? undefined : r.part[at].rift;
+      const to = Math.min(rift && from < rift.from ? rift.from : cuts[i + 1] ?? Infinity, r.to, past <= 0 ? r.over!.d : Infinity);
       if (!(to > from) || to < this.dist - BEHIND || from > this.dist + SPAN) return;
-      const part = r.whole ? r.part : [r.part[i]];
+      const part = r.whole ? r.part : [r.part[at]];
       out.push({
         key: r.key, road: r, from, to, part, own: r.own, row: r.row, alpha, over, level: (d) => r.level(d), ...(tint !== undefined ? { tint } : {}), ...(sign ? { sign } : {}),
         edges: r.whole ? (d) => edgesAt(part, d) : () => part[0],
@@ -493,29 +501,6 @@ export class LevelRoads {
       const e = r.lanes(d), a = this.place(r, e.left - 1.5, d), b = this.place(r, e.right + 1.5, d);
       return p.x > a.x && p.x < b.x && Math.abs(p.y - (a.y + b.y) / 2) < 40;
     });
-  }
-
-  /** Where roads go down through the ground, or up: from where they are level with it to where they are deep enough for all that rides there to be well under it. */
-  openings(): Opening[] {
-    const out: Opening[] = [];
-    for (const r of this.roads) {
-      if (!r.row || r.bare) continue;
-      r.cut ??= this.cutOf(r);
-      if (r.cut.to > this.dist - BEHIND && r.cut.from < this.dist + SPAN) out.push({ row: r.row, from: r.cut.from - this.dist, to: r.cut.to - this.dist, half: r.cut.half });
-    }
-    return out;
-  }
-  private cutOf(r: Road): { from: number; to: number; half: number } {
-    const cut = { from: Infinity, to: -Infinity, half: 0 };
-    if (r.levels[0] !== r.levels[1] || r.own) for (let d = r.from; d <= Math.min(r.to, r.from + 700); d += 5) {
-      const deep = STOREY * (1 - r.level(d));
-      if (deep < 0.02 || deep > OPEN_DEEP) continue;
-      const e = r.lanes(d), c = r.making.axis(d);
-      cut.from = Math.min(cut.from, d);
-      cut.to = Math.max(cut.to, d);
-      cut.half = Math.max(cut.half, (Math.max(c - e.left, e.right - c) + 0.5) * this.lane + OPEN_WIDE);
-    }
-    return cut;
   }
 
   /** Whether any road runs more than `clear` metres higher than this one at d. */

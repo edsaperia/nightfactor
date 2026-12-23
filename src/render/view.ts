@@ -99,6 +99,8 @@ import * as roadParts from './viewRoad';
 
 /** metres ahead the trees below the top road are planted (as the rules' are) */
 const FOREST_REACH = 645;
+/** how what is in the lanes stands */
+const ON_ROAD = { up: 0, hidden: false };
 
 export class View {
   readonly renderer: THREE.WebGLRenderer;
@@ -627,6 +629,7 @@ export class View {
     this.scene.add(this.zeta.mesh);
     if (look.crystals) {
       this.grove = new Grove(currentPalette(), this.renderer.getContext());
+      this.grove.also = () => (this.rings.levels ? this.hyperspace.caves.caves.owed : 0);
       this.scene.add(this.grove.group);
     }
     this.sky = new SkyDome();
@@ -1145,6 +1148,14 @@ export class View {
     const at = this.levelRoads.standsOn(pl.id, pl.d, pl.half, pl.away, pl.x, !pl.poles?.length);
     return at?.road.row ? { x: this.laneToX(pl.x), row: at.road.row, hidden: at.hidden } : null;
   };
+  /** How a planting stands on the rock (levelCaves.ts): one in the lanes on the road itself, one beside it on the land or the cave's floor, where there is any. */
+  private standOf(pl: Planting): { up: number; hidden: boolean } {
+    if (pl.poles?.length) return ON_ROAD;
+    const f = pl.id < 0 ? this.forestAt.get(pl.id) : undefined;
+    const road = f?.on ?? this.levelRoads.standsOn(pl.id, pl.d, pl.half, pl.away, pl.x, true)?.road;
+    if (!road) return ON_ROAD;
+    return this.hyperspace.caves.stand(pl.id, road, this.levelRoads, f?.lane ?? pl.x, f?.d ?? pl.d, pl.form === 'tree' ? 4 : ((pl.lanes ?? 1) * this.lane) / 2, pl.form === 'tree');
+  }
   private underRoad(pl: Planting): boolean {
     const at = this.levelRoads.standsOn(pl.id, pl.d, pl.half, pl.away, pl.x, !pl.poles?.length);
     return !!at && this.levelRoads.overhead(at.road, pl.d, 12);
@@ -1477,6 +1488,7 @@ export class View {
     // is by its row of the shaders' table, so nothing here lifts it)
     if (levels) {
       this.levelRoads.update(state, dist, dt, this.t.forks, this.lane, this.camera.aspect < 1);
+      this.hyperspace.caves.update(this.levelRoads, state.seed, dist, this.lane);
       this.levelNow = this.levelRoads.on?.level(dist) ?? 1;
       this.slope += this.levelRoads.bent ? this.levelRoads.steep(dist) : 0;
     }
@@ -1549,7 +1561,7 @@ export class View {
       // (placed as the poles are, by lane: the strip's swing at a split comes with the twist, for everything alike; once
       // placed a tree stays put, those beside a branch not taken going up it as it bends away, as its poles do)
       // (never an obstacle tree hidden; a scenery tree never on a side road: groveX.ts)
-      ...(levels ? { rowOf: (pl) => this.placeOf(pl)?.row ?? 0, trees: 1, under: (pl) => pl.id < 0 || this.underRoad(pl), seen: (pl) => (pl.id < 0 ? Math.max(0, this.forestAt.get(pl.id)?.alpha ?? 0) : this.plantAt(pl)?.hidden ? 0 : 1) } : {}),
+      ...(levels ? { rowOf: (pl) => this.placeOf(pl)?.row ?? 0, trees: 1, under: (pl) => pl.id < 0 || this.underRoad(pl), upOf: (pl) => this.standOf(pl).up, seen: (pl) => (this.standOf(pl).hidden ? 0 : pl.id < 0 ? Math.max(0, this.forestAt.get(pl.id)?.alpha ?? 0) : this.plantAt(pl)?.hidden ? 0 : 1) } : {}),
       toX: levels ? (pl) => this.placeOf(pl)?.x ?? null
         : (pl) => groveX(pl, { forkD: state.fork ? state.fork.d : null, aux: roads.aux, awayShift: (a, d) => this.world.awayShift(a, d), laneToX: this.laneToX }),
     }, dt);

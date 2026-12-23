@@ -18,6 +18,9 @@ export interface CaveTile {
   /** its place on the grid of tiles: its corner is at (ix, iz) times TILE */
   ix: number;
   iz: number;
+  /** what its points are measured from, metres (whole tiles), so that they stay exact however far the ride goes */
+  ox: number;
+  oz: number;
   position: Float32Array;
   /** the way it faces (xyz, -127 to 127), and how open the roof is there */
   normal: Int8Array;
@@ -90,7 +93,7 @@ export function caveNear(rock: CaveRock, ix: number, iz: number): boolean {
 }
 
 /** The land's rise given to a tile's points (caveRock.ts `land`): each by its own place alone, so tiles still meet to the last bit. */
-function raise(rock: CaveRock, position: Float32Array, normal: Int8Array, line: Float32Array): void {
+function raise(rock: CaveRock, position: number[], normal: Int8Array, line: Float32Array): void {
   for (let i = 0; i < position.length / 3; i++) {
     const x = position[i * 3], y = position[i * 3 + 1], z = position[i * 3 + 2];
     if (y < -50) continue;
@@ -105,8 +108,19 @@ function raise(rock: CaveRock, position: Float32Array, normal: Int8Array, line: 
   }
 }
 
+/** The points as they are kept: from (ox, oz), to the 256th of a metre across and along, so that moving them all by whole metres is exact and tiles go on meeting. */
+function settled(position: number[], ox: number, oz: number): Float32Array {
+  const out = new Float32Array(position.length);
+  for (let i = 0; i < position.length; i += 3) {
+    out[i] = Math.round((position[i] - ox) * 256) / 256;
+    out[i + 1] = position[i + 1];
+    out[i + 2] = Math.round((position[i + 2] - oz) * 256) / 256;
+  }
+  return out;
+}
+
 /** A tile of whole ground: two triangles, or a fan where a neighbour's edge is cut finely, so their edges have the same points. */
-function plain(rock: CaveRock, ix: number, iz: number): CaveTile {
+function plain(rock: CaveRock, ix: number, iz: number, ox: number, oz: number): CaveTile {
   const pts: number[][] = [];
   const n = TILE_CELLS;
   const side = (nx: number, nz: number, at: (k: number) => number[]) => {
@@ -119,9 +133,9 @@ function plain(rock: CaveRock, ix: number, iz: number): CaveTile {
   side(-1, 0, (k) => [ix * n, (iz + 1) * n - k]);
   const m = pts.length;
   pts.push([ix * n + n / 2, iz * n + n / 2]);
-  const position = new Float32Array((m + 1) * 3), normal = new Int8Array((m + 1) * 4), line = new Float32Array((m + 1) * 4);
+  const position: number[] = [], normal = new Int8Array((m + 1) * 4), line = new Float32Array((m + 1) * 4);
   pts.forEach((p, i) => {
-    position.set([p[0] * CELL, 0, p[1] * CELL], i * 3);
+    position.push(p[0] * CELL, 0, p[1] * CELL);
     normal[i * 4 + 1] = 127;
     line.set([-1, 40, 1e3, 0], i * 4);
   });
@@ -129,15 +143,15 @@ function plain(rock: CaveRock, ix: number, iz: number): CaveTile {
   const index = new Uint32Array(m * 3);
   for (let i = 0; i < m; i++) index.set([i, m, (i + 1) % m], i * 3);
   raise(rock, position, normal, line);
-  return { ix, iz, position, normal, line, bed, index };
+  return { ix, iz, ox, oz, position: settled(position, ox, oz), normal, line, bed, index };
 }
 
 const W = TILE_CELLS + 3; // grid points across, one spare each side for the slopes
 let f = new Float64Array(0);
 let ids = new Int32Array(0);
 
-export function buildCaveTile(rock: CaveRock, ix: number, iz: number): CaveTile {
-  if (!caveNear(rock, ix, iz)) return plain(rock, ix, iz);
+export function buildCaveTile(rock: CaveRock, ix: number, iz: number, ox = 0, oz = 0): CaveTile {
+  if (!caveNear(rock, ix, iz)) return plain(rock, ix, iz, ox, oz);
   // deep enough for every floor within reach
   let low = 0;
   const cx = (ix + 0.5) * TILE, cz = (iz + 0.5) * TILE, far = CAVE_REACH + TILE;
@@ -238,7 +252,7 @@ export function buildCaveTile(rock: CaveRock, ix: number, iz: number): CaveTile 
     }
     fan(poly);
   }
-  const position = Float32Array.from(pos), normal = Int8Array.from(nor), line = Float32Array.from(lin);
-  raise(rock, position, normal, line);
-  return { ix, iz, position, normal, line, bed: Float32Array.from(bed), index: Uint32Array.from(idx) };
+  const normal = Int8Array.from(nor), line = Float32Array.from(lin);
+  raise(rock, pos, normal, line);
+  return { ix, iz, ox, oz, position: settled(pos, ox, oz), normal, line, bed: Float32Array.from(bed), index: Uint32Array.from(idx) };
 }

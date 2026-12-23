@@ -7,6 +7,12 @@ import { flightOver, RIFT_LEAP, riftLeap } from '../src/render/caveRoads';
 import { LANE } from '../src/caves/maps';
 import { get, IDS, on, same, SEED } from './cavesKit';
 
+/** whether another road, on the ground, holds up the rock at a place */
+const bridged = (roads: readonly CaveRoad[], own: CaveRoad, [x, y, z]: readonly [number, number, number]): boolean => y < 0 && y > -30 && roads.some((o) => {
+  const p = o === own || o.bare ? null : CaveRock.place(o, x, z), i = p ? Math.round(p.s / STATION) : 0;
+  return !!p && o.y[i] > 0.2 && o.y[i] < 12 && p.u > o.left[i] - 12 && p.u < o.right[i] + 12;
+});
+
 describe('the solid', () => {
   it('bows as bend.ts does', () => {
     for (const x of [-60, -13, 0, 4, 13, 40]) expect(caveBow(x)).toBeCloseTo(bowRise(x), 9);
@@ -18,6 +24,8 @@ describe('the solid', () => {
     for (const r of map.roads) if (!r.bare) for (let s = 4; s < (r.x.length - 1) * STATION; s += 12) {
       const i = Math.round(s / STATION);
       for (let u = r.left[i] - CAVE_CLEAR.side + 1; u <= r.right[i] + CAVE_CLEAR.side - 1; u += 2) for (const up of [3, 8, 17]) {
+        // (beside its lanes a road on the ground next to it keeps the ground it stands on)
+        if ((u < r.left[i] - 2 || u > r.right[i] + 2) && bridged(map.roads, r, on(r, s, u, up))) continue;
         if (rock.solid(...on(r, s, u, up))) worst ||= `road ${r.id} at ${s}, ${u} across, ${up} up`;
       }
       for (let u = r.left[i]; u <= r.right[i]; u += 1) if (rock.solid(...on(r, s, u, 0.05))) worst ||= `road ${r.id} at ${s}, ${u}: on the road`;

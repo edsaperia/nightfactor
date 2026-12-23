@@ -4,7 +4,7 @@
  * smooth motion. Off in play unless asked for (`?jumps`, and the levels' page); the last ten seconds' are in the pause
  * screen's debug text, and `npm run jumps` (scripts/jumps.cjs) rides many minutes with it.
  *
- * It looks at the edges of every road at fixed places along it, every tree, crystal, bolt and arch (and an arch's polygons
+ * It looks at the edges of every road at fixed places along it, the rock and every opening in it (levelCaves.ts), every tree, crystal, bolt and arch (and an arch's polygons
  * and the near end of its chevrons), and the horizon. Each is put on the screen as the shaders put it (bend.ts twistPoint)
  * and its speed there compared with the frame before; what everything far off did alike is the camera's own turn and is
  * taken away. What is left, past what its own approach allows, is a jump. Drawing only; it changes nothing.
@@ -110,6 +110,10 @@ export class JumpWatch {
       if (ahead < 5) return;
       v.set(x, 0, -ahead);
       twistPoint(v, cam, row);
+      put(key, kind, ahead, alpha, size, colour);
+    };
+    /** what is at `v` in the view's own space */
+    const put = (key: string, kind: string, ahead: number, alpha: number, size = 1, colour?: [number, number, number]) => {
       // (across from where the lanes lie: they, the bikes and the camera slide together after a split)
       const w: [number, number, number] = [v.x - slide, v.y, v.z];
       const at = this.onScreen(w, cam);
@@ -134,6 +138,17 @@ export class JumpWatch {
     for (const b of view.boltsNow) add(`bolt:${b.id}`, 'bolt', b.x, b.row, b.ahead, b.fade * view.bolts.shownOf(b.id));
     for (const p of view.rings.spots) add(`arch:${p.id}:${p.k}`, p.k ? 'polygon' : 'arch', p.x, p.row, p.ahead, p.fade);
     for (const p of view.rowLanes.chevEnds) add(`chevrons:${p.id}:${p.side}`, 'chevrons', p.x, p.row, p.ahead, p.fade * Math.max(0, Math.min(1, (620 - p.ahead) / 140)));
+    // (the rock, a tile at a time, and the openings of the caves and hollows: as bright as it is lit that far off)
+    const caves = view.hyperspace.caves;
+    if (caves.up && view.hyperspace.ground.mesh.visible) {
+      const at = (key: string, kind: string, x: number, y: number, z: number) => {
+        caves.toView(v.set(x, y, z));
+        const far = v.distanceTo(cam.position), ahead = -v.z;
+        if (ahead > 5) put(key, kind, ahead, Math.max(0, 1 - far / 900) ** 1.3 * fade(D + ahead) * caves.lit);
+      };
+      for (const [key, x, z] of caves.caves.drawn()) at(`tile:${key}`, 'rock', x, 0, z);
+      for (const [id, o] of caves.caves.openings) for (let i = 0; i < o.length; i += 3) at(`opening:${id}:${i}`, 'rim', o[i] + o[i + 2], 0, o[i + 1]);
+    }
     void dist;
     return out;
   }

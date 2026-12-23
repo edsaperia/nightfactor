@@ -7,6 +7,7 @@ import { inArchClear, targetSpeed } from './hyperspace';
 import { MAX_SCORE } from './primes';
 import { rand } from './rng';
 import { forkBranches, roadAt, type AuxRoad, type RoadSegment } from './road';
+import { inRift } from './rifts';
 import type { Tuning } from './tuning';
 import { sizeForLevel } from './sizeClasses';
 import { CLIMB_SIGHT, inPlainSight, type LevelObstacle, standsAt, stormy } from './hyperspaceLevels';
@@ -100,6 +101,8 @@ export function plantTrees(s: SimState, t: Tuning): void {
 /** One planting of the wave, at `phase` round it, `d` metres along, on `roads[i]` (a split not yet taken has two). */
 function plantTree(s: SimState, t: Tuning, roads: RoadSegment[], i: number, d: number, p: number, swing: number, phase: number): void {
   const road = roads[i];
+  // (nothing near a ravine to leap)
+  if (inRift(road.rift, d, 10)) return;
   const mid = (road.left + road.right) / 2;
   const x = mid + ((road.right - road.left) / 2 + 0.5) * swing * Math.sin(phase);
   const half = roads.length > 1 ? (i === 0 ? 'left' : 'right') : undefined;
