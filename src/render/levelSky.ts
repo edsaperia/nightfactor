@@ -285,6 +285,7 @@ export class LevelSky {
     CLOUD_LOOK.folds = this.quality > 0 ? 0.55 : 0;
     this.clouds.built = CLOUD_BUILT_AT[Math.max(0, Math.min(3, Math.round(this.quality)))];
     this.clouds.aside = cloudAside(Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * cam.aspect);
+    this.clouds.shear = g.head;
     cam.getWorldDirection(this.way);
     const wx = this.way.x - g.head * this.way.z, wz = this.way.z, wl = Math.hypot(wx, wz) || 1;
     Object.assign(this.clouds.looks, { x: wx / wl, z: wz / wl });

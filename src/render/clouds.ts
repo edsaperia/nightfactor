@@ -115,6 +115,8 @@ export class Clouds {
   private readonly store: TileStore<CloudJob, CloudTile>;
   /** how far ahead cloud is to be built (cloudView.ts CLOUD_BUILT_AT), and is seen now: it goes from one to another gently, further only once what is there is built */
   built = CLOUD_BUILT;
+  /** how much the world is slid aside a metre ahead, where that is how it is turned (levelSky.ts); null: the camera itself turns, as on the test page */
+  shear: number | null = null;
   /** the cosine of how far to a side it is wanted, far off (cloudView.ts cloudAside) */
   aside: number | undefined = undefined;
   /** the way the camera itself looks along the ground, a unit, if that is not the way it rides (a crash is looked back at): nothing there is let go while it is seen */
@@ -208,12 +210,14 @@ export class Clouds {
   private wanted(x: number, z: number, hx: number, hz: number): Wanted {
     // (what is still seen stays until it is not)
     const T = CLOUD_TILE, built = Math.max(this.built, this.seen + 0.75 * T), l = this.looks;
-    const wanted = (ix: number, iz: number, more: number) => cloudWanted((ix + 0.5) * T - x, (iz + 0.5) * T - z, hx, hz, more, built, this.aside);
+    // (by how far off it is drawn: sliding the world aside brings what is off to one side nearer than it is there)
+    const e = this.shear, [ax, az] = e === null ? [hx, hz] : [0, -1];
+    const wanted = (ix: number, iz: number, more: number) => { const dz = (iz + 0.5) * T - z; return cloudWanted((ix + 0.5) * T - x + (e ?? 0) * dz, dz, ax, az, more, built, this.aside); };
     return {
       build: (ix, iz) => wanted(ix, iz, 0),
       keep: (ix, iz) => wanted(ix, iz, T) || ((l.x !== 0 || l.z !== 0) && cloudWanted((ix + 0.5) * T - x, (iz + 0.5) * T - z, l.x, l.z, T, built)),
       far: (ix, iz) => Math.hypot((ix + 0.5) * T - x, (iz + 0.5) * T - z),
-      reach: Math.ceil(built / T),
+      reach: Math.ceil((built * (1 + Math.abs(e ?? 0))) / T),
     };
   }
 }
