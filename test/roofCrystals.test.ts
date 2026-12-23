@@ -1,7 +1,7 @@
 /** The crystals on the caves' roofs drift with the palettes (src/render/roofCrystals.ts): they went from one palette's colours to the next's in one frame, half way. */
 import * as THREE from 'three';
 import { expect, it } from 'vitest';
-import { redness } from '../src/render/caveColours';
+import { redness } from '../src/render/offRed';
 import { forceBlend, setPalette } from '../src/render/colors';
 import { PALETTES } from '../src/render/palettes';
 import { roofColours } from '../src/render/roofCrystals';

@@ -23,7 +23,7 @@ import { Clouds } from '../render/clouds';
 import { CLOUD_LAY } from '../render/cloudView';
 import { CloudSky } from '../render/cloudSky';
 import { CLOUDS, type CloudSettings, type Weather } from '../render/cloudSolid';
-import { redness } from '../render/caveColours';
+import { redness } from '../render/offRed';
 import { currentPalette, drift, forceBlend, live, liveColorVersion, setPalette } from '../render/colors';
 import { buildTree } from '../render/crystalTree';
 import { CrystalMesh, GLASS_DEFAULTS, makeCrystalMaterial, ringColours, setColours, setGlass, treeGeometry } from '../render/crystals';

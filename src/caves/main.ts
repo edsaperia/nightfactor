@@ -14,7 +14,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { CAVE_BUILT, CAVE_FILLS, CAVE_LOOK, Caves, type CaveFill } from '../render/caves';
 import { TILE } from '../render/caveMesh';
 import { CAVE_CLEAR, CAVE_KINDS, CAVE_REACH, caveBow, caveHash, CaveRock, CAVES, kindAt, smooth, STATION, type CaveKind, type CaveRoad, type CaveSettings, type CaveShape } from '../render/caveRock';
-import { tame, type RGB } from '../render/caveColours';
+import { tame, type RGB } from '../render/offRed';
 import { flightOver } from '../render/caveRoads';
 import { currentPalette, drift, forceBlend, liveColorVersion, setPalette } from '../render/colors';
 import { PALETTES } from '../render/palettes';

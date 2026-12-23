@@ -1,7 +1,7 @@
 /** Lightning (src/render/lightningPlan.ts, lightning.ts): safe for photosensitive players, far from the roads, its ends in cloud; and a lane's arc in its lane. */
 import { describe, expect, it } from 'vitest';
 import { PALETTES } from '../src/render/palettes';
-import { redness, type RGB } from '../src/render/caveColours';
+import { redness, type RGB } from '../src/render/offRed';
 import { CLOUD_PRIMES, CLOUD_TONES, cloudColours } from '../src/render/cloudColours';
 import { arcReach, LANE_ARC } from '../src/render/lightning';
 import { BOLTS, boltShape } from '../src/render/lightningShape';

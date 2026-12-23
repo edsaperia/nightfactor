@@ -34,7 +34,7 @@ import { BURN_FROM, burnsThrough } from './render/burnHoles';
 import { withoutHeadlights } from './render/headlights';
 import { belowHyperspace, createState, forceCrossing, handOverOf, handOverState, MIXED_ROW_PRIMES, mixedRowPrimes, placeFootMech, placeGiant, placeMechArch, placeConeColumn, placeMarket0, placeMixedRow, placeRamp, placeStaged, placeTraffic, placeWall, targetSpeed, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
-import { prevPrime, primeAbove, primeIndex } from './sim/primes';
+import { factorise, prevPrime, primeAbove, primeIndex } from './sim/primes';
 import { holdRoad, Tutorial } from './tutorial';
 import { titleFontLoaded } from './render/titleFont';
 import { numberFontLoaded } from './render/font';
@@ -44,7 +44,7 @@ import { Ending, HANDOVER_AT, PROVED_SHOW_S, PROVED_WORD, rememberProved, SHRINK
 import { MAX_SCORE } from './sim/primes';
 import { PauseScene, type WarmReport } from './render/pauseScene';
 import { graphicsNotes, rendererLabel } from './render/graphicsHealth';
-import { choiceLine, choose, readChoices, ruleKeys } from './choices';
+import { choiceLine, choose, FALL, readChoices, ruleKeys } from './choices';
 import { BUILD, changedSettings, debugLines, MIX_KEYS, replayBlockers, snapshotSettings } from './debugLine';
 import { deviceNow, appleWebKit, gecko, musicDrawnAhead } from './deviceInfo';
 import { installProgramShare } from './render/programShare';
@@ -1088,8 +1088,31 @@ if (params.has('choices')) void import('./choicePanel').then((m) => m.choicePane
     const seed = place ? place.seed ?? newSeed() : state.seed, start = place ? { soon: true, level: place.level } : recorder.start;
     if (place) tuning.startScore = place.score;
     restart(seed, start);
+    // (a place holds its palette and its night until another is gone to)
+    if (place) {
+      forceBlend(place.palette ?? null);
+      view.levelSky.held = place.night ?? null;
+    }
+    crossing = -1;
+  },
+  cross: () => {
+    if (mode !== 'play' || !state.alive || state.proved) return;
+    recorder.spoil('a fall and a crossing made by the choices panel');
+    view.levelSky.longAfter({ seconds: drift.seconds, step: look.paletteStep });
+    putNumber(FALL.below);
+    crossing = FALL.seconds;
   },
 }));
+/** seconds of play until the number crosses into the starfield again (the choices panel's `cross`); below 0 none */
+let crossing = -1;
+/** The number, and the bikes with it, put to n (the choices panel only). */
+function putNumber(n: number): void {
+  state.score = n;
+  state.peak = Math.max(state.peak, n);
+  state.factors = factorise(n);
+  state.facing = 1;
+  state.lead = Math.max(state.roadLeft, Math.min(state.roadRight - state.factors.length + 1, state.lead));
+}
 function togglePause(): void {
   if (paused) resume();
   else pause();
@@ -1570,6 +1593,7 @@ function frame(now: number): void {
   // The palette drifts with play (a pinned palette stays put), faster in hyperspace (look.hyperDrift), eased with the crossing.
   const driftPace = look.paletteDrift * (1 + (Math.max(0, look.hyperDrift) - 1) * view.hyperspace.here);
   drift.advance(gameDt, palettePinned ? 0 : driftPace, look.paletteStep);
+  if (crossing > 0 && (crossing -= gameDt) <= 0 && state.alive) putNumber(FALL.above);
   // Behind the loading screen, draw the first frame (it compiles the shaders) and then nothing more until
   // the game is ready, so the curve has the whole machine to itself; from then on draw behind it (the
   // title-card camera), and the screen fades the city in once those frames come smoothly (src/loading.ts).

@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import { keepUntwisted } from './bend';
 import { live, quietly } from './colors';
+import { levelLight } from './levelLight';
 
 /** metres it comes in over from hyperspace's start, and goes over past its end */
 const EDGE: readonly [number, number] = [220, 260];
@@ -20,7 +21,8 @@ const EDGE: readonly [number, number] = [220, 260];
 export const GROUND_GLSL = /* glsl */ `
 uniform float uFrom, uTo, uFade, uHead;
 uniform vec2 uOver;
-uniform vec3 uColour;
+uniform vec3 uColour, uAir, uNight, uNightDir, uNightK;
+uniform float uAirK;
 float ghash(vec2 p) { p = mod(p, 256.0); return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 float gnoise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -35,7 +37,17 @@ vec3 landColour(float across, float ahead, float far) {
   // (fixed in the world: across by the way the camera heads, along by how far it has come)
   vec2 w = vec2(across + uHead * ahead + uOver.x, ahead + uOver.y);
   float fine = clamp(1.0 - far / 900.0, 0.0, 1.0);
-  return uColour * (0.45 + 1.1 * mix(0.5, gnoise(w / 64.0) * 0.6 + gnoise(w / 16.0) * 0.4 * fine, fine));
+  float grain = mix(0.5, gnoise(w / 64.0) * 0.6 + gnoise(w / 16.0) * 0.4 * fine, fine);
+  vec3 c = uColour * (0.45 + 1.1 * grain);
+  // the night's light (levelLight.ts): over all the land, and a sheen on it towards what stands in the sky
+  if (uNightK.x > 0.0) {
+    float at = max(0.0, dot(normalize(vec2(across, -ahead) - cameraPosition.xz), normalize(uNightDir.xz)));
+    float sheen = (pow(at, 60.0) * 0.6 + pow(at, 9.0) * 0.4) * (0.6 + 0.8 * grain) * smoothstep(40.0, 420.0, far);
+    c += uNight * (uNightK.x * (0.5 + grain) + uNightK.y * sheen);
+  }
+  // and the air between: far off, the palette's haze
+  if (uAirK > 0.0) c = mix(c, uAir, uAirK * (1.0 - exp(-max(0.0, far - 90.0) / 620.0)));
+  return c;
 }
 `;
 
@@ -82,7 +94,7 @@ export class LevelGround {
       uniforms: {
         uUnproject: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() }, uViewProject: { value: new THREE.Matrix4() },
         uHeight: { value: 0 }, uNear: { value: 0 }, uFrom: { value: 0 }, uTo: { value: 1e7 }, uFade: { value: 1 }, uHead: { value: 0 }, uOver: { value: new THREE.Vector2() },
-        uColour: { value: new THREE.Color() },
+        uColour: { value: new THREE.Color() }, ...levelLight,
       },
     }));
     keepUntwisted(this.mat);

@@ -244,6 +244,13 @@ export function setGlass(m: THREE.ShaderMaterial, g: GlassKnobs): void {
   u.uBright.value = g.bright;
 }
 
+/** The film's four colours and the sky it reflects, as they are now (linear): for glass that follows the live palette. */
+export function setLiveColours(m: THREE.ShaderMaterial, four: readonly THREE.Color[], high: THREE.Color, low: THREE.Color): void {
+  four.forEach((c, i) => { (m.uniforms[`uC${i}`].value as THREE.Color).copy(c).multiplyScalar(1 / Math.max(1e-3, c.r, c.g, c.b)); });
+  (m.uniforms.uSkyTop.value as THREE.Color).copy(high);
+  (m.uniforms.uSkyLow.value as THREE.Color).copy(low);
+}
+
 export function setColours(m: THREE.ShaderMaterial, colours: string[], skyTop: string, skyLow: string): void {
   // Each colour at full strength (its brightest channel at 1), so the film's colours are as vivid as coloured glass and
   // a palette's dark first prime counts as much as its bright last.
