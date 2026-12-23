@@ -10,21 +10,18 @@
  */
 import * as THREE from 'three';
 import CloudWorker from './clouds.worker?worker&inline';
-import { Room } from './caves';
 import type { CaveRoad } from './caveRock';
 import { CLOUD_LOOK, skyUniforms, STRIKES, TONES_GLSL } from './cloudLight';
 import { CLOUD_TILE, type CloudTile } from './cloudMesh';
 import { CloudSolid, type CloudSettings, type Front } from './cloudSolid';
 import { keepUntwisted } from './bend';
 import { CLOUD_BUILT, CLOUD_FAR, cloudFar, cloudWanted } from './cloudView';
-import { cloudWork, type CloudBuilt, type CloudJob } from './clouds.worker';
+import { cloudUndo, cloudWork, type CloudJob } from './clouds.worker';
+import { TileStore, type Wanted } from './tileStore';
 
-/** room for this many points and corners at once */
+/** room for this many points and corners at once, to begin with */
 const POINTS = 170_000;
 const CORNERS = 960_000;
-/** points are kept no further than this from what they are measured from, metres: a 32-bit number holds a 512th of one there */
-const SWING = 16384;
-
 const VERT = /* glsl */ `
 #define TWIST_SURFACE
 attribute vec4 aFace;
@@ -110,30 +107,12 @@ void main() {
 }
 `;
 
-interface Placed { points: number; pointCount: number; corners: number; cornerCount: number }
-const KEY = 1 << 20;
-const keyOf = (ix: number, iz: number) => (ix + KEY / 2) * KEY + (iz + KEY / 2);
-
 export class Clouds {
   readonly group = new THREE.Group();
   readonly material: THREE.ShaderMaterial;
   /** the same solid on this side, for whatever needs to know what is cloud (lightningPlan.ts) */
   solid!: CloudSolid;
-  private readonly geometry = new THREE.BufferGeometry();
-  private readonly at: { position: THREE.BufferAttribute; aFace: THREE.BufferAttribute; open: THREE.InterleavedBuffer; index: THREE.BufferAttribute };
-  private points = new Room(POINTS);
-  private corners = new Room(CORNERS);
-  private readonly tiles = new Map<number, Placed>();
-  private readonly asked = new Set<number>();
-  private readonly ready: CloudTile[] = [];
-  /** tiles still wanted, nearest last */
-  private readonly want: { ix: number; iz: number; far: number }[] = [];
-  private turn = 0;
-  private x = NaN;
-  private z = NaN;
-  /** what its points are measured from */
-  private ox = 0;
-  private oz = 0;
+  private readonly store: TileStore<CloudJob, CloudTile>;
   /** how far ahead cloud is to be built (cloudView.ts CLOUD_BUILT_AT), and is seen now: it goes from one to another gently, further only once what is there is built */
   built = CLOUD_BUILT;
   /** the cosine of how far to a side it is wanted, far off (cloudView.ts cloudAside) */
@@ -143,9 +122,6 @@ export class Clouds {
   private seen = CLOUD_FAR;
   /** in the game: hyperspace's start and end, metres along, and how much of it there is */
   readonly ends = { from: -1e7, to: 1e7, fade: 1 };
-  private readonly post: (job: CloudJob) => void;
-  /** for the readout */
-  readonly stats = { tiles: 0, triangles: 0, built: 0, ms: 0, slowest: 0, full: 0 };
 
   constructor() {
     const { uC0, uC1, uC2, uC3, uAurora, uFill, uLamp, uLampA, uLampB, uLampC, uTones, uSoft, uBeat, uGlow } = skyUniforms;
@@ -160,19 +136,19 @@ export class Clouds {
     this.material = make(false);
     const depth = make(true);
     depth.uniforms = { ...this.material.uniforms, uDepthOnly: { value: 1 } };
-    const g = this.geometry;
-    const own = <T extends THREE.BufferAttribute>(a: T): T => a.setUsage(THREE.DynamicDrawUsage) as T;
-    this.at = {
-      position: own(new THREE.BufferAttribute(new Float32Array(POINTS * 3), 3)), aFace: own(new THREE.BufferAttribute(new Int8Array(POINTS * 4), 4, true)),
-      open: new THREE.InterleavedBuffer(new Uint8Array(POINTS * 8), 8), index: own(new THREE.BufferAttribute(new Uint32Array(CORNERS), 1)),
-    };
-    this.at.open.setUsage(THREE.DynamicDrawUsage);
-    g.setAttribute('position', this.at.position);
-    g.setAttribute('aFace', this.at.aFace);
-    g.setAttribute('aOpenA', new THREE.InterleavedBufferAttribute(this.at.open, 4, 0, true));
-    g.setAttribute('aOpenB', new THREE.InterleavedBufferAttribute(this.at.open, 4, 4, true));
-    g.setIndex(this.at.index);
-    g.setDrawRange(0, 0);
+    this.store = new TileStore<CloudJob, CloudTile>({
+      tile: CLOUD_TILE, points: POINTS, corners: CORNERS, hand: 6,
+      parts: [
+        { of: 'position', make: Float32Array, size: 3, as: [['position', 3, 0]] },
+        { of: 'normal', make: Int8Array, size: 4, normalised: true, as: [['aFace', 4, 0]] },
+        { of: 'open', make: Uint8Array, size: 8, normalised: true, as: [['aOpenA', 4, 0], ['aOpenB', 4, 4]] },
+      ],
+      workers: () => [new CloudWorker()],
+      work: cloudWork,
+      undo: cloudUndo,
+      moved: (ox, oz) => { this.group.position.set(ox, 0, oz); (this.material.uniforms.uOrigin.value as THREE.Vector3).set(ox, 0, oz); },
+    });
+    const g = this.store.geometry;
     // (after the sky, the mountains and the rock; before the glass roads, trees, crystals and everything else see-through)
     [depth, this.material].forEach((m, i) => {
       const mesh = new THREE.Mesh(g, m);
@@ -181,60 +157,31 @@ export class Clouds {
       mesh.renderOrder = -1.5 + i * 0.1;
       this.group.add(mesh);
     });
-    const got = (b: CloudBuilt) => this.receive(b);
-    let post: (job: CloudJob) => void;
-    const inline = () => { const work = cloudWork(got); return (job: CloudJob) => { if (job.do === 'build') setTimeout(() => work(job), 0); else work(job); }; };
-    // Every job so far that shapes the clouds, should the worker fail and the page have to take over from it.
-    const said: CloudJob[] = [];
-    try {
-      const w = new CloudWorker();
-      w.onmessage = ({ data }: MessageEvent<CloudBuilt>) => got(data);
-      w.onerror = () => {
-        w.terminate();
-        post = inline();
-        for (const j of said) post(j);
-        this.asked.clear();
-        this.x = NaN;
-      };
-      post = (job) => w.postMessage(job);
-    } catch {
-      post = inline();
-    }
-    this.post = (job) => {
-      if (job.do === 'start') said.length = 0;
-      if (job.do !== 'build') said.push(job);
-      post(job);
-    };
   }
 
   /** Begin again: other settings, or another ride. `cloudy` is what the sky is before the first front. */
   start(settings: CloudSettings, seed: number, cloudy = true): void {
-    this.turn++;
     this.solid = new CloudSolid(structuredClone(settings), seed);
     this.solid.start = cloudy;
-    this.post({ do: 'start', settings, seed, cloudy });
-    this.at.index.array.fill(0);
-    this.at.index.needsUpdate = true;
-    this.points = new Room(POINTS);
-    this.corners = new Room(CORNERS);
-    this.tiles.clear();
-    this.asked.clear();
-    this.ready.length = this.want.length = 0;
-    this.x = NaN;
-    Object.assign(this.stats, { tiles: 0, triangles: 0, built: 0, ms: 0, slowest: 0, full: 0 });
+    this.store.tell({ do: 'start', settings, seed, cloudy });
+    this.store.start();
   }
   /** A road, before it is within CLOUD_LAY of the camera (a road under the clouds is no use here, and no harm); and one wholly behind it. */
-  lay(road: CaveRoad): void { this.solid.lay(road); this.post({ do: 'lay', road }); }
-  forget(id: number): void { this.solid.forget(id); this.post({ do: 'forget', id }); }
+  lay(road: CaveRoad): void { this.solid.lay(road); this.store.tell({ do: 'lay', road }); }
+  forget(id: number): void { this.solid.forget(id); this.store.tell({ do: 'forget', id }); }
 
   /** Where the sky goes over to cloudy or to clear, before it is within CLOUD_LAY of the camera; and the first of them, once its change is wholly behind. */
-  front(front: Front): void { this.solid.front(front); this.post({ do: 'front', front }); }
-  passFront(): void { this.solid.passFront(); this.post({ do: 'pass' }); }
+  front(front: Front): void { this.solid.front(front); this.store.tell({ do: 'front', front }); }
+  passFront(): void { this.solid.passFront(); this.store.tell({ do: 'pass' }); }
 
   /** how many tiles the worker still owes */
-  get owed(): number { return this.asked.size + this.want.length; }
+  get owed(): number { return this.store.owed; }
   /** Whether all the cloud wanted here is in. */
-  get whole(): boolean { return !this.want.length && !this.asked.size && !this.ready.length; }
+  get whole(): boolean { return this.store.whole; }
+  get stats(): TileStore<CloudJob, CloudTile>['stats'] { return this.store.stats; }
+  /** tiles in from the worker and not yet put in, and asked of it (scripts/level-sky-frames.cjs) */
+  get ready(): readonly CloudTile[] { return this.store.ready; }
+  get asked(): ReadonlySet<number> { return this.store.asked; }
 
   /** Each frame: the camera's place, and the way it looks along the ground (a unit). */
   update(x: number, y: number, z: number, hx: number, hz: number, dt = 0): void {
@@ -242,109 +189,31 @@ export class Clouds {
     if (this.seen > far) this.seen = Math.max(far, this.seen - 260 * dt);
     else if (this.seen < far && this.whole) this.seen = Math.min(far, this.seen + 160 * dt);
     u.uFar.value = this.seen;
-    if (!(Math.abs(x - this.ox) < SWING && Math.abs(z - this.oz) < SWING)) this.swing(Math.round(x / CLOUD_TILE) * CLOUD_TILE, Math.round(z / CLOUD_TILE) * CLOUD_TILE);
-    (u.uEye.value as THREE.Vector3).set(x - this.ox, y, z - this.oz);
-    (u.uEnds.value as THREE.Vector3).set(this.ends.from + this.oz, this.ends.to + this.oz, this.ends.fade);
+    this.store.near(x, z);
+    const { ox, oz } = this.store;
+    (u.uEye.value as THREE.Vector3).set(x - ox, y, z - oz);
+    (u.uEnds.value as THREE.Vector3).set(this.ends.from + oz, this.ends.to + oz, this.ends.fade);
     u.uFolds.value = CLOUD_LOOK.folds;
     u.uBright.value = CLOUD_LOOK.bright;
     // (calmer from below, so trees, mountains and what stands on the road are plain against them)
     const k = Math.max(0, Math.min(1, (y - 25) / 95));
     u.uBelow.value = CLOUD_LOOK.below + (1 - CLOUD_LOOK.below) * k * k * (3 - 2 * k);
-    // (the list is made again every 20 m)
-    if (!(Math.hypot(x - this.x, z - this.z) < 20)) this.look(x, z, hx, hz);
-    // one tile to the card a frame, more only while there is catching up to do
-    for (let n = this.ready.length > 12 ? this.ready.length : 1; n > 0 && this.ready.length; n--) this.place(this.ready.shift()!);
-    this.ask();
+    this.store.update(x, z, () => this.wanted(x, z, hx, hz));
   }
 
-  /** Measure the points from somewhere nearer. */
-  private swing(ox: number, oz: number): void {
-    const dx = this.ox - ox, dz = this.oz - oz, a = this.at.position.array as Float32Array;
-    this.ox = ox;
-    this.oz = oz;
-    for (let i = 0; i < a.length; i += 3) { a[i] += dx; a[i + 2] += dz; }
-    // (all of it to the card, whatever else is put in this frame)
-    this.at.position.addUpdateRange(0, a.length);
-    this.at.position.needsUpdate = true;
-    this.group.position.set(ox, 0, oz);
-    (this.material.uniforms.uOrigin.value as THREE.Vector3).set(ox, 0, oz);
-  }
   /** the tiles up now, by their middles, and how far off cloud is seen (jumpWatch.ts) */
-  *drawn(): Iterable<[number, number, number]> { for (const [key, p] of this.tiles) if (p.cornerCount) yield [key, (Math.floor(key / KEY) - KEY / 2 + 0.5) * CLOUD_TILE, ((key % KEY) - KEY / 2 + 0.5) * CLOUD_TILE]; }
+  drawn(): Iterable<[number, number, number]> { return this.store.drawn(); }
   get far(): number { return this.seen; }
 
-  /** Keep a few tiles in hand, the nearest first. */
-  private ask(): void {
-    while (this.asked.size < 6 && this.want.length) {
-      const t = this.want.pop()!;
-      this.asked.add(keyOf(t.ix, t.iz));
-      this.post({ do: 'build', turn: this.turn, ix: t.ix, iz: t.iz });
-    }
-  }
-
-  private look(x: number, z: number, hx: number, hz: number): void {
-    this.x = x;
-    this.z = z;
+  private wanted(x: number, z: number, hx: number, hz: number): Wanted {
     // (what is still seen stays until it is not)
-    const T = CLOUD_TILE, built = Math.max(this.built, this.seen + 0.75 * T);
-    const keep = (ix: number, iz: number, more: number) => cloudWanted((ix + 0.5) * T - x, (iz + 0.5) * T - z, hx, hz, more, built, this.aside);
-    for (const [key, p] of this.tiles) {
-      const ix = Math.floor(key / KEY) - KEY / 2, iz = (key % KEY) - KEY / 2, l = this.looks;
-      if (!keep(ix, iz, T) && !((l.x || l.z) && cloudWanted((ix + 0.5) * T - x, (iz + 0.5) * T - z, l.x, l.z, T, built))) this.drop(key, p);
-    }
-    this.want.length = 0;
-    const r = Math.ceil(built / T), cx = Math.floor(x / T), cz = Math.floor(z / T);
-    for (let ix = cx - r; ix <= cx + r; ix++) for (let iz = cz - r; iz <= cz + r; iz++) {
-      const key = keyOf(ix, iz);
-      if (keep(ix, iz, 0) && !this.tiles.has(key) && !this.asked.has(key) && !this.ready.some((t) => t.ix === ix && t.iz === iz)) this.want.push({ ix, iz, far: Math.hypot((ix + 0.5) * T - x, (iz + 0.5) * T - z) });
-    }
-    this.want.sort((a, b) => b.far - a.far);
-  }
-
-  private receive(b: CloudBuilt): void {
-    if (b.turn !== this.turn) return;
-    this.asked.delete(keyOf(b.tile.ix, b.tile.iz));
-    this.ready.push(b.tile);
-    this.stats.built++;
-    this.stats.ms += b.ms;
-    this.stats.slowest = Math.max(this.stats.slowest, b.ms);
-    this.ask();
-  }
-
-  private place(t: CloudTile): void {
-    const n = t.position.length / 3, m = t.index.length;
-    const points = this.points.take(n), corners = this.corners.take(m);
-    if (points < 0 || corners < 0) {
-      if (points >= 0) this.points.give(points, n);
-      if (corners >= 0) this.corners.give(corners, m);
-      this.stats.full++;
-      return;
-    }
-    if (m) {
-      const put = (a: THREE.BufferAttribute | THREE.InterleavedBuffer, from: ArrayLike<number>, at: number) => { (a.array as Float32Array).set(from, at); a.addUpdateRange(at, from.length); a.needsUpdate = true; };
-      for (let i = 0; i < t.position.length; i += 3) { t.position[i] -= this.ox; t.position[i + 2] -= this.oz; }
-      put(this.at.position, t.position, points * 3);
-      put(this.at.aFace, t.normal, points * 4);
-      put(this.at.open, t.open, points * 8);
-      for (let i = 0; i < m; i++) t.index[i] += points;
-      put(this.at.index, t.index, corners);
-    }
-    this.tiles.set(keyOf(t.ix, t.iz), { points, pointCount: n, corners, cornerCount: m });
-    this.stats.tiles = this.tiles.size;
-    this.stats.triangles += m / 3;
-    this.geometry.setDrawRange(0, this.corners.used);
-  }
-
-  private drop(key: number, p: Placed): void {
-    this.tiles.delete(key);
-    this.stats.tiles = this.tiles.size;
-    if (!p.cornerCount) return;
-    (this.at.index.array as Uint32Array).fill(0, p.corners, p.corners + p.cornerCount);
-    this.at.index.addUpdateRange(p.corners, p.cornerCount);
-    this.at.index.needsUpdate = true;
-    this.points.give(p.points, p.pointCount);
-    this.corners.give(p.corners, p.cornerCount);
-    this.stats.triangles -= p.cornerCount / 3;
-    this.geometry.setDrawRange(0, this.corners.used);
+    const T = CLOUD_TILE, built = Math.max(this.built, this.seen + 0.75 * T), l = this.looks;
+    const wanted = (ix: number, iz: number, more: number) => cloudWanted((ix + 0.5) * T - x, (iz + 0.5) * T - z, hx, hz, more, built, this.aside);
+    return {
+      build: (ix, iz) => wanted(ix, iz, 0),
+      keep: (ix, iz) => wanted(ix, iz, T) || ((l.x !== 0 || l.z !== 0) && cloudWanted((ix + 0.5) * T - x, (iz + 0.5) * T - z, l.x, l.z, T, built)),
+      far: (ix, iz) => Math.hypot((ix + 0.5) * T - x, (iz + 0.5) * T - z),
+      reach: Math.ceil(built / T),
+    };
   }
 }

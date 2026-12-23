@@ -6,7 +6,6 @@
  * nearer to it one comes, the more of plum (deep) or amber (warm) is in it, so nothing jumps as the palette drifts. Pure.
  */
 import { AMBER, PLUM, tame, type RGB } from './offRed';
-export { redness, tame, type RGB } from './offRed';
 
 /** the primes the rock takes its cool, middle and warm colours from (29, not 23: dusk's 23, darkened, is a red) */
 export const CAVE_PRIMES = [2, 13, 29] as const;

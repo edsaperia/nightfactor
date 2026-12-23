@@ -5,10 +5,9 @@
  */
 import * as THREE from 'three';
 import { keepUntwisted } from './bend';
-import { tame, type RGB } from './caveColours';
-import { currentPalette, liveColorVersion, quietly } from './colors';
+import { liveColorVersion, paletteBlend, primeColor, quietly } from './colors';
 import { buildTree } from './crystalTree';
-import { GLASS_DEFAULTS, makeCrystalMaterial, ringColours, setColours, setGlass, treeGeometry } from './crystals';
+import { GLASS_DEFAULTS, makeCrystalMaterial, setGlass, treeGeometry } from './crystals';
 
 /** the most up at once */
 const MOST = 72;
@@ -17,8 +16,27 @@ export const ROOF_CRYSTAL = 9.4;
 
 export interface RoofCrystal { x: number; y: number; z: number; turn: number; size: number }
 
-/** a screen colour, kept off red */
-const unred = (hex: string): string => { const c = new THREE.Color(hex), l = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; const [r, g, b] = tame([c.r, c.g, c.b] as RGB, Math.min(0.3, l)); return `#${new THREE.Color(r, g, b).getHexString()}`; };
+/** the primes its ring of colours is taken from: the palette's first, and a third, two thirds and all of the way through its twelve (crystals.ts ringColours) */
+const RING = [2, 11, 23, 37] as const;
+/** the least green or blue there is to a colour's red: under it a red reads as the hazard (caveColours.ts redness 0.14) */
+const OFF_RED = 0.72;
+/**
+ * A colour kept off red, and no brighter than 0.3 (luminance): what green and blue it has is raised alike until the more of them is enough.
+ * (Not turned towards a set colour, as the rock's are: an orange at the limit went across to pink at one step.)
+ */
+function unred(c: THREE.Color): THREE.Color {
+  const more = Math.max(c.g, c.b), up = more < OFF_RED * c.r ? (OFF_RED * c.r) / Math.max(1e-6, more) : 1, was = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  c.g *= up;
+  c.b *= up;
+  return c.multiplyScalar(Math.min(0.3, was) / Math.max(1e-6, 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b));
+}
+/** Its glass's colours from the palettes as they are now, part way from one to the next: they drift with them, and never jump. */
+export function roofColours(u: Record<string, THREE.IUniform>): void {
+  RING.forEach((p, i) => { const c = unred(primeColor(p)); (u[`uC${i}`].value as THREE.Color).copy(c).multiplyScalar(1 / Math.max(1e-3, c.r, c.g, c.b)); });
+  const { from, to, w } = paletteBlend(), sky = (i: number) => unred(new THREE.Color(from.sky[i]).lerp(new THREE.Color(to.sky[i]), w));
+  (u.uSkyTop.value as THREE.Color).copy(sky(3));
+  (u.uSkyLow.value as THREE.Color).copy(sky(4));
+}
 
 export class RoofCrystals {
   readonly mesh: THREE.InstancedMesh;
@@ -67,7 +85,6 @@ export class RoofCrystals {
     this.material.uniforms.uFade.value = fade;
     if (this.coloured === liveColorVersion()) return;
     this.coloured = liveColorVersion();
-    const p = currentPalette();
-    setColours(this.material, ringColours(p, 'palette').map(unred), unred(p.sky[3]), unred(p.sky[4]));
+    roofColours(this.material.uniforms);
   }
 }

@@ -10,8 +10,7 @@
  * of every road known; the ravines are the rules' (src/sim/rifts.ts).
  */
 import * as THREE from 'three';
-import { levelLight } from './levelLight';
-import { CAVE_REACH, CAVE_CLEAR, caveHash, CaveRock, CAVES, kindAt, smooth, STATION, type CaveRoad, type CaveSettings } from './caveRock';
+import { CAVE_REACH, CAVE_CLEAR, caveHash, CaveRock, CAVES, kindAt, PART, smooth, STATION, type CaveRoad, type CaveSettings } from './caveRock';
 import { hollowAlong } from './caveRoads';
 import { yPart } from './curveAway';
 import { CAVE_FAR, Caves } from './caves';
@@ -80,18 +79,26 @@ export function sections(r: Road, from: number, to: number, ground: number, lane
   }
   return { c, low };
 }
+/** A road's edges at d, in lanes, going over to the whole road's at a divide and at a merge as its hollow does (caveRock.ts PART), so that nothing measured from them steps there. */
+function wholeEdges(r: Road, d: number): { left: number; right: number } {
+  let { left, right } = r.lanes(Math.min(d, r.to - 1e-6));
+  const to = (e: { left: number; right: number } | undefined, near: number) => { if (!e || near < 0) return; const k = 1 - smooth(0, PART, near); left += (e.left - left) * k; right += (e.right - right) * k; };
+  if (!r.whole) { to(r.part[1], (r.part[1]?.d ?? -1) - d); if (r.parent) to(r.parent.lanes(r.from - 1e-6), d - r.from); }
+  return { left, right };
+}
 /**
  * How far past its edges a road is kept clear (at `m` places along it) so that nothing on it is hidden round a bend for longer than the rules allow: the
  * straight lines from anywhere on it to anywhere SIGHT_LINE on, up to its next split and out along both halves, over how
- * far each runs outside the road's own edge.
+ * far each runs outside the road's own edge (`whole`: outside wholeEdges).
  */
-export function roadSight(r: Road, m: number, from: number, to: number, lane: number): NonNullable<CaveRoad['seen']> {
+export function roadSight(r: Road, m: number, from: number, to: number, lane: number, whole = false): NonNullable<CaveRoad['seen']> {
+  const edges = (d: number) => (whole ? wholeEdges(r, d) : r.lanes(Math.min(d, to - 1e-6)));
   const G = 20, a0 = Math.floor((from - SIGHT_LINE) / G), n = Math.ceil((to + SIGHT_LINE) / G) - a0 + 1;
   const x = (d: number) => (d < r.from && r.parent ? r.at(d, 0) : r.making.x(Math.max(d, r.from)));
   // (past its end: straight on, and off to each side as a split's halves go)
   const ways = r.to < to + SIGHT_LINE ? [-0.5, 0, 0.5] : [0];
-  const L = ways.map((w) => Float64Array.from({ length: n }, (_, i) => { const d = (a0 + i) * G; return x(d) + (r.lanes(Math.min(d, to - 1e-6)).left - 0.5) * lane + (d > r.to ? w * yPart(d - r.to) : 0); }));
-  const R = ways.map((w) => Float64Array.from({ length: n }, (_, i) => { const d = (a0 + i) * G; return x(d) + (r.lanes(Math.min(d, to - 1e-6)).right + 0.5) * lane + (d > r.to ? w * yPart(d - r.to) : 0); }));
+  const L = ways.map((w) => Float64Array.from({ length: n }, (_, i) => { const d = (a0 + i) * G; return x(d) + (edges(d).left - 0.5) * lane + (d > r.to ? w * yPart(d - r.to) : 0); }));
+  const R = ways.map((w) => Float64Array.from({ length: n }, (_, i) => { const d = (a0 + i) * G; return x(d) + (edges(d).right + 0.5) * lane + (d > r.to ? w * yPart(d - r.to) : 0); }));
   const far = Math.round(SIGHT_LINE / G), left = new Float64Array(n), right = new Float64Array(n), up = new Float64Array(n);
   const y = Float64Array.from({ length: n }, (_, i) => { const d = (a0 + i) * G; return d < r.from && r.parent ? r.at(d, 1) : r.making.y(Math.max(d, r.from)); });
   ways.forEach((_, w) => {
@@ -160,7 +167,7 @@ export class CavePlan {
       if (joined && joined.d < r.to) {
         const { to } = r;
         this.jobs.push(() => this.piece(r, r.from, joined.d, { from: whole, into: joined }), () => this.piece(r, joined.d, to, { rift: joined.rift }));
-      } else { const { to } = r, into = r.own ? this.wholeOf(r) : null; this.jobs.push(() => this.piece(r, r.from, to, { from: r.own ? null : whole, into })); }
+      } else { const { to } = r, into = r.own ? this.wholeOf(r) : null; this.jobs.push(() => this.piece(r, r.from, to, { from: r.own ? null : whole, into, loose: !!r.own })); }
       g.to = r.to;
       return;
     }
@@ -177,7 +184,7 @@ export class CavePlan {
     return r?.part[1] ?? null;
   }
 
-  private piece(r: Road, from: number, to: number, o: { from?: { left: number; right: number } | null; into?: { left: number; right: number } | null; rift?: Rift }): void {
+  private piece(r: Road, from: number, to: number, o: { from?: { left: number; right: number } | null; into?: { left: number; right: number } | null; rift?: Rift; loose?: boolean }): void {
     if (!(to - from > 1)) return;
     const lane = this.lane, { c, low } = sections(r, from, to, this.roads.ground, lane);
     if (low > HIGH) return;
@@ -187,7 +194,9 @@ export class CavePlan {
     // (between the ground and the middle: an open cut, or a tunnel)
     const [p, q] = r.levels;
     if (p !== q && p + q === 1 && o.from) c.way = caveHash(this.seed + 5, textHash(r.key)) < 0.5 ? 'ravine' : 'tunnel';
-    if (Math.min(...c.y) < -4) c.seen = roadSight(r, c.x.length, from, to, lane);
+    // (any of it under the ground, or the next stretch's would begin with a step)
+    if (low < 0.25) c.seen = roadSight(r, c.x.length, from, to, lane, true);
+    if (o.loose) c.loose = true;
     if (o.rift) this.leap(r, c, from, o.rift);
     this.add(c, from, to);
   }
@@ -254,7 +263,8 @@ export class CavePlan {
       c.y[i] = 3 - (h.deep + 3) * smooth(0.02, 0.6, open);
       deep = Math.min(deep, c.y[i]);
     }
-    if (deep < -4) this.add(c, a, b);
+    // (any of it under the ground: a piece left out would end the next in a straight line)
+    if (deep < 0) this.add(c, a, b);
   }
   /** a hollow's line at d, across */
   private middle(r: Road, h: Hollow, d: number): number {
@@ -300,8 +310,6 @@ export class LevelCaves {
 
   constructor(land: THREE.ShaderMaterial) {
     this.caves = new Caves(land);
-    // (the land near the camera, drawn with the rock, has the night's light as the rest of it does)
-    Object.assign(this.caves.material.uniforms, levelLight);
     this.moved.matrixAutoUpdate = false;
     this.moved.add(this.caves.group, this.roof.mesh);
     this.group.add(this.moved, this.caves.curtain);

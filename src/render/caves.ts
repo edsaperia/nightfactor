@@ -9,13 +9,16 @@
  */
 import * as THREE from 'three';
 import CaveWorker from './caves.worker?worker&inline';
-import { caveWork, type CaveBuilt, type CaveJob, type CaveOpen } from './caves.worker';
+import { caveUndo, caveWork, type CaveJob, type CaveOpen } from './caves.worker';
 import { TILE, type CaveTile } from './caveMesh';
-import { CAVE_PRIMES, caveColours, tame, type RGB } from './caveColours';
+import { CAVE_PRIMES, caveColours } from './caveColours';
+import { levelLight } from './levelLight';
+import { tame, type RGB } from './offRed';
 import { keepUntwisted } from './bend';
 import { liveColorVersion, primeColor, quietly } from './colors';
 import { GROUND_GLSL } from './levelGround';
 import type { CaveRoad, CaveSettings } from './caveRock';
+import { TileStore, type Wanted } from './tileStore';
 
 /** Rock is built this far ahead, and dark from CAVE_FAR, so none is seen to come. Roads must be laid CAVE_REACH and a tile further than CAVE_BUILT. */
 export const CAVE_BUILT = 1040;
@@ -29,7 +32,7 @@ const CORNERS = 720_000;
 export const CAVE_FILLS = ['lines', 'bands', 'strata'] as const;
 export type CaveFill = (typeof CAVE_FILLS)[number];
 /** how it looks: `lines` how many lines or bands from floor to roof; `layer` metres a layer of rock is thick; how bright the wall lines, the rims, the arches' crests and the rock are */
-export const CAVE_LOOK = { fill: 'strata' as CaveFill, lines: 8, layer: 9, line: 0.5, rim: 0.8, crest: 0.6, rock: 1 };
+export const CAVE_LOOK = { fill: 'strata' as CaveFill, lines: 8, layer: 9, line: 0.5, rim: 0, crest: 0.6, rock: 1 };
 
 const VERT = /* glsl */ `
 #define TWIST_SURFACE
@@ -122,6 +125,15 @@ void main() {
     // (the land: near black, a little of the palette, its slopes just told apart)
     float tilt = clamp(n.x * 2.0 + n.z * 1.2, -0.3, 0.8);
     if (ground) col = uCool * (0.24 + 0.5 * tilt);
+    if (!ground && (uNightK.x > 0.0 || uAirK > 0.0)) {
+      // the night's light in at the openings (levelLight.ts): on what faces a moon, in a few flat steps, or on all that is open where it fills the sky
+      float faces = floor(max(0.0, dot(n, uNightDir)) * 4.0 + 0.5) / 4.0;
+      col += (uNight * 0.24 + col * 1.2) * uNightK.x * open * open * mix(faces * 18.0, 5.0 * (0.4 + 0.6 * h), uNightK.z);
+      // and the air between, where a cave is open to the sky; a closed one still goes to black
+      float air = uAirK * smoothstep(0.25, 0.8, open);
+      col = mix(col, uAir, air * 0.8 * (1.0 - exp(-max(0.0, vFar - 180.0) / 520.0)));
+      fog = mix(fog, 1.0, air * 0.85);
+    }
     col = mix(dark, col, fog * side * uLit * smoothstep(-0.02, 0.10, vBed.z + (ground ? 1.0 : 0.0)));
     // (in the game the same land as runs on to the horizon: levelGround.ts)
     if (ground && uLand > 0.5) col = landColour(vAt.x, -vAt.z, vFar) * (1.0 + 1.6 * tilt * (1.0 - smoothstep(350.0, 850.0, vFar)));
@@ -190,78 +202,19 @@ void main() {
 }
 `;
 
-/** Free room in a buffer, first fit; what is given back joins its neighbours. */
-export class Room {
-  private free: { at: number; size: number }[];
-  constructor(public size: number) { this.free = [{ at: 0, size }]; }
-  /** More room at the end. */
-  grow(to: number): void { const was = this.size; this.size = to; this.give(was, to - was); }
-  take(size: number): number {
-    for (let i = 0; i < this.free.length; i++) {
-      const f = this.free[i];
-      if (f.size < size) continue;
-      const at = f.at;
-      f.at += size;
-      f.size -= size;
-      if (!f.size) this.free.splice(i, 1);
-      return at;
-    }
-    return -1;
-  }
-  give(at: number, size: number): void {
-    if (!size) return;
-    let i = 0;
-    while (i < this.free.length && this.free[i].at < at) i++;
-    this.free.splice(i, 0, { at, size });
-    for (const j of [i, i - 1]) {
-      const a = this.free[j], b = this.free[j + 1];
-      if (a && b && a.at + a.size === b.at) { a.size += b.size; this.free.splice(j + 1, 1); }
-    }
-  }
-  /** the end of the last room taken */
-  get used(): number {
-    const last = this.free[this.free.length - 1];
-    return last && last.at + last.size === this.size ? last.at : this.size;
-  }
-}
-
-/** points are kept no further than this from what they are measured from, metres: a 32-bit number holds a 512th of one there */
-const SWING = 16384;
-
-interface Placed { points: number; pointCount: number; corners: number; cornerCount: number }
-const KEY = 1 << 20;
-const keyOf = (ix: number, iz: number) => (ix + KEY / 2) * KEY + (iz + KEY / 2);
-
 export class Caves {
   readonly group = new THREE.Group();
   readonly material: THREE.ShaderMaterial;
   private readonly rock: THREE.Mesh;
   private readonly beyond: THREE.Mesh;
-  /** what the rock's points are measured from */
-  private ox = 0;
-  private oz = 0;
+  private readonly store: TileStore<CaveJob, CaveTile>;
   /** seconds the rock has been whole since `start`: its light comes up over the first of them */
   private up = 0;
   private readonly mist: THREE.Mesh;
   private readonly spots = new THREE.InstancedBufferAttribute(new Float32Array(CAVE_MIST.most * 4), 4);
   /** each road's openings */
   private readonly open = new Map<number, number[]>();
-  private at: { position: THREE.BufferAttribute; aFace: THREE.BufferAttribute; aLine: THREE.BufferAttribute; aBed: THREE.BufferAttribute; index: THREE.BufferAttribute };
-  private points = new Room(POINTS);
-  private corners = new Room(CORNERS);
-  private readonly tiles = new Map<number, Placed>();
-  private readonly asked = new Set<number>();
-  private readonly ready: CaveTile[] = [];
-  /** tiles still wanted, nearest last */
-  private readonly want: { ix: number; iz: number; far: number }[] = [];
-  private turn = 0;
   private colours = -1;
-  private x = NaN;
-  private z = NaN;
-  private readonly post: (job: CaveJob) => void;
-  /** for the readout */
-  readonly stats = { tiles: 0, triangles: 0, built: 0, ms: 0, slowest: 0, full: 0 };
-
   /** @param land the game's ground (levelGround.ts), whose colours, fade and place this shares; without it a page's own */
   constructor(land?: THREE.ShaderMaterial) {
     const own = { uFrom: { value: -1e6 }, uTo: { value: 1e7 }, uFade: { value: 1 }, uHead: { value: 0 }, uOver: { value: new THREE.Vector2() }, uColour: { value: new THREE.Color() } };
@@ -272,20 +225,26 @@ export class Caves {
       uniforms: {
         uFill: { value: 2 }, uLines: { value: 0 }, uLayer: { value: 9 }, uLine: { value: 0 }, uRim: { value: 0 }, uCrest: { value: 0 }, uRock: { value: 0 }, uPx: { value: 900 }, uDepth: { value: 140 },
         uCool: { value: new THREE.Color() }, uMid: { value: new THREE.Color() }, uWarm: { value: new THREE.Color() }, uEdge: { value: new THREE.Color() },
-        uLand: { value: land ? 1 : 0 }, uLit: { value: 1 }, ...shared,
+        uLand: { value: land ? 1 : 0 }, uLit: { value: 1 }, ...levelLight, ...shared,
       },
     }));
     keepUntwisted(this.material);
-    const g = new THREE.BufferGeometry();
-    const attr = (a: THREE.TypedArray, n: number, normalised = false) => new THREE.BufferAttribute(a, n, normalised).setUsage(THREE.DynamicDrawUsage) as THREE.BufferAttribute;
-    this.at = { position: attr(new Float32Array(POINTS * 3), 3), aFace: attr(new Int8Array(POINTS * 4), 4, true), aLine: attr(new Float32Array(POINTS * 4), 4), aBed: attr(new Float32Array(POINTS * 3), 3), index: attr(new Uint32Array(CORNERS), 1) };
-    g.setAttribute('position', this.at.position);
-    g.setAttribute('aFace', this.at.aFace);
-    g.setAttribute('aLine', this.at.aLine);
-    g.setAttribute('aBed', this.at.aBed);
-    g.setIndex(this.at.index);
-    g.setDrawRange(0, 0);
-    this.rock = new THREE.Mesh(g, this.material);
+    this.store = quietly(() => new TileStore<CaveJob, CaveTile>({
+      tile: TILE, points: POINTS, corners: CORNERS, hand: 8,
+      parts: [
+        { of: 'position', make: Float32Array, size: 3, as: [['position', 3, 0]] },
+        { of: 'normal', make: Int8Array, size: 4, normalised: true, as: [['aFace', 4, 0]] },
+        { of: 'line', make: Float32Array, size: 4, as: [['aLine', 4, 0]] },
+        { of: 'bed', make: Float32Array, size: 3, as: [['aBed', 3, 0]] },
+      ],
+      // (two, where the machine has the cores: at the ceiling's speed a row of tiles comes every third of a second)
+      workers: () => Array.from({ length: (navigator.hardwareConcurrency ?? 4) > 2 ? 2 : 1 }, () => new CaveWorker()),
+      work: caveWork,
+      undo: caveUndo,
+      heard: (b) => { const o = b as CaveOpen; if (o.turn === this.store.turn) { this.open.set(o.road, o.open); this.lift(); } },
+      moved: (ox, oz) => { for (const m of [this.rock, this.mist]) m.position.set(ox, 0, oz); this.lift(); },
+    }));
+    this.rock = new THREE.Mesh(this.store.geometry, this.material);
     this.rock.name = 'caves';
     this.beyond = new THREE.Mesh(beyondGeometry(this.game), this.material);
     this.beyond.name = 'caves beyond';
@@ -308,72 +267,27 @@ export class Caves {
     // (the nearer rock first: it hides the rest)
     this.rock.renderOrder = -2;
     this.beyond.renderOrder = -1;
-    const got = (b: CaveBuilt | CaveOpen) => { if ('tile' in b) this.receive(b); else if (b.turn === this.turn) { this.open.set(b.road, b.open); this.lift(); } };
-    let post: (job: CaveJob) => void;
-    const inline = () => { const work = caveWork(got); return (job: CaveJob) => { if (job.do === 'build') setTimeout(() => work(job), 0); else work(job); }; };
-    // Every job so far that shapes the rock, should the worker fail and the page have to take over from it.
-    const said: CaveJob[] = [];
-    try {
-      // (two, where the machine has the cores: at the ceiling's speed a row of tiles comes every third of a second)
-      const all = Array.from({ length: (navigator.hardwareConcurrency ?? 4) > 2 ? 2 : 1 }, () => new CaveWorker());
-      const owed = all.map(() => 0);
-      let failed = false;
-      all.forEach((w, i) => { w.onmessage = ({ data }: MessageEvent<CaveBuilt | CaveOpen>) => { if ('tile' in data) { owed[i]--; got(data); } else if (!i) got(data); }; });
-      const fail = () => {
-        if (failed) return;
-        failed = true;
-        for (const w of all) w.terminate();
-        post = inline();
-        for (const j of said) post(j);
-        this.asked.clear();
-        this.x = NaN;
-      };
-      for (const w of all) w.onerror = fail;
-      post = (job) => {
-        if (job.do !== 'build') { for (const w of all) w.postMessage(job); return; }
-        const i = owed.indexOf(Math.min(...owed));
-        owed[i]++;
-        all[i].postMessage(job);
-      };
-    } catch {
-      post = inline();
-    }
-    this.post = (job) => {
-      if (job.do === 'start') said.length = 0;
-      if (job.do !== 'build') said.push(job);
-      post(job);
-    };
   }
 
   /** Begin again: other settings, or another ride. */
   start(settings: CaveSettings, seed: number): void {
-    this.turn++;
     this.material.uniforms.uDepth.value = settings.depth;
-    this.post({ do: 'start', settings, seed });
-    this.ox = this.oz = NaN;
+    this.store.tell({ do: 'start', settings, seed });
+    this.store.start();
     this.up = 0;
-    this.at.index.array.fill(0);
-    this.at.index.needsUpdate = true;
-    this.rock.geometry.setDrawRange(0, 0);
-    this.points = new Room(this.points.size);
-    this.corners = new Room(this.corners.size);
-    this.tiles.clear();
     this.open.clear();
     this.lift();
-    this.asked.clear();
-    this.ready.length = this.want.length = 0;
-    this.x = NaN;
-    Object.assign(this.stats, { tiles: 0, triangles: 0, built: 0, ms: 0, slowest: 0, full: 0 });
   }
   /** A road, before it is within CAVE_BUILT, CAVE_REACH and a tile of the camera; and one wholly behind it. */
-  lay(road: CaveRoad): void { this.post({ do: 'lay', turn: this.turn, road }); }
-  forget(id: number): void { this.post({ do: 'forget', id }); if (this.open.delete(id)) this.lift(); }
+  lay(road: CaveRoad): void { this.store.tell({ do: 'lay', turn: this.store.turn, road }); }
+  forget(id: number): void { this.store.tell({ do: 'forget', id }); if (this.open.delete(id)) this.lift(); }
 
   /** The mist over every opening known: written only as a road is laid or forgotten. */
   private lift(): void {
     const a = this.spots.array as Float32Array;
+    const { ox, oz } = this.store;
     let n = 0;
-    for (const o of this.open.values()) for (let i = 0; i < o.length && n < CAVE_MIST.most; i += 3, n++) a.set([o[i] - this.ox, o[i + 1] - this.oz, o[i + 2], Math.min(1, 26 / o[i + 2])], n * 4);
+    for (const o of this.open.values()) for (let i = 0; i < o.length && n < CAVE_MIST.most; i += 3, n++) a.set([o[i] - ox, o[i + 1] - oz, o[i + 2], Math.min(1, 26 / o[i + 2])], n * 4);
     (this.mist.geometry as THREE.InstancedBufferGeometry).instanceCount = n;
     this.spots.needsUpdate = true;
   }
@@ -384,14 +298,15 @@ export class Caves {
   /** the curtain that closes the view past the rock, for the game to stand round its camera (its place is not the rock's) */
   get curtain(): THREE.Mesh { return this.beyond; }
   /** the tiles up now, by their middles (jumpWatch.ts) */
-  *drawn(): Iterable<[number, number, number]> { for (const key of this.tiles.keys()) yield [key, (Math.floor(key / KEY) - KEY / 2 + 0.5) * TILE, ((key % KEY) - KEY / 2 + 0.5) * TILE]; }
+  drawn(): Iterable<[number, number, number]> { return this.store.drawn(); }
   /** the openings known (jumpWatch.ts): x, z and half the width, in threes, by road */
   get openings(): ReadonlyMap<number, readonly number[]> { return this.open; }
 
   /** how many tiles the worker still owes */
-  get owed(): number { return this.asked.size + this.want.length; }
+  get owed(): number { return this.store.owed; }
   /** Whether all the rock wanted here is in. */
-  get whole(): boolean { return !this.want.length && !this.asked.size && !this.ready.length; }
+  get whole(): boolean { return this.store.whole; }
+  get stats(): TileStore<CaveJob, CaveTile>['stats'] { return this.store.stats; }
 
   /** how far across the world slides past the camera's own frame a metre along (the game carries it so: viewCamera.ts) */
   private shear = 0;
@@ -416,37 +331,10 @@ export class Caves {
     mist.uBright.value = CAVE_MIST.bright * Math.max(0, Math.min(1, (y + 6) / 8));
     mist.uHigh.value = CAVE_MIST.high;
     this.mist.visible = mist.uBright.value > 0;
-    if (!(Math.abs(x - this.ox) < SWING && Math.abs(z - this.oz) < SWING)) this.swing(Math.round(x / TILE) * TILE, Math.round(z / TILE) * TILE);
     if (!this.game) this.beyond.position.set(x, 0, z);
     if (this.up > 0 || this.whole) this.up += dt;
     if (this.game) u.uLit.value = Math.min(1, this.up / 1.2);
-    // (the list is made again every 20 m)
-    if (!(Math.hypot(x - this.x, z - this.z) < 20)) this.look(x, z, hx, hz);
-    // one tile to the card a frame, more only while there is catching up to do
-    for (let n = this.ready.length > 12 ? this.ready.length : 1; n > 0 && this.ready.length; n--) this.place(this.ready.shift()!);
-    this.ask();
-  }
-
-  /** Measure the points from somewhere nearer. */
-  private swing(ox: number, oz: number): void {
-    const dx = Number.isNaN(this.ox) ? 0 : this.ox - ox, dz = Number.isNaN(this.oz) ? 0 : this.oz - oz;
-    this.ox = ox;
-    this.oz = oz;
-    const a = this.at.position.array as Float32Array;
-    if (dx || dz) for (let i = 0; i < a.length; i += 3) { a[i] += dx; a[i + 2] += dz; }
-    // (all of it to the card: a tile put in this same frame would else be all that went)
-    this.at.position.addUpdateRange(0, a.length);
-    this.at.position.needsUpdate = true;
-    for (const m of [this.rock, this.mist]) m.position.set(ox, 0, oz);
-    this.lift();
-  }
-  /** Keep a few tiles in hand, the nearest first. */
-  private ask(): void {
-    while (this.asked.size < 8 && this.want.length) {
-      const t = this.want.pop()!;
-      this.asked.add(keyOf(t.ix, t.iz));
-      this.post({ do: 'build', turn: this.turn, ix: t.ix, iz: t.iz, ox: this.ox, oz: this.oz });
-    }
+    this.store.update(x, z, () => this.wanted(x, z, hx, hz));
   }
 
   /** The rock's colours from the live palette, each time it moves on. */
@@ -463,9 +351,7 @@ export class Caves {
     u.uEdge.value.setRGB(0.42 + 0.3 * e[0], 0.42 + 0.3 * e[1], 0.42 + 0.3 * e[2]);
   }
 
-  private look(x: number, z: number, hx: number, hz: number): void {
-    this.x = x;
-    this.z = z;
+  private wanted(x: number, z: number, hx: number, hz: number): Wanted {
     // (how far a tile's middle is ahead of the camera, and from it)
     const along = (ix: number, iz: number) => ((ix + 0.5) * TILE - x) * hx + ((iz + 0.5) * TILE - z) * hz;
     const away = (ix: number, iz: number) => { const dz = (iz + 0.5) * TILE - z; return Math.hypot((ix + 0.5) * TILE - x + this.shear * dz, dz); };
@@ -474,85 +360,7 @@ export class Caves {
     const beside = (ix: number, iz: number) => Math.abs(((ix + 0.5) * TILE - x) * hz - ((iz + 0.5) * TILE - z) * hx + (hx ? 0 : -this.shear * ((iz + 0.5) * TILE - z)));
     // (one that is up is let go only behind the camera, or as far off as it was built: after a crash the camera looks round to the wreck)
     const keep = (ix: number, iz: number, more: number) => along(ix, iz) > -BEHIND - more && away(ix, iz) < CAVE_BUILT + more && (more > 0 || beside(ix, iz) < 260 + (this.side + 0.3) * Math.max(0, along(ix, iz)));
-    for (const [key, p] of this.tiles) {
-      const ix = Math.floor(key / KEY) - KEY / 2, iz = (key % KEY) - KEY / 2;
-      if (!keep(ix, iz, TILE)) this.drop(key, p);
-    }
-    this.want.length = 0;
-    const r = Math.ceil((CAVE_BUILT * (1 + Math.abs(this.shear))) / TILE), cx = Math.floor(x / TILE), cz = Math.floor(z / TILE);
-    for (let ix = cx - r; ix <= cx + r; ix++) for (let iz = cz - r; iz <= cz + r; iz++) {
-      const key = keyOf(ix, iz);
-      if (keep(ix, iz, 0) && !this.tiles.has(key) && !this.asked.has(key) && !this.ready.some((t) => t.ix === ix && t.iz === iz)) this.want.push({ ix, iz, far: away(ix, iz) });
-    }
-    this.want.sort((a, b) => b.far - a.far);
-  }
-
-  private receive(b: CaveBuilt): void {
-    if (b.turn !== this.turn) return;
-    this.asked.delete(keyOf(b.tile.ix, b.tile.iz));
-    this.ready.push(b.tile);
-    this.stats.built++;
-    this.stats.ms += b.ms;
-    this.stats.slowest = Math.max(this.stats.slowest, b.ms);
-    this.ask();
-  }
-
-  /** Larger buffers, what is in them kept. */
-  private grow(points: boolean, corners: boolean, n: number, m: number): void {
-    const g = this.rock.geometry;
-    g.dispose();
-    const more = <T extends THREE.TypedArray>(a: THREE.BufferAttribute, count: number): THREE.BufferAttribute => {
-      const to = new (a.array.constructor as new (n: number) => T)(count * a.itemSize);
-      to.set(a.array as T);
-      return new THREE.BufferAttribute(to, a.itemSize, a.normalized).setUsage(THREE.DynamicDrawUsage) as THREE.BufferAttribute;
-    };
-    if (points) {
-      const size = Math.ceil(this.points.size * 1.5) + n;
-      for (const k of ['position', 'aFace', 'aLine', 'aBed'] as const) g.setAttribute(k, (this.at[k] = more(this.at[k], size)));
-      this.points.grow(size);
-    }
-    if (corners) {
-      const size = Math.ceil(this.corners.size * 1.5) + m;
-      g.setIndex((this.at.index = more(this.at.index, size)));
-      this.corners.grow(size);
-    }
-  }
-
-  private place(t: CaveTile): void {
-    const n = t.position.length / 3, m = t.index.length;
-    let points = this.points.take(n), corners = this.corners.take(m);
-    if (points < 0 || corners < 0) {
-      this.stats.full++;
-      this.grow(points < 0, corners < 0, n, m);
-      if (points < 0) points = this.points.take(n);
-      if (corners < 0) corners = this.corners.take(m);
-    }
-    // (built before what they are measured from moved on)
-    const dx = t.ox - this.ox, dz = t.oz - this.oz;
-    if (dx || dz) for (let i = 0; i < t.position.length; i += 3) { t.position[i] += dx; t.position[i + 2] += dz; }
-    const put = (a: THREE.BufferAttribute, from: ArrayLike<number>, at: number) => { (a.array as Float32Array).set(from, at); a.addUpdateRange(at, from.length); a.needsUpdate = true; };
-    put(this.at.position, t.position, points * 3);
-    put(this.at.aFace, t.normal, points * 4);
-    put(this.at.aLine, t.line, points * 4);
-    put(this.at.aBed, t.bed, points * 3);
-    for (let i = 0; i < m; i++) t.index[i] += points;
-    put(this.at.index, t.index, corners);
-    this.tiles.set(keyOf(t.ix, t.iz), { points, pointCount: n, corners, cornerCount: m });
-    this.stats.tiles = this.tiles.size;
-    this.stats.triangles += m / 3;
-    this.rock.geometry.setDrawRange(0, this.corners.used);
-  }
-
-  private drop(key: number, p: Placed): void {
-    (this.at.index.array as Uint32Array).fill(0, p.corners, p.corners + p.cornerCount);
-    this.at.index.addUpdateRange(p.corners, p.cornerCount);
-    this.at.index.needsUpdate = true;
-    this.points.give(p.points, p.pointCount);
-    this.corners.give(p.corners, p.cornerCount);
-    this.tiles.delete(key);
-    this.stats.tiles = this.tiles.size;
-    this.stats.triangles -= p.cornerCount / 3;
-    this.rock.geometry.setDrawRange(0, this.corners.used);
+    return { build: (ix, iz) => keep(ix, iz, 0), keep: (ix, iz) => keep(ix, iz, TILE), far: away, reach: Math.ceil((CAVE_BUILT * (1 + Math.abs(this.shear))) / TILE) };
   }
 }
 
