@@ -14,7 +14,7 @@ import { twistPoint } from './bend';
 import { roadEdgeColour } from './levelLook';
 import type { View } from './view';
 
-interface Spot { x: number; y: number; w: [number, number, number]; ahead: number; alpha: number; kind: string; size: number; near: number; off?: number; colour?: [number, number, number] }
+interface Spot { x: number; y: number; w: [number, number, number]; ahead: number; alpha: number; kind: string; size: number; near: number; off?: number; colour?: [number, number, number]; /** out of the picture to a side */ beside?: boolean }
 export interface Jump { t: number; dist: number; what: 'moved' | 'came' | 'went' | 'faded' | 'colour' | 'kind' | 'size' | 'hitch'; thing: string; ahead: number; by: number }
 
 /** the screen it goes by, this many pixels tall; and how far out from its middle is still looked at */
@@ -124,12 +124,12 @@ export class JumpWatch {
       put(key, kind, ahead, alpha, size, colour);
     };
     /** what is at `v` in the view's own space */
-    const put = (key: string, kind: string, ahead: number, alpha: number, size = 1, colour?: [number, number, number]) => {
+    const put = (key: string, kind: string, ahead: number, alpha: number, size = 1, colour?: [number, number, number], beside = false) => {
       // (across from where the lanes lie: they, the bikes and the camera slide together after a split)
       const w: [number, number, number] = [v.x - slide, v.y, v.z];
       const at = this.onScreen(w, cam);
       if (!at) return;
-      out.set(key, { x: at[0], y: at[1], w, ahead, alpha: Math.max(0, Math.min(1, alpha)), kind, size, near: Math.max(Math.abs(v.x), Math.abs(v.y)), colour });
+      out.set(key, { x: at[0], y: at[1], w, ahead, alpha: Math.max(0, Math.min(1, alpha)), kind, size, near: Math.max(Math.abs(v.x), Math.abs(v.y)), colour, beside });
     };
     const fade = (d: number) => view.hyperspace.roadVoid(d);
     for (const r of view.levelRoads.strands) {
@@ -157,7 +157,7 @@ export class JumpWatch {
         const far = v.distanceTo(cam.position), ahead = -v.z;
         // (and only as far to the side as the picture goes, or nearly: none is built much past that)
         const side = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * cam.aspect, off = Math.abs(v.x - cam.position.x) / Math.max(1, cam.position.z - v.z);
-        if (ahead > 5) put(key, kind, ahead, Math.max(0, 1 - far / 900) ** 1.3 * fade(D + ahead) * caves.lit * (1 - THREE.MathUtils.smoothstep(off, side * 1.15, side * 1.6)));
+        if (ahead > 5) put(key, kind, ahead, Math.max(0, 1 - far / 900) ** 1.3 * fade(D + ahead) * caves.lit, 1, undefined, off > side * 1.2);
       };
       for (const [key, x, z] of caves.caves.drawn()) at(`tile:${key}`, 'rock', x, 0, z);
       for (const [id, o] of caves.caves.openings) for (let i = 0; i < o.length; i += 3) at(`opening:${id}:${i}`, 'rim', o[i] + o[i + 2], 0, o[i + 1]);
@@ -187,7 +187,7 @@ export class JumpWatch {
       if (n.ahead < NEAR * (n.kind === 'tree below' ? 1.7 : 1) || Math.abs(n.x) > wide) continue;
       const p = b.get(key);
       if (!p) {
-        if (n.alpha > SEEN && n.ahead < 890) say('came', key, n, n.alpha);
+        if (n.alpha > SEEN && !n.beside && n.ahead < 890) say('came', key, n, n.alpha);
         continue;
       }
       if (Math.max(n.alpha, p.alpha) < SEEN) continue;
@@ -207,7 +207,7 @@ export class JumpWatch {
 
   /** What was seen in the last frame and is not there in this one (null: nothing is). */
   private gone(b: Map<string, Spot>, now: Map<string, Spot> | null, dist: number): void {
-    for (const [key, p] of b) if (!now?.has(key) && p.alpha > SEEN && p.ahead > NEAR && Math.abs(p.x) < wide) this.say('went', key, p, p.alpha, dist);
+    for (const [key, p] of b) if (!now?.has(key) && !p.beside && p.alpha > SEEN && p.ahead > NEAR && Math.abs(p.x) < wide) this.say('went', key, p, p.alpha, dist);
   }
 
   /** metres the bikes rode in the last frame */

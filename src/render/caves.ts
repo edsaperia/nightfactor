@@ -40,7 +40,7 @@ varying vec4 vLine;
 varying vec4 vFace;
 varying vec3 vBed;
 varying float vDown, vFar;
-varying vec3 vAt;
+varying vec3 vAt, vSpot;
 void main() {
   vLine = aLine;
   vFace = aFace;
@@ -50,6 +50,7 @@ void main() {
   vFar = length(mvPosition.xyz);
   vAt = (modelMatrix * vec4(position, 1.0)).xyz;
   gl_Position = projectionMatrix * mvPosition;
+  vSpot = gl_Position.xyw;
 }
 `;
 const FRAG = /* glsl */ `
@@ -59,7 +60,7 @@ varying vec4 vLine;
 varying vec4 vFace;
 varying vec3 vBed;
 varying float vDown, vFar;
-varying vec3 vAt;
+varying vec3 vAt, vSpot;
 uniform float uLand, uLit;
 ${GROUND_GLSL}
 // how much of a line half as wide as w pixels there is, d pixels from its middle
@@ -144,6 +145,8 @@ void main() {
   // (on the ground, seen all but edge on, a pixel is many metres deep: let it be, so that a near rim is an unbroken line)
   float fe = fwidth(e), most = ground ? 9.0 : 4.0;
   float r = ink(abs(e) / max(fe, 1e-6), min(3.0, 1.1 + 0.14 * near)) * (1.0 - smoothstep(0.5 * most, 1.6 * most, e)) * (1.0 - smoothstep(0.3 * most, most, fe));
+  // (towards the picture's edge the game's speed blur draws so thin and bright a line several times over: there it is faint)
+  if (uLand > 0.5) r *= 1.0 - 0.9 * smoothstep(0.35, 0.85, length(vSpot.xy / max(vSpot.z, 0.1)));
   col = mix(col, uEdge * uRim, r * sqrt(fog) * uLit * min(1.0, uRim * 4.0));
   // (nor is any of it ever brighter than white: rock does not bloom)
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
