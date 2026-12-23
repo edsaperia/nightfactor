@@ -324,6 +324,7 @@ export function setPalette(id: string): boolean {
 class Drift {
   private schedule = new DriftSchedule(FIRST_PALETTE, () => 0);
   private rng = makeRng(20261205);
+  private first = FIRST_PALETTE;
   private clock = 0;
   private at: DriftAt = { from: '', to: '', w: 0 };
   /** a fixed blend (`?blend=` and automated checks), overriding the schedule */
@@ -332,7 +333,14 @@ class Drift {
   start(id: string): void {
     const rng = this.rng;
     this.schedule = new DriftSchedule(id, () => rand(rng));
+    this.first = id;
     this.clock = 0;
+  }
+
+  /** Deal this run's order of palettes by its own seed, so that each run has another, and a replay the one it was ridden in. */
+  deal(seed: number): void {
+    this.rng = makeRng(seed ^ 20261205);
+    this.start(this.first);
   }
 
   /** Move the drift on by `dt` seconds of play, at `amount` speed, with steps `step` seconds long. */

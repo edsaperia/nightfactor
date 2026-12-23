@@ -1,8 +1,8 @@
 /**
  * Palette drift: during a run the palette changes slowly. Every colour eases
  * from the palette on screen into the next over two thirds of a step (about two
- * minutes), holds for the last third (about a minute), and moves on. A restart
- * after a wipeout jumps straight to a different palette (see PaletteChooser).
+ * minutes), holds for the last third (about a minute), and moves on, in an order
+ * dealt like a shuffled pack (DriftSchedule). It never jumps.
  *
  * Plain data and plain functions, no Three.js, so the tests can check the blend,
  * the schedule and the colour remap (test/drift.test.ts). colors.ts turns them
@@ -130,24 +130,45 @@ export function applyRemap(m: readonly number[], c: RGB): RGB {
 }
 
 /**
- * Pairs the drift never blends between, either way round: part way across, the
- * hazard colour came within ΔE 10 of a prime or a city light, or two
- * neighbouring primes come within ΔE 2 of each other. Since 2026-12-14 the hazard
- * is one pure red in every palette (Ed, question 641) and no longer blends, so the
- * hazard's half of that no longer holds; the list is kept as it was, so the drift
- * blends between the same pairs as before (test/drift.test.ts checks the allowed
- * pairs' neighbouring primes every 5% of every blend).
+ * Pairs the drift never blends between, either way round: part way across, two
+ * neighbouring primes come within ΔE 2 of each other (test/drift.test.ts checks
+ * every other pair every 5% of its blend). Until 2026-12-22 the list also held
+ * eight pairs kept apart for the palettes' old hazard colours, which went on
+ * 2026-12-14 (Ed, question 641).
  */
 export const DRIFT_AVOID: readonly (readonly [string, string])[] = [
-  ['ink', 'steel'], ['ink', 'moon'], ['ink', 'acid'],
-  ['steel', 'jade'], ['steel', 'dusk'], ['steel', 'acid'], ['steel', 'moon'],
-  ['jade', 'dusk'], ['dusk', 'acid'], ['moon', 'lantern'],
+  ['ink', 'steel'], ['steel', 'dusk'], ['steel', 'poppy'], ['steel', 'cabernet'], ['steel', 'pastel'], ['steel', 'neon'],
+  ['steel', 'mesa'], ['steel', 'coral'], ['ink', 'pastel'], ['moon', 'vine'],
 ];
+
+/**
+ * Pairs that look alike, so never one after the other while there is another way (Ed, 2026-12-22: "ideally not two
+ * similar ones in a row"): red and orange lights, greens, blues, and rose and violet. Judged by eye; a new palette is
+ * to be added here beside the ones it looks like.
+ */
+export const DRIFT_ALIKE: readonly (readonly [string, string])[] = [
+  ['ink', 'lantern'], ['ink', 'signal'], ['ink', 'poppy'], ['lantern', 'signal'], ['lantern', 'poppy'], ['signal', 'poppy'],
+  ['jade', 'acid'], ['jade', 'violet'], ['jade', 'poppy'], ['acid', 'violet'],
+  ['steel', 'moon'], ['steel', 'lake'], ['moon', 'lake'],
+  ['dusk', 'lake'], ['dusk', 'violet'],
+  ['cabernet', 'ink'], ['cabernet', 'lantern'], ['cabernet', 'vine'], ['cabernet', 'mulberry'],
+  ['vine', 'acid'], ['vine', 'violet'], ['vine', 'lantern'],
+  ['pastel', 'coral'], ['pastel', 'lake'],
+  ['mesa', 'dusk'], ['mesa', 'lake'], ['mesa', 'neon'], ['mesa', 'coral'], ['mesa', 'mulberry'],
+  ['neon', 'dusk'], ['neon', 'lake'], ['neon', 'coral'], ['neon', 'mulberry'],
+  ['mulberry', 'moon'], ['mulberry', 'steel'],
+  ['coral', 'lake'], ['coral', 'dusk'], ['coral', 'signal'],
+];
+
+const listed = (list: readonly (readonly [string, string])[], a: string, b: string) => list.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
 
 /** May the drift blend from palette a into palette b? */
 export function driftPairAllowed(a: string, b: string): boolean {
-  return a !== b && !DRIFT_AVOID.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+  return a !== b && !listed(DRIFT_AVOID, a, b);
 }
+
+/** Do two palettes look alike? */
+export const driftPairAlike = (a: string, b: string): boolean => listed(DRIFT_ALIKE, a, b);
 
 /** Where the drift is: blending `w` of the way from one palette into the next (w 0 is holding `from`). */
 export interface DriftAt {
@@ -158,14 +179,19 @@ export interface DriftAt {
 
 /** The share of each step spent holding (the rest is the blend): a minute in three. */
 export const DRIFT_HOLD_SHARE = 1 / 3;
-/** How many of the palettes just shown the drift will not go back to. */
+/** Across the join of two rounds, how many of the palettes just shown the drift will not go back to. */
 const RECENT = 3;
+/** Dealing a round: how many steps before it is shuffled afresh, and how many times. */
+const TRIES = 80, GOES = 40;
 
 /**
  * The order a run's palettes come in, and where the drift is at any moment.
  * Step k holds palette k for the first third of the step, then eases into
- * palette k+1 over the rest. The next palette is never one of the last three
- * shown, and never one the hazard colour can't blend into cleanly.
+ * palette k+1 over the rest. They come as a shuffled pack is dealt (Ed,
+ * 2026-12-22: "Random without replacement, ideally not two similar ones in a
+ * row"): every palette once before any comes again, the first round starting with
+ * the run's first palette; never two alike in a row, and never a pair that does
+ * not blend cleanly.
  */
 export class DriftSchedule {
   private seq: string[];
@@ -177,17 +203,47 @@ export class DriftSchedule {
 
   /** The palette shown (held) in step k. */
   palette(k: number): string {
-    while (this.seq.length <= k) this.seq.push(this.choose());
+    while (this.seq.length <= k) this.deal();
     return this.seq[k];
   }
 
-  private choose(): string {
-    const last = this.seq[this.seq.length - 1];
-    const recent = this.seq.slice(-RECENT);
-    let options = this.ids.filter((id) => !recent.includes(id) && driftPairAllowed(last, id));
-    if (!options.length) options = this.ids.filter((id) => driftPairAllowed(last, id));
-    if (!options.length) options = this.ids.filter((id) => id !== last);
-    return options[Math.min(options.length - 1, Math.floor(this.random() * options.length))];
+  /** The next round: the rest of the first, then all of them again. */
+  private deal(): void {
+    const first = this.seq.length === 1;
+    const pack = this.ids.filter((id) => !(first && id === this.seq[0]));
+    // Not alike if it can be, then only clean blends, then anything but the same one twice.
+    const alike = (a: string, b: string) => driftPairAllowed(a, b) && !driftPairAlike(a, b);
+    const round = this.order(pack, alike) ?? this.order(pack, driftPairAllowed) ?? this.order(pack, (a, b) => a !== b) ?? pack;
+    this.seq.push(...round);
+  }
+
+  /**
+   * One random order of the pack in which each may follow the one before (null if there is none): try, and step back
+   * where stuck. A bad start can take long to back out of (a quarter of a second, with eighteen palettes), so after TRIES
+   * steps it is shuffled afresh; only the last go looks at every way.
+   */
+  private order(pack: readonly string[], may: (a: string, b: string) => boolean): string[] | null {
+    const shown = this.seq.slice(-RECENT);
+    for (let go = 0; go < GOES; go++) {
+      const out: string[] = [];
+      let steps = go < GOES - 1 ? TRIES : Infinity;
+      const step = (left: readonly string[]): boolean => {
+        if (!left.length) return true;
+        const last = out.length ? out[out.length - 1] : shown[shown.length - 1];
+        const recent = shown.slice(out.length);
+        const ways = left.filter((id) => may(last, id) && !(pack.length > RECENT && recent.includes(id)));
+        while (ways.length && steps > 0) {
+          steps--;
+          const [id] = ways.splice(Math.min(ways.length - 1, Math.floor(this.random() * ways.length)), 1);
+          out.push(id);
+          if (step(left.filter((x) => x !== id))) return true;
+          out.pop();
+        }
+        return false;
+      };
+      if (step(pack)) return out;
+    }
+    return null;
   }
 
   /**

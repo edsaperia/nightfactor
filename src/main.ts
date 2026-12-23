@@ -327,6 +327,7 @@ for (const [k, key] of [['archclear', 'archClearSeconds'], ['archmax', 'archMaxL
   if (params.has(k) && Number.isFinite(Number(params.get(k)))) tuning[key] = Number(params.get(k));
 }
 let state: SimState = createState(replay ? replay.seed : Number(params.get('seed')) || newSeed(), tuning);
+drift.deal(state.seed);
 /** The run so far, for the pause screen's replay code. */
 let recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount, mixNow);
 // Switches that change the road or the rules' settings cannot be replayed from the code alone.
@@ -1243,6 +1244,7 @@ function startAgain(): void {
   }
   hud.keptPeak = 0;
   state = createState(newSeed(), tuning);
+  drift.deal(state.seed);
   recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount, mixNow);
   replaying = null;
   view.reset(state);

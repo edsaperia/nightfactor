@@ -32,6 +32,8 @@ export interface SkyLook {
   aurora: number; auroraLow: string; auroraHigh: string;
   /** the storm: clouds over the range, and lightning */
   storm: number; cloudColor: string;
+  /** how much lightning those clouds have: none in fair weather */
+  bolts: number;
   /** a haze over the horizon, warm or cold */
   haze: number; hazeColor: string;
   /**
@@ -52,7 +54,7 @@ const EMPTY: SkyLook = {
   moon: 0, moonAz: -40 * DEG, moonEl: -12 * DEG, moonR: 2 * DEG, moonPhase: 0.5, moonColor: '#e8ecff',
   galaxy: 0, galAz: 30 * DEG, galEl: 30 * DEG, galSize: 15 * DEG, galTilt: 0.5,
   aurora: 0, auroraLow: '#30ff80', auroraHigh: '#20a0a0',
-  storm: 0, cloudColor: '#1c2230',
+  storm: 0, cloudColor: '#1c2230', bolts: 0,
   haze: 0, hazeColor: '#303040',
   lightAz: 0, lightEl: 3 * DEG, lightColor: '#ffffff', rim: 0, streak: 0,
 };
@@ -112,7 +114,7 @@ export const SKIES: Record<string, SkyLook> = {
   storm: {
     ...EMPTY,
     glow: 0.3, glowColor: '#2c3a58', glowWidth: 90 * DEG, glowHeight: 10 * DEG,
-    storm: 1, cloudColor: '#1a2030',
+    storm: 1, cloudColor: '#1a2030', bolts: 1,
     haze: 0.35, hazeColor: '#283246',
     lightAz: 0, lightEl: 8 * DEG, lightColor: '#c8d4ff', rim: 0, streak: 0,
   },
@@ -127,6 +129,77 @@ export const SKIES: Record<string, SkyLook> = {
     haze: 0.15, hazeColor: '#24402e',
     lightAz: 9 * DEG, lightEl: 15 * DEG, lightColor: '#fff0d0', rim: 0.2, streak: 0.2,
   },
+  /** Petals of orange light hanging over the range in a deep teal sky. */
+  petals: {
+    ...EMPTY,
+    glow: 0.5, glowColor: '#c04a10', glowWidth: 80 * DEG, glowHeight: 5 * DEG,
+    stars: 0.5, starsFrom: 16 * DEG,
+    aurora: 1, auroraLow: '#ff8a1c', auroraHigh: '#0e6e70',
+    haze: 0.45, hazeColor: '#0f5a5e',
+    lightAz: 0, lightEl: 8 * DEG, lightColor: '#ff8a30', rim: 0.45, streak: 0.4,
+  },
+  /** A bright aurora, mint low down and violet above, among sharp stars. */
+  curtains: {
+    ...EMPTY,
+    glow: 0.45, glowColor: '#0f8a80', glowWidth: 90 * DEG, glowHeight: 8 * DEG,
+    stars: 1, starsFrom: 6 * DEG,
+    milky: 0.3,
+    aurora: 1, auroraLow: '#10ffb0', auroraHigh: '#8a30c8',
+    haze: 0.3, hazeColor: '#2a2a70',
+    lightAz: 0, lightEl: 10 * DEG, lightColor: '#50ffc0', rim: 0.4, streak: 0.4,
+  },
+  /** Dusk over still water: rose cloud over the range, no lightning in it. */
+  rose: {
+    ...EMPTY,
+    glow: 0.7, glowColor: '#c8707c', glowWidth: 85 * DEG, glowHeight: 7 * DEG,
+    stars: 0.35, starsFrom: 28 * DEG,
+    storm: 0.8, cloudColor: '#9a6488',
+    haze: 0.45, hazeColor: '#5a5a90',
+    lightAz: 0, lightEl: 6 * DEG, lightColor: '#ffa8a0', rim: 0.45, streak: 0.4,
+  },
+  /** Smog: a pale grey-green light behind fog, no stars. */
+  smog: {
+    ...EMPTY,
+    glow: 0.8, glowColor: '#66726c', glowWidth: 90 * DEG, glowHeight: 10 * DEG,
+    storm: 0.7, cloudColor: '#2c3638',
+    haze: 0.9, hazeColor: '#5c6864',
+    lightAz: 0, lightEl: 6 * DEG, lightColor: '#c8d2cc', rim: 0.3, streak: 0.3,
+  },
+  /** Cabernet and butter: a butter-yellow sun low in a wine-red sky. */
+  cabernet: {
+    ...EMPTY,
+    sun: 1, sunAz: 0, sunEl: 6 * DEG, sunR: 7 * DEG, sunTop: '#fff0b0', sunBottom: '#f0a860', stripes: 0, glow: 0.8, glowColor: '#a03044', glowWidth: 70 * DEG, glowHeight: 9 * DEG, stars: 0.3, starsFrom: 24 * DEG, haze: 0.5, hazeColor: '#7a2a40', lightAz: 0, lightEl: 4 * DEG, lightColor: '#ffe0a0', rim: 0.7, streak: 0.7,
+  },
+  /** Vine and aubergine: a small bright sun in a green haze. */
+  vine: {
+    ...EMPTY,
+    sun: 1, sunAz: 0, sunEl: 4 * DEG, sunR: 4.5 * DEG, sunTop: '#fffbd8', sunBottom: '#ffe070', stripes: 0, glow: 1, glowColor: '#8aa428', glowWidth: 70 * DEG, glowHeight: 13 * DEG, stars: 0.3, starsFrom: 28 * DEG, haze: 0.5, hazeColor: '#5c6a30', lightAz: 0, lightEl: 4 * DEG, lightColor: '#fff0a0', rim: 0.6, streak: 0.6,
+  },
+  /** Pastel and black: black, with a faint pink glow and a few stars. */
+  pastel: {
+    ...EMPTY,
+    glow: 0.8, glowColor: '#9a6084', glowWidth: 60 * DEG, glowHeight: 7 * DEG, stars: 0.5, starsFrom: 12 * DEG, haze: 0.35, hazeColor: '#5a7a90', lightAz: 0, lightEl: 5 * DEG, lightColor: '#f8c8dc', rim: 0.4, streak: 0.4,
+  },
+  /** Midnight and neon: a thin pink crescent moon over navy. */
+  neon: {
+    ...EMPTY,
+    glow: 0.8, glowColor: '#d04460', glowWidth: 80 * DEG, glowHeight: 6 * DEG, stars: 0.6, starsFrom: 14 * DEG, moon: 1, moonAz: 10 * DEG, moonEl: 15 * DEG, moonR: 2.2 * DEG, moonPhase: 0.2, moonColor: '#ffb0b4', haze: 0.35, hazeColor: '#3a4a90', lightAz: 10 * DEG, lightEl: 12 * DEG, lightColor: '#ff8a98', rim: 0.45, streak: 0.45,
+  },
+  /** Mesa and magenta: dusk: a wide magenta glow. */
+  mesa: {
+    ...EMPTY,
+    glow: 1, glowColor: '#d0608c', glowWidth: 90 * DEG, glowHeight: 14 * DEG, stars: 0.35, starsFrom: 26 * DEG, haze: 0.6, hazeColor: '#8a5a9c', lightAz: 0, lightEl: 5 * DEG, lightColor: '#ff9aa8', rim: 0.6, streak: 0.5,
+  },
+  /** Mulberry and ice: a big ice-white moon, stars and a faint Milky Way. */
+  mulberry: {
+    ...EMPTY,
+    glow: 0.8, glowColor: '#8a2e58', glowWidth: 85 * DEG, glowHeight: 8 * DEG, stars: 0.9, starsFrom: 10 * DEG, milky: 0.5, moon: 1, moonAz: -9 * DEG, moonEl: 13 * DEG, moonR: 3.2 * DEG, moonPhase: 0.5, moonColor: '#d4e6ff', haze: 0.3, hazeColor: '#3a4a70', lightAz: -9 * DEG, lightEl: 13 * DEG, lightColor: '#cfe2ff', rim: 0.45, streak: 0.5,
+  },
+  /** Coral and stormcloud: heavy pink cloud, with no lightning in it. */
+  coral: {
+    ...EMPTY,
+    glow: 1, glowColor: '#ff7a72', glowWidth: 90 * DEG, glowHeight: 6 * DEG, stars: 0.15, starsFrom: 30 * DEG, storm: 1, cloudColor: '#b08488', haze: 0.4, hazeColor: '#6a8088', lightAz: 0, lightEl: 5 * DEG, lightColor: '#ffb0a4', rim: 0.45, streak: 0.45,
+  },
 };
 
 /** Each palette's own sky (Ed's suggestions, refined; steel and jade added). */
@@ -138,6 +211,17 @@ export const PALETTE_SKY: Record<string, string> = {
   acid: 'aurora',
   steel: 'storm',
   jade: 'crescent',
+  poppy: 'petals',
+  violet: 'curtains',
+  lake: 'rose',
+  signal: 'smog',
+  cabernet: 'cabernet',
+  vine: 'vine',
+  pastel: 'pastel',
+  neon: 'neon',
+  mesa: 'mesa',
+  mulberry: 'mulberry',
+  coral: 'coral',
 };
 
 /** The sky a palette has (or a named sky). */
