@@ -1,7 +1,7 @@
 /**
  * Ed's to choose by riding (Ed, 2026-12-23, of the review's nine questions: "These all need a play to judge."): each question a
  * switch, 0 always the game as it is now. On the ride page (scripts/levels-page.cjs) and with `?choices` only: the panel is
- * src/choicePanel.ts, and `?choices=742:1,743:2` begins with some chosen. In the ordinary game nothing here is ever set.
+ * src/choicePanel.ts, and `?choices=742:1,743:1` begins with some chosen. In the ordinary game nothing here is ever set.
  *
  * To add one: a line in CHOICES. `options` are its options in plain words, the first the game as it is now; `set` puts the n-th
  * into the game's own knob. A look is set at once, in the same place. One with `rule`, the tuning it changes, begins the ride
@@ -22,7 +22,7 @@ export interface Choice {
 
 export const CHOICES: readonly Choice[] = [
   { id: 742, what: 'Six bikes or more', options: ['almost no obstacles', 'some that can cost you one bike'], rule: 'crowdObstacles', set: (n, t) => { t.crowdObstacles = n === 1; } },
-  { id: 743, what: 'The top road\'s roll', options: ['quicker the faster you go', 'the same rhythm at every speed', 'leans half as far at top speed'], set: (n) => { LEVELS.roll = n as RollChoice; } },
+  { id: 743, what: 'The top road\'s roll', options: ['slow and smooth', 'slower still'], set: (n) => { LEVELS.roll = n as RollChoice; } },
   { id: 746, what: 'Climbs and dives', options: ['over half are empty', 'an arch on more of them'], rule: 'climbArches', set: (n, t) => { t.climbArches = n === 1; } },
 ];
 
@@ -34,6 +34,8 @@ export const PLACES: readonly Place[] = [
   { name: 'The top at 270 m/s', score: 8900000000000159, level: 2 },
   // (a road that climbs and dives by itself, ridden straight on: test/choices.test.ts)
   { name: 'A climb and two dives', score: 1000000000039, level: 1, seed: 48 },
+  // (a ravine to leap about 12 seconds on, ridden straight on: the same)
+  { name: 'A ravine jump', score: 1000000000039, level: 1, seed: 79 },
 ];
 
 /** What is chosen now, by question; only those touched. */
@@ -47,12 +49,12 @@ export function choose(id: number, n: number, t: Tuning): Choice | null {
   return c;
 }
 
-/** `742:1,743:2`, or as the panel copies it, `742 1, 743 2`. */
+/** `742:1,743:1`, or as the panel copies it, `742 1, 743 1`. */
 export function readChoices(text: string, t: Tuning): void {
   for (const m of text.matchAll(/(\d+)\s*[: ]\s*(\d+)/g)) choose(Number(m[1]), Number(m[2]), t);
 }
 
-/** What has been chosen, for Ed to paste back: `742 1, 743 2`. */
+/** What has been chosen, for Ed to paste back: `742 1, 743 1`. */
 export const choiceLine = (): string => [...chosen].sort((a, b) => a[0] - b[0]).map(([id, n]) => `${id} ${n}`).join(', ');
 
 /** The rules' own settings a choice may change: not in a replay code, so its debug text says how to begin the replay with them. */

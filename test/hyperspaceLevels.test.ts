@@ -5,8 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildGroveShape, pickTree, TREE_RANGES } from '../src/render/crystalTree';
 import { groveKnobs } from '../src/render/grove';
-import { bankAlong } from '../src/render/hyperspaceRibbon';
-import { edgesAt, ROLL_RATE } from '../src/render/hyperspace';
+import { edgesAt } from '../src/render/hyperspace';
 import { RING_SHOW } from '../src/render/rings';
 import { LEVEL_LOOK } from '../src/render/levelLook';
 import { olderRules } from '../src/replay';
@@ -183,9 +182,6 @@ describe('how they are drawn', () => {
         for (const y of seen) expect(y).toBeGreaterThan(3.5);
       }
     }
-  });
-  it('the top\'s roll never turns faster than a barrel roll may', () => {
-    for (let s = 0; s < 5000; s += 1) expect(Math.abs(bankAlong(s + 1) - bankAlong(s))).toBeLessThan(ROLL_RATE);
   });
   it('one row a level, in the rules\' order', () => {
     expect(LEVEL_LOOK.map((l) => l.name)).toEqual(LEVEL_RULES.map((l) => l.name));

@@ -20,13 +20,14 @@
  * crash does), a last piece laid from there, straightening out, that the city stands on.
  */
 import { LEVEL_RAMP, LEVEL_RAMP_START, levelRamp } from '../sim/levelRamps';
-import { riftRise } from '../sim/rifts';
+import { riftRise, riftStraight, type Rift } from '../sim/rifts';
 import { forkBranches, type AuxRoad, type Fork, type RoadSegment, type SimState } from '../sim/sim';
 import { bowRise, GRID, ROWS } from './bend';
 import { yPart, ySlope } from './curveAway';
 import { JOIN_FADE, JOIN_FAR, JOIN_GAP, JOIN_SHOW, JOIN_SLIDE, SWEEP_TIGHT } from './hyperspaceParts';
-import { bankAlong, cupAlong, edgesAt } from './hyperspaceRibbon';
+import { cupAlong, edgesAt } from './hyperspaceRibbon';
 import { FOREST, LEVEL_LOOK, LEVELS, STOREY } from './levelLook';
+import { ease5, rollBack, rollOver } from './levelRoll';
 
 /** metres each deck reaches past its outer lanes */
 export const OVERHANG = 0.5;
@@ -42,14 +43,24 @@ const BEHIND = 150;
 const TAIL = 180;
 /** metres the last piece takes to straighten out, where hyperspace ends */
 const STRAIGHTEN = 200;
-/** a split's two halves part, and the half-pipe and the roll ease away for it, over these metres from the divide, and come back over those */
+/** a split's two halves part, and the half-pipe eases away for it, over these metres from the divide, and come back over those */
 const PART: readonly [number, number, number, number] = [-130, -30, 230, 350];
-/** a half's turn off the way it came is mostly undone past its merge (this share of its heading, over this many metres from this many past the merge), so the roads never wander round for good, and neither do the mountains */
-const BACK = { share: 0.6, from: 60, over: 240 };
+/** a half's turn off the way it came is mostly undone past its merge (this share of its heading, over this many metres from this many past the merge; before a ravine, from no nearer the divide than `apart`), so the roads never wander round for good, and neither do the mountains */
+const BACK = { share: 0.6, from: 60, over: 240, apart: 300 };
 /** seconds what was laid past hyperspace's end takes to fade where it lies, once the end is placed */
 const ENDING = 1.4;
+/** seconds after a crash in which the roads fading there lie flat to the one under the bikes */
+const TIP_FADE = 1.2;
 /** metres the line the half-pipe and the roll are about takes to go over to a new stretch's middle */
 const CENTRE = 75;
+/** the roll goes by the speed a road is laid at and this share over, for the number grows before it is ridden */
+const FASTER = 1.05;
+/** the roll begins this many metres past a split onto a road that stays on the top (a move's first metres are all but flat), and this share of the way up a climb onto it */
+const ROLLS = { past: 90, up: 0.35 };
+/** the swings ease out before a road is straight for a ravine and back in after it over this many seconds, no less than the metres, and begin no nearer a divide than `off` */
+const EASES = { seconds: 2.5, least: 420, off: 30 };
+/** metres apart the swings eased out for a ravine are added up */
+const SUM = 12.5;
 
 const smooth = (a: number, b: number, x: number): number => { const k = Math.max(0, Math.min(1, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
 /** `smooth`, added up from a to x */
@@ -65,7 +76,7 @@ export const strandKey = (on: string, d: number, side: Half): string => `${on.sl
 type Sample = readonly [x: number, y: number, ripple: number, angle: number, bow: number, axis: number];
 
 /** What makes a road: everything about it that never changes. */
-interface Making { x(d: number): number; y(d: number): number; ripple(d: number): number; angle(d: number): number; bow(d: number): number; axis(d: number): number }
+interface Making { x(d: number): number; y(d: number): number; ripple(d: number): number; angle(d: number): number; bow(d: number): number; axis(d: number): number; swings?: Swings; leant?: -1 | 1 }
 
 export class Road {
   /** its row of the shaders' table, this frame (0: out of sight) */
@@ -90,6 +101,12 @@ export class Road {
   centre: number | null = null;
   /** the way out past an end of hyperspace: the road that ended there, which it is there instead of as that one's own fades (null after a crash: the city comes back at once) */
   after: Road | null = null;
+  /** the way out: metres past the end until it is straight, flat and level again */
+  straight = STRAIGHTEN;
+  /** what its swings are, and those of the ravines behind and on it: see Swings */
+  swings: Swings | null = null;
+  /** which side it last leant to, for the next to begin with the other */
+  leant: -1 | 1 = -1;
   /** hyperspace ended at `d` along it (or a crash did it), `at` this time: what of it is past there fades where it lies */
   over: { d: number; at: number } | null = null;
   private readonly laid = new Map<number, Sample>();
@@ -105,7 +122,11 @@ export class Road {
     readonly levels: readonly [number, number],
     readonly making: Making,
     readonly own: 0 | 1 = 0,
-  ) { this.to = to; }
+  ) {
+    this.to = to;
+    this.swings = making.swings ?? null;
+    this.leant = making.leant ?? -1;
+  }
 
   level(d: number): number {
     const [a, b] = this.levels;
@@ -164,8 +185,26 @@ export interface Strand {
   over(d: number): [number, number];
 }
 
-/** the speeds the roll is chosen between (LEVELS.roll): hyperspace's entry's, and the top speed, m/s */
-const ROLL_SPEED = [120, 270] as const;
+/** where a road is dead straight for a ravine, `from` to `to`, its swings easing out over `ease` metres before and in after */
+interface Straight { from: number; to: number; ease: [number, number] }
+/**
+ * How far a road's swings carry it aside. Through a ravine's jump they stop (Ed, 2026-12-23: "The road should be straight during
+ * ravine jumps on the middle level"): the road goes on as it heads, never drawn back, so it bends nowhere more than it would
+ * have. How far that leaves it from where its swings alone would have it is added up along it, and handed on to its halves.
+ */
+interface Swings { straights: readonly Straight[]; at(d: number): number; off(d: number): number }
+function swingsOf(swing: (d: number) => number, from: number, straights: readonly Straight[], start: number): Swings {
+  const still = (d: number) => 1 - straights.reduce((p, s) => p * (1 - ease5((d - s.from + s.ease[0]) / s.ease[0]) * (1 - ease5((d - s.to) / s.ease[1]))), 1);
+  const sums = [start];
+  const add = (a: number, b: number) => { const m = (a + b) / 2, k = still(m); return k ? k * (swing(b) - swing(a)) : 0; };
+  const off = (d: number) => {
+    if (!straights.length || d <= from) return start;
+    const n = Math.floor((d - from) / SUM);
+    while (sums.length <= n) sums.push(sums[sums.length - 1] - add(from + (sums.length - 1) * SUM, from + sums.length * SUM));
+    return sums[n] - add(from + n * SUM, d);
+  };
+  return { straights, off, at: (d) => swing(d) + off(d) };
+}
 
 export class LevelRoads {
   /** every road known, ahead and not yet behind the camera */
@@ -181,7 +220,11 @@ export class LevelRoads {
   private time = 0;
   private dist = 0;
   private speed = 0;
+  /** ... and the frame before, for a crash stops the bikes */
+  private rode = 0;
   private rolled = LEVELS.roll;
+  /** a crash's: how the roll there was, road and camera, comes back upright in its own time, for the bikes may be stopped (tipped) */
+  private tip: { at: number; here: number; seconds: number; angle(t: number): number } | null = null;
   /** where the stretch of hyperspace they are in began */
   strip = NaN;
   private lane = 3;
@@ -194,6 +237,7 @@ export class LevelRoads {
     this.strands = [];
     this.on = this.way = null;
     this.ended = null;
+    this.tip = null;
     this.strip = NaN;
     this.stood.clear();
     this.woods.clear();
@@ -204,6 +248,7 @@ export class LevelRoads {
     this.dist = dist;
     this.time += dt;
     this.lane = laneWidth;
+    this.rode = this.speed;
     this.speed = s.speed;
     // (the roll chosen anew, question 743: every road laid again with it, where it is)
     if (this.rolled !== LEVELS.roll) { this.rolled = LEVELS.roll; for (const r of this.roads) r.forget(Infinity); }
@@ -226,8 +271,8 @@ export class LevelRoads {
       else if (s.fork?.free && forks) this.plan(this.on, s.fork);
       this.way = this.ended === null ? this.on : this.way;
     } else if (s.fork?.free && s.fork.d < this.ended && x && !x.wipe) this.plan(this.on, s.fork);
-    else if (this.on.halves && this.on.split && this.on.split.d <= dist) {
-      // (one ridden after the end was placed, which is past its merge)
+    else if (this.on.halves && this.on.split && this.on.split.d <= dist && this.on.split.d < this.ended) {
+      // (one ridden after the end was placed, which is past its merge; not the city's first, which may stand where one called off did)
       const a = s.aux.find((q) => q.kind === 'split' && q.d === this.on!.split!.d);
       if (a) {
         const took: Half = a.side < 0 ? 'right' : 'left';
@@ -255,8 +300,24 @@ export class LevelRoads {
 
   /** Whether anything is out of the straight within reach of the camera: else nothing need be carried anywhere. */
   get bent(): boolean {
-    return !!this.way && this.dist + SPAN > this.first && (this.ended === null || this.dist - BEHIND < this.ended + STRAIGHTEN + 2 * GRID);
+    return !!this.way && this.dist + SPAN > this.first && (this.ended === null || this.leaving);
   }
+  /** the way out of hyperspace is not yet straight and behind, or not yet upright (and the camera, a moment later) */
+  private get leaving(): boolean {
+    return this.dist - BEHIND < this.ended! + this.way!.straight + 2 * GRID || (!!this.tip && this.time - this.tip.at < this.tip.seconds + 0.5);
+  }
+  /**
+   * The angle of road `r`'s k-th sample as it is now: as laid, or after a crash (from where it was, easing upright: `tip`)
+   * the way under the bikes tipping back with the city on it, and the roads fading over it flat to it.
+   */
+  angleNow(r: Road, k: number): number {
+    const a = r.sample(k)[3], c = this.tip;
+    if (!c) return a;
+    const t = this.time - c.at;
+    return c.angle(t) + (r === this.way && k * GRID >= r.from ? 0 : (a - c.here) * (1 - ease5(t / TIP_FADE)));
+  }
+  /** The way's angle under the bikes, or anywhere near them. */
+  lean(d: number): number { return this.tip ? this.tip.angle(this.time - this.tip.at) : this.way ? this.way.at(d, 3) : 0; }
   /** this stretch began with some of the last still about: the ground is the same */
   again = false;
   /** where the first of the stretches still about began */
@@ -281,12 +342,13 @@ export class LevelRoads {
   /** The road into hyperspace, from its start on: level with the city's there, and straight until well inside. */
   private begin(s: SimState, from: number, upright: boolean): void {
     // (the way out of the last one, if it is not yet straight and behind)
-    const before = this.way && this.ended !== null && this.dist - BEHIND < this.ended + STRAIGHTEN + 2 * GRID ? this.way : null;
+    const before = this.way && this.ended !== null && this.leaving ? this.way : null;
     if (!before) this.first = from;
     // (what is left of the last one is behind, or fading where it lies)
     if (!before) this.roads = [];
     this.strip = from;
     this.ended = null;
+    this.tip = null;
     this.upright = upright;
     const seg = s.road.reduce((a, r) => (r.d <= from ? r : a));
     const level = seg.level;
@@ -299,6 +361,8 @@ export class LevelRoads {
     const part = s.road.filter((r) => r.d >= seg.d).map((r) => ({ ...r }));
     const root: Road = new Road(`in:${from}`, before, before ? from : -Infinity, Infinity, part, [level, level], this.shaped(
       from, upright, (d) => x0 + h0 * (d - from), (d) => y0 + STOREY * (root.level(d) - level) + off * smooth(from, from + LEVEL_RAMP[0], d), () => root, null,
+      // (no split before the calm entry's end; past that the first is not known in time, so it is flat from there)
+      level > 1 ? [from + ROLLS.past, s.hyperspace.find((z) => z.from === from)?.quietTo ?? from] : null,
     ));
     root.whole = true;
     this.lines.set(root, { x: (d) => x0 + h0 * (d - from), slope: () => h0 });
@@ -312,29 +376,42 @@ export class LevelRoads {
   private headingOf(r: Road, d: number): number { return r.parent && d < r.from ? this.headingOf(r.parent, d) : this.lines.get(r)!.slope(d); }
 
   /** A road along `line`, with its level's shape on it: its swings, its rise and fall, its roll and its half-pipe, by its level at each place. */
-  private shaped(strip: number, upright: boolean, line: (d: number) => number, height: (d: number) => number, road: () => Road, split: number | null): Making {
+  private shaped(strip: number, upright: boolean, line: (d: number) => number, height: (d: number) => number, road: () => Road, split: number | null, rolls: readonly [number, number] | null, was: Road | null = null, rift?: Rift): Making {
     const env = (d: number) => smooth(strip + 150, strip + 450, d);
-    // (how the top rolls at the speed it is laid at: LEVELS.roll. A road is flat where it leaves the one before, so it may differ from it)
-    const fast = Math.max(0, Math.min(1, (this.speed - ROLL_SPEED[0]) / (ROLL_SPEED[1] - ROLL_SPEED[0]))), pace = Math.min(1, ROLL_SPEED[0] / Math.max(1, this.speed));
-    const roll = (d: number) => (LEVELS.roll === 1 ? bankAlong((d - strip) * pace) : bankAlong(d - strip) * (LEVELS.roll === 2 ? 1 - 0.5 * fast : 1));
-    const look = (d: number, k: 'cup' | 'sweep' | 'bank') => {
+    const pace = FASTER * Math.max(1, this.speed), side = was?.leant === -1 ? 1 : -1;
+    // (worked out again should LEVELS.roll change)
+    const over = () => (rolls ? rollOver((rolls[1] - rolls[0]) / pace, side) : null);
+    let rolled = LEVELS.roll, roll = over();
+    const lean = (d: number) => {
+      if (!rolls || d <= rolls[0] || d >= rolls[1]) return 0;
+      if (rolled !== LEVELS.roll) { rolled = LEVELS.roll; roll = over(); }
+      return roll!.at((d - rolls[0]) / pace);
+    };
+    const look = (d: number, k: 'cup' | 'sweep') => {
       const l = Math.max(0, Math.min(LEVEL_LOOK.length - 1, road().level(d))), i = Math.min(LEVEL_LOOK.length - 2, Math.floor(l));
       return LEVEL_LOOK[i].shape[k] + (LEVEL_LOOK[i + 1].shape[k] - LEVEL_LOOK[i].shape[k]) * (l - i);
     };
     // (where a split's halves part, both flat and level, so neither is lifted over the other)
-    const whole = (d: number, k = 1) => {
-      let p = split !== null ? smooth(split + PART[2], split + PART[2] + (PART[3] - PART[2]) * k, d) : 1;
+    const whole = (d: number) => {
+      let p = split !== null ? smooth(split + PART[2], split + PART[3], d) : 1;
       const r = road();
-      if (r.to !== Infinity) p *= 1 - smooth(r.to + PART[1] + (PART[0] - PART[1]) * k, r.to + PART[1], d);
+      if (r.to !== Infinity) p *= 1 - smooth(r.to + PART[0], r.to + PART[1], d);
       return p;
     };
     const sw = (d: number) => (d - strip) * SWEEP_TIGHT;
+    const straights = [...(was?.swings?.straights.filter((q) => q.to + q.ease[1] > split!) ?? [])];
+    if (rift && split !== null) {
+      const [from, to] = riftStraight(rift), most = Math.max(EASES.least, EASES.seconds * rift.speed);
+      straights.push({ from, to, ease: [Math.min(most, from - split - EASES.off), most] });
+    }
+    const swings = swingsOf((d) => env(d) * look(d, 'sweep') * (24 * Math.sin(sw(d) / 520 + 1) + 7 * Math.sin(sw(d) / 170) + 0.7 * Math.sin(sw(d) / 95 + 1.3)), split ?? 0, straights, was?.swings?.off(split!) ?? 0);
     return {
-      x: (d) => line(d) + env(d) * look(d, 'sweep') * (24 * Math.sin(sw(d) / 520 + 1) + 7 * Math.sin(sw(d) / 170) + 0.7 * Math.sin(sw(d) / 95 + 1.3)),
+      swings, leant: roll ? roll.last : was?.leant,
+      x: (d) => line(d) + swings.at(d),
       y: height,
       // (only the top's: the middle's roads lie on the ground)
       ripple: (d) => { const s0 = d - strip; return smooth(1.1, 1.7, road().level(d)) * env(d) * (upright ? 0.6 : 1) * look(d, 'sweep') * (14 * Math.sin(s0 / 430) + 4 * Math.sin(s0 / 120 + 0.5) + 1.2 * Math.sin(s0 / 48)); },
-      angle: (d) => env(d) * look(d, 'bank') * roll(d) * whole(d, LEVELS.roll === 1 ? 1 / pace : 1),
+      angle: lean,
       bow: (d) => env(d) * look(d, 'cup') * cupAlong(d - strip) * whole(d),
       axis: (d) => this.middle(road(), d),
     };
@@ -362,13 +439,18 @@ export class LevelRoads {
         const { road, joined, joining } = b[h];
         // (the line it carries on: the road's it comes from, straight on past its end, turning off it; and its height)
         const s = 0.5 * signOf(h), x0 = this.lineOf(r, f.d), h0 = this.headingOf(r, f.d), y0 = this.heightOf(r, f.d);
-        const to = f.joinD + (f.gap ?? Infinity), b0 = f.joinD + BACK.from, b1 = Math.min(b0 + BACK.over, to), turn = -BACK.share * (h0 + s * ySlope(1e6));
+        const to = f.joinD + (f.gap ?? Infinity), straight = joined.rift && riftStraight(joined.rift);
+        // (with a ravine across it, it turns back before that, the halves by then well apart, for there it is straight)
+        const b1 = Math.min(straight ? straight[0] : f.joinD + BACK.from + BACK.over, to), b0 = straight ? Math.max(f.d + BACK.apart, b1 - BACK.over) : f.joinD + BACK.from;
+        const turn = -BACK.share * (h0 + s * ySlope(1e6));
+        const top = road.level < 2 ? null : f.d + (f.level === 2 ? ROLLS.past : LEVEL_RAMP_START + ROLLS.up * levelRamp(f.level, 2));
         const line = {
           x: (d: number) => x0 + h0 * (d - f.d) + s * yPart(d - f.d) + turn * smoothSum(b0, b1, d),
           slope: (d: number) => h0 + s * ySlope(d - f.d) + turn * smooth(b0, b1, d),
         };
         const half: Road = new Road(strandKey(r.key, f.d, h), r, f.d, to, [{ ...road }, { ...joined }], [f.level, road.level], this.shaped(
           this.strip, this.upright, line.x, (d) => y0 + STOREY * (half.level(d) - f.level) + (joined.rift ? riftRise(joined.rift, d) : 0), () => half, f.d,
+          top === null ? null : [top, to], r, joined.rift,
         ));
         half.centre = mid(r.part[r.part.length - 1]);
         this.lines.set(half, line);
@@ -410,9 +492,11 @@ export class LevelRoads {
     const r = this.on!;
     this.ended = d;
     const g = GRID / 2;
-    const at = (i: 0 | 1 | 2 | 3 | 4 | 5) => r.at(d, i), slope = (i: 0 | 1 | 2 | 3 | 4 | 5) => (r.at(d + g, i) - r.at(d - g, i)) / GRID;
+    const at = (i: 0 | 1 | 2 | 3 | 4 | 5) => r.at(d, i), v = Math.max(20, this.rode), slope = (i: 0 | 1 | 2 | 3 | 4 | 5) => (r.at(d + g, i) - r.at(d - g, i)) / GRID;
     const h = this.headingOf(r, d), x0 = at(0), y0 = at(1), q0 = at(2), a0 = at(3), b0 = at(4), c0 = at(5);
-    const sx = slope(0) - h, sy = slope(1), sq = slope(2), sa = slope(3), sb = slope(4);
+    const sx = slope(0) - h, sy = slope(1), sq = slope(2), sb = slope(4);
+    // (the roll's own way back: in time, for it must be no quicker than it ever is, and longer than the rest)
+    const tip = rollBack(a0, slope(3) * v, ((r.at(d + GRID, 3) - 2 * a0 + r.at(d - GRID, 3)) / GRID ** 2) * v * v);
     // (each carried on as it was going, its slope and then what is left of it easing to nothing)
     const run = (s: number) => (x: number) => s * (x - d - smoothSum(d, d + STRAIGHTEN, x));
     const away = (x: number) => 1 - smooth(d, d + STRAIGHTEN, x);
@@ -420,9 +504,10 @@ export class LevelRoads {
     // (its lanes the rules' own from there, closing to the city's)
     const part = [{ ...s.road.reduce((a, p) => (p.d <= d ? p : a)), d }, ...s.road.filter((p) => p.d > d).map((p) => ({ ...p }))];
     const last = new Road(`out:${d}`, r, d, Infinity, crash ? [{ ...r.part[r.part.length - 1], d }] : part, [r.level(d), r.level(d)], {
-      x: line.x, y: (x) => y0 + run(sy)(x), ripple: (x) => q0 + run(sq)(x), angle: (x) => (a0 + run(sa)(x)) * away(x), bow: (x) => Math.max(0, b0 + run(sb)(x)) * away(x), axis: () => c0,
+      x: line.x, y: (x) => y0 + run(sy)(x), ripple: (x) => q0 + run(sq)(x), angle: (x) => (crash ? 0 : tip.at((x - d) / v)), bow: (x) => Math.max(0, b0 + run(sb)(x)) * away(x), axis: () => c0,
     });
-    if (!crash) { last.whole = true; last.after = r; }
+    if (!crash) { last.whole = true; last.after = r; last.straight = Math.max(STRAIGHTEN, Math.abs(a0) + Math.abs(slope(3)) > 1e-6 ? tip.seconds * v : 0); }
+    this.tip = crash ? { at: this.time, here: a0, seconds: tip.seconds, angle: tip.at } : null;
     this.lines.set(last, line);
     this.way = last;
   }

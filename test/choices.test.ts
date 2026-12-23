@@ -32,10 +32,10 @@ const EIGHT = PLACES[0].score;
 describe('the choices', () => {
   it('are read, copied and put back; the first of each is the game as it is', () => {
     const t = structuredClone(base);
-    readChoices('742:1,743:2', t);
-    expect(choiceLine()).toBe('742 1, 743 2');
+    readChoices('742:1,743:1', t);
+    expect(choiceLine()).toBe('742 1, 743 1');
     expect(t.crowdObstacles).toBe(true);
-    expect(LEVELS.roll).toBe(2);
+    expect(LEVELS.roll).toBe(1);
     readChoices('742 0, 743 0, 746 9, 999 1', t);
     expect(choiceLine()).toBe('742 0, 743 0');
     for (const c of CHOICES) choose(c.id, 0, t);
@@ -98,31 +98,39 @@ describe('743: the top road\'s roll at speed', () => {
     }
     return { turn, lean };
   };
-  it('in the entry\'s rhythm turns no quicker at the top speed than at the entry; or leans half as far', { timeout: 60000 }, () => {
-    const slow = rolled(0, 10000000019), fast = rolled(0, FAST), same = rolled(1, FAST), half = rolled(2, FAST);
-    expect(fast.turn).toBeGreaterThan(slow.turn * 1.8);
-    expect(same.turn).toBeLessThan(slow.turn * 1.25);
-    expect(same.lean).toBeGreaterThan(fast.lean * 0.85);
-    expect(half.lean).toBeLessThan(fast.lean * 0.56);
-    expect(half.turn).toBeLessThan(fast.turn * 0.56);
+  it('slower still turns at about two thirds of the rate, or leans less where it has not the time', { timeout: 60000 }, () => {
+    const now = rolled(0, 10000000019), slower = rolled(1, 10000000019), fast = rolled(1, FAST);
+    expect(slower.turn).toBeLessThan(now.turn * 0.75);
+    expect(slower.lean).toBeGreaterThan(now.lean * 0.9);
+    expect(fast.turn).toBeLessThan(now.turn * 0.75);
   });
   it('is laid again at once where the road is, and back again as it was', () => {
     const roads = new LevelRoads();
     let done = false;
-    ride(1, tuned({ startScore: FAST }), 30, (s) => {
+    ride(1, tuned({ startScore: FAST }), 60, (s) => {
       roads.update(s, s.dist, 1 / 60, true, 3);
-      if (done || !roads.way || Math.abs(roads.way.at(s.dist, 3)) < 0.2) return;
+      if (done || !roads.way || Math.abs(roads.way.at(s.dist, 3)) < 0.1) return;
       done = true;
       const look = () => { roads.update(s, s.dist, 0, true, 3); return [0, 100, 300].map((x) => [0, 1, 3].map((i) => roads.way!.at(s.dist + x, i as 0))); };
       const now = look();
-      choose(743, 2, structuredClone(base));
+      choose(743, 1, structuredClone(base));
       const half = look();
-      expect(half[0][2]).toBeCloseTo(now[0][2] / 2, 2);
+      expect(Math.abs(half[0][2])).toBeLessThan(Math.abs(now[0][2]) * 0.9);
       expect(half.map((x) => x.slice(0, 2))).toEqual(now.map((x) => x.slice(0, 2)));
       choose(743, 0, structuredClone(base));
       expect(look()).toEqual(now);
     }, 2);
     expect(done).toBe(true);
+  });
+});
+
+describe('a ravine to leap', () => {
+  it('is quick to go to: one within 13 seconds, ridden straight on', () => {
+    const p = PLACES[3];
+    let at = 0;
+    ride(p.seed!, tuned({ startScore: p.score, noHits: false }), 14, (s) => { const r = roadAt(s, s.dist).rift; if (!at && r && s.dist > r.from && s.dist < r.to) at = s.time; }, p.level);
+    expect(at).toBeGreaterThan(6);
+    expect(at).toBeLessThan(13);
   });
 });
 

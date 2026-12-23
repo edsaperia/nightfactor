@@ -62,7 +62,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?river=near` | a river crossing just ahead (*run*) | `main.ts` | [below](#useful-addresses) |
 | `?bridge=` | the kind of bridge every crossing is | `main.ts` | [GLOSSARY](GLOSSARY.md) |
 | `?level=0` | the road starts on the ground; 1 the middle, 2 the top: with `hyperspace=near`, to ride that level (*run*) | `main.ts` | [HYPERSPACE](HYPERSPACE.md#three-levels) |
-| `?choices` | Ed's choices by riding: a *Choices* button over the game (the ride page has it); `?choices=742:1,743:2` begins with some chosen, with `?replay=` too | `main.ts` | [below](#eds-choices-by-riding) |
+| `?choices` | Ed's choices by riding: a *Choices* button over the game (the ride page has it); `?choices=742:1,743:1` begins with some chosen, with `?replay=` too | `main.ts` | [below](#eds-choices-by-riding) |
 | `?jumps` | the jump watcher: what jumps ahead in hyperspace, listed in the debug text | `main.ts` | [below](#what-jumps-ahead-in-hyperspace) |
 | `?levels=0` | hyperspace as it was before its three levels, rules 23 to 30 (*run*) | `main.ts` | [HYPERSPACE](HYPERSPACE.md#three-levels) |
 | `?hyperspace=near` | hyperspace 450 m ahead; `=soon` 400 m, with a short calm entry, waiting for the loading screen; `=below` starts just below where it begins (*run*) | `main.ts` | [GLOSSARY](GLOSSARY.md), [HYPERSPACE](HYPERSPACE.md) |
@@ -633,8 +633,7 @@ To add one: a line in `CHOICES` with the question's number, a few words, its opt
 | Question | Choice | What it does |
 | --- | --- | --- |
 | 742 | 1 | With six bikes or more, an obstacle may stand where it leaves room for all but one of them, never two such within 6 s (`tuning.crowdObstacles`) |
-| 743 | 1 | The top's road rolls in the rhythm it has at 120 m/s, hyperspace's entry, at every speed (`LEVELS.roll`) |
-| 743 | 2 | It leans less the faster you go, half as far at 270 m/s |
+| 743 | 1 | The top's road rolls slower still, at about two thirds of the rate (`LEVELS.roll`; [how it rolls](HYPERSPACE.md#how-the-top-rolls)) |
 | 746 | 1 | A climb or a dive with no arch on it is given one where one is seen in time (`tuning.climbArches`) |
 
 ### What jumps ahead in hyperspace

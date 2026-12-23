@@ -7,18 +7,18 @@
 export interface LevelLook {
   name: string;
   /** the road's shape there, each part a share of its full strength (hyperspaceUpdate.ts shape); 0 turns a part off */
-  shape: { cup: number; sweep: number; bank: number };
+  shape: { cup: number; sweep: number };
   /** how much of what is behind the road's deck it covers */
   cover: number;
 }
 
 export const LEVEL_LOOK: LevelLook[] = [
   // the ground: bowed up at its edges, a shallow half-pipe
-  { name: 'ground', shape: { cup: 0.4, sweep: 0.3, bank: 0 }, cover: 0.8 },
+  { name: 'ground', shape: { cup: 0.4, sweep: 0.3 }, cover: 0.8 },
   // the middle: curving left and right
-  { name: 'middle', shape: { cup: 0, sweep: 1.5, bank: 0 }, cover: 0.7 },
+  { name: 'middle', shape: { cup: 0, sweep: 1.5 }, cover: 0.7 },
   // the top: rolling left and right
-  { name: 'top', shape: { cup: 0, sweep: 0.3, bank: 1 }, cover: 0.66 },
+  { name: 'top', shape: { cup: 0, sweep: 0.3 }, cover: 0.66 },
 ];
 
 /** (the middle's trees, about 105 m tall, stand well under the top road) */
@@ -26,8 +26,8 @@ export { STOREY } from '../sim/levelRamps';
 
 /** hyperspace's levels, drawn: `floor` 1 brings the purple floor back under them (Ed, 2026-12-22: off "for now"); `follow` how much of the top's roll the camera follows, the horizon and all else tilting on the screen (Ed, 2026-12-23: "the camera rolls with the road"; 0 the day before, the road tipping under you and the horizon level), and `tilt` how much of a climb's or a dive's slope it looks up or down (Ed, 2026-12-22, on the horizon: "It doesn't stay level how I expect") */
 export const LEVELS = { floor: 0, follow: 1, tilt: 0.5, roll: 0 as RollChoice };
-/** the top's roll as the speed grows, Ed's to choose by riding (question 743): 0 by distance, so quicker the faster you go; 1 in the entry's rhythm at every speed; 2 by distance, leaning less, half as far at the top speed */
-export type RollChoice = 0 | 1 | 2;
+/** the top's roll (levelRoll.ts), Ed's to choose by riding (question 743): 0 as it is; 1 slower still, about two thirds of the rate */
+export type RollChoice = 0 | 1;
 
 /**
  * The colours of every road, at every level (Ed, 2026-12-23: "The same colour at all levels. Drawn from the palette."): its lit

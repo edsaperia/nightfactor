@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { GRID } from '../src/render/bend';
 import { LevelRoads } from '../src/render/levelRoads';
 import { createState, step, type SimState } from '../src/sim/sim';
-import { inRift, RIFT_LEAP, RIFT_SPEED, riftLeap, riftRise, type Rift } from '../src/sim/rifts';
+import { inRift, RIFT_LEAP, RIFT_SPEED, riftLeap, riftRise, riftStraight, type Rift } from '../src/sim/rifts';
 import { tuning as base } from '../src/sim/tuning';
 
 const env = (globalThis as unknown as { process: { env: Record<string, string | undefined>; stderr: { write(x: string): void } } }).process;
@@ -75,6 +75,36 @@ describe('a ravine across the road', () => {
       for (let d = 800; d < r.to + 200; d += 1) expect(Math.abs(riftRise(r, d + 1) - 2 * riftRise(r, d) + riftRise(r, d - 1))).toBeLessThan(0.004);
     }
     expect(GRID).toBe(25);
+  });
+
+  it('is leapt dead straight, from the run-up to where they have settled, with no merge, split, climb or dive there, nothing turning or tipping, and no bend sharper for it (Ed, 2026-12-23: "The road should be straight during ravine jumps on the middle level")', { timeout: 60000 }, () => {
+    for (const [score, least] of [[10000000019, 6], [35000000000071, 4], [8900000000000159, 6]]) {
+      let leapt = 0;
+      for (let seed = 1; seed <= 12; seed++) {
+        const roads = new LevelRoads(), seen = new Set<number>();
+        ride(seed, score, 90, (s) => {
+          if (s.score !== score) { s.score = score; s.factors = [{ p: score, e: 1 }]; }
+          roads.update(s, s.dist, 1 / 60, true, 3);
+          const on = roads.on, part = on?.part.find((p) => p.rift && p.rift.from > s.dist && p.rift.from < s.dist + 300), r = part?.rift;
+          if (!on || !r || seen.has(r.from) || roads.ended !== null) return;
+          seen.add(r.from);
+          leapt++;
+          const [from, to] = riftStraight(r), h = roads.heading(r.from);
+          expect(r.from - from).toBeGreaterThanOrEqual(Math.max(150, r.speed) - 1e-6);
+          expect(to - r.to).toBeGreaterThanOrEqual(150);
+          expect(part!.d).toBeLessThanOrEqual(from + 1e-6);
+          expect(on.to).toBeGreaterThanOrEqual(to);
+          expect([on.level(from), on.level(to)]).toEqual([1, 1]);
+          const aside = (d: number) => on.at(d, 0) - on.at(r.from, 0) - h * (d - r.from);
+          for (let d = from; d <= to; d += 5) {
+            expect(Math.abs(aside(d)), `${score} seed ${seed}, ${d - r.from} m from the edge`).toBeLessThan(0.02);
+            for (const i of [2, 3, 4] as const) expect(Math.abs(on.at(d, i))).toBeLessThan(1e-4);
+          }
+          for (let d = on.from + 25; d < to + 900; d += 10) expect(Math.abs(aside(d + 25) - 2 * aside(d) + aside(d - 25)) / 625).toBeLessThan(0.005);
+        });
+      }
+      expect(leapt).toBeGreaterThanOrEqual(least);
+    }
   });
 
   it('is a gap in the road drawn, just there', { timeout: 60000 }, () => {

@@ -2415,6 +2415,8 @@ export class View {
   private drawStrip(state: SimState, roads: ReturnType<typeof roadView>, dist: number, dt: number): void { return roadParts.drawStrip(this, state, roads, dist, dt); }
 
   camRoll = 0;
+  /** on hyperspace's levels: how far ahead of the bikes the road is what the camera goes by, metres (viewCamera.ts levelsCamera) */
+  carried = NaN;
   /** on hyperspace's levels, while a frame is drawn: the camera's place and turn before it rolled with the road (viewCamera.ts levelsCamera), put back after */
   unrolled: { at: THREE.Vector3; turn: THREE.Quaternion } | null = null;
   /** the meshes left out of this frame's scene pass, sunk wholly into the void (voidCull.ts) */

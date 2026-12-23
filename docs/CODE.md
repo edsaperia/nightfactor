@@ -157,6 +157,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   levelGround.ts the ground of hyperspace's levels: one dark level plane out to the horizon, past where the rock is drawn (caves.ts)
   levelLook.ts   hyperspace's three levels as drawn: one table of each level's shape (LEVEL_LOOK), eased by height; what the roads' one colour is mixed from (ROAD_BODY)
   levelRoads.ts  the levels' roads, each laid once at real places in space, 1,540 m ahead, and never changed; the one function that says where a point on a road is (place); and where the trees below the top road stand
+  levelRoll.ts   how the top's road rolls, and the camera with it: in seconds of riding, never quicker than a set rate, flat to the second derivative at both ends of every move
   levelDeck.ts   the levels' roads: every road a deck with lit edges, solid on the ground and the middle, glass on the top (two draws)
   caveRock.ts    the caves of the ground level as one solid: what is rock, from the roads near; the one table of kinds (CAVES). Pure
   caveMesh.ts    ...its mesh, in tiles on a grid fixed in the world. Pure
