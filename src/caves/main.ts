@@ -22,7 +22,7 @@ import { buildTree } from '../render/crystalTree';
 import { CrystalMesh, GLASS_DEFAULTS, makeCrystalMaterial, ringColours, setColours, setGlass, treeGeometry } from '../render/crystals';
 import { groveKnobs } from '../render/grove';
 import { DECK_FRAG, roadColours } from '../render/levelDeck';
-import { LEVEL_LOOK } from '../render/levelLook';
+import { LEVEL_LOOK, ROAD_BODY } from '../render/levelLook';
 import { NO_REFLECT } from '../render/world';
 import { ZetaRange } from '../render/zetaRange';
 import { buildMap, KIND_NAMES, LANE, PRESETS, type CaveMap } from './maps';
@@ -95,7 +95,7 @@ const deckMaterial = new THREE.ShaderMaterial({
   float dots = (1.0 - smoothstep(0.1, 0.1 + 1.5 * px, abs(dot2.x))) * (1.0 - smoothstep(0.5, 0.5 + fa, abs(dot2.y))) * step(1.0, e) * (1.0 - smoothstep(1.5, 5.0, fa));
   col += uEdge * dots * 0.9;
   float far =`),
-  uniforms: { uDist: { value: 0 }, uGround: { value: 0 }, uGlass: { value: 0 }, uBody: { value: new THREE.Color() }, uEdge: { value: new THREE.Color() } }, transparent: true, depthWrite: true, side: THREE.DoubleSide,
+  uniforms: { uDist: { value: 0 }, uGround: { value: 0 }, uGlass: { value: 0 }, uBody: { value: new THREE.Color() }, uEdge: { value: new THREE.Color() }, uLit: { value: new THREE.Vector2(ROAD_BODY.line, ROAD_BODY.glow) } }, transparent: true, depthWrite: true, side: THREE.DoubleSide,
 });
 const deck = new THREE.Mesh(new THREE.BufferGeometry(), deckMaterial);
 deck.frustumCulled = false;

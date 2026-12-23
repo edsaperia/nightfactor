@@ -33,8 +33,9 @@ export type RollChoice = 0 | 1;
  * The colours of every road, at every level (Ed, 2026-12-23: "The same colour at all levels. Drawn from the palette."): its lit
  * edges in the palette's `roadEdge` (palettes.ts); its surface very dark, `haze` of the palette's haze and `edge` of its edges'
  * colour; an edge no brighter than `most` (luminance), or the palest palettes' glow over their road drowned the trails. So the road is darker than the riders' trails and the lane dots on it. Which half of a split climbs or dives is told by the road alone.
+ * `line`: how much of a line there is along each edge, none (Ed, 2026-12-23: "Switch off the line at the edge of the road (the lane line remains)"; 1 until then); `glow`: of the soft light in from it, by which the road is still told from the land.
  */
-export const ROAD_BODY = { haze: 0.75, edge: 0.012, most: 0.5 };
+export const ROAD_BODY = { haze: 0.75, edge: 0.012, most: 0.5, line: 0, glow: 1 };
 
 /**
  * The middle's trees below the top road, drawn only (the rules plant nothing there): one stand of them every `every`
