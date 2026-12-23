@@ -6,6 +6,7 @@ import { Hyperspace } from '../src/render/hyperspace';
 import { decodeReplay, encodeReplay, LEVELS_RULES, Recorder, replayFlags, replayTuning, RULES, TODAYS_RULES } from '../src/replay';
 import { createState } from '../src/sim/sim';
 import { tuning } from '../src/sim/tuning';
+import { levelsOnly } from '../vite-offline';
 
 const FILES = import.meta.glob('../src/**/*.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 
@@ -61,6 +62,14 @@ describe('the levels, behind ?levels=1', () => {
     expect(keptAs('nightfactor.best')).toBe('nightfactor.best');
     levels.on = true;
     try { expect(keptAs('nightfactor.best')).toBe('nightfactor.best.levels'); } finally { levels.on = false; }
+  });
+
+  it('are no part of the offline copy: only what is reached through them alone is set aside', () => {
+    const c = (fileName: string, imports: string[] = [], dynamicImports: string[] = []) => ({ type: 'chunk' as const, fileName, code: '', imports, dynamicImports });
+    const files = [c('assets/main-a.js', ['assets/both-a.js'], ['assets/levels-a.js', 'assets/choices-a.js', 'assets/lazy-a.js']), c('assets/both-a.js'), c('assets/lazy-a.js'),
+      c('assets/levels-a.js', ['assets/both-a.js', 'assets/theirs-a.js']), c('assets/theirs-a.js'), c('assets/choices-a.js', ['assets/main-a.js'], ['assets/choicePanel-a.js']), c('assets/choicePanel-a.js')];
+    const bundle = { 'index.html': { type: 'asset' as const, fileName: 'index.html', source: '<script src="/assets/main-a.js">' }, ...Object.fromEntries(files.map((f) => [f.fileName, f])) };
+    expect(levelsOnly(bundle)).toEqual(['assets/choicePanel-a.js', 'assets/choices-a.js', 'assets/levels-a.js', 'assets/theirs-a.js']);
   });
 
   it('are what a code of rules 31 plays on and one before it does not, whichever the page has', () => {

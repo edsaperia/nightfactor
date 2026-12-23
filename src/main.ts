@@ -186,14 +186,21 @@ if (params.has('replay')) {
     report(`?replay: ${(err as Error).message}`);
   }
 }
+// (their drawing is a file of its own, fetched only now and only for them; not to be had, with no network, say, the game is played without them)
+if (levels.on) {
+  try { await loadLevels(); } catch {
+    report(`hyperspace's levels could not be fetched: this is the game without them${replay ? ', and not the replay' : ''}`);
+    levels.on = false;
+    replay = null;
+    replayFlags.puzzle = true;
+  }
+}
 if (!replay) {
   tuning.hyperLevels = levels.on;
   // (in the defaults too: asked for, it is no setting changed, and the code says it by its rules)
   defaults.tuning.hyperLevels = levels.on;
   replayFlags.rules = levels.on ? RULES : Math.min(RULES, LEVELS_RULES - 1);
 }
-// (their drawing is a file of its own, fetched only now and only for them)
-if (levels.on) await loadLevels();
 // ?choices (with ?levels=1): Ed's choices by riding, src/choices.ts
 const choices = levels.on && params.has('choices') ? await import('./choices') : null;
 // A replay sets its own start and plays with its own rules: the switches that would change them are ignored with it,
