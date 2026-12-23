@@ -53,7 +53,7 @@ describe('choosing a palette for each run', () => {
     }
   });
 
-  it('every palette comes round within the first seven runs', () => {
+  it('every palette comes round once before any repeats', () => {
     for (let seed = 1; seed <= 20; seed++) {
       const chooser = new PaletteChooser(seeded(seed));
       const seen = new Set(Array.from({ length: PALETTES.length }, () => chooser.next()));
@@ -61,8 +61,8 @@ describe('choosing a palette for each run', () => {
     }
   });
 
-  it('there are the four chosen directions and three more, each with its own id', () => {
-    expect(PALETTES.map((p) => p.id)).toEqual(['ink', 'steel', 'jade', 'dusk', 'acid', 'moon', 'lantern']);
+  it('there are the four chosen directions and seven more, each with its own id', () => {
+    expect(PALETTES.map((p) => p.id)).toEqual(['ink', 'steel', 'jade', 'dusk', 'acid', 'moon', 'lantern', 'poppy', 'violet', 'lake', 'signal']);
     expect(paletteById('ink')!.name).toBe('Ink and vermilion');
     expect(paletteById('nope')).toBeUndefined();
   });
