@@ -17,8 +17,10 @@ import type { View } from './view';
 interface Spot { x: number; y: number; w: [number, number, number]; ahead: number; alpha: number; kind: string; size: number; near: number; off?: number; colour?: [number, number, number] }
 export interface Jump { t: number; dist: number; what: 'moved' | 'came' | 'went' | 'faded' | 'colour' | 'kind' | 'size' | 'hitch'; thing: string; ahead: number; by: number }
 
-/** on a screen this many pixels tall: how far a thing may be off its smooth motion in one frame */
+/** the screen it goes by, this many pixels tall; and how far out from its middle is still looked at */
 const TALL = 844;
+const wide = TALL * 0.75;
+/** how far a thing may be off its smooth motion in one frame */
 const MOVED = 2.5;
 /** the most a thing's opacity may change in one frame, and the least it is seen at */
 const FADED = 0.16;
@@ -43,6 +45,7 @@ export class JumpWatch {
   private before: Map<string, Spot> | null = null;
   private dt0 = 1 / 60;
   private t = 0;
+  private at = 0;
   private readonly v = new THREE.Vector3();
 
   /** Called by the View once a frame, the camera and the twist set (view.ts). */
@@ -50,7 +53,15 @@ export class JumpWatch {
     const s = view.stateNow;
     if (!s || !(dt > 0)) return;
     this.t += dt;
-    if (!s.hyperspace.length || !view.rings.levels) { this.prev = this.before = null; this.cams = []; return; }
+    const on = s.dist - this.at;
+    this.at = s.dist;
+    if (!s.hyperspace.length || !view.rings.levels) {
+      // (hyperspace forgotten: whatever of it was still seen has gone at once; not when the game begins again elsewhere)
+      if (this.prev && on >= 0 && on < 30) this.gone(this.prev, null, s.dist);
+      this.prev = this.before = null;
+      this.cams = [];
+      return;
+    }
     const t0 = performance.now();
     const now = this.look(view, s.dist);
     this.frames++;
@@ -165,8 +176,7 @@ export class JumpWatch {
       const at = this.onScreen(p.w.map((x, i) => x + (x - q.w[i]) * k), cam);
       return at ? Math.hypot(n.x - at[0], n.y - at[1]) : 0;
     };
-    const say = (what: Jump['what'], key: string, s: Spot, by: number) => this.jumps.push({ t: this.t, dist, what, thing: `${s.kind} ${key}`, ahead: s.ahead, by });
-    const wide = TALL * 0.75;
+    const say = (what: Jump['what'], key: string, s: Spot, by: number) => this.say(what, key, s, by, dist);
     // (a longer frame than a sixtieth of a second has further to go: what fades or swings over time does more of it)
     const long = Math.max(1, dt * 60), swing = long * long;
     const v = this.speedOf(a, b);
@@ -189,7 +199,13 @@ export class JumpWatch {
       // (a jump is one frame's: what swings hard for many frames together, a tree far below as the road rolls, is not)
       if (by > MOVED * swing + (30 * v) / n.ahead + rush(key, n) && by > 1 + 2 * (p.off ?? 0)) say('moved', key, n, by);
     }
-    for (const [key, p] of b) if (!now.has(key) && p.alpha > SEEN && p.ahead > NEAR && Math.abs(p.x) < wide) say('went', key, p, p.alpha);
+    this.gone(b, now, dist);
+  }
+  private say(what: Jump['what'], key: string, s: Spot, by: number, dist: number): void { this.jumps.push({ t: this.t, dist, what, thing: `${s.kind} ${key}`, ahead: s.ahead, by }); }
+
+  /** What was seen in the last frame and is not there in this one (null: nothing is). */
+  private gone(b: Map<string, Spot>, now: Map<string, Spot> | null, dist: number): void {
+    for (const [key, p] of b) if (!now?.has(key) && p.alpha > SEEN && p.ahead > NEAR && Math.abs(p.x) < wide) this.say('went', key, p, p.alpha, dist);
   }
 
   /** metres the bikes rode in the last frame */
