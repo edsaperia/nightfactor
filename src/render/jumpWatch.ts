@@ -147,7 +147,6 @@ export class JumpWatch {
       const p = m.mesh.position;
       add(`tree:${id}`, view.plantKind(id), p.x, (m.mesh.userData.row as number | undefined) ?? 0, -p.z, m.fade * Math.min(1, m.grow * 8), m.grow);
     }
-    for (const b of view.boltsNow) add(`bolt:${b.id}`, 'bolt', b.x, b.row, b.ahead, b.fade * view.bolts.shownOf(b.id));
     for (const p of view.rings.spots) add(`arch:${p.id}:${p.k}`, p.k ? 'polygon' : 'arch', p.x, p.row, p.ahead, p.fade);
     for (const p of view.rowLanes.chevEnds) add(`chevrons:${p.id}:${p.side}`, 'chevrons', p.x, p.row, p.ahead, p.fade * Math.max(0, Math.min(1, (620 - p.ahead) / 140)));
     // (the rock, a tile at a time, and the openings of the caves and hollows: as bright as it is lit that far off)
@@ -161,6 +160,15 @@ export class JumpWatch {
       };
       for (const [key, x, z] of caves.caves.drawn()) at(`tile:${key}`, 'rock', x, 0, z);
       for (const [id, o] of caves.caves.openings) for (let i = 0; i < o.length; i += 3) at(`opening:${id}:${i}`, 'rim', o[i] + o[i + 2], 0, o[i + 1]);
+    }
+    const sky = view.levelSky;
+    // (a bolt's spot by the mark on its lane, which stays: its strikes are meant to come and go)
+    for (const b of sky.bolts) { sky.toView(v.set(b.x, b.y, b.z)); if (-v.z > 5) put(`bolt:${b.id}`, 'bolt', -v.z, b.fade); }
+    // (the clouds, a tile at a time, as far as each has faded into the sky; and what the night has in it, wherever that goes as it sets)
+    if (sky.moved.visible) for (const [key, x, z] of sky.clouds.drawn()) {
+      sky.toView(v.set(x, 170, z));
+      const ahead = -v.z, { from, to, fade: f } = sky.clouds.ends;
+      if (ahead > 5) put(`cloud:${key}`, 'cloud', ahead, f * (1 - THREE.MathUtils.smoothstep(v.distanceTo(cam.position), sky.clouds.far * 0.5, sky.clouds.far)) * THREE.MathUtils.smoothstep(-z - from, 60, 460) * THREE.MathUtils.smoothstep(to + z, -40, 260), 1, undefined, true);
     }
     void dist;
     return out;

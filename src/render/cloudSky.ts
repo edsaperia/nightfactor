@@ -8,17 +8,19 @@
  * One mesh, one draw call, one program, centred on the camera and drawn first.
  */
 import * as THREE from 'three';
+import { keepUntwisted } from './bend';
 import { skyUniforms, TONES_GLSL } from './cloudLight';
 
 const VERT = /* glsl */ `
 varying vec3 vP;
-void main() { vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+// (behind all there is, however near the camera's far plane)
+void main() { vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position.z = gl_Position.w * 0.999995; }
 `;
 const FRAG = /* glsl */ `
 varying vec3 vP;
 uniform vec4 uFill;
 uniform vec3 uLamp, uHalo, uAurora, uAuroraTop;
-uniform float uTime, uShafts, uRain;
+uniform float uTime, uShafts, uRain, uAmount;
 ${TONES_GLSL}
 float h1(float n) { return fract(sin(n * 127.1) * 43758.5453); }
 float h3(vec3 p) { return fract(sin(dot(p, vec3(12.99, 78.23, 37.72))) * 43758.55); }
@@ -93,20 +95,25 @@ void main() {
   if (uFill.z > 0.001) c += uFill.z * uAurora * 0.03 * low5;
   // under the horizon, night
   c = mix(c, ramp(0.05), smoothstep(-0.015, -0.09, y));
-  gl_FragColor = vec4(c, 1.0);
-  if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+  gl_FragColor = vec4(c, uAmount);
+  if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0, 0.0, 0.0, uAmount);
 }
 `;
 
 export class CloudSky {
   readonly mesh: THREE.Mesh;
-  constructor(radius = 7000) {
+  private readonly own = { uAmount: { value: 1 } };
+  /** how much of the sky it is, over what else is there */
+  set amount(k: number) { this.own.uAmount.value = k; }
+  constructor(radius = 1000) {
     const { uC0, uC1, uC2, uC3, uTones, uSoft, uLamp, uFill, uHalo, uAurora, uAuroraTop, uTime, uShafts, uRain } = skyUniforms;
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 32, 20), new THREE.ShaderMaterial({
-      vertexShader: VERT, fragmentShader: FRAG, side: THREE.BackSide, depthWrite: false, depthTest: false,
-      uniforms: { uC0, uC1, uC2, uC3, uTones, uSoft, uLamp, uFill, uHalo, uAurora, uAuroraTop, uTime, uShafts, uRain },
+      vertexShader: VERT, fragmentShader: FRAG, side: THREE.BackSide, depthWrite: false, transparent: true,
+      uniforms: { uC0, uC1, uC2, uC3, uTones, uSoft, uLamp, uFill, uHalo, uAurora, uAuroraTop, uTime, uShafts, uRain, ...this.own },
     }));
-    this.mesh.renderOrder = -20;
+    keepUntwisted(this.mesh.material as THREE.Material);
+    // (after the game's own sky, sky.ts's -9.5, and before the mountains, zetaRange.ts's -9)
+    this.mesh.renderOrder = -9.4;
     this.mesh.frustumCulled = false;
     this.mesh.name = 'cloud sky';
   }

@@ -20,6 +20,7 @@ import { STARS } from './render/hyperspace';
 import { ARCHCHEV } from './render/rowLanes';
 import { RECRYSTAL } from './dial';
 import { drift, forceBlend, paletteBlend, quietly, setPalette } from './render/colors';
+import { NIGHTS } from './render/nights';
 import { PaletteChooser, paletteById } from './render/palettes';
 import { View } from './render/view';
 import { look } from './render/look';
@@ -778,6 +779,8 @@ if (!replay && (waitsForLoading || params.has('level'))) {
   recorder.start = { ...(waitsForLoading ? { soon: true } : {}), ...(params.has('level') ? { level: Math.max(0, Math.min(2, Math.round(Number(params.get('level')) || 0))) } : {}) };
   startRide(state, tuning, recorder.start);
 }
+// ?night=storm: that night in hyperspace's sky, whatever the run's is (src/render/nights.ts), for looking.
+if (params.has('night')) view.levelSky.held = NIGHTS.find((n) => n.id === params.get('night'))?.id ?? null;
 // ?jumps: the jump watcher (src/render/jumpWatch.ts): what jumps ahead in hyperspace, listed in the debug text.
 if (params.has('jumps')) view.jumps = new JumpWatch();
 // (for scripts/horizon.cjs: where the shaders carry a point on one of the levels' roads)

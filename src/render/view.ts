@@ -24,7 +24,7 @@ import { graphicsEvent } from '../loadProfile';
 import { bikeDetail, makeBikeEnvironment, setBikeEnvironment, type Bike } from './bike';
 import { Bursts } from './bursts';
 import { WEAPONS, type DuelSound, type FightEvent } from './duels';
-import { quietly, currentPalette, live, liveColorVersion, livePrime } from './colors';
+import { quietly, currentPalette, drift, live, liveColorVersion, livePrime } from './colors';
 import { HAZARD, Obstacles, type BurnCut, type Footfall } from './obstacles';
 import { columnShift } from './coneColumns';
 import { Roadside } from './roadside';
@@ -34,7 +34,7 @@ import { roadFloor, type Floor } from './sparkFloor';
 import { JUMP, jumpArc, landingBounce, trickFrame, trickPivot } from './jumpMotion';
 import { Walls } from './walls';
 import { RunUps } from './runup';
-import { Bolts, type Bolt } from './bolts';
+import { LevelSky, type BoltAt } from './levelSky';
 import { LEVELS } from './levelLook';
 import { levelled } from './viewRoad';
 import type { JumpWatch } from './jumpWatch';
@@ -243,9 +243,9 @@ export class View {
   crossings: readonly Crossing[] = NO_CROSSINGS;
   /** the critical strip, drawn (hyperspace.ts) */
   readonly hyperspace = new Hyperspace();
-  /** the top level's lightning (bolts.ts), and this frame's */
-  readonly bolts = new Bolts();
-  readonly boltsNow: Bolt[] = [];
+  /** the sky of hyperspace's levels: clouds, nights and lightning (levelSky.ts); and this frame's bolts in the lanes, as the rules have them */
+  readonly levelSky = new LevelSky();
+  private readonly boltsNow: BoltAt[] = [];
   voidMarked = 0;
   readonly spaceTint = new THREE.Color();
   private readonly noPoles = (o: Obstacle) => o.kind !== 'pole';
@@ -634,7 +634,7 @@ export class View {
     }
     this.sky = new SkyDome();
     this.scene.add(this.sky.mesh, this.sky.light, this.sky.light.target);
-    this.scene.add(this.hyperspace.group, this.hyperspace.skyGroup, this.bolts.mesh);
+    this.scene.add(this.hyperspace.group, this.hyperspace.skyGroup, this.levelSky.back, this.levelSky.moved);
     this.veil.frustumCulled = false;
     this.veil.renderOrder = 1000;
     this.veil.visible = false;
@@ -671,6 +671,7 @@ export class View {
    */
   setEnding(fade: number, glow: number, widen = 1): void {
     const on = fade > 0;
+    this.endingOn = on;
     this.veil.visible = on;
     const m = this.veil.material as THREE.ShaderMaterial;
     m.uniforms.uAlpha.value = Math.min(1, Math.max(0, fade));
@@ -785,6 +786,7 @@ export class View {
     this.fallen = 0;
     this.mirrorY = 0;
     this.sky?.reset();
+    this.levelSky?.reset();
   }
 
   /**
@@ -1083,6 +1085,12 @@ export class View {
   }
   /** with arches: 0 the mountains, 1 the starfield, easing across the transition (tuning.starfieldAt) */
   private starfield = 0;
+  /** on the levels: how far the mountains have given way to the Spiral */
+  private givenWay = 0;
+  /** whether the ending runs (setEnding) */
+  endingOn = false;
+  /** Whether hyperspace is, or was as it fades, on the levels (rules 31), whose sky is their own. */
+  onLevels(state: SimState): boolean { return levelled(state, this) || (this.hyperspace.horizon > 0 && this.t.hyperLevels && this.levelSky.back.visible); }
   /** the bikes' distance along as drawn this frame (splitBend) */
   bendDist = 0;
   /**
@@ -1565,18 +1573,21 @@ export class View {
       toX: levels ? (pl) => this.placeOf(pl)?.x ?? null
         : (pl) => groveX(pl, { forkD: state.fork ? state.fork.d : null, aux: roads.aux, awayShift: (a, d) => this.world.awayShift(a, d), laneToX: this.laneToX }),
     }, dt);
-    // The top level's lightning (rules 31; bolts.ts): only what stands in a lane.
+    // The levels' sky (levelSky.ts): the clouds, the nights, and the lightning in the top's lanes (rules 31), only what the rules have there.
     this.boltsNow.length = 0;
     if (levels && this.hyperspace.here > 0) {
       for (const pl of state.plantings ?? []) {
         if (pl.form !== 'bolt' || !pl.poles?.length || pl.d < dist - 20) continue;
-        const at = this.plantAt(pl);
-        if (!at) continue;
+        const road = this.levelRoads.standsOn(pl.id, pl.d, pl.half, pl.away, pl.x, false)?.road;
+        if (!road) continue;
         const lit = state.obstacles.some((o) => o.id === pl.poles![0] && state.factors.some((_, i) => Math.abs(o.lane - (state.lead + state.facing * i)) < 0.5));
-        this.boltsNow.push({ id: pl.id, d: pl.d, x: at.x, row: at.row, ahead: pl.d - dist, lit, fade: Math.min(1, this.hyperspace.here * 1.5) });
+        this.boltsNow.push({ id: pl.id, d: pl.d, road, lane: pl.x, lit });
       }
     }
-    this.bolts.update(this.boltsNow, live.hazard.color, (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.renderer.domElement.height), dist, dt);
+    this.levelSky.update({
+      roads: this.levelRoads, seed: state.seed, dist, lane: this.lane, dt, speed: state.speed, skies: state.skies, amount: this.hyperspace.horizon, on: this.onLevels(state),
+      drift: { seconds: drift.seconds, step: look.paletteStep }, highest: state.peak, starfieldAt: this.t.starfieldAt, bolts: this.boltsNow, ending: this.endingOn, quality: look.quality,
+    });
     // (the transition: below tuning.starfieldAt the mountains alone, from it the Dirichlet dots, eased over a couple of
     // seconds: Ed, 2026-12-12, "Before the transition there's no starfield at all. When the transition happens, the
     // mountains fade away and the sky fills with dirichlet dots")
@@ -1590,7 +1601,10 @@ export class View {
     // starfield phase, as the bikes' speed climbs from hyperspace's entry speed to its last: backdropMix; Ed, 2026-12-12)
     // (on the levels, gone from the ground: the range sinks into the dark as the bikes dive. A trace of it is kept, unseen, so
     // its rows are ready as it comes back)
-    const range = look.zetaRange * (1 - strip * this.backdropMix(state.speed));
+    // (on the levels the starfield is one of the nights, the Spiral, and the mountains give way to it alone: nights.ts)
+    const stars = this.onLevels(state) ? this.levelSky.night.stars : 0;
+    this.givenWay += Math.max(-dt / 2, Math.min(dt / 2, stars - this.givenWay));
+    const range = look.zetaRange * (1 - strip * (this.onLevels(state) ? THREE.MathUtils.smoothstep(this.givenWay, 0, 1) : this.backdropMix(state.speed)));
     // (on the levels it stands still, far off on the ground: only the way the camera heads moves it; elsewhere it goes by as you ride)
     if (levels && Math.abs(dist - this.zetaLast) < 500) this.zetaHeld += (dist - this.zetaLast) * this.hyperspace.here;
     else if (dist < this.zetaLast) this.zetaHeld = 0;

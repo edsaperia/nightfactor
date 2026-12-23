@@ -13,6 +13,7 @@
  * its sort's tree, turned, kinked and bent into its own shape in the vertex shader by its seed.
  */
 import * as THREE from 'three';
+import { keepUntwisted } from './bend';
 import { STRIKES, skyUniforms } from './cloudLight';
 import type { CloudSolid } from './cloudSolid';
 import { LaneStrikes, type Struck } from './laneStrikes';
@@ -111,9 +112,9 @@ void main() {
   // (in a lane the pieces lie closer near its foot, where it is seen close to)
   float u = aFoot.w * s, by = 0.04;
   vec3 p0 = at(aFoot.xyz + aWay.xyz * u), p1 = at(aFoot.xyz + aWay.xyz * max(0.0, u - by)), p2 = at(aFoot.xyz + aWay.xyz * min(1.0, u + by));
-  // (one the camera is about to pass through does not fill the view)
-  vBright *= mix(1.0, smoothstep(6.0, 14.0, distance(p0, cameraPosition)), lane);
+  // (one the camera is about to pass through does not fill the view: below)
   vec4 mv = modelViewMatrix * vec4(p0, 1.0), mv1 = modelViewMatrix * vec4(p1, 1.0), mv2 = modelViewMatrix * vec4(p2, 1.0);
+  vBright *= mix(1.0, smoothstep(6.0, 14.0, length(mv.xyz)), lane);
   vec2 way = mv2.xy / -mv2.z - mv1.xy / -mv1.z;
   way = length(way) > 1e-7 ? normalize(way) : vec2(0.0, -1.0);
   // thick, and thinning to its tips; far off never thinner than a pixel or two, but fainter
@@ -189,11 +190,11 @@ export class Lightning {
   often = 1;
   strength = 1;
   constructor(readonly seed = 5) {
-    const material = (wide: number) => new THREE.ShaderMaterial({
+    const material = (wide: number) => { const m = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG, uniforms: { ...this.uniforms, uWide: { value: wide } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       // (the brighter of the two, not their sum: a ribbon that folds over itself does not bead)
       blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
-    });
+    }); keepUntwisted(m); return m; };
     const set = (sort: keyof typeof BOLTS, most: number, order: number, name: string): Drawn => {
       const b = boltShape(BOLTS[sort]), tree = { foot: [...b.foot], way: [...b.way], when: [...b.when], index: [...b.index] };
       // (and a square for its foot on the glass)
@@ -242,10 +243,13 @@ export class Lightning {
 
   /**
    * Each frame. `storm` is how much of the sky's light is a storm's: with none of it no stroke begins. The camera's place (x y z) and the
-   * way it looks along the ground; its level (0 to 2); half a pixel's size a metre off; the arcs in the lanes; the hazard colour; the riders' speed.
+   * way it looks along the ground; its level (0 to 2); half a pixel's size a metre off; the arcs in the lanes; the hazard colour; the riders' speed; and metres along, to measure from.
    */
-  update(dt: number, storm: number, solid: CloudSolid, eye: readonly number[], hx: number, hz: number, level: number, pixel: number, arcs: readonly LaneArc[], hazard: THREE.Color, speed = 0): void {
+  update(dt: number, storm: number, solid: CloudSolid, eye: readonly number[], hx: number, hz: number, level: number, pixel: number, arcs: readonly LaneArc[], hazard: THREE.Color, speed = 0, along = 0): void {
     this.time += dt;
+    // (measured from near the camera: a 32-bit number is too coarse for a long ride's metres)
+    const oz = -Math.round(along);
+    this.group.position.z = oz;
     this.uniforms.uPixel.value = pixel;
     const next = this.next ?? (this.next = strokeAfter(this.seed, this.n, this.last, this.often));
     if (dt > 0 && this.time >= next.at - LEADER) {
@@ -272,9 +276,9 @@ export class Lightning {
       g.set(s.a[0], s.a[1], s.a[2], l.glow * 0.85 * much);
       const o = s.kind === 'ground' ? s.a : s.b, k = s.kind === 'ground' ? 24 : 0;
       g2.set(o[0] + k, o[1] - k * 0.5, o[2] + k, l.glow * 0.5 * much);
-      F.iA.setXYZ(n, s.a[0], s.a[1], s.a[2]);
-      F.iM.setXYZ(n, s.m[0], s.m[1], s.m[2]);
-      F.iB.setXYZ(n, s.b[0], s.b[1], s.b[2]);
+      F.iA.setXYZ(n, s.a[0], s.a[1], s.a[2] - oz);
+      F.iM.setXYZ(n, s.m[0], s.m[1], s.m[2] - oz);
+      F.iB.setXYZ(n, s.b[0], s.b[1], s.b[2] - oz);
       F.iWhat.setXYZW(n, s.seed, s.kind === 'crawl' ? -1 : 0, l.reach, l.line * 0.95 * much);
       F.iTint.setXYZW(n, this.far.r, this.far.g, this.far.b, 0.55);
       n++;
@@ -294,9 +298,9 @@ export class Lightning {
       this.strikes.read(a.id, now);
       // (the same spot, never the same bolt)
       const own = (((a.id * 97 + now.n) * 2654435761) >>> 0) / 4294967296;
-      iA.setXYZ(n, a.from[0], a.from[1], a.from[2]);
+      iA.setXYZ(n, a.from[0], a.from[1], a.from[2] - oz);
       iM.setXYZ(n, a.along[0], a.along[1], a.along[2]);
-      iB.setXYZ(n, a.x, a.y + 0.05, a.z);
+      iB.setXYZ(n, a.x, a.y + 0.05, a.z - oz);
       iWhat.setXYZW(n, own, 1, now.reach, a.fade * now.line);
       iLane.setXYZW(n, a.across[0], a.across[1], a.across[2], a.fade * now.mark);
       if (now.glow > 0.02) {

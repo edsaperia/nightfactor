@@ -434,6 +434,8 @@ export class Caves {
     this.oz = oz;
     const a = this.at.position.array as Float32Array;
     if (dx || dz) for (let i = 0; i < a.length; i += 3) { a[i] += dx; a[i + 2] += dz; }
+    // (all of it to the card: a tile put in this same frame would else be all that went)
+    this.at.position.addUpdateRange(0, a.length);
     this.at.position.needsUpdate = true;
     for (const m of [this.rock, this.mist]) m.position.set(ox, 0, oz);
     this.lift();

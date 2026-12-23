@@ -15,22 +15,25 @@ import type { CaveRoad } from './caveRock';
 import { CLOUD_LOOK, skyUniforms, STRIKES, TONES_GLSL } from './cloudLight';
 import { CLOUD_TILE, type CloudTile } from './cloudMesh';
 import { CloudSolid, type CloudSettings, type Front } from './cloudSolid';
-import { CLOUD_BUILT, CLOUD_FAR, cloudWanted } from './cloudView';
+import { keepUntwisted } from './bend';
+import { CLOUD_BUILT, CLOUD_FAR, cloudFar, cloudWanted } from './cloudView';
 import { cloudWork, type CloudBuilt, type CloudJob } from './clouds.worker';
 
 /** room for this many points and corners at once */
 const POINTS = 170_000;
 const CORNERS = 960_000;
+/** points are kept no further than this from what they are measured from, metres: a 32-bit number holds a 512th of one there */
+const SWING = 16384;
 
 const VERT = /* glsl */ `
 #define TWIST_SURFACE
 attribute vec4 aFace;
 attribute vec4 aOpenA, aOpenB;
 uniform vec4 uGlow[${STRIKES * 2}];
-uniform vec3 uLamp;
-varying vec3 vPos, vFace;
+uniform vec3 uLamp, uOrigin, uEye;
+varying vec3 vPos, vRay, vFace;
 varying vec3 vOpen; // towards the way it faces, and towards the light; lit by lightning
-varying float vFar;
+varying float vFar, vAlong;
 // how open to the sky it is one way
 float openTo(vec3 d) {
   vec3 a = abs(d);
@@ -38,16 +41,19 @@ float openTo(vec3 d) {
   return dot(a, o) / (a.x + a.y + a.z + 1e-4);
 }
 void main() {
-  vPos = position;
+  // (its points are measured from somewhere near, uOrigin; the camera's place, uEye, too)
+  vPos = position + uOrigin;
+  vRay = position - uEye;
   vFace = aFace.xyz;
   float lit = 0.0;
   for (int i = 0; i < ${STRIKES * 2}; i++) {
     if (uGlow[i].w < 0.002) continue;
-    vec3 to = uGlow[i].xyz - position;
+    vec3 to = uGlow[i].xyz - vPos;
     float g = dot(to, to);
     lit += uGlow[i].w / (1.0 + g / 3200.0) * (0.35 + 0.65 * openTo(to / sqrt(g + 1.0)));
   }
   vOpen = vec3(openTo(aFace.xyz), openTo(uLamp), lit);
+  vAlong = -position.z;
   vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
   vFar = length(mvPosition.xyz);
   gl_Position = projectionMatrix * mvPosition;
@@ -57,10 +63,11 @@ const FRAG = /* glsl */ `
 uniform vec4 uLampA, uLampB, uLampC;
 uniform vec3 uLamp, uAurora;
 uniform vec4 uFill;
-uniform float uFolds, uBright, uBelow, uBeat;
-varying vec3 vPos, vFace;
+uniform float uFolds, uBright, uBelow, uBeat, uFar;
+uniform vec3 uEnds; // hyperspace's start and end, metres along from uOrigin, and how much of it there is
+varying vec3 vPos, vRay, vFace;
 varying vec3 vOpen;
-varying float vFar;
+varying float vFar, vAlong;
 ${TONES_GLSL}
 // the slope of small rounded folds, the solid's own shape gone on at a smaller size
 vec3 folds(vec3 p, float k, out float deep) {
@@ -72,10 +79,11 @@ vec3 folds(vec3 p, float k, out float deep) {
   return (s * cos(u) / a) * R;
 }
 void main() {
-  float there = 1.0 - smoothstep(${(CLOUD_FAR * 0.5).toFixed(1)}, ${CLOUD_FAR.toFixed(1)}, vFar);
+  float there = 1.0 - smoothstep(uFar * 0.5, uFar, vFar);
+  there *= uEnds.z * smoothstep(60.0, 460.0, vAlong - uEnds.x) * smoothstep(-40.0, 260.0, uEnds.y - vAlong);
   // (gone before it could be seen to come: neither depth nor colour)
   if (there < 0.004) discard;
-  vec3 r = normalize(vPos - cameraPosition);
+  vec3 r = normalize(vRay);
   vec3 n = normalize(vFace);
   float near = 1.0 - smoothstep(120.0, 520.0, vFar), d1, d2;
   vec3 g = folds(vPos, 0.17, d1) * near + folds(vPos + 31.0, 0.39, d2) * 0.6 * (1.0 - smoothstep(40.0, 190.0, vFar));
@@ -121,6 +129,14 @@ export class Clouds {
   private turn = 0;
   private x = NaN;
   private z = NaN;
+  /** what its points are measured from */
+  private ox = 0;
+  private oz = 0;
+  /** how far ahead cloud is to be built (cloudView.ts CLOUD_BUILT_AT), and is seen now: it goes from one to another gently, further only once what is there is built */
+  built = CLOUD_BUILT;
+  private seen = CLOUD_FAR;
+  /** in the game: hyperspace's start and end, metres along, and how much of it there is */
+  readonly ends = { from: -1e7, to: 1e7, fade: 1 };
   private readonly post: (job: CloudJob) => void;
   /** for the readout */
   readonly stats = { tiles: 0, triangles: 0, built: 0, ms: 0, slowest: 0, full: 0 };
@@ -130,8 +146,9 @@ export class Clouds {
     const make = (depthOnly: boolean) => {
       const m = new THREE.ShaderMaterial({
         vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: depthOnly, colorWrite: !depthOnly,
-        uniforms: { uC0, uC1, uC2, uC3, uAurora, uFill, uLamp, uLampA, uLampB, uLampC, uTones, uSoft, uBeat, uGlow, uFolds: { value: 0 }, uBright: { value: 1 }, uBelow: { value: 1 } },
+        uniforms: { uC0, uC1, uC2, uC3, uAurora, uFill, uLamp, uLampA, uLampB, uLampC, uTones, uSoft, uBeat, uGlow, uFolds: { value: 0 }, uBright: { value: 1 }, uBelow: { value: 1 }, uFar: { value: CLOUD_FAR }, uOrigin: { value: new THREE.Vector3() }, uEye: { value: new THREE.Vector3() }, uEnds: { value: new THREE.Vector3(-1e7, 1e7, 1) } },
       });
+      keepUntwisted(m);
       return m;
     };
     this.material = make(false);
@@ -212,8 +229,14 @@ export class Clouds {
   get whole(): boolean { return !this.want.length && !this.asked.size && !this.ready.length; }
 
   /** Each frame: the camera's place, and the way it looks along the ground (a unit). */
-  update(x: number, y: number, z: number, hx: number, hz: number): void {
-    const u = this.material.uniforms;
+  update(x: number, y: number, z: number, hx: number, hz: number, dt = 0): void {
+    const u = this.material.uniforms, far = cloudFar(this.built);
+    if (this.seen > far) this.seen = Math.max(far, this.seen - 260 * dt);
+    else if (this.seen < far && this.whole) this.seen = Math.min(far, this.seen + 160 * dt);
+    u.uFar.value = this.seen;
+    if (!(Math.abs(x - this.ox) < SWING && Math.abs(z - this.oz) < SWING)) this.swing(Math.round(x / CLOUD_TILE) * CLOUD_TILE, Math.round(z / CLOUD_TILE) * CLOUD_TILE);
+    (u.uEye.value as THREE.Vector3).set(x - this.ox, y, z - this.oz);
+    (u.uEnds.value as THREE.Vector3).set(this.ends.from + this.oz, this.ends.to + this.oz, this.ends.fade);
     u.uFolds.value = CLOUD_LOOK.folds;
     u.uBright.value = CLOUD_LOOK.bright;
     // (calmer from below, so trees, mountains and what stands on the road are plain against them)
@@ -225,6 +248,22 @@ export class Clouds {
     for (let n = this.ready.length > 12 ? this.ready.length : 1; n > 0 && this.ready.length; n--) this.place(this.ready.shift()!);
     this.ask();
   }
+
+  /** Measure the points from somewhere nearer. */
+  private swing(ox: number, oz: number): void {
+    const dx = this.ox - ox, dz = this.oz - oz, a = this.at.position.array as Float32Array;
+    this.ox = ox;
+    this.oz = oz;
+    for (let i = 0; i < a.length; i += 3) { a[i] += dx; a[i + 2] += dz; }
+    // (all of it to the card, whatever else is put in this frame)
+    this.at.position.addUpdateRange(0, a.length);
+    this.at.position.needsUpdate = true;
+    this.group.position.set(ox, 0, oz);
+    (this.material.uniforms.uOrigin.value as THREE.Vector3).set(ox, 0, oz);
+  }
+  /** the tiles up now, by their middles, and how far off cloud is seen (jumpWatch.ts) */
+  *drawn(): Iterable<[number, number, number]> { for (const [key, p] of this.tiles) if (p.cornerCount) yield [key, (Math.floor(key / KEY) - KEY / 2 + 0.5) * CLOUD_TILE, ((key % KEY) - KEY / 2 + 0.5) * CLOUD_TILE]; }
+  get far(): number { return this.seen; }
 
   /** Keep a few tiles in hand, the nearest first. */
   private ask(): void {
@@ -238,11 +277,12 @@ export class Clouds {
   private look(x: number, z: number, hx: number, hz: number): void {
     this.x = x;
     this.z = z;
-    const T = CLOUD_TILE;
-    const keep = (ix: number, iz: number, more: number) => cloudWanted((ix + 0.5) * T - x, (iz + 0.5) * T - z, hx, hz, more);
+    // (what is still seen stays until it is not)
+    const T = CLOUD_TILE, built = Math.max(this.built, this.seen + 0.75 * T);
+    const keep = (ix: number, iz: number, more: number) => cloudWanted((ix + 0.5) * T - x, (iz + 0.5) * T - z, hx, hz, more, built);
     for (const [key, p] of this.tiles) if (!keep(Math.floor(key / KEY) - KEY / 2, (key % KEY) - KEY / 2, T)) this.drop(key, p);
     this.want.length = 0;
-    const r = Math.ceil(CLOUD_BUILT / T), cx = Math.floor(x / T), cz = Math.floor(z / T);
+    const r = Math.ceil(built / T), cx = Math.floor(x / T), cz = Math.floor(z / T);
     for (let ix = cx - r; ix <= cx + r; ix++) for (let iz = cz - r; iz <= cz + r; iz++) {
       const key = keyOf(ix, iz);
       if (keep(ix, iz, 0) && !this.tiles.has(key) && !this.asked.has(key) && !this.ready.some((t) => t.ix === ix && t.iz === iz)) this.want.push({ ix, iz, far: Math.hypot((ix + 0.5) * T - x, (iz + 0.5) * T - z) });
@@ -271,6 +311,7 @@ export class Clouds {
     }
     if (m) {
       const put = (a: THREE.BufferAttribute | THREE.InterleavedBuffer, from: ArrayLike<number>, at: number) => { (a.array as Float32Array).set(from, at); a.addUpdateRange(at, from.length); a.needsUpdate = true; };
+      for (let i = 0; i < t.position.length; i += 3) { t.position[i] -= this.ox; t.position[i + 2] -= this.oz; }
       put(this.at.position, t.position, points * 3);
       put(this.at.aFace, t.normal, points * 4);
       put(this.at.open, t.open, points * 8);

@@ -160,8 +160,13 @@ export class Hyperspace {
     this.vortexMat.uniforms.uOpen.value = k;
   }
 
+  /** on the levels it stands in the sky, behind the mountains, the clouds and the rock; elsewhere before all but the strip */
+  set behind(on: boolean) { this.vortexMat.uniforms.uBehind.value = on ? 1 : 0; this.endOnTop(this.onTop); }
+  private onTop = false;
+
   endOnTop(on: boolean): void {
-    this.vortex.renderOrder = on ? 1001 : 0.5;
+    this.onTop = on;
+    this.vortex.renderOrder = on ? 1001 : this.vortexMat.uniforms.uBehind.value > 0 ? -9.2 : 0.5;
     if (this.vortexMat.depthTest === !on) return;
     this.vortexMat.depthTest = !on;
   }

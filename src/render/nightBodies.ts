@@ -8,6 +8,7 @@
  * shape is baked once, with the rest, before play: a small map of how thick it is, with no colour in it.
  */
 import * as THREE from 'three';
+import { keepUntwisted } from './bend';
 import { nightNow, skyUniforms, TONES_GLSL } from './cloudLight';
 import type { NightId } from './nights';
 
@@ -28,7 +29,8 @@ void main() {
   vAt = position.xy * uPatch.xy;
   vec3 d = uLamp + (right * vAt.x + up * vAt.y) * uPatch.z;
   vHigh = d.y / length(d.xz);
-  gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * d * 100.0, 1.0);
+  // (turned as the game's camera heads: levelSky.ts)
+  gl_Position = projectionMatrix * vec4(mat3(modelViewMatrix) * d * 100.0, 1.0);
   // (behind all there is but the sky)
   gl_Position.z = gl_Position.w * 0.99999;
 }
@@ -279,6 +281,8 @@ export function bakeNebula(w = NEB_W, h = NEB_H): Uint8Array {
 
 export class NightBodies {
   readonly mesh: THREE.Mesh;
+  /** how much of the sky is the nights' (the game's city has its own) */
+  amount = 1;
   private readonly own = { uWhich: { value: 1 }, uUp: { value: 1 }, uPhase: { value: 0 }, uPatch: { value: new THREE.Vector4() }, uNebula: { value: null as THREE.Texture | null } };
   constructor() {
     const map = new THREE.DataTexture(bakeNebula(), NEB_W, NEB_H, THREE.RGFormat);
@@ -291,8 +295,9 @@ export class NightBodies {
       vertexShader: VERT, fragmentShader: FRAG, uniforms: { uC0, uC1, uC2, uC3, uTones, uSoft, uLamp, uTime, ...this.own }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     }));
-    // (after the sky, before the mountains: zetaRange.ts's -9)
-    this.mesh.renderOrder = -15;
+    keepUntwisted(this.mesh.material as THREE.Material);
+    // (after the sky, before the mountains)
+    this.mesh.renderOrder = -9.3;
     this.mesh.frustumCulled = false;
     this.mesh.name = 'night body';
   }
@@ -305,7 +310,7 @@ export class NightBodies {
     if (!on) return;
     u.uWhich.value = d[0];
     // (a body sets whole; what fills the sky fades)
-    u.uUp.value = (nightNow.id === 'nebula' ? nightNow.up : 1) * nightNow.fade;
+    u.uUp.value = (nightNow.id === 'nebula' ? nightNow.up : 1) * nightNow.fade * this.amount;
     u.uPhase.value = nightNow.phase;
     u.uPatch.value.set(d[1], d[2], Math.tan(nightNow.size), 0);
   }

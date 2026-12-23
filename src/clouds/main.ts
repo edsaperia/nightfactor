@@ -73,7 +73,7 @@ const range = new ZetaRange();
 const far = new THREE.Group();
 const bodies = new NightBodies();
 const spiral = new Spiral(), stars = spiral.state.vortex;
-stars.renderOrder = -14;
+stars.renderOrder = -9.2;
 far.add(sky.mesh, range.mesh);
 const clouds = new Clouds();
 const lightning = new Lightning(seed + 2);

@@ -106,7 +106,7 @@ export interface CloudColumn {
   some: boolean;
   lumps: Lump[];
   /** each near road: how far past its edges and its ends (squared), its surface's height here */
-  roads: { out2: number; surface: number }[];
+  roads: { out2: number; surface: number; /** metres over it kept clear past CLOUD_CLEAR.up, for the line of sight along it */ up: number }[];
   roadCount: number;
   /** how much wider the gaps are here, metres; and how near a road is on the plan, 1 beside one to 0 at CLOUD_REACH */
   room: number;
@@ -145,7 +145,7 @@ export class CloudSolid {
     const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
     for (let i = 0; i < r.x.length; i++) {
       if (r.y[i] < CLOUD_FLOOR - 60) continue;
-      box[0] = Math.min(box[0], r.x[i]); box[1] = Math.min(box[1], r.z[i]); box[2] = Math.max(box[2], r.x[i]); box[3] = Math.max(box[3], r.z[i]);
+      box[0] = Math.min(box[0], r.x[i] - (r.seen?.left[i] ?? 0)); box[1] = Math.min(box[1], r.z[i]); box[2] = Math.max(box[2], r.x[i] + (r.seen?.right[i] ?? 0)); box[3] = Math.max(box[3], r.z[i]);
     }
     this.boxes.set(r.id, box);
   }
@@ -264,8 +264,8 @@ export class CloudSolid {
     const wide = s.form.across * Math.max(s.sx, s.sz), top = s.y + s.form.top * s.sy, low = s.y + s.form.low * s.sy;
     for (const r of this.roads) for (let i = 0; i < r.x.length; i += 2) {
       // (a rolling road's edges are up to this much higher and lower than its middle)
-      const half = Math.max(-r.left[i], r.right[i]), roll = Math.abs(26 * Math.tanh(half / 26) * r.bank[i]);
-      if (top < r.y[i] - roll - CLOUD_CLEAR.down - 4 || low > r.y[i] + roll + CLOUD_CLEAR.up + 4) continue;
+      const half = Math.max(-r.left[i] + (r.seen?.left[i] ?? 0), r.right[i] + (r.seen?.right[i] ?? 0)), roll = Math.abs(26 * Math.tanh(half / 26) * r.bank[i]);
+      if (top < r.y[i] - roll - CLOUD_CLEAR.down - 4 || low > r.y[i] + roll + CLOUD_CLEAR.up + (r.seen?.up[i] ?? 0) + 4) continue;
       const far = wide + half + CLOUD_CLEAR.side + 4 + STATION;
       if ((r.x[i] - s.x) ** 2 + (r.z[i] - s.z) ** 2 < far * far) return false;
     }
@@ -325,11 +325,12 @@ export class CloudSolid {
       if (over > CLOUD_REACH) continue;
       const h = mix(r.heading[lo], r.heading[hi], t);
       const u = (x - mix(r.x[lo], r.x[hi], t)) * Math.cos(h) + (z - mix(r.z[lo], r.z[hi], t)) * Math.sin(h);
-      const left = mix(r.left[lo], r.left[hi], t), right = mix(r.right[lo], r.right[hi], t), y = mix(r.y[lo], r.y[hi], t);
+      const more = r.seen, left = mix(r.left[lo], r.left[hi], t) - (more ? mix(more.left[lo], more.left[hi], t) : 0), right = mix(r.right[lo], r.right[hi], t) + (more ? mix(more.right[lo], more.right[hi], t) : 0), y = mix(r.y[lo], r.y[hi], t);
       const o = Math.max(left - u, u - right, 0);
       if (o > CLOUD_REACH || y < CLOUD_FLOOR - 60) continue;
       const off = Math.max(left, Math.min(right, u)) - (left + right) / 2;
-      const q = out.roads[out.roadCount] ?? (out.roads[out.roadCount] = { out2: 0, surface: 0 });
+      const q = out.roads[out.roadCount] ?? (out.roads[out.roadCount] = { out2: 0, surface: 0, up: 0 });
+      q.up = more ? mix(more.up[lo], more.up[hi], t) : 0;
       q.out2 = o * o + over * over;
       q.surface = y + 26 * Math.tanh(off / 26) * mix(r.bank[lo], r.bank[hi], t) + mix(r.bow[lo], r.bow[hi], t) * caveBow(off);
       out.roadCount++;
@@ -340,7 +341,7 @@ export class CloudSolid {
   away(c: CloudColumn, y: number): number {
     let least = 1e6;
     for (let i = 0; i < c.roadCount; i++) {
-      const q = c.roads[i], v = y - q.surface, k = v * (CLOUD_CLEAR.side / (v > 0 ? CLOUD_CLEAR.up : CLOUD_CLEAR.down));
+      const q = c.roads[i], v = y - q.surface, k = v * (CLOUD_CLEAR.side / (v > 0 ? CLOUD_CLEAR.up + q.up : CLOUD_CLEAR.down));
       const d = Math.sqrt(q.out2 + k * k);
       // (rounded where two roads part, so what stands between them has a round end)
       least = least > 1e5 ? d : smin(least, d, 16);

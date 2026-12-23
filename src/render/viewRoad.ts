@@ -92,6 +92,7 @@ export function drawStrip(v: View, state: SimState, roads: ReturnType<typeof roa
   // Every material of the world sinks into the void (marked again whenever the world gains things).
   // (Checked a few times a second: the towers' signs and the side roads come and go deep in the world's tree.)
   if (++v.voidMarked % 30 === 0) sinkIntoVoid(v.world.group);
+  strip.behind = v.onLevels(state);
   strip.update({
     dist, dt,
     hyperspace: state.hyperspace,
@@ -109,7 +110,8 @@ export function drawStrip(v: View, state: SimState, roads: ReturnType<typeof roa
     holdWipe: Math.abs(v.laneShift) > 0.05,
     // (the starfield is shown whole from the transition, its stars winking in one by one there, not faded
     // in as a field; only going back below it does it fade: Ed, 2026-12-13, STARS in hyperspace.ts)
-    vortexShare: state.score >= v.t.starfieldAt ? 1 : v.backdropMix(state.speed),
+    // (on the levels it is one of the nights: levelSky.ts)
+    vortexShare: v.onLevels(state) ? v.levelSky.night.stars : state.score >= v.t.starfieldAt ? 1 : v.backdropMix(state.speed),
     starStage: starStage(state.score, v.t.starfieldAt),
     bendAt: v.splitBend,
     floorBendAt: v.floorBend,

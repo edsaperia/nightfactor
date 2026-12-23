@@ -61,6 +61,56 @@ export interface Stand { up: number; hidden: boolean }
 
 const textHash = (s: string): number => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h; };
 
+/** A road's cross-sections from `from` to `to`, for the rock and the clouds to go by: as they are laid, each at one distance along; and how low it comes, metres over the ground. */
+export function sections(r: Road, from: number, to: number, ground: number, lane: number): { c: CaveRoad; low: number } {
+  const n = Math.max(3, Math.round((to - from) / STATION) + 1), step = (to - from) / (n - 1), a = () => new Float64Array(n);
+  const c: CaveRoad = { id: 0, d: from, pace: step / STATION, line: true, even: true, x: a(), y: a(), z: a(), heading: a(), bow: a(), bank: a(), left: a(), right: a() };
+  let low = Infinity;
+  for (let i = 0; i < n; i++) {
+    const d = i === n - 1 ? to : from + i * step, axis = r.at(d, 5), e = r.lanes(Math.min(d, to - 1e-6));
+    c.x[i] = r.at(d, 0) + axis * lane;
+    c.y[i] = r.at(d, 1) + r.at(d, 2) - ground + GROUND_UNDER - DECK_UNDER;
+    c.z[i] = -d;
+    c.bow[i] = r.at(d, 4);
+    c.bank[i] = r.at(d, 3);
+    c.left[i] = (e.left - 0.5 - axis) * lane - OVERHANG;
+    c.right[i] = (e.right + 0.5 - axis) * lane + OVERHANG;
+    low = Math.min(low, c.y[i]);
+  }
+  return { c, low };
+}
+/**
+ * How far past its edges a road is kept clear (at `m` places along it) so that nothing on it is hidden round a bend for longer than the rules allow: the
+ * straight lines from anywhere on it to anywhere SIGHT_LINE on, up to its next split and out along both halves, over how
+ * far each runs outside the road's own edge.
+ */
+export function roadSight(r: Road, m: number, from: number, to: number, lane: number): NonNullable<CaveRoad['seen']> {
+  const G = 20, a0 = Math.floor((from - SIGHT_LINE) / G), n = Math.ceil((to + SIGHT_LINE) / G) - a0 + 1;
+  const x = (d: number) => (d < r.from && r.parent ? r.at(d, 0) : r.making.x(Math.max(d, r.from)));
+  // (past its end: straight on, and off to each side as a split's halves go)
+  const ways = r.to < to + SIGHT_LINE ? [-0.5, 0, 0.5] : [0];
+  const L = ways.map((w) => Float64Array.from({ length: n }, (_, i) => { const d = (a0 + i) * G; return x(d) + (r.lanes(Math.min(d, to - 1e-6)).left - 0.5) * lane + (d > r.to ? w * yPart(d - r.to) : 0); }));
+  const R = ways.map((w) => Float64Array.from({ length: n }, (_, i) => { const d = (a0 + i) * G; return x(d) + (r.lanes(Math.min(d, to - 1e-6)).right + 0.5) * lane + (d > r.to ? w * yPart(d - r.to) : 0); }));
+  const far = Math.round(SIGHT_LINE / G), left = new Float64Array(n), right = new Float64Array(n), up = new Float64Array(n);
+  const y = Float64Array.from({ length: n }, (_, i) => { const d = (a0 + i) * G; return d < r.from && r.parent ? r.at(d, 1) : r.making.y(Math.max(d, r.from)); });
+  ways.forEach((_, w) => {
+    for (let e = 0; e < n; e++) for (let q = e + 2; q <= e + far && q < n; q++) for (let i = e + 1; i < q; i++) {
+      const k = (i - e) / (q - e);
+      left[i] = Math.max(left[i], L[w][i] - (L[w][e] + (L[w][q] - L[w][e]) * k));
+      if (!w) up[i] = Math.max(up[i], y[e] + EYE_TO[0] + (y[q] + EYE_TO[1] - y[e] - EYE_TO[0]) * k - y[i]);
+      right[i] = Math.max(right[i], R[w][e] + (R[w][q] - R[w][e]) * k - R[w][i]);
+    }
+  });
+  const out = { left: new Float64Array(m), right: new Float64Array(m), up: new Float64Array(m) };
+  for (let i = 0; i < m; i++) {
+    const f = (from + ((to - from) * i) / (m - 1)) / G - a0, j = Math.min(n - 2, Math.floor(f)), t = f - j;
+    out.left[i] = Math.min(90, left[j] + (left[j + 1] - left[j]) * t + 4);
+    out.up[i] = Math.min(70, up[j] + (up[j + 1] - up[j]) * t + 3);
+    out.right[i] = Math.min(90, right[j] + (right[j + 1] - right[j]) * t + 4);
+  }
+  return out;
+}
+
 /** The roads and hollows of one stretch of hyperspace, as the rock is to have them. No drawing: the tests ride on it too. */
 export class CavePlan {
   /** laid and not yet forgotten */
@@ -128,21 +178,7 @@ export class CavePlan {
 
   private piece(r: Road, from: number, to: number, o: { from?: { left: number; right: number } | null; into?: { left: number; right: number } | null; rift?: Rift }): void {
     if (!(to - from > 1)) return;
-    const n = Math.max(3, Math.round((to - from) / STATION) + 1), step = (to - from) / (n - 1), lane = this.lane;
-    const a = () => new Float64Array(n);
-    const c: CaveRoad = { id: 0, d: from, pace: step / STATION, line: true, even: true, x: a(), y: a(), z: a(), heading: a(), bow: a(), bank: a(), left: a(), right: a() };
-    let low = Infinity;
-    for (let i = 0; i < n; i++) {
-      const d = i === n - 1 ? to : from + i * step, axis = r.at(d, 5), e = r.lanes(Math.min(d, to - 1e-6));
-      c.x[i] = r.at(d, 0) + axis * lane;
-      c.y[i] = r.at(d, 1) + r.at(d, 2) - this.roads.ground + GROUND_UNDER - DECK_UNDER;
-      c.z[i] = -d;
-      c.bow[i] = r.at(d, 4);
-      c.bank[i] = r.at(d, 3);
-      c.left[i] = (e.left - 0.5 - axis) * lane - OVERHANG;
-      c.right[i] = (e.right + 0.5 - axis) * lane + OVERHANG;
-      low = Math.min(low, c.y[i]);
-    }
+    const lane = this.lane, { c, low } = sections(r, from, to, this.roads.ground, lane);
     if (low > HIGH) return;
     const edges = (e: { left: number; right: number }, d: number) => { const axis = r.at(d, 5); return { left: (e.left - 0.5 - axis) * lane - OVERHANG, right: (e.right + 0.5 - axis) * lane + OVERHANG }; };
     if (o.from) c.from = edges(o.from, from);
@@ -150,41 +186,9 @@ export class CavePlan {
     // (between the ground and the middle: an open cut, or a tunnel)
     const [p, q] = r.levels;
     if (p !== q && p + q === 1 && o.from) c.way = caveHash(this.seed + 5, textHash(r.key)) < 0.5 ? 'ravine' : 'tunnel';
-    if (Math.min(...c.y) < -4) c.seen = this.sight(r, c, from, to);
+    if (Math.min(...c.y) < -4) c.seen = roadSight(r, c.x.length, from, to, lane);
     if (o.rift) this.leap(r, c, from, o.rift);
     this.add(c, from, to);
-  }
-
-  /**
-   * How far past its edges a road is kept clear so that nothing on it is hidden round a bend for longer than the rules allow: the
-   * straight lines from anywhere on it to anywhere SIGHT_LINE on, up to its next split and out along both halves, over how
-   * far each runs outside the road's own edge.
-   */
-  private sight(r: Road, c: CaveRoad, from: number, to: number): NonNullable<CaveRoad['seen']> {
-    const G = 20, a0 = Math.floor((from - SIGHT_LINE) / G), n = Math.ceil((to + SIGHT_LINE) / G) - a0 + 1, lane = this.lane;
-    const x = (d: number) => (d < r.from && r.parent ? r.at(d, 0) : r.making.x(Math.max(d, r.from)));
-    // (past its end: straight on, and off to each side as a split's halves go)
-    const ways = r.to < to + SIGHT_LINE ? [-0.5, 0, 0.5] : [0];
-    const L = ways.map((w) => Float64Array.from({ length: n }, (_, i) => { const d = (a0 + i) * G; return x(d) + (r.lanes(Math.min(d, to - 1e-6)).left - 0.5) * lane + (d > r.to ? w * yPart(d - r.to) : 0); }));
-    const R = ways.map((w) => Float64Array.from({ length: n }, (_, i) => { const d = (a0 + i) * G; return x(d) + (r.lanes(Math.min(d, to - 1e-6)).right + 0.5) * lane + (d > r.to ? w * yPart(d - r.to) : 0); }));
-    const far = Math.round(SIGHT_LINE / G), left = new Float64Array(n), right = new Float64Array(n), up = new Float64Array(n);
-    const y = Float64Array.from({ length: n }, (_, i) => { const d = (a0 + i) * G; return d < r.from && r.parent ? r.at(d, 1) : r.making.y(Math.max(d, r.from)); });
-    ways.forEach((_, w) => {
-      for (let e = 0; e < n; e++) for (let q = e + 2; q <= e + far && q < n; q++) for (let i = e + 1; i < q; i++) {
-        const k = (i - e) / (q - e);
-        left[i] = Math.max(left[i], L[w][i] - (L[w][e] + (L[w][q] - L[w][e]) * k));
-        if (!w) up[i] = Math.max(up[i], y[e] + EYE_TO[0] + (y[q] + EYE_TO[1] - y[e] - EYE_TO[0]) * k - y[i]);
-        right[i] = Math.max(right[i], R[w][e] + (R[w][q] - R[w][e]) * k - R[w][i]);
-      }
-    });
-    const m = c.x.length, out = { left: new Float64Array(m), right: new Float64Array(m), up: new Float64Array(m) };
-    for (let i = 0; i < m; i++) {
-      const f = (from + ((to - from) * i) / (m - 1)) / G - a0, j = Math.min(n - 2, Math.floor(f)), t = f - j;
-      out.left[i] = Math.min(90, left[j] + (left[j + 1] - left[j]) * t + 4);
-      out.up[i] = Math.min(70, up[j] + (up[j + 1] - up[j]) * t + 3);
-      out.right[i] = Math.min(90, right[j] + (right[j + 1] - right[j]) * t + 4);
-    }
-    return out;
   }
 
   /** The ravine the bikes leap: open just where the road stops, and the ground up to its lips with the road. */

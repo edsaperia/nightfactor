@@ -125,7 +125,7 @@ export const PTS_VERT = /* glsl */ `
 attribute float aP;
 attribute vec2 aDir;
 uniform float uCount, uTurn, uFlow, uLen, uNear, uFar, uR0, uR1, uWidthPx, uOpen;
-uniform float uWinkT, uWinkDur, uDotScale;
+uniform float uWinkT, uWinkDur, uDotScale, uBehind;
 uniform vec2 uViewport;
 varying float vB;
 varying vec2 vUv;
@@ -221,9 +221,8 @@ void main() {
   // share the head's fade, so a streak goes whole. Many in the faint middle and over the strip go this way, which keeps
   // the vortex cheap now it is drawn before the strip, where the strip cannot hide them from the GPU)
   if (vA < 0.004) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-#ifdef SKY
-  gl_Position.z = gl_Position.w * 0.99999;
-#endif
+  // (on the levels, as far off as the stars: clouds, mountains and rock stand before it)
+  gl_Position.z = mix(gl_Position.z, gl_Position.w * 0.99999, uBehind);
 }
 `;
 

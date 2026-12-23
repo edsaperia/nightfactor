@@ -77,7 +77,6 @@ export function makeVortex(sky = false): { mesh: THREE.Mesh; material: THREE.Sha
   vgeo.setAttribute('aDir', new THREE.InstancedBufferAttribute(directions, 2));
   vgeo.instanceCount = primes.length;
   const material = new THREE.ShaderMaterial({
-    defines: sky ? { SKY: 1 } : {},
     vertexShader: PTS_VERT,
     fragmentShader: PTS_FRAG,
     side: THREE.DoubleSide,
@@ -88,7 +87,7 @@ export function makeVortex(sky = false): { mesh: THREE.Mesh; material: THREE.Sha
       uTurn: { value: 0 }, uCount: { value: 1500 }, uFlow: { value: 0 }, uLen: { value: 0.02 }, uNear: { value: TUNNEL_NEAR },
       uFar: { value: TUNNEL_FAR }, uR0: { value: 30 }, uR1: { value: 70 }, uWidthPx: { value: 2.5 }, uViewport: { value: new THREE.Vector2(1280, 720) },
       uOpacity: { value: 0 }, uA: { value: new THREE.Color() }, uHot: { value: new THREE.Color() }, uOpen: { value: 0 },
-      uWinkT: { value: 1e3 }, uWinkDur: { value: 1 }, uDotScale: { value: 1.4 },
+      uWinkT: { value: 1e3 }, uWinkDur: { value: 1 }, uDotScale: { value: 1.4 }, uBehind: { value: sky ? 1 : 0 },
     },
   });
   keepUntwisted(material);

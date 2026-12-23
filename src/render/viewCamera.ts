@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three';
 import { type SimState } from '../sim/sim';
+import { live } from './colors';
 import { bowRise, bend, BEND_START, GRID, roadTexture, setRoadEntry, twistBow, twistFrom, twistOn, twistTable, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
 import { GROUND_UNDER } from './levelCaves';
 import { type Road, SPAN } from './levelRoads';
@@ -189,6 +190,7 @@ export function twistCamera(v: View, dt: number): boolean {
     const aim0 = v.roadAim(false);
     strip.pinVortex(v.camera, 0, v.renderer.domElement.width, v.renderer.domElement.height, aim0);
     v.zeta.pin(v.camera, aim0, strip.here);
+    v.levelSky.frame(v.camera, dt, v.renderer.domElement.height, live.hazard.color, null);
     return false;
   }
   const cam = v.camera;
@@ -290,6 +292,7 @@ function levelsCamera(v: View, dt: number): boolean {
   if (v.jumps) v.horizonAim = (v.horizonAim ?? new THREE.Vector3()).copy(aim);
   strip.pinVortex(cam, v.camRoll, v.renderer.domElement.width, v.renderer.domElement.height, aim);
   v.zeta.stand(cam, h, strip.here);
+  v.levelSky.frame(cam, dt, v.renderer.domElement.height, live.hazard.color, { up: under, head: h, across, dist, fade: strip.fade, from, to: dist + strip.zone.y, level: v.levelNow });
   return true;
 }
 
