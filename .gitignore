@@ -16,6 +16,8 @@ frames/
 __pycache__/
 dist-losslab
 dist-fightlab
+dist-caveslab
 dist-offline-a
 dist-offline-b
 dist-offline-c
+dist-cloudslab

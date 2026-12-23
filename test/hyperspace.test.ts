@@ -15,7 +15,7 @@ import { describe, expect, it } from 'vitest';
 import { CITY_ONLY } from '../src/replay';
 import { factorise } from '../src/sim/primes';
 import {
-  belowHyperspace, createState, HYPERSPACE_SLIDE_MAX, STEP, crossingReach, forceCrossing, forkBranches, HYPERSPACE_VOID, inHyperspace, nearHyperspace, POLE_LEVEL, roadAt, step, type Intent, type Obstacle, type Stretch,
+  belowHyperspace, createState, firstInHyperspace, HYPERSPACE_SLIDE_MAX, STEP, crossingReach, forceCrossing, forkBranches, HYPERSPACE_VOID, inHyperspace, nearHyperspace, POLE_LEVEL, roadAt, step, type Intent, type Obstacle, type Stretch,
   type SimEvent, type SimState,
 } from '../src/sim/sim';
 import { BILLION_LADDERS, TRILLION_LADDERS, tuning } from '../src/sim/tuning';
@@ -127,6 +127,9 @@ describe('where the strip starts and ends', () => {
     // Ride into poles until wiped out.
     let crashAt = -1;
     for (let i = 0; i < 60 * 60 && crashAt < 0; i++) {
+      // (steered into the next one: they keep to the outer lanes until the starfield)
+      const next = s.obstacles.find((o) => o.kind === 'pole' && o.d > s.dist + 20 && o.d < s.dist + 60);
+      if (next) s.lead = s.leadX = next.lane;
       const ev = step(s, [], tuning);
       if (ev.some((e) => e.type === 'crash')) crashAt = s.dist;
     }
@@ -158,7 +161,8 @@ describe('in the strip', () => {
       for (const p of s.plantings ?? []) {
         if (!p.poles || trees.has(p.id)) continue;
         const b = s.fork && p.d >= s.fork.d ? forkBranches(s.fork) : null;
-        const road = b ? (p.half === 'left' ? b.left.road : b.right.road) : roadAt(s, p.d);
+        // (past its merge a half is as wide as both roads)
+        const half = b && (p.half === 'left' ? b.left : b.right), road = half ? (p.d >= s.fork!.joinD ? half.joined : half.road) : roadAt(s, p.d);
         const lanes = s.obstacles.filter((o) => p.poles!.includes(o.id)).map((o) => o.lane);
         if (lanes.length) trees.set(p.id, { room: Math.max(Math.min(...lanes) - road.left, road.right - Math.max(...lanes)), width: s.factors.length });
       }
@@ -168,7 +172,7 @@ describe('in the strip', () => {
 
   it('places only poles, every one a crystal tree: no number, unsmashable; no walls, no enemy riders and no jump ramps', () => {
     let poles = 0;
-    for (const seed of [1, 2, 3]) {
+    for (const seed of [1, 2, 3, 4]) {
       const { s, seen } = placed(seed, 3, 9000000000059);
       poles += seen.length;
       for (const o of seen) {
@@ -282,6 +286,44 @@ describe('the end placed in time (Ed, 2026-12-07, question 480)', () => {
   });
 });
 
+describe('a crash just before hyperspace starts', () => {
+  const crashBefore = (over: Partial<typeof tuning>) => {
+    const t = { ...tuning, startScore: 10000000019, ...over };
+    const s = createState(3, t);
+    for (let i = 0; i < 60 * 60 && !(s.hyperspace[0] && s.hyperspace[0].from - s.dist < 300); i++) step(s, [], t);
+    const from = s.hyperspace[0].from;
+    expect(from).toBeGreaterThan(s.dist);
+    for (let lane = s.roadLeft; lane <= s.roadRight; lane++) s.obstacles.push({
+      id: s.nextId++, kind: 'pole', row: s.rows, lane, d: s.dist + 8, level: POLE_LEVEL, size: 1, passed: false, v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0,
+    });
+    let crashed = false;
+    for (let i = 0; i < 120 && !crashed; i++) crashed = step(s, [], t).some((e) => e.type === 'crash');
+    expect(crashed).toBe(true);
+    return { s, t, from };
+  };
+
+  it('on the levels calls the stretch off, kept a few seconds for its fade and holding nothing, and hyperspace can come again', () => {
+    const { s, t, from } = crashBefore({ hyperLevels: true });
+    expect(s.hyperspace).toHaveLength(1);
+    expect(s.hyperspace[0]).toMatchObject({ from, wipe: true });
+    for (let d = s.dist; d < from + 2000; d += 10) expect(inHyperspace(s, d)).toBe(false);
+    const at = s.time;
+    while (s.hyperspace.length && s.time < at + 10) step(s, [], t);
+    expect(s.time - at).toBeGreaterThan(1.5);
+    expect(s.time - at).toBeLessThan(5);
+    expect(s.alive).toBe(true);
+    s.score = 10000000019;
+    s.factors = [{ p: s.score, e: 1 }];
+    step(s, [], t);
+    expect(s.hyperspace).toHaveLength(1);
+    expect(s.hyperspace[0].to).toBe(Infinity);
+  });
+
+  it('without them forgets it at once, as older codes have it', () => {
+    expect(crashBefore({ hyperLevels: false }).s.hyperspace).toHaveLength(0);
+  });
+});
+
 describe('the road and the city\'s corridor', () => {
   it('goes back within the city corridor at a wipeout, a split still ahead and all', () => {
     let checked = 0;
@@ -355,6 +397,9 @@ describe('the /hyperspace page', () => {
     expect(belowHyperspace(tuning.hyperspaceEnter)).toBe(2 ** 33);
     expect(belowHyperspace(1e6)).toBe(2 ** 19);
     expect(belowHyperspace(1024)).toBe(512);
+    // (?hyperspace=first: the first prime past it, one bike)
+    expect(firstInHyperspace(tuning.hyperspaceEnter)).toBe(10_000_000_019);
+    expect(createState(1, { ...tuning, startScore: firstInHyperspace(tuning.hyperspaceEnter) }).factors.length).toBe(1);
   });
 });
 

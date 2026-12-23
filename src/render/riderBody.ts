@@ -20,6 +20,7 @@
  * leather texture, black leather for the collar, trousers and gloves, skin under a bare head), mapped round
  * each limb so the textures carry over, and darkened in its creases (occlusion from the field itself).
  */
+import { letGo } from '../letGo';
 import { ownShape } from './geometryShare';
 import * as THREE from 'three';
 import type { Bike } from './bike';
@@ -756,12 +757,15 @@ function* assemble(vs: Verts, tris: ArrayLike<number>, labels: ArrayLike<number>
   if (skinned) lists.push(['skinIndex', si, 4], ['skinWeight', sw, 4]);
   for (const [name, list, size] of lists) {
     geo.setAttribute(name, new THREE.BufferAttribute(list.slice(0, nv * size), size));
+    letGo(list);
     if (clock.due()) {
       yield;
       clock.reset();
     }
   }
   geo.setIndex(nv > 65535 ? new THREE.BufferAttribute(idx, 1) : new THREE.BufferAttribute(Uint16Array.from(idx), 1));
+  if (nv <= 65535) letGo(idx);
+  letGo(order, firstChart, firstIdx);
   if (clock.due()) {
     yield;
     clock.reset();
@@ -785,6 +789,7 @@ function* sculpt(field: Field, cell: number, ao: boolean, clock: Clock, charts: 
   const tris0 = yield* triangulate(raw, vs, clock);
   sculptStage.name = 'split';
   const { tris, labels } = yield* splitByLabel(tris0, vs, clock);
+  letGo(tris0);
   const cen = new THREE.Vector3();
   const chartOfTri = (t: number) => {
     const a = tris[t * 3], b = tris[t * 3 + 1], c = tris[t * 3 + 2];
@@ -797,6 +802,8 @@ function* sculpt(field: Field, cell: number, ao: boolean, clock: Clock, charts: 
   };
   sculptStage.name = 'assemble';
   const geo = yield* assemble(vs, tris, labels, charts, chartOfTri, skinned, clock);
+  // (all that led to it, megabytes a rider)
+  letGo(vs.pos, vs.nor, vs.ao, vs.w, vs.lab, tris, labels);
   if (clock.due()) {
     yield;
     clock.reset();

@@ -13,7 +13,8 @@
  *
  * Recording costs one array push per input; nothing draws on Math.random.
  */
-import { createState, handOverState, step, trafficSeed, type HandOver, type Intent, type SimEvent, type SimState } from './sim/sim';
+import { LEVELS_ARE_THE_GAME } from './levelsOn';
+import { createState, handOverState, hyperspaceSoon, step, trafficSeed, type HandOver, type Intent, type SimEvent, type SimState } from './sim/sim';
 import { BILLION_HYPERSPACE, BILLION_LADDERS, TRILLION_HYPERSPACE, TRILLION_LADDERS, tuning, type Tuning } from './sim/tuning';
 import { holdRoad } from './tutorial';
 import { CLASSIC, mixTuning, NAMED_SETS, sameOptions, type MixOptions } from './obstacleMix';
@@ -76,9 +77,17 @@ const VERSION_PUZZLE = 2;
  * (BRIDGE_LEAP_RULES). 28: fighting pairs down the road from each other or with one at the roadside, far fewer side by
  * side (tuning.duelDown, duelBeside; Ed, 2026-12-13; DUEL_PLACE_RULES). 29: a giant always keeps one foot down
  * (GIANT_FOOT_RULES). 30: at a fork, the branch not taken's joining road on the side of yours has your branch's lanes
- * (tuning.joinsFromBranch; Ed, 2026-12-15, question 648; JOINS_RULES).
+ * (tuning.joinsFromBranch; Ed, 2026-12-15, question 648; JOINS_RULES). 31: hyperspace on three levels, its arches apart from its splits
+ * (tuning.hyperLevels; Ed, 2026-12-22; LEVELS_RULES): a draft, whose codes may stop playing back as it changes.
  */
-export const RULES = 30;
+export const RULES = 31;
+/**
+ * The rules a run recorded now is made on, where this page's hyperspace is the game's own; and those of a Replay that says none (a code
+ * always says). With `?levels=1`, still a draft, 31 (main.ts, replayFlags): src/levelsOn.ts decides which is the game.
+ */
+export const TODAYS_RULES = LEVELS_ARE_THE_GAME ? RULES : 30;
+/** The rules from which hyperspace is on three levels, its arches apart from its splits (tuning.hyperLevels; Ed, 2026-12-22). */
+export const LEVELS_RULES = 31;
 /** The rules from which the branch not taken's inner joining road has your branch's lanes (tuning.joinsFromBranch; Ed, 2026-12-15, question 648). */
 export const JOINS_RULES = 30;
 /**
@@ -119,7 +128,7 @@ export const CITY_ONLY = { hyperspace: false, hyperspaceEnter: 2 ** 53, hyperspa
  * replay stops and says so (Replayer.stopped), rather than play on wrongly.
  */
 export function oldHyperspaceAt(r: Pick<Replay, 'rules' | 'puzzle'>): number | null {
-  const rules = r.rules ?? RULES;
+  const rules = r.rules ?? TODAYS_RULES;
   if (rules >= ARCHES_RULES && r.puzzle) return null;
   return rules < 2 ? BILLION_HYPERSPACE : rules < 4 ? TRILLION_HYPERSPACE : TODAYS_HYPERSPACE.hyperspaceEnter;
 }
@@ -128,6 +137,8 @@ export function replayTuning(r: Pick<Replay, 'rules' | 'puzzle' | 'startScore' |
   return {
     startScore: r.startScore, laneCount: r.laneCount,
     ...(r.rules !== undefined ? olderRules(r.rules) : {}), ...(oldHyperspaceAt(r) !== null ? CITY_ONLY : {}),
+    // (whichever the page's own is)
+    hyperLevels: (r.rules ?? TODAYS_RULES) >= LEVELS_RULES,
   };
 }
 /** Rules 26: every crystal tree's trunk a whole number of lanes, 1 to 4 (tuning.archTreeWhole; Ed, 2026-12-13). */
@@ -170,6 +181,8 @@ export function olderRules(rules: number): Partial<Tuning> {
   if (rules < GIANT_FOOT_RULES) Object.assign(noFeet, { giantOneFootDown: false });
   // (before rules 30: the branch not taken's inner joining road as wide as the fork drew it, sometimes wider than yours)
   if (rules < JOINS_RULES) Object.assign(noFeet, { joinsFromBranch: false });
+  // (before rules 31: hyperspace on one level, an arch over each split's wider half)
+  if (rules < LEVELS_RULES) Object.assign(noFeet, { hyperLevels: false });
   const was = rules < 2 ? BILLION_LADDERS : rules < 4 ? TRILLION_LADDERS : null;
   return was ? { ...was, twoLaneByNumber: was.twoLaneByNumber.map((p) => [...p] as [number, number]), ...noFeet, ...noDiagonals } : { ...noFeet, ...noDiagonals };
 }
@@ -210,7 +223,7 @@ export function olderRulesText(rules: number): string {
  * What runs recorded now are written with: the rules they are made on, and whether hyperspace is today's (the code's
  * puzzle flag: false only while a code from an older hyperspace is carried on from, so its code stays its own).
  */
-export const replayFlags = { puzzle: true, rules: RULES };
+export const replayFlags = { puzzle: true, rules: TODAYS_RULES };
 
 /** What starts a run, and what the player did. Steps count every call of `step` since the run was made. */
 export interface Replay {
@@ -234,12 +247,27 @@ export interface Replay {
   from?: HandOver;
   /** the puzzle field, or today's hyperspace, which was built on it, was on (oldHyperspaceAt) */
   puzzle?: boolean;
-  /** the rules it was made on (RULES); absent, this build's */
+  /** the rules it was made on (RULES); absent, today's (TODAYS_RULES) */
   rules?: number;
   /** the obstacle-mix options it started with (src/obstacleMix.ts); absent, Classic (every code before MIX_RULES) */
   options?: MixOptions;
   /** options changed while it was played: the step each reached the rules on (before that step ran), and the options */
   tunes?: { at: number; options: MixOptions }[];
+  /** how a ride started from an address began */
+  start?: RideStart;
+}
+
+/**
+ * How a ride started from an address began (`?level=`, `?hyperspace=soon`; the levels' page): on which level, and whether
+ * just before hyperspace with a short calm. Its code says so in front, as `U` and a digit (`U` is not in a code's alphabet,
+ * so an older build says it cannot read it), and a replay begins the same way.
+ */
+export interface RideStart { level?: number; soon?: boolean }
+
+/** Begin a fresh run as `start` says (the game, before the first step; a replay of it, the same). */
+export function startRide(s: SimState, t: Tuning, start: RideStart): void {
+  if (start.soon) hyperspaceSoon(s, t, 400, 3);
+  if (start.level !== undefined) for (const r of s.road) r.level = start.level;
 }
 
 /** Records a run as it is played. `spoilt` says why it cannot be replayed (null when it can). */
@@ -252,6 +280,8 @@ export class Recorder {
   spoilt: string | null = null;
   /** where a run handed over from the tutorial starts */
   from?: HandOver;
+  /** how a ride started from an address began (startRide) */
+  start?: RideStart;
   /** obstacle-mix options changed while playing (src/obstacleMix.ts) */
   readonly tunes: { at: number; options: MixOptions }[] = [];
   /** `options`: the obstacle-mix options the run starts with */
@@ -290,8 +320,9 @@ export class Recorder {
       seed: this.seed, startScore: this.startScore, laneCount: this.laneCount, title: this.title,
       holdSteps: this.holdSteps, steps: this.steps, inputs: this.inputs.slice(), check: stateCheck(state),
       ...(this.from ? { from: { ...this.from } } : {}),
+      ...(this.start ? { start: { ...this.start } } : {}),
       ...(replayFlags.puzzle ? { puzzle: true } : {}),
-      ...(replayFlags.rules !== RULES ? { rules: replayFlags.rules } : {}),
+      ...(replayFlags.rules !== TODAYS_RULES ? { rules: replayFlags.rules } : {}),
       options: { ...this.options },
       ...(this.tunes.length ? { tunes: this.tunes.map((x) => ({ at: x.at, options: { ...x.options } })) } : {}),
     };
@@ -427,7 +458,7 @@ function codeCheck(values: number[]): number {
 /** The replay as a code: groups of five characters joined by `sep`. */
 export function encodeReplay(r: Replay, sep = '-'): string {
   const w = new BitWriter();
-  const rules = r.rules ?? RULES;
+  const rules = r.rules ?? TODAYS_RULES;
   if (rules >= 2) {
     w.put(ESCAPE, 3);
     w.golomb(rules - 2, 1);
@@ -475,11 +506,16 @@ export function encodeReplay(r: Replay, sep = '-'): string {
   const check = codeCheck(values);
   values.push(check >> 5, check & 31);
   const text = values.map((v) => ALPHABET[v]).join('');
-  return text.match(/.{1,5}/g)!.join(sep);
+  const begun = r.start ? `U${(r.start.level ?? 3) + (r.start.soon ? 4 : 0)}${sep}` : '';
+  return begun + text.match(/.{1,5}/g)!.join(sep);
 }
 
 /** Read a code back (forgiving about case, O for 0, I or L for 1, and separators). Throws if it is wrong. */
-export function decodeReplay(code: string): Replay {
+export function decodeReplay(given: string): Replay {
+  const begun = /^\s*U([0-7])/i.exec(given);
+  const code = begun ? given.slice(begun[0].length) : given;
+  const begins = begun ? Number(begun[1]) : 0;
+  const start: RideStart | null = begun ? { ...(begins % 4 < 3 ? { level: begins % 4 } : {}), ...(begins >= 4 ? { soon: true } : {}) } : null;
   const values: number[] = [];
   for (const ch of code.toUpperCase()) {
     const c = ch === 'O' ? '0' : ch === 'I' || ch === 'L' ? '1' : ch;
@@ -540,7 +576,7 @@ export function decodeReplay(code: string): Replay {
   return {
     ...(options ? { options } : {}), ...(tunes.length ? { tunes } : {}),
     seed, startScore, laneCount, title, holdSteps, steps, inputs, check: stateChk, ...(from ? { from } : {}), ...(puzzle ? { puzzle } : {}),
-    ...(rules !== RULES ? { rules } : {}),
+    ...(rules !== TODAYS_RULES ? { rules } : {}), ...(start ? { start } : {}),
   };
 }
 
@@ -574,6 +610,7 @@ export class Replayer {
     // game plays it on Classic, src/main.ts, and the tuning given is left as it is).
     if (replay.options) Object.assign(tuning, mixTuning(replay.options));
     const start = replay.from ? handOverState(replay.seed, tuning, replay.from) : createState(replay.seed, tuning);
+    if (replay.start) startRide(start, tuning, replay.start);
     // Into the state given (the game's own), so everything holding it sees the replay.
     this.state = state ? Object.assign(state, start) : start;
     this.lookAhead();
@@ -583,7 +620,7 @@ export class Replayer {
   lookAhead(): void {
     const at = oldHyperspaceAt(this.replay);
     if (at === null || this.stopped || this.state.score < at) return;
-    this.stopped = `this run went on into an older hyperspace that this build no longer has (rules ${this.replay.rules ?? RULES}, ${this.done} of ${this.replay.steps} steps replayed)`;
+    this.stopped = `this run went on into an older hyperspace that this build no longer has (rules ${this.replay.rules ?? TODAYS_RULES}, ${this.done} of ${this.replay.steps} steps replayed)`;
   }
 
   /** Apply any change of options due before the step about to run. */

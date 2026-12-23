@@ -329,7 +329,7 @@ Ed's iPhone (2026-12-19, question 701: Safari 27, iOS 18, 402x714 at dpr 3) step
 
 `?nowarm` skips the warm-up everywhere, `?nodraw` keeps the compiling but not the draw, and `?nohl` takes the headlights out of every shader (their glare on the wet road still declared, as none, so the road compiles; it did not before 2026-12-10, and the road was not drawn; `test/headlightsOff.test.ts`): switches for finding what a phone cannot take.
 
-`npm run mem` (after a build) loads the game as a phone in Chromium and fails if graphics memory, the heap, 2D canvases, shader programs or WebGL contexts at load pass their budgets (`scripts/mem-check.cjs`). A figure within 15% of its budget is printed as `NEAR` (not a failure), so creep is seen before it breaks the budget.
+`npm run mem` (after a build) loads the game as a phone in Chromium, three times, for a minute and until each has been ridden 25 seconds: in the city, and since 2026-12-23 starting in hyperspace, and in hyperspace on its three levels (`?levels=1`); `--only city`, `--only hyperspace` or `--only levels` for one, `--query` for another; and fails if graphics memory, the heap, 2D canvases, shader programs or WebGL contexts at load pass their budgets (`scripts/mem-check.cjs`). A figure within 15% of its budget is printed as `NEAR` (not a failure), so creep is seen before it breaks the budget. It fails too, and says which, if the game never started, never loaded, was never ridden or drawn, or a hyperspace ride never came into hyperspace: until 2026-12-23 a page with no game on it passed, 0 MB of everything.
 
 `node scripts/pause-mem.cjs` (after a build) pauses and resumes 12 times as a phone and fails if the pause screen's own context keeps more textures after each pause (issue #538, finding 1: three's `EffectComposer.dispose` does not dispose the passes added to it, so every pause left the bloom's 11 half-float targets behind, about 15 MB at phone size; measured on 2026-12-19, 24, 35, 46 … 79 textures over six pauses before, a flat 13 after). Since #558 it fails too if the pause screen's shader programs grow: #549's fix rebuilt the bloom and composite at each pause, and as the pause renderer keeps every program it links (`keepPrograms`), each pause left 8 more (37, 45, 53 … 93 over eight pauses). Now `PauseScene.parkComposer` keeps the composer and its passes across pauses and resizes them to 1×1 at resume, which makes three dispose every one of their render targets, so the buffers are still freed. Measured 2026-12-19, twelve pauses as a phone: a flat 29 programs and 13 textures, and the same 24.1 MB after each resume.
 
@@ -412,7 +412,9 @@ None of that was a leak: each is a fixed set that stops growing. It was simply n
 - **The city's signs and screens** (about 12 MB of canvases), each freed at its first upload.
 - **Rider jackets** (256x320 each) were freed too, and are kept again (2026-12-14): the pause screen draws the same textures in a graphics context of its own, which uploads them again from the canvas, so the posed riders' jackets came out blank (`WebGL: INVALID_VALUE: texSubImage2D: no canvas`). At most 20 are cached, about 6 MB.
 
-Not freed: the road's texture (4 MB; the drawbridges clone it with other settings, which needs the canvas again), the facades (2 MB), the dial's three layers and its liquid-crystal tiles (drawn from every frame), and the small caches.
+- **The road's texture** (4 MB) and **the facades** (2 MB), since 2026-12-23. The drawbridges' copy of the road's differs only in where it lies, so three.js draws it from the one on the card. Should the graphics be lost and come back, both are painted again (`repaintFreed` in `freeCanvas.ts`): signs may stay blank until a reload, but not the road.
+
+Not freed: the dial's three layers and its liquid-crystal tiles (drawn from every frame), and the small caches.
 
 | `npm run mem` | 2D canvases before | after | graphics memory before | after |
 | --- | --- | --- | --- | --- |
@@ -854,6 +856,14 @@ The music drawn ahead renders about 2 MB of audio a second, and only 4 to 6 bars
 Back in the city after hits, geometries, textures and heap climb over the first minutes as bikes of new primes and eras are built and pooled, and level off (the 8-minute city soak: about 2,500 geometries, 138 textures, 52 MB of heap).
 
 The sound effects rendered ahead of time and held for the whole visit: the smash and wall takes (35, mono, about 9 MB) and, since 2026-12-09, the pole crashes' (8, stereo, about 5 MB: four variants each of a lost bike's 1.15 s and a wipeout's 2.05 s, 48 kHz). What a real iPhone does (Safari's garbage collection of audio buffers, Metal's memory) cannot be measured here; the crash report ([DEVELOPING](DEVELOPING.md#the-crash-report)) records the next one.
+
+### Hyperspace's roads kept for the whole ride, and what the heap is made of
+
+**A leak, fixed 2026-12-23.** Every road of hyperspace's levels ever laid was kept: 802 after 12 minutes on the top, where about 23 are near. Each road's shape is functions, and those shared a scope with the road it came from, so each kept the one before (`levelRoads.ts` `half`). What stood along a road kept it too, until 600 things had stood. `test/levelRoadsKept.test.ts` counts the roads alive after a clean-up. On one large prime the heap rose by 2.7 MB (top) and 3.3 MB (ground) from minute 2 to minute 12, and now by 0.3 and 1.2.
+
+**What steps up and stops:** the pause screen's riders, built during play for each new formation, about 2.5 MB each. Up to 18 were kept, 45 MB after a ride with splits and losses, the largest single thing; since 2026-12-23 no more than 9 (`pauseScene.ts` `KEEP`), or the formation if it has more. At a steady number a pause has its riders as soon as before (1.3 s here); just after a change they took 5% longer over eight changes.
+
+**`npm run mem`'s heap figure is a peak with garbage in it**, and in hyperspace most of what rose was arrays: 232 MB at the peak where 101 were held. The browser is in no hurry to collect an array's memory, which lies outside its heap. Arrays that are done with the moment they are read are now freed there and then (`src/letGo.ts`): the caves' and clouds' tiles once in the store, the trees' once on the card, and the scratch of a rider's sculpting. The same ride peaks at about 181, and stands at 96 MB of arrays where it climbed from 126 to 152.
 
 ### The number caches and the obstacle models after a fall from a huge peak
 

@@ -118,7 +118,11 @@ export class Ribbon {
 }
 
 /** How much of each of the strip's shapes there is, as a share of the full (1): look.ribbonShape. */
-export interface RibbonShape { sweep: number; bow: number; twist: number; roll: number; dive: number }
+export interface RibbonShape {
+  sweep: number; bow: number; twist: number; roll: number; dive: number;
+  /** bowed up only, a half-pipe (`bow` wanders between that and a ridge) (levelLook.ts) */
+  cup?: number;
+}
 export const FULL_SHAPE: RibbonShape = { sweep: 1, bow: 1, twist: 1, roll: 1, dive: 1 };
 /** A table's value at a distance ahead, between its entries (every TWIST_STEP metres from TWIST_FROM). */
 /**
@@ -141,6 +145,10 @@ export function followRoll(camRoll: number, atBikes: number, dt: number): number
 
 /** the ^ bow's most, as a share of the U's (Ed, 2026-12-09) */
 export const BOW_CAP_RATIO = 0.2; // 60%, then 40% (2026-12-09), then halved (Ed, 2026-12-09: "Halve the max ^ bow")
+/** How much a strip bowed only upwards is bowed at a distance into hyperspace (RibbonShape.cup): the U's most, a little deeper and shallower by turns. */
+export function cupAlong(s0: number): number {
+  return 0.0384 * (0.75 + 0.25 * Math.sin(s0 / 410 + 0.9));
+}
 export function bowAlong(s0: number): number {
   const side = 0.7 * Math.sin(s0 / 610 + 0.4) + 0.3 * Math.sin(s0 / 233 + 1.7);
   // pushed away from 0, so the strip spends its time curved, crossing flat only on its way from one to the other

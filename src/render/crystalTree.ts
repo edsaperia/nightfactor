@@ -56,11 +56,22 @@ export interface TreeOptions {
   reach?: number;
   /** the trunk's length as a share of what the height gives it (roots: a short taproot) */
   stem?: number;
+  /** not a tree but a cluster of fat hexagonal crystals standing out of the ground, their feet within this many metres either side (clusterPieces) */
+  cluster?: number;
+  /** ... and how many lanes that is */
+  lanes?: number;
+  /**
+   * how it joins the ground (Ed, 2026-12-23, question 731: "Set in, dim at the foot. Also roots for trees."): its feet carried on
+   * this many metres under the surface, which hides them; and, for a tree, the flare: its trunk widening over its last metres
+   * into uneven toes, keeping within `half` metres either side across the road, once the tree is turned by `turn`
+   */
+  set?: number;
+  flare?: Flare;
   /** grown downwards, as roots: the same branching, mirrored under the ground */
   down?: boolean;
 }
 
-export const TREE_DEFAULTS: Required<Omit<TreeOptions, 'seed' | 'levels' | 'height'>> = {
+export const TREE_DEFAULTS: Required<Omit<TreeOptions, 'seed' | 'levels' | 'height' | 'cluster' | 'lanes' | 'set' | 'flare'>> = {
   // Ed's settings on the test page, 2026-12-12
   spread: 0.61,
   shrink: 0.67,
@@ -116,7 +127,7 @@ function lean(d: V3, tilt: number, azimuth: number): V3 {
 }
 
 /** One piece to be built: a prism from `foot` along `d`, with a pointed end. */
-interface Piece {
+export interface Piece {
   foot: V3;
   d: V3;
   length: number;
@@ -130,12 +141,82 @@ interface Piece {
   glow: number;
   sides: number;
   twist: number;
+  /** it carries on the trunk's own line, each from the end of the last (lightning: src/render/lightningShape.ts) */
+  main?: boolean;
+  /** a trunk's flare: the surface this far along it, how quickly it widens below that, and how far across it may reach */
+  flare?: Flare & { at: number; over: number };
 }
+
+interface Flare { half: number; turn: number }
+
+/** the sides of a trunk with a flare, two to each of a branch's: its corners the toes, flat between them above the flare; and how far up it is ringed, in lengths of its widening */
+const FLARE_SIDES = 12;
+const FLARE_RINGS = [0, 0.35, 0.8, 1.4, 2.3, 4];
+/** triangles' corners in a piece */
+const corners = (p: Piece): number => p.sides * (p.flare ? 6 * (FLARE_RINGS.length + 1) + 3 : 9);
 
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 
-/** The pieces of a tree and when each grows, in the tree's own time (normalised to 0..1 at the end). */
-function plan(o: TreeOptions): Piece[] {
+/**
+ * The ground level's crystals (rules 31; Ed, 2026-12-22: "they're just fat, short, hexagonal crystals with points sticking out
+ * of the ground at slight angles", then, having ridden them, "Crystals should be about 3x higher than a bike, and 2-4 lanes
+ * wide"): a fat crystal in the middle of each of its lanes (`o.lanes`), one of them the full `height`, and shorter ones between
+ * and round them. All of it keeps within `half` metres either side, from the ground to its points, so what is drawn is the
+ * lanes it stands in and no others.
+ */
+function clusterPieces(o: TreeOptions, half: number): Piece[] {
+  const rng: Rng = makeRng((o.seed * 2654435761) ^ 0x3c6ef372);
+  const pieces: Piece[] = [];
+  const lanes = Math.max(1, Math.round(o.lanes ?? 1));
+  const lane = (2 * half) / lanes;
+  const tallest = Math.floor(rand(rng) * lanes);
+  const add = (x: number, z: number, whole: number, r: number, lean: number, back: number, t0: number, t1: number) => {
+    // (as wide as it will ever be from the moment it breaks the ground, so the lanes it shuts are plain from far off: Ed,
+    // 2026-12-22, "I think the crystals should grow as you approach in the same way that the trees do")
+    // (leaning no further than keeps its side in, all the way up)
+    const room = Math.max(0, half - r * 1.05);
+    const at = Math.max(-room, Math.min(room, x));
+    const most = (lean < 0 ? room + at : room - at) / whole;
+    const d = norm([Math.sign(lean) * Math.min(Math.abs(lean), Math.max(0, most)), 1, back]);
+    const point = range(rng, 1.3, 1.9);
+    pieces.push({ foot: [at, -0.05, z], d, length: Math.max(0.4, whole / d[1] - r * point), r0: r * 0.96, r1: r * 0.84, point, t0, t1, thin0: 1, glow: 0.45, sides: 6, twist: rand(rng) * Math.PI });
+  };
+  for (let i = 0; i < lanes; i++) {
+    const mid = -half + (i + 0.5) * lane;
+    const full = i === tallest;
+    add(mid + range(rng, -0.08, 0.08) * lane, full ? 0 : range(rng, -1.2, 1.2), o.height * (full ? 1 : range(rng, 0.62, 0.9)), lane * range(rng, 0.36, 0.44), range(rng, -0.22, 0.22), range(rng, -0.12, 0.12), full ? 0 : range(rng, 0, 0.12), full ? 1 : range(rng, 0.8, 1));
+    // the shorter ones, before it and behind, leaning out from it
+    for (let k = 0; k < 2; k++) {
+      const side = k ? 1 : -1;
+      add(mid + side * range(rng, 0.2, 0.42) * lane, (k === i % 2 ? 1 : -1) * range(rng, 1.1, 2.4), o.height * range(rng, 0.25, 0.5), lane * range(rng, 0.17, 0.27), side * range(rng, 0.1, 0.4), range(rng, -0.35, 0.35), range(rng, 0.12, 0.5), 1);
+    }
+  }
+  return pieces;
+}
+
+/** How tall a cluster's tallest crystal, and the last to grow of those that fill its lanes, stand at `grown` (0 to 1) of the way to its full height, metres. */
+export function clusterHeights(grown: number, high = 7.5): [number, number] {
+  return [high * grown, high * 0.62 * Math.max(0, (grown - 0.12) / 0.88)];
+}
+
+/** The pieces of a tree and when each grows, in the tree's own time (normalised to 0..1 at the end). Lightning is drawn from them too, its own way (src/render/lightningShape.ts). */
+export function plan(o: TreeOptions): Piece[] {
+  const pieces = shape(o);
+  if (!o.set) return pieces;
+  // (a tree's trunk alone stands on the ground; every crystal of a cluster does)
+  for (const p of o.cluster ? pieces : pieces.slice(0, 1)) {
+    p.foot = add(p.foot, p.d, -o.set);
+    p.length += o.set;
+    if (o.flare && !o.cluster) {
+      p.flare = { at: -p.foot[1] / p.d[1], over: Math.max(0.8, p.r0 * 0.6), ...o.flare };
+      p.sides = FLARE_SIDES;
+    }
+  }
+  return pieces;
+}
+
+function shape(o: TreeOptions): Piece[] {
+  if (o.cluster) return clusterPieces(o, o.cluster);
   const k = { ...TREE_DEFAULTS, ...o };
   const rng: Rng = makeRng((o.seed * 2654435761) ^ 0x9e3779b9);
   const levels = Math.max(1, Math.min(7, Math.round(o.levels)));
@@ -149,13 +230,13 @@ function plan(o: TreeOptions): Piece[] {
   /** growth rate: metres a unit of time; the tree is normalised afterwards, so only its shape matters */
   const rate = 1;
   const leaves: Piece[] = [];
-  const grow = (foot: V3, d: V3, length: number, r: number, level: number, t0: number, az: number, nominal = length): void => {
+  const grow = (foot: V3, d: V3, length: number, r: number, level: number, t0: number, az: number, nominal = length, main = true): void => {
     const dur = (length / rate) * (0.75 + 0.5 * rand(rng)) * (1 + level * 0.12);
     const last = level === levels - 1;
     const r1 = r * (last ? 0.55 : 0.78);
     const piece: Piece = {
       foot, d, length, r0: r, r1, point: last ? 2.2 : 1.4, t0, t1: t0 + dur,
-      thin0: Math.min(1, Math.max(0.12, (twigR * 1.6) / r)), glow: 0, sides: k.sides, twist: rand(rng) * Math.PI,
+      thin0: Math.min(1, Math.max(0.12, (twigR * 1.6) / r)), glow: 0, sides: k.sides, twist: rand(rng) * Math.PI, main,
     };
     pieces.push(piece);
     if (last) {
@@ -180,7 +261,7 @@ function plan(o: TreeOptions): Piece[] {
       const cr = r * k.thin * (leader ? 1.05 : 0.9) * (at < 1 ? 0.95 : 1);
       const childFoot = add(foot, d, length * at);
       // A child starts once its parent's tip has passed its fork.
-      grow(childFoot, cd, cl, Math.min(cr, piece.r0 * 0.95), level + 1, t0 + dur * at + 0.02 * length, azimuth, cn);
+      grow(childFoot, cd, cl, Math.min(cr, piece.r0 * 0.95), level + 1, t0 + dur * at + 0.02 * length, azimuth, cn, main && leader);
     }
   };
   const trunkDir = lean([0, 1, 0], range(rng, 0, 0.12), rand(rng) * Math.PI * 2);
@@ -225,17 +306,17 @@ export function buildGroveShape(o: TreeOptions): GroveShape {
   const counts = Array<number>(10).fill(0);
   let farStart = 0;
   for (const p of pieces) {
-    farStart += p.sides * 9;
+    farStart += corners(p);
     for (let i = Math.floor(p.t0 * counts.length); i < counts.length; i++) counts[i] = farStart;
   }
-  const shoots = pieces.filter(p => p.t0 <= 0.2).map(p => ({ ...p, sides: 3 }));
+  const shoots = pieces.filter(p => p.t0 <= 0.2).map(p => ({ ...p, sides: 3, flare: undefined }));
   return { ...emit(o, pieces.concat(shoots)), farStart, counts };
 }
 
 function emit(o: TreeOptions, pieces: Piece[]): TreeShape {
   // Each piece: sides quads (two triangles each) and sides triangles to its point.
   let verts = 0;
-  for (const p of pieces) verts += p.sides * 9;
+  for (const p of pieces) verts += corners(p);
   const position = new Float32Array(verts * 3);
   const base = new Float32Array(verts * 3);
   const dir = new Float32Array(verts * 4);
@@ -266,6 +347,38 @@ function emit(o: TreeOptions, pieces: Piece[]): TreeShape {
         const a = p.twist + (i / p.sides) * Math.PI * 2;
         return add(add(add(p.foot, p.d, w), u, Math.cos(a) * r), v, Math.sin(a) * r);
       });
+    // The flare: rings down to the surface, each wider and its toes further out, and straight on down under it.
+    if (p.flare) {
+      const f = p.flare, cos = Math.cos(f.turn), sin = Math.sin(f.turn), along = [0, ...FLARE_RINGS.map((x) => Math.min(p.length * 0.9, f.at + x * f.over)), p.length];
+      const toe = Array.from({ length: p.sides }, (_, i) => (i % 2 ? 0.3 : 0.85 + 0.75 * (((Math.imul(o.seed + i * 7, 2654435761) >>> 0) % 1000) / 1000)));
+      const rings = along.map((w, k) => {
+        const above = Math.max(0, w - f.at), r = p.r0 + (p.r1 - p.r0) * (above / Math.max(1e-6, p.length - f.at)), wide = Math.exp(-above / f.over) * (k <= FLARE_RINGS.length ? 1 : 0);
+        return ring(1, w).map((q, i): V3 => {
+          const c = add(p.foot, p.d, w), out: V3 = [q[0] - c[0], q[1] - c[1], q[2] - c[2]];
+          const flat = i % 2 ? Math.cos(Math.PI / (p.sides / 2)) : 1;
+          const plain = add(c, out, r * flat), at = add(c, out, r * (flat + toe[i] * wide));
+          // (how far across the road it is, the tree turned: no toe reaches out of the lanes the tree shuts)
+          const across = at[0] * cos + at[2] * sin, most = Math.max(f.half, Math.abs(plain[0] * cos + plain[2] * sin)), back = Math.max(-most, Math.min(most, across)) - across;
+          // (its rings level at the ground, however the trunk leans, so no toe lifts off it)
+          return [at[0] + back * cos, c[1] + (at[1] - c[1]) * (1 - wide), at[2] + back * sin];
+        });
+      });
+      // (each pair of its sides in the colours of the one it was without a flare, so every tree keeps its own)
+      const tints = Array.from({ length: p.sides / 2 }, () => [rand(rng), rand(rng)] as const);
+      for (let i = 0; i < p.sides; i++) {
+        const j = (i + 1) % p.sides, [fs, fp] = tints[i >> 1];
+        // (only the edges that run up its corners are drawn: not those between, nor those round it)
+        const hi = i % 2, hj = j % 2;
+        for (let k = 0; k < rings.length - 1; k++) {
+          const [A, B] = [rings[k], rings[k + 1]], [a, b] = [along[k], along[k + 1]];
+          put(p, A[i], a, 0, [1 + hj, 2, 3], fs); put(p, A[j], a, 0, [hj, 2, 3], fs); put(p, B[j], b, 0, [hj, 3, 2], fs);
+          put(p, A[i], a, 0, [hi, 2, 3], fs); put(p, B[j], b, 0, [1 + hi, 3, 2], fs); put(p, B[i], b, 0, [hi, 3, 2], fs);
+        }
+        const top2 = rings[rings.length - 1], tipW = p.length + p.r1 * p.point;
+        put(p, top2[i], p.length, 0, [1 + hj, hi, 0], fp); put(p, top2[j], p.length, 0, [hj, 1 + hi, 0], fp); put(p, add(p.foot, p.d, tipW), tipW, 0, [hj, hi, 1], fp);
+      }
+      continue;
+    }
     const lo = ring(p.r0, 0);
     const hi = ring(p.r1, p.length);
     const apexW = p.length + p.r1 * p.point;

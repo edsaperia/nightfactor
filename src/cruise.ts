@@ -238,6 +238,8 @@ export const CRUISE_AHEAD_CAP = 1200;
 
 export type CruiseMode = 'hold' | 'climb' | 'descend';
 
+/** How many seconds before a fork the bot sets its number up for it: on hyperspace's levels, whose splits are known as soon as the last is taken, only once it is near, its arches first. */
+const forkSoon = (t: Tuning): number => (t.hyperLevels ? 4 : 12);
 /** How far ahead the bot looks for ramps and forks (seconds of riding), and how many swipes it will make to set one up. */
 const LOOK_SECONDS = 5;
 const SETUP_SWIPES = 8;
@@ -361,7 +363,7 @@ export class CruiseBot {
     }
     if (this.wallHold && s.dist > this.wallHold + 2) this.wallHold = 0;
     // A fork coming that has not been set up for takes over from any other plan.
-    const forkDue = !!s.fork && s.fork.d !== this.forkPlanned && s.fork.d - s.dist < s.speed * 12;
+    const forkDue = !!s.fork && s.fork.d !== this.forkPlanned && s.fork.d - s.dist < s.speed * forkSoon(t);
     if (this.think <= 0 && !this.wallHold && (this.swipeTo === null || forkDue)) {
       this.think = THINK_EVERY;
       if (forkDue) this.swipeTo = null;
@@ -510,8 +512,10 @@ export class CruiseBot {
     const now = miss(n, band, t);
     // A fork coming: the nearby number that leaves the best number after it (bikes split across the divide, or all on one
     // branch if they fit it), set up once per fork. Holding or climbing that is the number kept whole; coming down, a split.
+    // (on hyperspace's levels an arch may stand well before the split: the arch first, then the split)
     const f = s.fork;
-    if (f && f.d !== this.forkPlanned && f.d - s.dist > s.speed * 0.6 && f.d - s.dist < s.speed * 12) {
+    const archFirst = t.hyperLevels && f && s.ramps.some((r) => r.arch && !r.passed && r.away === undefined && r.d > s.dist && r.d < f.d - s.speed * 1.5);
+    if (f && !archFirst && f.d !== this.forkPlanned && f.d - s.dist > s.speed * 0.6 && f.d - s.dist < s.speed * forkSoon(t)) {
       this.forkPlanned = f.d;
       const seconds = (f.d - s.dist) / Math.max(1, s.speed) - 0.5;
       let best = n;
@@ -596,7 +600,7 @@ export class CruiseBot {
     // In hyperspace the arches pay every bike at once; in the city a ramp pays one.
     // An arch pays only a formation exactly as wide as it (as many bikes as its lanes): aim at the next one's width; with
     // none in sight, at any arch width.
-    const arch = s.ramps.filter((r) => r.arch && r.span && !r.passed && r.d > s.dist).sort((a, b) => a.d - b.d)[0];
+    const arch = s.ramps.filter((r) => r.arch && r.span && !r.passed && r.away === undefined && r.d > s.dist).sort((a, b) => a.d - b.d)[0];
     if (arch || (t.hyperspace && n >= t.hyperspaceEnter)) {
       const fits = arch ? bikes.length === arch.span : bikes.length >= 4 && bikes.length <= 7;
       if (fits) g = Math.max(g, now - miss(jumpAll(bikes), this.band, t));

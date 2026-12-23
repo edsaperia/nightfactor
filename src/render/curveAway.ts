@@ -251,3 +251,18 @@ export function awayBranch(
   const theirs = leaving.mine === 'left' ? 'right' : 'left';
   return yours ? leaving.mine : theirs;
 }
+
+/** A split's Y in the strip with arches: each half turns this far off the line they came along (metres sideways a metre on) ... */
+const Y_SLOPE = 0.15;
+/** ... over this many metres from the split, easing in and out, and holds that heading from there on */
+const Y_TURN = 120;
+/** how fast the two halves part x metres past the split (twice one half's turn) */
+export function ySlope(x: number): number {
+  const u = Math.max(0, Math.min(1, x / Y_TURN));
+  return 2 * Y_SLOPE * u * u * (3 - 2 * u);
+}
+/** how far apart the two halves are x metres past the split (ySlope added up) */
+export function yPart(x: number): number {
+  const u = Math.max(0, Math.min(1, x / Y_TURN));
+  return 2 * Y_SLOPE * (Y_TURN * (u * u * u - (u * u * u * u) / 2) + Math.max(0, x - Y_TURN));
+}

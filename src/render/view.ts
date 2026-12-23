@@ -2,6 +2,7 @@
  * Draws the simulation. It reads the state and listens to events; it never
  * changes the rules. Swap anything in here without touching src/sim.
  */
+import { repaintFreed } from './freeCanvas';
 import { FrameJudge } from './qualityHold';
 import { watchGpuMemory, type GpuMemory } from './gpuMemory';
 import { GameBodies, type BodyCandidate } from './gameBodies';
@@ -15,7 +16,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { CA_GLSL, FlarePass, makeLensPass } from './lens';
-import { OBSTACLE_SCALE, roadView, speedFeel, type AuxRoad, type Obstacle, type RoadSegment, type SimEvent, type SimState } from '../sim/sim';
+import { OBSTACLE_SCALE, roadView, speedFeel, towardsStarfield, type AuxRoad, type Planting, type Obstacle, type RoadSegment, type SimEvent, type SimState } from '../sim/sim';
 import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
 import { ribbonLaneScale } from './ribbonWidth';
@@ -24,7 +25,7 @@ import { graphicsEvent } from '../loadProfile';
 import { bikeDetail, makeBikeEnvironment, setBikeEnvironment, type Bike } from './bike';
 import { Bursts } from './bursts';
 import { WEAPONS, type DuelSound, type FightEvent } from './duels';
-import { quietly, currentPalette, live, liveColorVersion, livePrime } from './colors';
+import { quietly, currentPalette, drift, live, liveColorVersion, livePrime } from './colors';
 import { HAZARD, Obstacles, type BurnCut, type Footfall } from './obstacles';
 import { columnShift } from './coneColumns';
 import { Roadside } from './roadside';
@@ -34,7 +35,13 @@ import { roadFloor, type Floor } from './sparkFloor';
 import { JUMP, jumpArc, landingBounce, trickFrame, trickPivot } from './jumpMotion';
 import { Walls } from './walls';
 import { RunUps } from './runup';
-import { ARCH_BLUE, RingRows } from './rings';
+import type { BoltAt, LevelSky } from './levelSky';
+import { kit } from './levelsKit';
+import { LEVELS } from './levelLook';
+import { levelled } from './viewRoad';
+import type { JumpWatch } from './jumpWatch';
+import type { LevelRoads, Road } from './levelRoads';
+import { ARCH_BLUE, type ArchPlace, RingRows } from './rings';
 import { RowLanes } from './rowLanes';
 import { installBend, keepUntwisted, nearFade, setOnRoad, sinkIntoVoid, twistCam, updateBend, voidCam, voidFade, voidZone } from './bend';
 import { hideSunk, unhide } from './voidCull';
@@ -45,7 +52,7 @@ import { Grove, groveDim } from './grove';
 import { SURFACES } from './surfaces';
 import { Trail } from './trail';
 import { LEVEL_HEIGHT, makeGlowTexture, NO_REFLECT, roadElevation, sideRoadElevation, World } from './world';
-import { rideElevation } from './elevation';
+import { levelStrip, rideElevation } from './elevation';
 import { DropPlanner, laneJag, NO_DROPS, type Drops } from './drops';
 import { BrokenDecks, type DropPlace } from './brokenDeck';
 import { ZetaRange } from './zetaRange';
@@ -92,6 +99,11 @@ import * as signParts from './viewSigns';
 import * as splitParts from './viewSplit';
 import * as roadParts from './viewRoad';
 
+/** metres ahead the trees below the top road are planted (as the rules' are) */
+const FOREST_REACH = 645;
+/** how what is in the lanes stands */
+const ON_ROAD = { up: 0, hidden: false };
+
 export class View {
   readonly renderer: THREE.WebGLRenderer;
   /** the graphics memory held, estimated (src/render/gpuMemory.ts; the crash report) */
@@ -127,7 +139,7 @@ export class View {
   /** in hyperspace, the ring rows that stand for jump ramps (rings.ts) */
   rings: RingRows;
   /** a shape row's lanes marked on the ribbon (the puzzle field) */
-  private rowLanes = new RowLanes();
+  readonly rowLanes = new RowLanes();
   bursts: Bursts;
   /** spare bike models, by prime */
   bikePool = new Map<string, Bike[]>();
@@ -233,6 +245,9 @@ export class View {
   crossings: readonly Crossing[] = NO_CROSSINGS;
   /** the critical strip, drawn (hyperspace.ts) */
   readonly hyperspace = new Hyperspace();
+  /** (null without the levels, as levelRoads below is) the sky of hyperspace's levels: clouds, nights and lightning (levelSky.ts); and this frame's bolts in the lanes, as the rules have them */
+  readonly levelSky: LevelSky | null = kit.now ? new kit.now.LevelSky() : null;
+  private readonly boltsNow: BoltAt[] = [];
   voidMarked = 0;
   readonly spaceTint = new THREE.Color();
   private readonly noPoles = (o: Obstacle) => o.kind !== 'pole';
@@ -517,6 +532,7 @@ export class View {
     });
     canvas.addEventListener('webglcontextrestored', () => {
       noteGraphics('context restored');
+      repaintFreed();
       graphicsEvent(true);
       window.dispatchEvent(new CustomEvent('battlebike-graphics', { detail: 'restored' }));
     });
@@ -616,11 +632,13 @@ export class View {
     this.scene.add(this.zeta.mesh);
     if (look.crystals) {
       this.grove = new Grove(currentPalette(), this.renderer.getContext());
+      this.grove.also = () => (this.rings.levels ? this.hyperspace.caves!.caves.owed + this.levelSky!.clouds.owed : 0);
       this.scene.add(this.grove.group);
     }
     this.sky = new SkyDome();
     this.scene.add(this.sky.mesh, this.sky.light, this.sky.light.target);
     this.scene.add(this.hyperspace.group, this.hyperspace.skyGroup);
+    if (this.levelSky) this.scene.add(this.levelSky.back, this.levelSky.moved);
     this.veil.frustumCulled = false;
     this.veil.renderOrder = 1000;
     this.veil.visible = false;
@@ -657,6 +675,7 @@ export class View {
    */
   setEnding(fade: number, glow: number, widen = 1): void {
     const on = fade > 0;
+    this.endingOn = on;
     this.veil.visible = on;
     const m = this.veil.material as THREE.ShaderMaterial;
     m.uniforms.uAlpha.value = Math.min(1, Math.max(0, fade));
@@ -764,12 +783,15 @@ export class View {
     this.drops = NO_DROPS;
     this.riverPlanner.reset();
     this.hyperspace.reset();
+    this.levelRoads?.reset();
     this.grove?.clear();
     voidFade.value = 0;
     this.crossings = NO_CROSSINGS;
     this.fallen = 0;
     this.mirrorY = 0;
     this.sky?.reset();
+    this.levelSky?.reset();
+    this.rings?.reset();
   }
 
   /**
@@ -1068,6 +1090,12 @@ export class View {
   }
   /** with arches: 0 the mountains, 1 the starfield, easing across the transition (tuning.starfieldAt) */
   private starfield = 0;
+  /** on the levels: how far the mountains have given way to the Spiral */
+  private givenWay = 0;
+  /** whether the ending runs (setEnding) */
+  endingOn = false;
+  /** Whether hyperspace is, or was as it fades, on the levels (rules 31), whose sky is their own. */
+  onLevels(state: SimState): boolean { return levelled(state, this) || (this.hyperspace.horizon > 0 && this.t.hyperLevels && !!this.levelSky?.back.visible); }
   /** the bikes' distance along as drawn this frame (splitBend) */
   bendDist = 0;
   /**
@@ -1097,6 +1125,7 @@ export class View {
    * finishing when the next arch is crossed"; it took about a second).
    */
   floorBend = (d: number): number => {
+    if (this.rings.levels) return 0;
     let x = this.splitAhead && this.world.splitD === this.splitAhead.d ? 0.5 * this.world.splitApart(d) : 0;
     const k = this.splitTaken;
     // (about the bikes: the floor is always under them, and it is its heading that comes round, so until it has, the
@@ -1104,8 +1133,92 @@ export class View {
     if (k && this.splitCommit < 1) x += (1 - this.splitCommit) * 0.5 * k.sign * (yPart(Math.max(0, d - k.d)) - yPart(Math.max(0, this.bendDist - k.d)));
     return x;
   };
+  /** on hyperspace's levels: every road drawn there, the same whichever lanes the bikes are in (levelRoads.ts) */
+  readonly levelRoads: LevelRoads | null = kit.now ? new kit.now.LevelRoads() : null;
+  /** which level the bikes are on, between two on a climb or a dive */
+  levelNow = 1;
+  stateNow: SimState | null = null;
+  /** how much of the ride the mountains have stood still for, and the distance they were last told */
+  private zetaHeld = 0;
+  private zetaLast = 0;
+  /** how high the way ahead is at d from where the bikes are: what the camera looks along (`lift` is what a thing there is lifted by) */
+  rise = (d: number): number => this.lift(d) + (this.rings.levels && this.levelRoads?.bent ? this.levelRoads.rise(d) : 0);
+  /** Where the road an arch stands on is at d (rings.ts ArchPlace). */
+  private archPlace: ArchPlace = (r, d) => {
+    const f = this.stateNow?.fork;
+    const half = f && r.d > f.d ? (r.lane > f.boundary ? 'right' as const : 'left' as const) : undefined;
+    const at = this.levelRoads!.standsOn(r.id, r.d, half, r.away, r.lane, false);
+    if (!at) return null;
+    // (how much of the road round there has all its lanes: a polygon comes in as they do)
+    const on = (x: number) => { const g = at.road.lanes(x); return r.lane >= g.left - 1e-6 && r.lane + (r.span ?? 1) - 1 <= g.right + 1e-6; };
+    if (!on(d)) return null;
+    let n = 0;
+    for (let k = 0; k < 20; k++) if (on(d - 2 * k) && on(d + 2 * k)) n++; else break;
+    return { row: at.road.row, y: 0, fade: n / 20 };
+  };
+  /** Where a planting stands (grove.ts): on or beside the road it was first seen by, ever after; or null, its road behind and forgotten. */
+  private plantAt = (pl: Planting): { x: number; row: number; hidden?: boolean } | null => {
+    const at = this.levelRoads!.standsOn(pl.id, pl.d, pl.half, pl.away, pl.x, !pl.poles?.length);
+    return at?.road.row ? { x: this.laneToX(pl.x), row: at.road.row, hidden: at.hidden } : null;
+  };
+  /** How a planting stands on the rock (levelCaves.ts): one in the lanes on the road itself, one beside it on the land or the cave's floor, where there is any. */
+  private standOf(pl: Planting): { up: number; hidden: boolean } {
+    if (pl.poles?.length) return ON_ROAD;
+    const f = pl.id < 0 ? this.forestAt.get(pl.id) : undefined;
+    const road = f?.on ?? this.levelRoads!.standsOn(pl.id, pl.d, pl.half, pl.away, pl.x, true)?.road;
+    if (!road) return ON_ROAD;
+    return this.hyperspace.caves!.stand(pl.id, road, this.levelRoads!, f?.lane ?? pl.x, f?.d ?? pl.d, pl.form === 'tree' ? 4 : ((pl.lanes ?? 1) * this.lane) / 2, pl.form === 'tree');
+  }
+  private underRoad(pl: Planting): boolean {
+    const at = this.levelRoads!.standsOn(pl.id, pl.d, pl.half, pl.away, pl.x, !pl.poles?.length);
+    return !!at && this.levelRoads!.overhead(at.road, pl.d, 12);
+  }
+  /** Where what rides or stands on the half not taken is drawn. */
+  private aside(a: AuxRoad, d: number): number | null {
+    return this.rings.levels && a.kind === 'split' ? this.levelRoads!.aside(a.d, d)?.x ?? null : this.world.awayShift(a, d);
+  }
+  /** where any planting is, one of the trees below the top road (its id below 0) too */
+  private placeOf(pl: Planting): { x: number; row: number } | null {
+    if (pl.id >= 0) return this.plantAt(pl);
+    const f = this.forestAt.get(pl.id);
+    return f?.on.row ? { x: this.laneToX(f.lane), row: f.on.row } : null;
+  }
+  private readonly forestNow: Planting[] = [];
+  private readonly forestAt = new Map<number, { lane: number; d: number; on: Road; alpha: number }>();
   /** where a lane of the corridor itself lies (the strip's floor, the city's frame): laneToX less the shift still easing out */
   corridorToX = (lane: number): number => (lane - this.roadCentre) * this.lane;
+
+  /** The plantings with the middle's trees below the top road (levelRoads.ts forest). */
+  private withForest(state: SimState): readonly Planting[] {
+    this.forestNow.length = 0;
+    // (one no longer there keeps its place a moment, to fade out in: grove.ts)
+    for (const [id, f] of this.forestAt) { if (f.alpha <= -1) this.forestAt.delete(id); else f.alpha = f.alpha > 0 ? 0 : f.alpha - 0.01; }
+    if (this.hyperspace.here > 0) {
+      const p = Math.min(1, towardsStarfield(state.score, this.t));
+      for (const f of this.levelRoads!.forest(FOREST_REACH)) {
+        this.forestAt.set(f.id, { lane: f.x, d: f.d, on: f.on, alpha: f.alpha });
+        this.forestNow.push({ id: f.id, d: f.d, x: f.x, p, lanes: 1, form: 'tree' });
+      }
+    }
+    return this.forestNow.length ? [...(state.plantings ?? []), ...this.forestNow] : state.plantings ?? [];
+  }
+
+  /** the jump watcher (jumpWatch.ts), while it is on */
+  private jumpsOn: JumpWatch | null = null;
+  get jumps(): JumpWatch | null { return this.jumpsOn; }
+  set jumps(w: JumpWatch | null) { this.jumpsOn = w; this.rings.watched = this.rowLanes.watched = !!w; }
+  /** what a planting is, for it */
+  plantKind(id: number): string {
+    if (id < 0) return 'tree below';
+    // (one the rules have taken away is still what it was as it fades)
+    const form = this.stateNow?.plantings?.find((p) => p.id === id)?.form ?? this.plantKinds.get(id) ?? 'tree';
+    if (this.plantKinds.size > 400) this.plantKinds.clear();
+    this.plantKinds.set(id, form);
+    return form;
+  }
+  private readonly plantKinds = new Map<number, string>();
+  /** where the horizon was centred this frame (viewCamera.ts) */
+  horizonAim: THREE.Vector3 | null = null;
 
   cuts: BurnCut[] = [];
 
@@ -1305,8 +1418,18 @@ export class View {
       this.world.laneOrigin = state.corridorLeft;
     }
     if (this.laneShift !== 0) {
+      const was = this.laneShift;
       this.laneShift *= Math.exp(-Math.max(0, dt) * LANE_SHIFT_RATE);
       if (Math.abs(this.laneShift) < 1e-3) this.laneShift = 0;
+      // (on hyperspace's levels nothing is fixed to the floor: the camera slides exactly as the road and the bikes do, so
+      // none of it is seen. Chasing after them it lurched, and everything ahead with it, for seconds after every split)
+      if (levelled(state, this)) {
+        const slid = (this.laneShift - was) * this.lane;
+        this.lastLeadX += slid;
+        this.camRoad += slid;
+        this.camFollow += slid;
+        this.camX += slid;
+      }
     }
     this.world.quickSplits = state.hyperspace;
     this.bendDist = dist;
@@ -1333,6 +1456,12 @@ export class View {
     }
     this.rowsNow = state.obstacles;
     const roads = roadView(state);
+    this.stateNow = state;
+    const levels = levelled(state, this);
+    {
+      const x = levels ? state.hyperspace.find((z) => z.to > dist - 60 || (z.wipe && z.to > dist - 1000)) : undefined;
+      levelStrip.now = x ? { from: x.from, to: x.to } : null;
+    }
     // (your own branch coming in, as the branch not taken's joining road, drawn only as your road: curveAway.ts fitJoins, question 647)
     roads.aux = fitJoins(roads.aux, roads.road);
     this.sideRoads = roads.aux;
@@ -1343,6 +1472,8 @@ export class View {
       const kept = new Map([...drops].filter(([, p]) => !nearStrip(state.hyperspace, p.edge - 200, p.edge + p.length + 100)));
       if (kept.size !== drops.size) drops = this.drops = kept;
     }
+    // (nor while the levels' roads are still drawn, a wipeout fading back to the city: their heights are not the city's)
+    if (levelStrip.now && drops.size) drops = this.drops = new Map();
     const crossings = (this.crossings = this.riverPlanner.update(state, this.t, look.rivers));
     // Over an open drawbridge everything on the road rides the invisible hump (drawbridge.ts): up the near leaf,
     // over the gap, down the far leaf. It is drawn as part of the road's height, so the bikes, the camera and
@@ -1365,6 +1496,14 @@ export class View {
       this.slope = (this.lift(dist + 3) - this.lift(dist - 3)) / 6;
       // The wet road's reflection mirrors the road's own plane, the deck below the hump.
       this.mirrorY = -up;
+    }
+    // (hyperspace's levels: the roads there have places of their own, each laid once; what stands on one is as high as the road
+    // is by its row of the shaders' table, so nothing here lifts it)
+    if (levels && this.levelRoads) {
+      this.levelRoads.update(state, dist, dt, this.t.forks, this.lane, this.camera.aspect < 1);
+      this.hyperspace.caves!.update(this.levelRoads, state.seed, dist, this.lane);
+      this.levelNow = this.levelRoads.on?.level(dist) ?? 1;
+      this.slope += this.levelRoads.bent ? this.levelRoads.steep(dist) : 0;
     }
     this.world.uneven.uUneven.value = look.uneven;
     this.world.deckThickness = look.deckThickness;
@@ -1416,12 +1555,17 @@ export class View {
       if (!Number.isFinite(this.bendAlong) || !Number.isFinite(step) || Math.abs(step) >= 500) this.bendAlong = dist;
       this.bendLast = dist;
     }
-    updateBend(this.bendAlong, look.bend * (1 - (1 - look.ribbonShape.bend) * this.hyperspace.here));
+    // (none on hyperspace's levels: the roads there bend where they were laid to, and nothing else does)
+    updateBend(this.bendAlong, look.bend * (levels ? 1 - this.hyperspace.here : 1 - (1 - look.ribbonShape.bend) * this.hyperspace.here));
+    this.rings.levels = levels;
+    this.rowLanes.place = levels ? this.archPlace : null;
+    this.rowLanes.strands = levels ? this.levelRoads!.strands : null;
+    this.rowLanes.leaving = levels ? this.rings.leaving : null;
     this.drawStrip(state, roads, dist, dt);
     // (the trees the rules planted, beside the road and in its lanes, never on a side road)
     this.grove?.update({
       dist, here: this.hyperspace.here,
-      plantings: state.plantings ?? [],
+      plantings: levels ? this.withForest(state) : state.plantings ?? [],
       lane: this.lane,
       hazard: live.hazard.color,
       starfield: state.score >= this.t.starfieldAt,
@@ -1430,8 +1574,25 @@ export class View {
       // (placed as the poles are, by lane: the strip's swing at a split comes with the twist, for everything alike; once
       // placed a tree stays put, those beside a branch not taken going up it as it bends away, as its poles do)
       // (never an obstacle tree hidden; a scenery tree never on a side road: groveX.ts)
-      toX: (pl) => groveX(pl, { forkD: state.fork ? state.fork.d : null, aux: roads.aux, awayShift: (a, d) => this.world.awayShift(a, d), laneToX: this.laneToX }),
+      ...(levels ? { rowOf: (pl) => this.placeOf(pl)?.row ?? 0, trees: 1, under: (pl) => pl.id < 0 || this.underRoad(pl), upOf: (pl) => this.standOf(pl).up, seen: (pl) => (this.standOf(pl).hidden ? 0 : pl.id < 0 ? Math.max(0, this.forestAt.get(pl.id)?.alpha ?? 0) : this.plantAt(pl)?.hidden ? 0 : 1) } : {}),
+      toX: levels ? (pl) => this.placeOf(pl)?.x ?? null
+        : (pl) => groveX(pl, { forkD: state.fork ? state.fork.d : null, aux: roads.aux, awayShift: (a, d) => this.world.awayShift(a, d), laneToX: this.laneToX }),
     }, dt);
+    // The levels' sky (levelSky.ts): the clouds, the nights, and the lightning in the top's lanes (rules 31), only what the rules have there.
+    this.boltsNow.length = 0;
+    if (levels && this.hyperspace.here > 0) {
+      for (const pl of state.plantings ?? []) {
+        if (pl.form !== 'bolt' || !pl.poles?.length || pl.d < dist - 20) continue;
+        const road = this.levelRoads!.standsOn(pl.id, pl.d, pl.half, pl.away, pl.x, false)?.road;
+        if (!road) continue;
+        const lit = state.obstacles.some((o) => o.id === pl.poles![0] && state.factors.some((_, i) => Math.abs(o.lane - (state.lead + state.facing * i)) < 0.5));
+        this.boltsNow.push({ id: pl.id, d: pl.d, road, lane: pl.x, lit });
+      }
+    }
+    if (this.levelSky && this.levelRoads) this.levelSky.update({
+      roads: this.levelRoads, seed: state.seed, dist, lane: this.lane, dt, speed: state.speed, skies: state.skies, amount: this.hyperspace.horizon, on: this.onLevels(state),
+      drift: { seconds: drift.seconds, step: look.paletteStep }, score: state.score, highest: state.peak, starfieldAt: this.t.starfieldAt, bolts: this.boltsNow, ending: this.endingOn, quality: look.quality,
+    });
     // (the transition: below tuning.starfieldAt the mountains alone, from it the Dirichlet dots, eased over a couple of
     // seconds: Ed, 2026-12-12, "Before the transition there's no starfield at all. When the transition happens, the
     // mountains fade away and the sky fills with dirichlet dots")
@@ -1443,7 +1604,17 @@ export class View {
     pt = perfSlow(pt, 'hyperspace update');
     // (with arches the range stays as the strip's horizon, the mountains phase, and gives way to the vortex, the
     // starfield phase, as the bikes' speed climbs from hyperspace's entry speed to its last: backdropMix; Ed, 2026-12-12)
-    this.zeta.update(dist, look.zetaRange * (1 - strip * this.backdropMix(state.speed)));
+    // (on the levels, gone from the ground: the range sinks into the dark as the bikes dive. A trace of it is kept, unseen, so
+    // its rows are ready as it comes back)
+    // (on the levels the starfield is one of the nights, the Spiral, and the mountains give way to it alone: nights.ts)
+    const stars = this.onLevels(state) ? this.levelSky!.night.stars : 0;
+    this.givenWay += Math.max(-dt / 2, Math.min(dt / 2, stars - this.givenWay));
+    const range = look.zetaRange * (1 - strip * (this.onLevels(state) ? THREE.MathUtils.smoothstep(this.givenWay, 0, 1) : this.backdropMix(state.speed)));
+    // (on the levels it stands still, far off on the ground: only the way the camera heads moves it; elsewhere it goes by as you ride)
+    if (levels && Math.abs(dist - this.zetaLast) < 500) this.zetaHeld += (dist - this.zetaLast) * this.hyperspace.here;
+    else if (dist < this.zetaLast) this.zetaHeld = 0;
+    this.zetaLast = dist;
+    this.zeta.update(Math.max(0, dist - this.zetaHeld), range);
     pt = perfSlow(pt, 'zeta update');
     this.sky.update(dt, look.sky * (1 - strip), this.camera, this.renderer.domElement.height);
     this.lightFlash(Math.max(this.sky.flash, look.quality >= 3 ? 0 : this.punch));
@@ -1481,7 +1652,7 @@ export class View {
     this.rings.update(
       state.ramps, dist, state.speed, dt, state.factors.map((_, i) => state.leadX + state.facing * i),
       (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.renderer.domElement.height),
-      this.laneToX, this.lift,
+      this.laneToX, this.lift, levels ? this.archPlace : undefined,
     );
     // (your road as you are lined up for it, past a fork not yet taken, as the strip draws it)
     this.rowLanes.update(roads.road, state.hyperspace, state.ramps, dist, state.speed, dt, this.lane, this.laneToX, this.lift, this.exitRowAt);
@@ -1965,7 +2136,7 @@ export class View {
     for (let i = this.departing.length - 1; i >= 0; i--) {
       const g = this.departing[i];
       g.d += g.v * dt;
-      const away = this.world.awayShift(g.branch, g.d);
+      const away = this.aside(g.branch, g.d);
       const back = dist - g.d;
       if (away === null || back < -DEPART_GONE || back > ARRIVE_FROM) {
         this.releaseSlot(g.slot);
@@ -1973,8 +2144,8 @@ export class View {
         continue;
       }
       const slot = g.slot;
-      const ahead = this.world.awayShift(g.branch, g.d + 2) ?? away;
-      const y = sideRoadElevation(g.branch, g.d, this.drops) - this.elevation;
+      const ahead = this.aside(g.branch, g.d + 2) ?? away;
+      const y = (this.rings.levels ? this.levelRoads!.aside(g.branch.d, g.d)?.y : undefined) ?? sideRoadElevation(g.branch, g.d, this.drops) - this.elevation;
       slot.root.position.set(slot.x + away, y, back);
       // Turned to follow the branch's bend (and leaning into it).
       const yaw = Math.atan2(ahead - away, 2);
@@ -2096,6 +2267,9 @@ export class View {
     if (drops.size || drawbridgeAt(dist, this.crossings, 20)) this.camSlope += (this.slope - this.camSlope) * Math.min(1, dt * 4);
     else this.camSlope = this.slope;
     const camSlope = this.camSlope;
+    // (on hyperspace's levels it looks only part of the way up a climb or down a dive, and never rolls: the horizon stays level)
+    const onLevels = this.rings.levels ? this.hyperspace.here : 0;
+    const look16 = 16 - (1 - LEVELS.tilt) * onLevels * (16 + camZ);
     // On a ramp the camera sits back down the slope and looks up it (or the reverse).
     // (A jump's landing dips the camera with the lead bike's suspension, harder the bigger the jump.)
     // In hyperspace it also sits higher (cinematic.hyperLift, Ed: "Raise it about 1 m"), by how far the city has sunk.
@@ -2108,7 +2282,7 @@ export class View {
     // Nearly straight down the road: turning or tilting with every lane change would swing the whole city.
     const aim = this.camAim.set(
       this.camX + this.camTurn - sw * 1.5,
-      THREE.MathUtils.lerp(1.3, 1.7, tall) * (1 - sw * 0.6) + camSlope * 16 * (1 - sw),
+      THREE.MathUtils.lerp(1.3, 1.7, tall) * (1 - sw * 0.6) + camSlope * look16 * (1 - sw),
       THREE.MathUtils.lerp(-16, -3, sw),
     );
     this.fovKick = Math.max(0, this.fovKick - dt * 6);
@@ -2142,19 +2316,19 @@ export class View {
     this.camera.lookAt(aim);
     const fadeFrom = Math.max(0, cinematic.nearFade);
     nearFade.value.set(fadeFrom * 0.4, fadeFrom);
-    this.camera.rotation.z += sway * CAMERA_ROLL;
+    this.camera.rotation.z += sway * CAMERA_ROLL * (1 - onLevels);
     // In hyperspace, over a dive the camera tilts down with the road, so the lanes beyond the crest stay in view (Ed,
     // 2026-12-09: "dives where the camera tilts"): by the road's drop DIVE_LOOK metres ahead (the strip's shape, as last
     // drawn), easing in and out.
     {
       const strip = this.hyperspace;
       const drop = strip.here > 0 ? strip.twistAt(DIVE_LOOK).w - strip.twistAt(-camPos.z * 0.5).w : 0;
-      const want = drop < 0 ? Math.atan2(drop, DIVE_LOOK + camPos.z) : 0;
+      const want = drop < 0 && !onLevels ? Math.atan2(drop, DIVE_LOOK + camPos.z) : 0;
       this.diveTilt += (want - this.diveTilt) * (1 - Math.exp(-dt / 0.35));
       this.camera.rotateX(this.diveTilt);
     }
     if (amount > 0) {
-      this.camera.rotation.z += k.roll * amount;
+      this.camera.rotation.z += k.roll * amount * (1 - onLevels);
       this.camera.rotateX(k.pitch * amount);
       this.camera.rotateY(k.yaw * amount);
     }
@@ -2229,9 +2403,12 @@ export class View {
     if (this.hyperspace.here < 0.6 && draw) this.renderMirror();
     pt = perfSlow(pt, 'reflection pass', 12);
     const twisted = this.twistCamera(dt);
+    this.jumpsOn?.frame(this, dt);
     if (draw) this.renderRiderMask();
     // (what has sunk wholly into hyperspace's void, drawing nothing, left out of the scene pass: voidCull.ts)
     if (draw) hideSunk(this.scene, voidZone.value, voidFade.value, this.sunk);
+    // (nor the city's painted sky, once the levels' own covers the whole of it)
+    if (draw && this.levelSky && this.levelSky.shown >= 1) for (const o of this.world.group.children) if (o.name === 'sky' && o.visible) { o.visible = false; this.sunk.push(o); }
     if (draw) this.composer.render(dt);
     unhide(this.sunk);
     if (twisted) this.untwistCamera();
@@ -2242,6 +2419,10 @@ export class View {
   private drawStrip(state: SimState, roads: ReturnType<typeof roadView>, dist: number, dt: number): void { return roadParts.drawStrip(this, state, roads, dist, dt); }
 
   camRoll = 0;
+  /** on hyperspace's levels: how far ahead of the bikes the road is what the camera goes by, metres (viewCamera.ts levelsCamera) */
+  carried = NaN;
+  /** on hyperspace's levels, while a frame is drawn: the camera's place and turn before it rolled with the road (viewCamera.ts levelsCamera), put back after */
+  unrolled: { at: THREE.Vector3; turn: THREE.Quaternion } | null = null;
   /** the meshes left out of this frame's scene pass, sunk wholly into the void (voidCull.ts) */
   private readonly sunk: THREE.Object3D[] = [];
 

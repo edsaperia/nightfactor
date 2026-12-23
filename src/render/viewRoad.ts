@@ -9,6 +9,7 @@ import { roadView, STEP, type AuxRoad, type RoadSegment, type SimState } from '.
 import { live } from './colors';
 import { sinkIntoVoid, voidFade, voidZone } from './bend';
 import { starStage } from './hyperspace';
+import { LEVELS } from './levelLook';
 import { roadElevation, sideRoadElevation } from './world';
 import { DROP, farSide, laneJag, type DropPlan } from './drops';
 import { type DropPlace } from './brokenDeck';
@@ -76,6 +77,9 @@ export function placeDrop(v: View, roads: { road: RoadSegment[]; aux: AuxRoad[] 
   return { forkD, plan: p, left, right, x, y: deck - v.elevation, z: -(p.edge - dist), far };
 }
 
+/** Is this run's hyperspace on levels (rules 31)? */
+export const levelled = (state: SimState, v: View): boolean => v.t.hyperLevels && state.hyperspace.length > 0;
+
 /**
  * Hyperspace (hyperspace.ts): the world sinks into the void where the rules' strip covers the road; the
  * floor, the side roads and the vortex of stars; the fog opens and the background deepens to space while the bikes
@@ -88,6 +92,7 @@ export function drawStrip(v: View, state: SimState, roads: ReturnType<typeof roa
   // Every material of the world sinks into the void (marked again whenever the world gains things).
   // (Checked a few times a second: the towers' signs and the side roads come and go deep in the world's tree.)
   if (++v.voidMarked % 30 === 0) sinkIntoVoid(v.world.group);
+  strip.behind = v.onLevels(state);
   strip.update({
     dist, dt,
     hyperspace: state.hyperspace,
@@ -99,11 +104,14 @@ export function drawStrip(v: View, state: SimState, roads: ReturnType<typeof roa
     aux: roads.aux,
     // (one field of the strip across the whole corridor, as wide as the most lanes a merge makes: Ed, 2026-12-11)
     field: stripField(state, v.t),
+    // (rules 31: the road on three levels, each its own shape, as decks with the floor off: levelLook.ts)
+    ...(levelled(state, v) ? { strands: v.levelRoads!.strands, levels: v.levelRoads!, floor: LEVELS.floor > 0 } : {}),
     floorToX: v.corridorToX,
     holdWipe: Math.abs(v.laneShift) > 0.05,
     // (the starfield is shown whole from the transition, its stars winking in one by one there, not faded
     // in as a field; only going back below it does it fade: Ed, 2026-12-13, STARS in hyperspace.ts)
-    vortexShare: state.score >= v.t.starfieldAt ? 1 : v.backdropMix(state.speed),
+    // (on the levels it is one of the nights: levelSky.ts)
+    vortexShare: v.onLevels(state) ? v.levelSky!.night.stars : state.score >= v.t.starfieldAt ? 1 : v.backdropMix(state.speed),
     starStage: starStage(state.score, v.t.starfieldAt),
     bendAt: v.splitBend,
     floorBendAt: v.floorBend,
@@ -121,8 +129,11 @@ export function drawStrip(v: View, state: SimState, roads: ReturnType<typeof roa
   voidZone.value.copy(strip.zone);
   voidFade.value = strip.fade;
   const far = strip.group.visible ? 2400 : 900;
-  if (v.camera.far !== far) {
+  // (on the levels, whose roads and ground hide what is behind them, the depth of things far off told apart more finely)
+  const near = strip.group.visible && strip.here >= 1 && levelled(state, v) ? 0.4 : 0.1;
+  if (v.camera.far !== far || v.camera.near !== near) {
     v.camera.far = far;
+    v.camera.near = near;
     v.camera.updateProjectionMatrix();
   }
   const k = strip.here;

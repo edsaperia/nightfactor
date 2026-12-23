@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { createState, pastStarfield, roadAt, step, STEP, towardsStarfield, type Planting } from '../src/sim/sim';
-import { tuning } from '../src/sim/tuning';
+import { tuning as now } from '../src/sim/tuning';
+import { olderRules } from '../src/replay';
 import { factorise, nextPrime } from '../src/sim/primes';
+
+// The trees' wave as it is before hyperspace's three levels (rules 23 to 30, which older codes still ride: every obstacle a tree,
+// its band widening to the whole road by the starfield). On the levels the same wave plants what each level has, in the outer
+// two lanes until the starfield: hyperspaceLevels.test.ts.
+const tuning = { ...now, ...olderRules(30) };
 
 // The transition (Ed, 2026-12-12): below tuning.starfieldAt the wave plants crystal trees across the whole strip,
 // tightening as the number climbs; from it on, in the lanes.

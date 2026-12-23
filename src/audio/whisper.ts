@@ -15,6 +15,7 @@
  * continuously, with random breaks of 3-10s between"): one line after another, a break of 3 to 10 s between them
  * (from the run's seed), from a few seconds into play.
  */
+import { keptAs } from '../levelsOn';
 
 /**
  * The phone line (Ed, 2026-12-08: "It has a filter on it that makes it sound like a lofi phonecall"): applied live,
@@ -213,7 +214,7 @@ export function lineIds(entries: readonly WhisperEntry[]): string[] {
 /** Whether the whisper is switched on (the pause screen's switch; on unless switched off). */
 export function whisperSaved(): boolean {
   try {
-    return localStorage.getItem(STORE_ON) !== '0';
+    return localStorage.getItem(keptAs(STORE_ON)) !== '0';
   } catch {
     return true;
   }
@@ -225,8 +226,8 @@ export function whisperSaved(): boolean {
  */
 export function loadAt(now = Date.now()): number {
   try {
-    const at = Math.max(0, Math.floor(Number(localStorage.getItem(STORE_AT)) || 0));
-    const when = Number(localStorage.getItem(STORE_WHEN));
+    const at = Math.max(0, Math.floor(Number(localStorage.getItem(keptAs(STORE_AT))) || 0));
+    const when = Number(localStorage.getItem(keptAs(STORE_WHEN)));
     if (when > 0 && now - when >= RESTART_AFTER) return 0;
     return at;
   } catch {
@@ -237,8 +238,8 @@ export function loadAt(now = Date.now()): number {
 /** Save the place in the reading and when it last played (as each line plays, and on a jump). */
 export function saveAt(i: number, now = Date.now()): void {
   try {
-    localStorage.setItem(STORE_AT, String(i));
-    localStorage.setItem(STORE_WHEN, String(now));
+    localStorage.setItem(keptAs(STORE_AT), String(i));
+    localStorage.setItem(keptAs(STORE_WHEN), String(now));
   } catch {
     /* no storage: the next visit starts from the title */
   }
@@ -507,7 +508,7 @@ export class Whisper {
   setOn(on: boolean): void {
     this.on = on;
     try {
-      localStorage.setItem(STORE_ON, on ? '1' : '0');
+      localStorage.setItem(keptAs(STORE_ON), on ? '1' : '0');
     } catch {
       /* not saved: holds for this visit */
     }

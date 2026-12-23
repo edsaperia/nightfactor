@@ -665,7 +665,7 @@ export function dressReady(o: Obstacle, partnerHere: boolean, wall: Wall | undef
 
 /** Whether smashing it goes "bomp": a traffic cone, or a line of them. */
 export function bomps(o: Obstacle): boolean {
-  if (o.wall !== undefined || o.kind === 'rider') return false;
+  if (o.wall !== undefined || o.kind === 'rider' || o.kind === 'pole') return false;
   return !!dressFor(o, true, undefined).model.bomp;
 }
 

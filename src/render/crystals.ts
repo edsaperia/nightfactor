@@ -12,6 +12,7 @@
  *
  * Each tree sets its own `grow` and `fade` in its mesh's onBeforeRender, so one program draws them all.
  */
+import { levelsText } from '../levelsOn';
 import * as THREE from 'three';
 import type { Palette } from './palettes';
 import { buildTree, type TreeOptions, type TreeShape } from './crystalTree';
@@ -83,6 +84,9 @@ varying vec3 vBary;
 varying float vGlow;
 varying float vFacet;
 varying float vDepth;
+//@levels
+varying float vUp;
+//@end
 void main() {
   float t0 = aWhen.x;
   float t1 = aWhen.y;
@@ -93,6 +97,9 @@ void main() {
   vec3 p = aBase + aDir.xyz * (aDir.w * s) + radial * (th * born);
   // A branch still pushing out glows at its growing end.
   vGlow = aWhen.w + uGrowGlow * (1.0 - s) * born * step(0.001, aDir.w);
+  //@levels
+  vUp = p.y;
+  //@end
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vWorld = wp.xyz;
   // (named as three.js names it, so the game's bend and hyperspace's twist, bend.ts, find it and follow the ribbon)
@@ -139,6 +146,12 @@ varying vec3 vBary;
 varying float vGlow;
 varying float vFacet;
 varying float vDepth;
+//@levels
+varying float vUp;
+uniform float uFoot;
+uniform float uSunk;
+uniform vec3 uGround;
+//@end
 vec3 ring(float x) {
   x = fract(x) * 4.0;
   float f = smoothstep(0.0, 1.0, fract(x));
@@ -148,6 +161,9 @@ vec3 ring(float x) {
   return mix(uC3, uC0, f);
 }
 void main() {
+  //@levels
+  if (vUp < -uSunk) discard;
+  //@end
   vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
   vec3 v = normalize(cameraPosition - vWorld);
   if (dot(n, v) < 0.0) n = -n;
@@ -173,6 +189,11 @@ void main() {
   col += edge * uEdge * mix(refl, vec3(1.0), 0.2);
   // The points glow in their colour, white only at the very end.
   col += vGlow * uTipGlow * uTips * mix(refl, vec3(1.0), 0.6 * vGlow * vGlow);
+  //@levels
+  // Darkened towards the ground's own colour over its lowest uFoot metres, in five flat steps (Ed, 2026-12-23, question 731);
+  // under the hazard colour below, which stays as bright all the way down.
+  if (uFoot > 0.0) col = mix(uGround, col, 0.12 + 0.88 * clamp(ceil(max(vUp, 0.001) / uFoot * 5.0) / 5.0, 0.0, 1.0));
+  //@end
   float fog = 1.0 - smoothstep(uFogNear, uFogFar, vDepth);
   // A tree you will ride into lights up in the hazard colour, as a pole does (Ed, 2026-12-12: "make trees you're going
   // to collide with light up in the hazard colour, like poles do"): its glass, edges brightest, and a glow of it.
@@ -196,10 +217,10 @@ export function makeCrystalMaterial(): THREE.ShaderMaterial {
   const u = (v: unknown) => ({ value: v });
   const m = new THREE.ShaderMaterial({
     name: 'crystal-glass',
-    vertexShader: VERT,
-    fragmentShader: FRAG,
+    vertexShader: levelsText(VERT),
+    fragmentShader: levelsText(FRAG),
     uniforms: {
-      uGrow: u(1), uFade: u(1), uDim: u(1), uTips: u(1), uMute: u(0), uFilmShift: u(0), uHazard: u(0), uHazardCol: u(new THREE.Color(0x00ffe0)), uHazardBloom: u(0), uFlash: u(0), uFlashCol: u(new THREE.Color(1, 1, 1)), uTime: u(0), uGrowGlow: u(GLASS_DEFAULTS.growGlow),
+      uFoot: u(0), uSunk: u(100), uGround: u(new THREE.Color(0)), uGrow: u(1), uFade: u(1), uDim: u(1), uTips: u(1), uMute: u(0), uFilmShift: u(0), uHazard: u(0), uHazardCol: u(new THREE.Color(0x00ffe0)), uHazardBloom: u(0), uFlash: u(0), uFlashCol: u(new THREE.Color(1, 1, 1)), uTime: u(0), uGrowGlow: u(GLASS_DEFAULTS.growGlow),
       uC0: u(new THREE.Color()), uC1: u(new THREE.Color()), uC2: u(new THREE.Color()), uC3: u(new THREE.Color()),
       uSkyTop: u(new THREE.Color(0x1a1430)), uSkyLow: u(new THREE.Color(0x4e1c2c)),
       uFilm: u(0), uIor: u(0), uFacetShift: u(0), uReflect: u(0), uThrough: u(0), uEdge: u(0), uEdgeWidth: u(0), uBody: u(0),
@@ -232,6 +253,11 @@ export function setGlass(m: THREE.ShaderMaterial, g: GlassKnobs): void {
   u.uGrowGlow.value = g.growGlow;
   u.uDrift.value = g.drift;
   u.uBright.value = g.bright;
+}
+
+/** The film's four colours and the two of the sky it reflects, linear, for glass that follows the live palette. */
+export function setLiveColours(m: THREE.ShaderMaterial, six: readonly (readonly [number, number, number])[]): void {
+  ['uC0', 'uC1', 'uC2', 'uC3', 'uSkyTop', 'uSkyLow'].forEach((u, i) => { (m.uniforms[u].value as THREE.Color).setRGB(...six[i]); });
 }
 
 export function setColours(m: THREE.ShaderMaterial, colours: string[], skyTop: string, skyLow: string): void {
@@ -285,6 +311,9 @@ export class CrystalMesh {
   /** its light, times this (1 as it is; a tree off the road as backdrop: grove.ts groveDim), and its points' glow likewise */
   dim = 1;
   tips = 1;
+  /** on hyperspace's levels: how far up from the ground it is dimmed towards its colour, metres (0 not at all), and how far under the surface it is drawn */
+  foot = 0;
+  sunk = 100;
   constructor(material: THREE.ShaderMaterial, geometry: THREE.BufferGeometry) {
     this.mesh = new THREE.Mesh(geometry, material);
     this.mesh.renderOrder = 2;
@@ -299,6 +328,8 @@ export class CrystalMesh {
     m.uniforms.uFlash.value = this.flash;
     m.uniforms.uDim.value = this.dim;
     m.uniforms.uTips.value = this.tips;
+    m.uniforms.uFoot.value = this.foot;
+    m.uniforms.uSunk.value = this.sunk;
     m.uniformsNeedUpdate = true;
   }
 }

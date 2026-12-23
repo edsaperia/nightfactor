@@ -8,6 +8,7 @@
  * (`battlebike.audioBuffer`, up to MAX_BUFFER). The pictures timed by the music already allow for the context's
  * latency (GameAudio.heardTime), so they stay on the beat; the sound effects come that much later.
  */
+import { keptAs } from '../levelsOn';
 
 /** The buffer the context asks for (s). */
 export const BUFFER = 0.06;
@@ -36,7 +37,7 @@ export function nextBuffer(underruns: number | null, base: number, learnt: numbe
 /** The buffer this browser learnt it needs (s), or null. */
 export function learntBuffer(): number | null {
   try {
-    const v = Number(localStorage.getItem(KEY));
+    const v = Number(localStorage.getItem(keptAs(KEY)));
     return Number.isFinite(v) && v > 0 ? v : null;
   } catch {
     return null;
@@ -46,7 +47,7 @@ export function learntBuffer(): number | null {
 /** Remember it for the next load. */
 export function learnBuffer(s: number): void {
   try {
-    localStorage.setItem(KEY, String(Math.round(s * 1000) / 1000));
+    localStorage.setItem(keptAs(KEY), String(Math.round(s * 1000) / 1000));
   } catch {
     /* no storage */
   }

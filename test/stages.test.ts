@@ -166,7 +166,7 @@ describe('the stages as options (panel and copy)', () => {
 
 describe('replays (replay rules 8)', () => {
   it('a code from rules 7 or older reads Spread as it was then (classes by value); one from now carries the stages', async () => {
-    const { decodeReplay, encodeReplay, Recorder, Replayer, replayFlags, RULES, stateCheck, STAGE_RULES } = await import('../src/replay');
+    const { decodeReplay, encodeReplay, Recorder, Replayer, replayFlags, RULES, stateCheck, STAGE_RULES, TODAYS_RULES } = await import('../src/replay');
     expect(RULES).toBeGreaterThanOrEqual(STAGE_RULES);
     const t = { ...STAGED, startScore: 300000 };
     const s = createState(8, t);
@@ -195,7 +195,7 @@ describe('replays (replay rules 8)', () => {
       // (and before rules 15, no cone columns)
       expect(old.options).toEqual({ ...SPREAD, stages: false, cones: 0, market: 0 });
     } finally {
-      replayFlags.rules = RULES;
+      replayFlags.rules = TODAYS_RULES;
     }
   });
 });

@@ -25,6 +25,8 @@ if (build === 'dev') try {
 // `vite build --mode repriselab` makes the city reprise lab (reprise.html) as one file in dist-repriselab/, the same 20 lines built in.
 // `vite build --mode fightlab` makes the fight sounds lab (fights.html) as one file in dist-fightlab/.
 // `vite build --mode losslab` makes the loss lab (losses.html: the sounds of bikes lost at a split or a fork) as one file in dist-losslab/.
+// `vite build --mode caveslab` makes the caves page (caves.html) as one file in dist-caveslab/ (scripts/caves-page.cjs).
+// `vite build --mode cloudslab` makes the clouds page (clouds.html) as one file in dist-cloudslab/ (scripts/clouds-page.cjs).
 // offline(): the service worker (sw.js) and the web app manifest, for the site's build only (vite-offline.ts; Ed,
 // question 716, 2026-12-21).
 // The game's two faces preloaded from the page's head (Ed, question 703, 2026-12-19: a first visit on his iPhone), so
@@ -59,12 +61,12 @@ export default defineConfig(({ mode }) => ({
   // page for Ed, e.g. NF_QUERY='lights&harness' npx vite build --mode single (the tuning page for seeing the obstacles).
   // @ts-ignore: no Node types in this project
   define: { __BUILD__: JSON.stringify(build), ...(process.env.NF_QUERY ? { __QUERY__: JSON.stringify(process.env.NF_QUERY) } : {}) },
-  plugins: mode === 'single' || mode === 'lab' || mode === 'whisperlab' || mode === 'leadlab' || mode === 'repriselab' || mode === 'losslab' || mode === 'fightlab' ? [viteSingleFile()] : [preloadFonts, offline()],
+  plugins: mode === 'single' || mode === 'lab' || mode === 'whisperlab' || mode === 'leadlab' || mode === 'repriselab' || mode === 'losslab' || mode === 'fightlab' || mode === 'caveslab' || mode === 'cloudslab' ? [viteSingleFile()] : [preloadFonts, offline()],
   build: {
-    outDir: mode === 'single' ? 'dist-single' : mode === 'lab' ? 'dist-lab' : mode === 'whisperlab' ? 'dist-whisperlab' : mode === 'leadlab' ? 'dist-leadlab' : mode === 'repriselab' ? 'dist-repriselab' : mode === 'losslab' ? 'dist-losslab' : mode === 'fightlab' ? 'dist-fightlab' : 'dist',
+    outDir: mode === 'single' ? 'dist-single' : mode === 'lab' ? 'dist-lab' : mode === 'whisperlab' ? 'dist-whisperlab' : mode === 'leadlab' ? 'dist-leadlab' : mode === 'repriselab' ? 'dist-repriselab' : mode === 'losslab' ? 'dist-losslab' : mode === 'fightlab' ? 'dist-fightlab' : mode === 'caveslab' ? 'dist-caveslab' : mode === 'cloudslab' ? 'dist-cloudslab' : 'dist',
     chunkSizeWarningLimit: 1500,
     // The single-file build is just the game; the site also gets the garage and the workshop (workshop/index.html, served at
     // /workshop: Ed, 2026-12-11, question 602), and /cruise, the cruise bot's cycle (cruise/index.html; Ed, 2026-12-17).
-    rollupOptions: mode === 'single' ? {} : mode === 'lab' ? { input: 'music.html' } : mode === 'whisperlab' ? { input: 'whisper.html' } : mode === 'leadlab' ? { input: 'lead.html' } : mode === 'repriselab' ? { input: 'reprise.html' } : mode === 'losslab' ? { input: 'losses.html' } : mode === 'fightlab' ? { input: 'fights.html' } : { input: ['index.html', 'garage.html', 'rhythm.html', 'crystals.html', 'whisper.html', 'lead.html', 'reprise.html', 'losses.html', 'fights.html', 'sounds.html', 'showroom.html', 'fightvars.html', 'music-lab.html', 'compare.html', 'workshop/index.html', 'cruise/index.html'] },
+    rollupOptions: mode === 'single' ? {} : mode === 'lab' ? { input: 'music.html' } : mode === 'whisperlab' ? { input: 'whisper.html' } : mode === 'leadlab' ? { input: 'lead.html' } : mode === 'repriselab' ? { input: 'reprise.html' } : mode === 'losslab' ? { input: 'losses.html' } : mode === 'fightlab' ? { input: 'fights.html' } : mode === 'caveslab' ? { input: 'caves.html' } : mode === 'cloudslab' ? { input: 'clouds.html' } : { input: ['index.html', 'garage.html', 'rhythm.html', 'crystals.html', 'whisper.html', 'lead.html', 'reprise.html', 'losses.html', 'fights.html', 'sounds.html', 'showroom.html', 'fightvars.html', 'music-lab.html', 'compare.html', 'caves.html', 'clouds.html', 'workshop/index.html', 'cruise/index.html'] },
   },
 }));

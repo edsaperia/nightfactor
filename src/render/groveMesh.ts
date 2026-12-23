@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { letGo } from '../letGo';
 import type { GroveShape } from './crystalTree';
 import { CrystalMesh } from './crystals';
 
@@ -38,6 +39,8 @@ export class GroveMesh extends CrystalMesh {
     put('aWhen', s.when, 4);
     put('aBary', s.bary, 3);
     put('aFacet', s.facet, 1);
+    // (on the card, and read nowhere else)
+    letGo(s.position, s.base, s.dir, s.when, s.bary, s.facet);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, s.top / 2, 0), Math.hypot(s.top / 2, s.reach) + 1);
     this.farStart = s.farStart;

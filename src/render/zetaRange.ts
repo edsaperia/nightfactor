@@ -23,13 +23,22 @@
  * the road does. Its colours are the live palette's (src/render/colors.ts), so it
  * follows the drift with nothing rebuilt. Made quietly (no Math.random).
  */
+import { levelsText } from '../levelsOn';
 import * as THREE from 'three';
 import { perfEnd, perfNote, perfStart } from '../perf';
-import { live, livePrime, quietly } from './colors';
+import { live, liveColorVersion, livePrime, PaletteColours, paletteRgb, quietly } from './colors';
+import { primeHex, type Palette } from './palettes';
 import { bend, BEND_START } from './bend';
 import { NO_REFLECT } from './world';
 import { skyLight } from './skyLight';
+import { AMBER, luminance, PLUM, tame, type RGB } from './offRed';
 import { HEIGHT_MAX, HEIGHT_MIN, METRES_PER_SPIRE, RAMP_STOPS, SIGMA_MAX, SIGMA_MIN, T_START, tAtDistance, termsAt, zeroCount, zetaRow } from './zeta';
+
+/** Ed's choice 744: the mountains' colours as the palette has them (0), or where they near the hazard's red turned to amber (1) or plum (2), as bright as they were */
+export const RANGE: { offRed: 0 | 1 | 2 } = { offRed: 0 };
+
+/** the mountains' four colours in one palette, turned `aside` where they near the hazard's red */
+export const rangeIn = (p: Palette, aside: RGB): RGB[] => RAMP_STOPS.slice(1).map((s) => { const c = paletteRgb(primeHex(p, s.prime!)); return tame(c, luminance(c), aside); });
 
 /** how much of the strip is in view at once (units of t): the first eleven zeros, at the start (Ed, from the tuner) */
 export const RANGE_WINDOW = 47;
@@ -71,6 +80,7 @@ const YAW = THREE.MathUtils.degToRad(33);
  */
 const BEND_DEPTH = 290;
 const FORWARD = new THREE.Vector3(0, 0, -1);
+const UP = new THREE.Vector3(0, 1, 0);
 
 /** The σ of each column of the grid: finer round the critical line, where the spires are. */
 function gridSigmas(): number[] {
@@ -89,6 +99,9 @@ uniform sampler2D tHeight;
 uniform float uRow0;
 uniform float uSlide;
 uniform vec2 uBend;
+//@levels
+uniform float uFoot;
+//@end
 varying vec2 vUv;
 varying float vU;
 varying float vS;
@@ -102,6 +115,10 @@ void main() {
   float u = s01 * ${((TEX_W - 1) / TEX_W).toFixed(6)} + ${(0.5 / TEX_W).toFixed(6)};
   vUv = vec2(u, row + 0.5);
   float h = texture2D(tHeight, vec2(u, fract((row + 0.5) / ${TEX_H.toFixed(1)}))).r;
+  //@levels
+  // (standing on hyperspace's ground, its flanks come down to it before and behind)
+  h = mix(h, ${HEIGHT_MIN.toFixed(2)}, uFoot * (1.0 - smoothstep(0.0, 0.1, s01) * (1.0 - smoothstep(0.8, 1.0, s01))));
+  //@end
   vH = (h - (${HEIGHT_MIN.toFixed(2)})) / ${(HEIGHT_MAX - HEIGHT_MIN).toFixed(2)};
   vU = k / ${(RANGE_WINDOW * MESH_PER_T).toFixed(1)};
   vS = s01;
@@ -130,6 +147,9 @@ uniform vec3 uHaze;
 uniform vec3 uLight;
 uniform float uAmount;
 uniform float uGain;
+//@levels
+uniform float uFoot;
+//@end
 uniform vec4 uSkyRim;
 uniform vec3 uSkyLightDir;
 uniform float uSkyShade;
@@ -175,9 +195,18 @@ void main() {
   // Never bright enough to bloom or throw a flare (the bloom starts at 1.0).
   col = min(col, vec3(0.85));
   // No hard edge anywhere: the base melts into the horizon haze, the ends and sides fade out.
+  //@levels
+  // (on hyperspace's levels its feet stand on the ground, at the horizon: levelGround.ts)
+  float a = mix(smoothstep(0.03, 0.26, vH), 1.0, uFoot);
+  //@else
   float a = smoothstep(0.03, 0.26, vH);
+  //@end
   a *= smoothstep(0.0, 0.08, vU) * (1.0 - smoothstep(0.8, 1.0, vU));
+  //@levels
+  a *= mix(smoothstep(0.0, 0.12, vS) * (1.0 - smoothstep(0.72, 1.0, vS)), 1.0, uFoot);
+  //@else
   a *= smoothstep(0.0, 0.12, vS) * (1.0 - smoothstep(0.72, 1.0, vS));
+  //@end
   gl_FragColor = vec4(col, a * uAmount);
   #include <colorspace_fragment>
 }
@@ -271,10 +300,11 @@ export class ZetaRange {
         uLight: { value: light },
         uAmount: { value: 1 },
         uGain: { value: 0.8 },
+        uFoot: { value: 0 },
         ...skyLight,
       };
       const material = new THREE.ShaderMaterial({
-        uniforms, vertexShader: VERT, fragmentShader: FRAG,
+        uniforms, vertexShader: levelsText(VERT), fragmentShader: levelsText(FRAG),
         transparent: true, depthWrite: false, depthTest: true, fog: false,
       });
       const mesh = new THREE.Mesh(geometry, material);
@@ -334,6 +364,7 @@ export class ZetaRange {
   pin(camera: THREE.Camera, aim: THREE.Vector3 | null, k: number): void {
     if (!aim || !(k > 0)) {
       if (this.pinned) {
+        this.uniforms.uFoot.value = 0;
         this.mesh.position.copy(NEAR);
         this.mesh.quaternion.copy(this.baseQ);
         this.pinned = false;
@@ -347,6 +378,21 @@ export class ZetaRange {
     this.mesh.quaternion.copy(this.pinQ).multiply(this.baseQ);
     this.mesh.position.copy(NEAR).sub(camera.position).applyQuaternion(this.pinQ).add(camera.position);
   }
+  /**
+   * On hyperspace's levels (Ed, 2026-12-22: "Can you think about the horizon and how it relates to the road? It doesn't stay level
+   * how I expect"): far off on the level ground, its feet at the true horizon, placed by the camera alone: straight out from its
+   * own height, and turned by the way it heads (`heading`, metres across a metre on). `k` 0 as in the city, 1 wholly.
+   */
+  stand(camera: THREE.Camera, heading: number, k: number): void {
+    this.uniforms.uFoot.value = k;
+    this.pinned = true;
+    this.pinQ.setFromAxisAngle(UP, Math.atan(heading) * k);
+    this.mesh.quaternion.copy(this.pinQ).multiply(this.baseQ);
+    this.mesh.position.set(NEAR.x, 0, NEAR.z - camera.position.z * k).applyQuaternion(this.pinQ);
+    this.mesh.position.x += camera.position.x * k;
+    this.mesh.position.z += camera.position.z * k;
+    this.mesh.position.y = NEAR.y + (camera.position.y - NEAR.y) * k;
+  }
   private pinned = false;
   private readonly baseQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, YAW, 0));
   private readonly pinQ = new THREE.Quaternion();
@@ -354,11 +400,25 @@ export class ZetaRange {
   private readonly pinI = new THREE.Quaternion();
   private readonly pinDir = new THREE.Vector3();
 
+  /** its four colours turned off red, where they are (RANGE), and the live colours they were made from */
+  private readonly turned = RAMP_STOPS.slice(1).map(() => new THREE.Color());
+  private turnedAt = '';
+  private turnedTo = 0;
+  private readonly offRed = new PaletteColours((p) => rangeIn(p, RANGE.offRed === 1 ? AMBER : PLUM));
+  private recolour(): void {
+    const key = RANGE.offRed ? `${RANGE.offRed} ${liveColorVersion()}` : '';
+    if (key === this.turnedAt) return;
+    this.turnedAt = key;
+    if (key && RANGE.offRed !== this.turnedTo) { this.turnedTo = RANGE.offRed; this.offRed.forget(); }
+    RAMP_STOPS.slice(1).forEach((s, i) => { this.uniforms[`uC${i + 1}`].value = key ? this.turned[i].setRGB(...this.offRed.get()[i]) : livePrime(s.prime!).color; });
+  }
+
   update(dist: number, amount: number): void {
     if (!(amount > 0)) {
       this.mesh.visible = false;
       return;
     }
+    this.recolour();
     this.uniforms.uAmount.value = Math.min(1, amount);
     const t = tAtDistance(dist + this.lift);
     const k0 = Math.floor(t * MESH_PER_T);

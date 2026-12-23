@@ -7,10 +7,16 @@
 import { describe, expect, it } from 'vitest';
 import { createState, step, STEP, type Obstacle, type Ramp, type SimEvent, type SimState } from '../src/sim/sim';
 import { tuning as base, type Tuning } from '../src/sim/tuning';
+import { olderRules } from '../src/replay';
 import { RING_SHOW } from '../src/render/rings';
 
-// (its poles are the crystal trees in its lanes: their wave in test/transition.test.ts)
-const t: Tuning = { ...base, startScore: 2 ** 35 };
+/**
+ * Everything here holds on hyperspace's three levels (rules 31; what is new there is in hyperspaceLevels.test.ts) and on the
+ * one level before them (rules 23 to 30), which older codes still ride: only that each split has its arch is theirs alone.
+ */
+for (const levels of [true, false]) describe(levels ? 'on the three levels' : 'before the levels (rules 30)', () => {
+// (its poles are the trees in its lanes, on the levels crystals and lightning too: their wave in test/transition.test.ts)
+const t: Tuning = { ...base, startScore: 2 ** 35, ...(levels ? { hyperLevels: true } : olderRules(30)) };
 const PRIMES = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31];
 
 /** Ride; with `fit`, just before each arch be exactly as many bikes as it spans, in its lanes. Hits are not counted. */
@@ -86,7 +92,7 @@ function ride(seconds: number, fit: boolean, dropAt = Infinity, seed = 7, afterS
 describe('hyperspace\'s splits and arches', () => {
   const fitted = ride(240, true);
 
-  it('forks in the strip, each with an arch over its wider branch', () => {
+  if (!levels) it('forks in the strip, each with an arch over its wider branch', () => {
     expect(fitted.inStrip).toBeGreaterThan(1000);
     expect(fitted.arches.length).toBeGreaterThanOrEqual(4);
     for (const a of fitted.arches) {
@@ -124,7 +130,7 @@ describe('hyperspace\'s splits and arches', () => {
   });
 
   it('never stands a pole in an arch\'s lanes from just before it to archClearSeconds of riding after', () => {
-    expect(fitted.poles.length).toBeGreaterThan(8);
+    expect(fitted.poles.length).toBeGreaterThan(levels ? 3 : 8);
     for (const a of fitted.arches) {
       const v = a.pace!;
       for (const o of fitted.poles) {
@@ -149,7 +155,32 @@ describe('hyperspace\'s splits and arches', () => {
     }
   });
 
-  it('keeps each strip\'s exit calm, with no fork, arch or pole, the road only closing lanes one at a time', () => {
+  // (on the levels the road before the end is in sight as it is placed, so nothing there changes: Ed, 2026-12-22; the end comes
+  // past the merge, and the road closes its lanes beyond it; the same two rules, for them)
+  if (levels) it('ends past the last merge with nothing before the end changed, the road closing its lanes one at a time beyond it, back in the corridor 300 m on', () => {
+    let ended = 0, wide = 0;
+    for (const seed of [1, 2, 3, 4, 5, 6]) for (const split of [true, false]) {
+      const r = ride(200, true, split ? Infinity : 90, seed, split);
+      const x = r.strips.find((y) => y.to !== Infinity && r.dropDist >= y.from && r.dropDist < y.to);
+      if (!x) continue;
+      ended++;
+      const next = Math.min(...r.strips.filter((y) => y.from > x.from).map((y) => y.from), Infinity);
+      expect(r.merges.filter((d) => d > x.to - 50 && d < x.to + 250)).toEqual([]);
+      expect(r.forks.filter((f) => f.d > x.to - 1 && f.d < x.to + 250)).toEqual([]);
+      expect(r.arches.filter((a) => a.d > x.to && a.d < Math.min(next, x.to + 250))).toEqual([]);
+      expect(r.poles.filter((o) => o.d >= x.to && o.d < Math.min(next, x.to + 250))).toEqual([]);
+      const out = r.road.filter(([d]) => d >= x.to - 1 && d < Math.min(next, x.to + 320)).map(([, w]) => w);
+      if (out[0] > t.maxLanes) wide++;
+      for (let i = 1; i < out.length; i++) expect(out[i - 1] - out[i] === 0 || out[i - 1] - out[i] === 1, `seed ${seed}: ${out[i - 1]} to ${out[i]}`).toBe(true);
+      for (const [d, l, rr, cl, cr] of r.edges) if (d >= x.to + 301 && d < next) { expect(l).toBeGreaterThanOrEqual(cl); expect(rr).toBeLessThanOrEqual(cr); }
+      // (five seconds of riding, or, just past a split, on to its merge)
+      expect(x.to - r.dropDist, `seed ${seed}`).toBeLessThan(split ? 1000 : 1200);
+    }
+    expect(ended).toBeGreaterThan(6);
+    if (t.archMaxLanes > t.maxLanes) expect(wide).toBeGreaterThan(0);
+  });
+
+  if (!levels) it('keeps each strip\'s exit calm, with no fork, arch or pole, the road only closing lanes one at a time', () => {
     const left = ride(150, true, 90);
     const ended = left.strips.filter((x) => x.to !== Infinity && x.to < left.s.dist - 400);
     expect(ended.length).toBeGreaterThan(0);
@@ -184,11 +215,13 @@ describe('hyperspace\'s splits and arches', () => {
     expect(new Set(fitted.edges.map((e) => e[3])).size).toBeGreaterThan(1);
   });
 
-  it('leaves the strip within the corridor, which has stopped moving by its calm exit', () => {
+  if (!levels) it('leaves the strip within the corridor, which has stopped moving by its calm exit', () => {
     const left = ride(150, true, 90);
     const x = left.strips.find((y) => y.to !== Infinity)!;
     // (and the corridor does not move once the strip's calm exit has begun, where the city comes into sight)
-    const after = left.edges.filter(([d]) => d > x.calmFrom!);
+    // (up to the next strip, should the number climb back into one)
+    const next = Math.min(...left.strips.filter((y) => y.from > x.from).map((y) => y.from));
+    const after = left.edges.filter(([d]) => d > x.calmFrom! && d < next);
     for (const [d, l, r, cl, cr] of after) {
       if (d >= x.to) {
         expect(l).toBeGreaterThanOrEqual(cl);
@@ -198,7 +231,7 @@ describe('hyperspace\'s splits and arches', () => {
     }
   });
 
-  it('ends whole when the number falls just after a split: its merge before the calm exit, the end not far on', () => {
+  if (!levels) it('ends whole when the number falls just after a split: its merge before the calm exit, the end not far on', () => {
     for (const seed of [1, 2, 3, 4, 5, 6]) {
       const r = ride(200, true, Infinity, seed, true);
       const x = r.strips.find((y) => y.to !== Infinity && r.dropDist >= y.from && r.dropDist < y.to);
@@ -217,7 +250,7 @@ describe('hyperspace\'s splits and arches', () => {
     }
   });
 
-  it('closes its outer lanes over the calm exit, so the road leaves within the city\'s corridor and stays in it', () => {
+  if (!levels) it('closes its outer lanes over the calm exit, so the road leaves within the city\'s corridor and stays in it', () => {
     let wide = 0;
     for (const seed of [1, 2, 3, 4, 5, 6]) {
       const r = ride(260, true, Infinity, seed, true);
@@ -318,4 +351,5 @@ describe('hyperspace\'s splits and arches', () => {
     expect(s.walls.find((w) => w.id === 9002)!.done).toBe(true);
     if (!Number.isNaN(before)) expect(s.ramps.some((r) => r.id === 9003)).toBe(true);
   });
+});
 });

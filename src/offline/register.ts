@@ -15,6 +15,8 @@
  * Docs: docs/DEVELOPING.md (Playing offline).
  */
 
+import { levels } from '../levelsOn';
+
 /** What the worker is doing, for the pause screen's debug text. */
 let status = 'not started';
 export const offlineStatus = (): string => status;
@@ -87,6 +89,8 @@ export function startOffline(params: URLSearchParams, whenSettled: Promise<void>
   void whenSettled.then(async () => {
     try {
       const reg = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
+      // (the levels' files are kept offline only for those who ride them: sw.template.js LATER)
+      if (levels.on) for (const w of [reg.active, reg.waiting, reg.installing]) w?.postMessage('nf-levels');
       const first = !reg.active && !controlled;
       const watched = new Set<ServiceWorker>();
       const watch = (w: ServiceWorker | null) => {

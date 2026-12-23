@@ -16,15 +16,22 @@
  * patch like every other (bend.ts), so it stands on the strip however it turns. A worker builds their shapes ahead of the bikes.
  * Its knobs are `groveKnobs` and `groveGlass`, on the ?crystals panel (main.ts).
  */
+import { kit } from './levelsKit';
+import { standOn } from './bend';
 import * as THREE from 'three';
 import TreeWorker from './grove.worker?worker&inline';
 import type { BuiltTree, RequestTree } from './grove.worker';
 import { GroveMesh } from './groveMesh';
-import { aside } from './colors';
+import { aside, liveColorVersion, PaletteColours, paletteRgb } from './colors';
 import { buildGroveShape, pickTree, TREE_RANGES } from './crystalTree';
-import { CrystalTree, GLASS_DEFAULTS, makeCrystalMaterial, ringColours, setColours, setGlass, type ColourRing } from './crystals';
-import type { Palette } from './palettes';
+import { CrystalTree, GLASS_DEFAULTS, makeCrystalMaterial, ringColours, setColours, setGlass, setLiveColours, type ColourRing } from './crystals';
+import { FOREST } from './levelLook';
+import { luminance, tame, type RGB } from './offRed';
+import { primeHex, type Palette } from './palettes';
 import type { Planting } from '../sim/sim';
+
+/** which way round a tree stands, radians */
+const turnOf = (id: number): number => ((id * 2654435761) % 6283) / 1000;
 
 export const groveKnobs = {
   /** metres ahead a tree is planted (the rules': POLE_AHEAD) and fully grown */
@@ -37,6 +44,8 @@ export const groveKnobs = {
   heightFrom: 30,
   heightTo: 130,
   heightEnd: 130,
+  /** on hyperspace's levels (rules 31), a tree's instead, from entry to the transition: at most about 105 m tall in all, so the top road runs clear above every one (levelLook.ts FOREST, elevation.ts TOP_RISE) */
+  levelTo: 30,
   /** levels of branching */
   levelsFrom: 5,
   levelsTo: 4,
@@ -60,6 +69,14 @@ export const groveKnobs = {
   widthEnd: 0.6,
   /** a trunk on the ribbon: the share of its lanes it fills across (its branches, above head height, may reach over others) */
   trunkFill: 0.85,
+  /** a cluster of crystals (the ground level): how high, metres, three times a bike with its rider (about 2.5 m), at every number; and how much of its lanes it fills across */
+  clusterHigh: 7.5,
+  clusterFill: 0.96,
+  /** on hyperspace's levels, how they join the ground (Ed, 2026-12-23, question 731: "Set in, dim at the foot. Also roots for trees."): how far under it a crystal's feet and a trunk's go on, metres, and how far up they are dimmed towards its colour */
+  setIn: [1.4, 2.5],
+  footDim: [3.4, 5],
+  /** and how far under their own feet they are drawn: all of it, for the ground, a cave's floor or the road hides what is under it (levelCaves.ts) */
+  sunk: [100, 100],
   /** the trees fade out from here to `fogFar` metres from the camera */
   fogNear: 800,
   fogFar: 1400,
@@ -81,6 +98,20 @@ export const groveGlass = {
   flashRipple: 300,
 };
 groveGlass.ring = 'spectral';
+/** Ed's choice 748: the glass in the live palette's colours, drifting with it, none near the hazard's red; false: groveGlass.ring's, the same in every palette */
+export const GLASS_COLOUR = { live: false };
+/** the primes its four colours are taken from, and how far each goes towards white, as glass does */
+const GLASS_PRIMES = [3, 11, 23, 37], PALE = 0.12;
+/** the glass's own four and the sky it reflects, in one palette: kept off red, no brighter than 0.3, for brighter ones go to white in the bloom */
+export function glassIn(p: Palette): RGB[] {
+  const off = (hex: string): RGB => { const c = paletteRgb(hex); return tame(c, Math.min(0.3, luminance(c))); };
+  return [
+    // (each at full strength, its brightest channel 1, then a little towards white)
+    ...GLASS_PRIMES.map((q) => { const c = off(primeHex(p, q)), top = Math.max(1e-3, ...c); return c.map((v) => v / top + (1 - v / top) * PALE) as RGB; }),
+    off(p.sky[3]), off(p.sky[5]),
+  ];
+}
+const glass = new PaletteColours(glassIn);
 
 export interface GroveScene {
   dist: number;
@@ -97,7 +128,20 @@ export interface GroveScene {
   hazard: THREE.Color;
   /** the number is at or past the transition (tuning.starfieldAt): the starfield's glass, and crossing to it, the flash */
   starfield: boolean;
+  /** on the levels: which road it stands on (its row of the shaders' table) */
+  rowOf?(pl: Planting): number;
+  /** on the levels: how far above its road's own surface it stands, on the land's rise or a cave's floor */
+  upOf?(pl: Planting): number;
+  /** hyperspace's levels: how much of the trees (the middle level's) is there, 0 on the ground; without them undefined, and the trees as tall as ever */
+  trees?: number;
+  /** on the levels: whether it stands under another road, well below it */
+  under?(pl: Planting): boolean;
+  /** on the levels: how much of a planting is to be seen where it stands, 0 to 1 (never on another road, nor below a road not yet in) */
+  seen?(pl: Planting): number;
 }
+
+/** seconds a tree or a crystal takes to come into view, or go, where the rules add it, take it away or put a road under it */
+const VIS = 0.6;
 
 const lerp = (a: number, b: number, u: number) => a + (b - a) * u;
 /** a knob's value at a planting's p: entry (0) to transition (1), then on to the ceiling (2) (Ed, 2026-12-13, end knobs) */
@@ -120,9 +164,13 @@ export class Grove {
   private serial = 0;
   private pending = new Map<number, RequestTree & { film: number }>();
   private spare: GroveMesh[] = [];
+  /** on the levels: each one up, its planting, and how far it has come into view or gone out of it (VIS seconds each way), so none is there or gone at once */
+  private readonly vis = new Map<number, { pl: Planting; k: number }>();
   lastUploadMs = 0;
   /** For fixed-step frame capture, where the browser otherwise gets no turns between frames. */
-  get building(): number { return this.pending.size; }
+  get building(): number { return this.pending.size + this.also(); }
+  /** what else is being built beside the page and must be waited for there: the caves' rock */
+  also: () => number = () => 0;
   private palette: Palette;
   /** milliseconds the last tree took to build */
   lastBuildMs = 0;
@@ -155,9 +203,13 @@ export class Grove {
 
   /** The glass knobs onto the material (a knob moved on the panel). */
   applyGlass(): void {
+    this.coloured = -2;
     setGlass(this.material, groveGlass);
     this.setPalette(this.palette);
   }
+
+  /** the trees and crystals up now, by their plantings' ids (jumpWatch.ts) */
+  drawn(): Iterable<[number, GroveMesh]> { return this.shown; }
 
   get planted(): number {
     return this.shown.size;
@@ -173,12 +225,25 @@ export class Grove {
       s.dispose();
     }
     this.shown.clear();
+    this.vis.clear();
     for (const tree of this.spare) tree.dispose();
     this.spare.length = 0;
   }
 
+  /** the live colours the glass was last given (-1: its own, the same in every palette) */
+  private coloured = -1;
+  /** The glass's colours, where they follow the live palette. */
+  private recolour(): void {
+    const now = GLASS_COLOUR.live ? liveColorVersion() : -1;
+    if (now === this.coloured) return;
+    this.coloured = now;
+    if (now < 0) { this.setPalette(this.palette); return; }
+    setLiveColours(this.material, glass.get());
+  }
+
   update(p: GroveScene, dt: number): void {
     this.time += dt;
+    this.recolour();
     if (p.here <= 0) {
       this.wasStar = null;
       if (this.worker || this.shown.size || this.pending.size || this.spare.length) this.clear();
@@ -191,6 +256,8 @@ export class Grove {
     (this.material.uniforms.uHazardCol.value as THREE.Color).copy(p.hazard);
     const g = groveGlass;
     this.material.uniforms.uHazardBloom.value = g.hazardBloom;
+    // (what the levels' feet are dimmed towards)
+    kit.now?.groundColour(this.material.uniforms.uGround.value as THREE.Color);
     // The transition (Ed, 2026-12-13: "Make this a transition moment when you go from mountains to starfield where the
     // trees flash"): crossing into the starfield, every tree in view flashes, the flash running out from the road, and its
     // glass turns to the starfield's in it; already past it on entering hyperspace, the starfield's glass and no flash.
@@ -204,7 +271,13 @@ export class Grove {
     const wanted = new Set<number>();
     // Start during the quiet entry. No worker for ordinary city runs.
     if (!this.worker && !this.fallback) this.startWorker();
-    for (const pl of p.plantings) {
+    const levels = p.trees !== undefined;
+    const listed = levels ? new Set(p.plantings.map((pl) => pl.id)) : null;
+    // (on the levels one the rules have taken away stays until it has faded)
+    const gone = levels ? [...this.vis].filter(([id, v]) => !listed!.has(id) && v.k > 0 && v.pl.d > p.dist).map(([, v]) => v.pl) : [];
+    for (const pl of gone.length ? [...p.plantings, ...gone] : p.plantings) {
+      // (lightning is levelSky.ts's)
+      if (pl.form === 'bolt') continue;
       const ahead = pl.d - p.dist;
       if (ahead > k.plantAt + 5 || ahead < -80) continue;
       wanted.add(pl.id);
@@ -213,17 +286,35 @@ export class Grove {
         if (!this.pending.has(pl.id)) this.request(pl, p.lane);
         continue;
       }
+      let vis = 1;
+      if (levels) {
+        const v = this.vis.get(pl.id) ?? { pl, k: 0 };
+        this.vis.set(pl.id, v);
+        v.pl = pl;
+        const to = listed!.has(pl.id) ? p.seen?.(pl) ?? 1 : 0;
+        v.k = to > v.k ? Math.min(to, v.k + dt / VIS) : Math.max(to, v.k - dt / VIS);
+        vis = v.k * v.k * (3 - 2 * v.k);
+      }
       const x = p.toX(pl);
       s.mesh.visible = x !== null;
       if (x === null) continue;
-      s.mesh.position.set(x, 0, -ahead);
-      s.setGrowth(Math.min(1, Math.max(0, (k.plantAt - ahead) / Math.max(1, k.plantAt - k.grownAt))));
-      s.fade = Math.min(1, Math.max(0, (k.plantAt - ahead) / 90)) * Math.min(1, p.here * 1.5);
+      s.mesh.position.set(x, p.upOf?.(pl) ?? 0, -ahead);
+      if (p.rowOf) standOn(s.mesh, p.rowOf(pl));
+      // (one under a road is seen through it, never over it: before the levels' decks, 1.5)
+      s.mesh.renderOrder = (p.under ? p.under(pl) : false) ? 1.2 : 2;
+      // (crystals too: Ed, 2026-12-22, "in the same way that the trees do"; how wide they are shows from the start)
+      const grown = k.grownAt;
+      s.setGrowth(Math.min(1, Math.max(0, (k.plantAt - ahead) / Math.max(1, k.plantAt - grown))));
+      s.fade = Math.min(1, Math.max(0, (k.plantAt - ahead) / 90)) * Math.min(1, p.here * 1.5) * (pl.form === 'tree' ? p.trees ?? 1 : 1) * vis;
+      if (s.fade <= 0.004) { s.mesh.visible = false; continue; }
       // (a tree off the road as backdrop: its light cut to groveDim.offRoad and its points unlit; one in the lanes, a pole
       // to the rules, as bright as ever)
       const off = !pl.poles?.length && groveDim.offRoad < 1;
-      s.dim = off ? Math.max(0, groveDim.offRoad) : 1;
+      s.dim = pl.id < 0 ? FOREST.light : off ? Math.max(0, groveDim.offRoad) : 1;
       s.tips = off ? 0 : 1;
+      const kind = pl.form === 'tree' ? 1 : 0;
+      s.foot = levels ? k.footDim[kind] : 0;
+      s.sunk = levels ? k.sunk[kind] : 100;
       const lit = pl.poles?.some((id) => p.threats.has(id)) ? 1 : 0;
       s.hazard += (lit - s.hazard) * Math.min(1, dt * 10);
       // (the flash reaches a tree as it runs out from the road: up in 0.06 s, then dying away over the rest)
@@ -237,6 +328,7 @@ export class Grove {
       if (this.spare.length < 4) this.spare.push(s);
       else s.dispose();
       this.shown.delete(id);
+      this.vis.delete(id);
     }
   }
 
@@ -245,7 +337,8 @@ export class Grove {
     const k = groveKnobs;
     const u = pl.p;
     const levels = Math.round(at3(k.levelsFrom, k.levelsTo, k.levelsEnd, u));
-    const pick = pickTree(pl.id * 7919 + 17, levels, at3(k.heightFrom, k.heightTo, k.heightEnd, u), { ...TREE_RANGES, film: [groveGlass.film, Math.max(groveGlass.film, groveGlass.filmMax)] }, false);
+    const [tall, end] = pl.form === 'tree' ? [k.levelTo, k.levelTo] : [k.heightTo, k.heightEnd];
+    const pick = pickTree(pl.id * 7919 + 17, levels, at3(k.heightFrom, tall, end, u), { ...TREE_RANGES, film: [groveGlass.film, Math.max(groveGlass.film, groveGlass.filmMax)] }, false);
     const o = pick.tree;
     // (each tree a little its own: its picked spread and width against the middle of their ranges)
     const mid = (r: [number, number]) => (r[0] + r[1]) / 2;
@@ -258,7 +351,11 @@ export class Grove {
     // ribbon's lanes, so its trunk never stands in the riders' way: Ed, 2026-12-13, "Trunks not destined to be obstacles
     // shouldn't need to be in the path of the ribbon"; from the transition a lane wide)
     o.girth = (k.trunkFill * (pl.lanes ?? 1) * lane * 0.5) / Math.max(1, o.height);
-    const job = { ticket: ++this.serial, options: o };
+    // (the ground's crystals: a cluster as many lanes wide as the rules made it, of the trees' own glass)
+    const lanes = pl.lanes ?? 1;
+    const own = 0.92 + 0.16 * (((pl.id * 2654435761) >>> 0) / 4294967296);
+    const options = pl.form === 'crystals' ? { ...o, height: k.clusterHigh * own, cluster: (k.clusterFill * lanes * lane) / 2, lanes, set: k.setIn[0] } : pl.form === 'tree' ? { ...o, set: k.setIn[1], flare: { half: (lanes * lane) / 2 - 0.05, turn: turnOf(pl.id) } } : o;
+    const job = { ticket: ++this.serial, options };
     this.pending.set(pl.id, { ...job, film: pick.film });
     if (this.worker) this.worker.postMessage(job);
     else this.defer(job);
@@ -299,7 +396,8 @@ export class Grove {
       const tree = this.spare.pop() ?? aside(() => new GroveMesh(this.material, this.gl));
       tree.upload(shape);
       tree.filmShift = job.film - this.material.uniforms.uFilm.value;
-      tree.mesh.rotation.y = ((id * 2654435761) % 6283) / 1000;
+      // (a cluster stands square to its lane: turned, its far crystals would reach over the lines)
+      tree.mesh.rotation.y = job.options.cluster ? 0 : turnOf(id);
       this.shown.set(id, tree);
       this.group.add(tree.mesh);
       this.lastBuildMs = ms;

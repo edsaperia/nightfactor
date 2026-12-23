@@ -30,7 +30,18 @@ function downShare(forkD: number, D: number, drops: Drops | undefined, jag: numb
   return p.morph >= 1 ? k : ramp + (k - ramp) * p.morph;
 }
 
+/**
+ * Hyperspace on its levels (rules 31), set each frame by the View (null: none): along it the city's own heights stand still,
+ * at what they are where it ends (or, its end not yet known, begins), and the roads' real heights are levelRoads.ts's.
+ */
+export const levelStrip: { now: { from: number; to: number } | null } = { now: null };
+const cityAt = (D: number): number => {
+  const z = levelStrip.now;
+  return z && D >= z.from && D < z.to ? (z.to === Infinity ? z.from : z.to) : D;
+};
+
 function elevation(road: readonly RoadSegment[], D: number, aux: readonly AuxRoad[], drops: Drops | undefined, jag: number | ((forkD: number) => number)): number {
+  D = cityAt(D);
   // (a plain loop, not `find` with a closure: this runs many times a frame, and the closures were a sixth of the bytes
   // allocated in play: issue #494, REPORT 10)
   const d0 = road[0].d;
@@ -79,6 +90,7 @@ export function rideElevation(road: readonly RoadSegment[], D: number, aux: read
 
 /** How high a side road is above the ground, D metres along (the branch not taken may be a broken deck too). */
 export function sideRoadElevation(a: AuxRoad, D: number, drops?: Drops): number {
+  D = cityAt(D);
   if (a.kind === 'join') return a.level * LEVEL_HEIGHT;
   if (a.level < a.fromLevel && drops?.has(a.d)) return (a.fromLevel + (a.level - a.fromLevel) * downShare(a.d, D, drops, -1)) * LEVEL_HEIGHT;
   return (a.fromLevel + (a.level - a.fromLevel) * smooth(a.d + RAMP_START, a.d + RAMP_START + RAMP_LENGTH, D)) * LEVEL_HEIGHT;

@@ -6,7 +6,9 @@
  */
 import * as THREE from 'three';
 import { type SimState } from '../sim/sim';
-import { bend, BEND_START, twistBow, twistOn, twistTable, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
+import { live } from './colors';
+import { bowRise, bend, BEND_START, twistBow, twistOn, twistTable, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
+import { kit } from './levelsKit';
 import { followRoll } from './hyperspace';
 import { type Crossing } from './rivers';
 import { bascule } from '../sim/crossings';
@@ -40,7 +42,7 @@ export function sideShot(v: View, state: SimState, dist: number, camPos: THREE.V
     // (The leap now takes off out of sight, far back: the aim does not follow it there, or it would be seen.)
     fz = (lead.leapT ?? -1) >= 0 && wreck ? (Math.min(lz, wz + LEAP_FROM) + wz) / 2 : lz;
   }
-  const goal = v.sideTarget.set(fx, SIDE_LOOK_Y + v.lift(dist - fz), fz);
+  const goal = v.sideTarget.set(fx, SIDE_LOOK_Y + v.rise(dist - fz), fz);
   if (!v.sideAimSet) {
     v.sideAim.copy(goal);
     v.sideAimSet = true;
@@ -126,7 +128,7 @@ export function sightFloorLift(v: View, state: SimState, camPos: THREE.Vector3, 
     const ex = v.sightExempt(state);
     if (!ex.jump && !ex.drawbridge) {
       const targetDepth = camPos.z + ahead;
-      const targetY = v.lift(state.dist + ahead) + SIGHT_TARGET_UP;
+      const targetY = v.rise(state.dist + ahead) + SIGHT_TARGET_UP;
       for (const slot of v.slots) {
         for (const r of slot.pack) {
           if (!v.settled(slot, r, camPos.z)) continue;
@@ -183,17 +185,22 @@ export function twistCamera(v: View, dt: number): boolean {
   twistOn.value = strip.twisting && strip.group.visible ? 1 : 0;
   if (!twistOn.value) {
     v.camRoll = 0;
+    v.carried = NaN;
     strip.far.rotation.z = 0;
     const aim0 = v.roadAim(false);
     strip.pinVortex(v.camera, 0, v.renderer.domElement.width, v.renderer.domElement.height, aim0);
     v.zeta.pin(v.camera, aim0, strip.here);
+    v.levelSky?.frame(v.camera, dt, v.renderer.domElement.height, live.hazard.color, null);
     return false;
   }
   const cam = v.camera;
+  if (v.rings.levels && v.levelRoads?.way) return kit.now!.levelsCamera(v, dt);
   // the strip's centre line across where the camera is (the road's own middle, smoothed)
   const axisX = strip.axisAt(-cam.position.z * 0.5);
   // The camera rolls as the strip is at the bikes, a touch late; it is carried as the strip is where the camera is.
-  v.camRoll = followRoll(v.camRoll, strip.twistAt(0).x, dt);
+  // (on the levels only part of the way, so the top's roll is seen: the horizon stays level and the road tips under you)
+  const share = strip.rollShare;
+  v.camRoll = followRoll(v.camRoll, strip.twistAt(0).x * share, dt);
   // Carried as the strip is halfway from the camera to the bikes (it was where the camera is): through a roll the
   // strip turns between the two, and carried at the camera the bikes, rolled into view, were thrown across the
   // screen by the turn between; halfway halves that, and keeps the strip under the camera close to how it lies.
@@ -201,7 +208,8 @@ export function twistCamera(v: View, dt: number): boolean {
   const c = strip.twistAt(carry);
   const cy = c.y, rx = c.z, ry = c.w;
   // (the camera rides up and down a U or a ^ with the formation, at its own place across)
-  const lift = strip.bowAt(carry) * (cam.position.x - axisX) ** 2;
+  // (and with a road tipped under it, as high over its own place on it)
+  const lift = strip.bowAt(carry) * bowRise(cam.position.x - axisX) + (share < 1 ? Math.tan(c.x - v.camRoll) * (cam.position.x - axisX) : 0);
   // Everything relative to the camera: o = C_cam + R(-roll)(C(d) - C_cam + r(d) - r_cam) - lift_cam; the shader adds
   // R(angle - roll)(p - C(d) + bow · across²), C(d) the strip's centre line there.
   const cr = Math.cos(-v.camRoll), sr = Math.sin(-v.camRoll);
@@ -215,6 +223,7 @@ export function twistCamera(v: View, dt: number): boolean {
   // The void wheels round instead: the vortex and the stars turned against the roll.
   strip.far.rotation.z = -v.camRoll;
   const aim1 = v.roadAim(true);
+  if (v.jumps) v.horizonAim = aim1 ? (v.horizonAim ?? new THREE.Vector3()).copy(aim1) : null;
   strip.pinVortex(v.camera, v.camRoll, v.renderer.domElement.width, v.renderer.domElement.height, aim1);
   v.zeta.pin(v.camera, aim1, strip.here);
   return true;
@@ -243,7 +252,13 @@ export function roadAim(view: View, twisting: boolean): THREE.Vector3 | null {
   return v.normalize();
 }
 
-export function untwistCamera(_v: View): void {
+export function untwistCamera(v: View): void {
+  if (v.unrolled) {
+    v.camera.position.copy(v.unrolled.at);
+    v.camera.quaternion.copy(v.unrolled.turn);
+    v.camera.updateMatrixWorld();
+    v.unrolled = null;
+  }
   // Nothing drawn after this frame (the pause screen's riders, a reflection) is twisted.
   twistOn.value = 0;
 }

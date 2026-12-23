@@ -3,6 +3,7 @@
  * panel (?crystals) and the page for seeing the obstacles (?lights). Each reads and sets the running game through
  * main.ts's context (`m`: mainContext).
  */
+import { keptAs } from './levelsOn';
 import { POLE_SOUND_CHOICES } from './audio/audio';
 import { cityLook } from './render/city';
 import { SMEAR } from './render/lightSmear';
@@ -33,7 +34,7 @@ export async function openLightsPanel(m: MainContext): Promise<void> {
   const knobs = { stage: 'street (1,000)', settings: '' };
   const defaults = Object.fromEntries(KEYS.map(([k]) => [k, look[k]]));
   try {
-    const saved = JSON.parse(localStorage.getItem(STORE) || '{}');
+    const saved = JSON.parse(localStorage.getItem(keptAs(STORE)) || '{}');
     for (const [k] of KEYS) if (typeof saved[k] === 'number' && !m.params.has(KEYS.find((x) => x[0] === k)![1])) look[k] = saved[k];
     if (typeof saved.palette === 'string' && paletteById(saved.palette) && !m.params.has('palette')) {
       look.palette = saved.palette;
@@ -53,7 +54,7 @@ export async function openLightsPanel(m: MainContext): Promise<void> {
     knobs.settings = text();
     settings.updateDisplay();
     try {
-      localStorage.setItem(STORE, JSON.stringify({ ...Object.fromEntries(KEYS.map(([k]) => [k, look[k]])), palette: look.palette, stage: knobs.stage }));
+      localStorage.setItem(keptAs(STORE), JSON.stringify({ ...Object.fromEntries(KEYS.map(([k]) => [k, look[k]])), palette: look.palette, stage: knobs.stage }));
     } catch {
       /* fine */
     }
@@ -117,14 +118,14 @@ export async function openGrovePanel(m: MainContext): Promise<void> {
   const rulesDefaults = { starfieldAt: tuning.starfieldAt, swing: [...tuning.archTreeSwing] as [number, number], swingEnd: tuning.archTreeSwingEnd, hzEnd: tuning.archTreeHzEnd };
   const glassDefaults = { ...groveGlass };
   try {
-    Object.assign(groveKnobs, JSON.parse(localStorage.getItem(STORE) || '{}'));
-    Object.assign(groveGlass, JSON.parse(localStorage.getItem(`${STORE}.glass`) || '{}'));
+    Object.assign(groveKnobs, JSON.parse(localStorage.getItem(keptAs(STORE)) || '{}'));
+    Object.assign(groveGlass, JSON.parse(localStorage.getItem(keptAs(`${STORE}.glass`)) || '{}'));
     // (the ribbon's stored knobs; the fixed blue and purple of before question 625 are left behind)
-    const rib = JSON.parse(localStorage.getItem(`${STORE}.ribbon`) || '{}') as Partial<typeof ribbonCool>;
+    const rib = JSON.parse(localStorage.getItem(keptAs(`${STORE}.ribbon`)) || '{}') as Partial<typeof ribbonCool>;
     for (const k of ['amount', 'peak', 'spread'] as const) if (typeof rib[k] === 'number') ribbonCool[k] = rib[k];
     if (Array.isArray(rib.hue)) ribbonCool.hue.splice(0, 2, ...rib.hue.slice(0, 2));
     if (Array.isArray(rib.lum)) ribbonCool.lum.splice(0, 2, ...rib.lum.slice(0, 2));
-    const r = JSON.parse(localStorage.getItem(`${STORE}.rules`) || '{}') as { starfieldAt?: number; archTreeSwing?: [number, number]; archTreeBeats?: number; archTreeBpm?: number; archTreeTrunk?: [number, number]; archTreeEdge?: number; archTreeHz?: [number, number]; archTreeSwingEnd?: number; archTreeHzEnd?: number };
+    const r = JSON.parse(localStorage.getItem(keptAs(`${STORE}.rules`)) || '{}') as { starfieldAt?: number; archTreeSwing?: [number, number]; archTreeBeats?: number; archTreeBpm?: number; archTreeTrunk?: [number, number]; archTreeEdge?: number; archTreeHz?: [number, number]; archTreeSwingEnd?: number; archTreeHzEnd?: number };
     if (r.starfieldAt || r.archTreeSwing) m.recorder.spoil('the transition moved');
     if (r.starfieldAt) tuning.starfieldAt = r.starfieldAt;
     if (r.archTreeSwing) [tuning.archTreeSwing[0], tuning.archTreeSwing[1]] = r.archTreeSwing;
@@ -152,10 +153,10 @@ export async function openGrovePanel(m: MainContext): Promise<void> {
   Object.assign(gui.domElement.style, { maxHeight: 'calc(100dvh - 16px)', overflowY: 'auto', touchAction: 'pan-y' });
   const save = () => {
     try {
-      localStorage.setItem(STORE, JSON.stringify(groveKnobs));
-      localStorage.setItem(`${STORE}.glass`, JSON.stringify(groveGlass));
-      localStorage.setItem(`${STORE}.ribbon`, JSON.stringify(ribbonCool));
-      localStorage.setItem(`${STORE}.rules`, JSON.stringify({ starfieldAt: tuning.starfieldAt, archTreeSwing: tuning.archTreeSwing, archTreeBeats: tuning.archTreeBeats, archTreeBpm: tuning.archTreeBpm, archTreeTrunk: tuning.archTreeTrunk, archTreeEdge: tuning.archTreeEdge, archTreeHz: tuning.archTreeHz, archTreeSwingEnd: tuning.archTreeSwingEnd, archTreeHzEnd: tuning.archTreeHzEnd }));
+      localStorage.setItem(keptAs(STORE), JSON.stringify(groveKnobs));
+      localStorage.setItem(keptAs(`${STORE}.glass`), JSON.stringify(groveGlass));
+      localStorage.setItem(keptAs(`${STORE}.ribbon`), JSON.stringify(ribbonCool));
+      localStorage.setItem(keptAs(`${STORE}.rules`), JSON.stringify({ starfieldAt: tuning.starfieldAt, archTreeSwing: tuning.archTreeSwing, archTreeBeats: tuning.archTreeBeats, archTreeBpm: tuning.archTreeBpm, archTreeTrunk: tuning.archTreeTrunk, archTreeEdge: tuning.archTreeEdge, archTreeHz: tuning.archTreeHz, archTreeSwingEnd: tuning.archTreeSwingEnd, archTreeHzEnd: tuning.archTreeHzEnd }));
     } catch {
       /* fine */
     }

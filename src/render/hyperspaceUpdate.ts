@@ -7,7 +7,9 @@ import type { Stretch } from '../sim/sim';
 import { TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
 import { live, primeColor } from './colors';
 import { ribbonCool, T0, THIN_IN, THIN_OUT, ROWS, DT, AHEAD_MAX, JOIN_SHOW, SWEEP_TIGHT, BRANCH_GONE_MOST, FLOOR_MARGIN, JOIN_FADE, JOIN_SLIDE, JOIN_FAR, JOIN_GAP, ALONG, ROLL_AHEAD, ROLL_MIN, voidAt } from './hyperspaceParts';
+import { LEVELS } from './levelLook';
 import { bowAlong, besideRoad, edgesAt } from './hyperspaceRibbon';
+import { kit } from './levelsKit';
 import type { Hyperspace, HyperspaceScene, SideRoad } from './hyperspace';
 
 /** how many branches, and how many roads merging in, are followed at once (addSides) */
@@ -16,10 +18,11 @@ const SIDE_ROADS = 2;
 export function update(v: Hyperspace, p: HyperspaceScene): void {
   const { dist } = p;
   v.time += p.dt;
+  v.strips = p.hyperspace;
   // The stretch to draw: the first not yet wholly behind (a wipeout's, until the city is back).
   let cur: Stretch | null = null;
   for (const x of p.hyperspace) {
-    const keep = x.wipe ? x === v.current && v.wipeLeft() > 0 : x.to + THIN_OUT > dist - 60;
+    const keep = x.wipe ? x === v.current && v.wipeLeft(x) > 0 : x.to + THIN_OUT > dist - 60;
     if (keep) {
       cur = x;
       break;
@@ -48,6 +51,12 @@ export function update(v: Hyperspace, p: HyperspaceScene): void {
   // (An open stretch ends at Infinity, which a shader must never see.)
   // (A wipeout's stretch is drawn as if open: all of it fades back to the city together, by `fade`.)
   if (cur) v.zone.set(cur.from - dist, cur.wipe ? 1e7 : Math.min(1e7, cur.to - dist), THIN_IN, THIN_OUT);
+  // (on the levels: an end just placed brings the city in from far off, not all at once; and a crash past it leaves it there)
+  if (cur && p.strands) {
+    if (!cur.wipe && cur.to !== Infinity) v.ends.set(cur.from, cur.to);
+    const to = v.ends.get(cur.from);
+    if (to !== undefined) v.zone.y = Math.min(1e7, to - dist + (1 - v.endK) * (1 - v.endK) * 1200);
+  }
   const only = cur ? [cur] : [];
   v.here = voidAt(only, dist, wipe);
   v.leadOn(p, cur);
@@ -83,7 +92,8 @@ export function update(v: Hyperspace, p: HyperspaceScene): void {
     v.main.set(i, p.floorToX(left - 0.5) + fb, p.floorToX(right + 0.5) + fb, p.lift(d) - 0.02, -a, right - left + 1, alpha, left - 0.5,
       [p.laneToX(r.left - 3.5), p.laneToX(r.right + 3.5)]);
   }
-  v.main.done(anyMain);
+  // (off on the levels, whose roads are decks of their own: levelLook.ts LEVELS.floor)
+  v.main.done(anyMain && p.floor !== false);
   // The side roads, sample by sample, for their lane dots (rowLanes.ts addSides): always as many, null where there is none.
   v.sides = [];
   const side = (at: (d: number) => SideRoad | null): void => {
@@ -139,6 +149,15 @@ export function update(v: Hyperspace, p: HyperspaceScene): void {
     });
   }
 
+  // The levels' roads as decks (levelDeck.ts); which there are, and where, is levelRoads.ts's.
+  v.rollShare = p.strands ? LEVELS.follow : 1;
+  if (p.strands) v.sides = [];
+  if (v.ground && v.caves && v.deck) {
+    v.ground.mesh.visible = !!p.strands && !!p.levels?.way;
+    if (!v.ground.mesh.visible) v.caves.reset();
+    v.deck.update(!!p.strands, dist, p.strands ?? [], p.laneToX, (d) => v.roadVoid(d));
+  }
+
   // colours, live from the palette (its drift carries through)
   u.uC0.value.copy(primeColor(2));
   u.uC1.value.copy(primeColor(7));
@@ -183,6 +202,7 @@ export function update(v: Hyperspace, p: HyperspaceScene): void {
  * the bikes (View.twistCamera), so the near strip stays level with the bottom of the screen while the void wheels round.
  */
 export function shape(view: Hyperspace, p: HyperspaceScene, cur: Stretch, wipe: number): void {
+  if (p.levels) return kit.now!.levelsShape(view, p, p.levels, cur);
   const { dist } = p;
   const updown = p.upright ? 0.6 : 1;
   const smooth = (a: number, b: number, v: number) => {

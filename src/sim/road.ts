@@ -2,6 +2,7 @@
  * The road as the rules keep it: stretches of so many lanes at a level, the fork coming, and the roads beside yours. Pure:
  * it reads the state and changes nothing. Planning it is sim.ts's (the city) and hyperspace.ts's (the strip).
  */
+import type { Rift } from './rifts';
 import type { SimState } from './sim';
 
 /**
@@ -15,6 +16,8 @@ export interface RoadSegment {
   left: number;
   right: number;
   level: number;
+  /** on hyperspace's middle level: a ravine across it, leapt (rifts.ts) */
+  rifts?: readonly Rift[];
 }
 
 /** Roads run at ground level or on one of this many levels above it. */
@@ -55,6 +58,15 @@ export interface Fork {
    * your branch's lanes (rules 30, tuning.joinsFromBranch; forkSideRoads). Set when a city fork is planned.
    */
   joinsFromBranch?: boolean;
+  /**
+   * On hyperspace's levels: metres from its merges to the next split, whichever half is taken, and that split as it will be
+   * on each half, planned while this one is still ahead (planNextSplits), so the road past both merges is known before it
+   * comes into sight and never changes there (Ed, 2026-12-22: "we just don't want things to change while we can see them").
+   */
+  gap?: number;
+  next?: { left: Fork; right: Fork };
+  /** the ravines across each half past its merge, nearest first, where either has any (rifts.ts) */
+  rifts?: { left: readonly Rift[]; right: readonly Rift[] };
 }
 
 export interface RoadJoin {
@@ -104,7 +116,7 @@ export function forkBranches(f: Fork): Record<'left' | 'right', { road: RoadSegm
     const { left: joinedLeft, right: joinedRight } = widened(branch, left, right);
     return {
       road: { d: f.d, left, right, level },
-      joined: { d: f.joinD, left: joinedLeft, right: joinedRight, level },
+      joined: { d: f.joinD, left: joinedLeft, right: joinedRight, level, ...(f.rifts?.[branch].length ? { rifts: f.rifts[branch] } : {}) },
       other: {
         kind: 'split' as const, d: f.d, left: otherLeft, right: otherRight,
         side: (branch === 'left' ? 1 : -1) as -1 | 1, fromLevel: f.level, level: levelOf(otherBranch),

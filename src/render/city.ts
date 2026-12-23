@@ -21,6 +21,7 @@
  * lights are added.
  */
 import * as THREE from 'three';
+import { freeCanvasOnceUploaded } from './freeCanvas';
 import { makeRng, pick, rand, range, chance, int, type Rng } from '../sim/rng';
 import { applyBend, withBend } from './bend';
 import { skyLight } from './skyLight';
@@ -740,7 +741,7 @@ class Layer {
  * One window in ten is lit in one of the palette's window colours; `cells` records which
  * (1 to 5, 0 for none) for each window, so the shader can carry it onto the live palette.
  */
-function makeFacadeTexture(style: Style, seed: number, cells: Uint8Array): THREE.Texture {
+function makeFacadeTexture(style: Style, seed: number, cells: Uint8Array, again = false): THREE.Texture {
   const c = document.createElement('canvas');
   c.width = TEX_COLS * TEX_PX;
   c.height = TEX_ROWS * TEX_PX;
@@ -842,6 +843,7 @@ function makeFacadeTexture(style: Style, seed: number, cells: Uint8Array): THREE
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.magFilter = THREE.NearestFilter;
   tex.anisotropy = 4;
+  if (!again) freeCanvasOnceUploaded(tex, false, () => makeFacadeTexture(style, seed, cells.slice(), true));
   return tex;
 }
 

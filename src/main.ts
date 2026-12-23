@@ -31,9 +31,9 @@ import { SKIES } from './render/skyLook';
 import { cinematic, smashWeight } from './render/director';
 import { BURN_FROM, burnsThrough } from './render/burnHoles';
 import { withoutHeadlights } from './render/headlights';
-import { belowHyperspace, createState, forceCrossing, handOverOf, handOverState, MIXED_ROW_PRIMES, mixedRowPrimes, placeFootMech, placeGiant, placeMechArch, placeConeColumn, placeMarket0, placeMixedRow, placeRamp, placeStaged, placeTraffic, placeWall, targetSpeed, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
+import { belowHyperspace, createState, firstInHyperspace, forceCrossing, handOverOf, handOverState, MIXED_ROW_PRIMES, mixedRowPrimes, placeFootMech, placeGiant, placeMechArch, placeConeColumn, placeMarket0, placeMixedRow, placeRamp, placeStaged, placeTraffic, placeWall, targetSpeed, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
-import { prevPrime, primeAbove, primeIndex } from './sim/primes';
+import { factorise, prevPrime, primeAbove, primeIndex } from './sim/primes';
 import { holdRoad, Tutorial } from './tutorial';
 import { titleFontLoaded } from './render/titleFont';
 import { numberFontLoaded } from './render/font';
@@ -43,6 +43,8 @@ import { Ending, HANDOVER_AT, PROVED_SHOW_S, PROVED_WORD, rememberProved, SHRINK
 import { MAX_SCORE } from './sim/primes';
 import { PauseScene, type WarmReport } from './render/pauseScene';
 import { graphicsNotes, rendererLabel } from './render/graphicsHealth';
+import { asksForLevels, keptAs, levels } from './levelsOn';
+import { kit, loadLevels } from './render/levelsKit';
 import { BUILD, changedSettings, debugLines, MIX_KEYS, replayBlockers, snapshotSettings } from './debugLine';
 import { deviceNow, appleWebKit, gecko, musicDrawnAhead } from './deviceInfo';
 import { installProgramShare } from './render/programShare';
@@ -59,7 +61,8 @@ import { switches, type Switches } from './urlParams';
 import { CLASSIC, DEFAULT_SET, debugLine as mixLine, mixTuning, parseOptions, type MixOptions } from './obstacleMix';
 import { TunePanel } from './tunePanel';
 import { attachRibbonSliders } from './ribbonSliders';
-import { decodeReplay, encodeReplay, oldHyperspaceAt, olderRulesText, Recorder, replayFlags, Replayer, replayTuning, RULES, startPlay, stateCheck, TODAYS_HYPERSPACE, type Replay } from './replay';
+import { twistPoint } from './render/bend';
+import { decodeReplay, encodeReplay, LEVELS_RULES, oldHyperspaceAt, olderRulesText, Recorder, replayFlags, Replayer, replayTuning, RULES, TODAYS_RULES, startPlay, startRide, stateCheck, TODAYS_HYPERSPACE, type Replay, type RideStart } from './replay';
 import { openGrovePanel, openLightsPanel, openPanel } from './debugPanels';
 import { battlebikeApi } from './debugApi';
 import { Lockstep } from './lockstep';
@@ -105,6 +108,8 @@ const newSeed = () => Math.floor(Math.random() * 100000);
 declare const __QUERY__: string;
 // (names in any case: ?cruiseloop is ?cruiseLoop; question 694, src/urlParams.ts)
 const params = switches(typeof __QUERY__ === 'string' ? __QUERY__ : location.search);
+// ?levels=1: hyperspace on its three levels, a draft (src/levelsOn.ts, which decides; a replay code says for itself, below).
+levels.on = asksForLevels(params.get('levels'));
 // ?veil=gl|once|fade: the title card's veil blurred another way, to compare (src/render/titleVeil.ts; the laptop's REPORT
 // 16: the page's backdrop blur cost Firefox 64 to 92 ms frames on the title card). The page's own blur is the default.
 const veil = new TitleVeil(veilMode(typeof __QUERY__ === 'string' ? __QUERY__ : location.search, typeof navigator !== 'undefined' && gecko(navigator.userAgent)));
@@ -174,19 +179,37 @@ if (params.has('replay')) {
     const { startScore, laneCount, ...rules } = replayTuning(replay);
     Object.assign(tuning, { startScore, laneCount }, rules);
     Object.assign(defaults.tuning, rules);
-    replayFlags.rules = replay.rules ?? RULES;
+    replayFlags.rules = replay.rules ?? TODAYS_RULES;
+    levels.on = replayFlags.rules >= LEVELS_RULES;
     replayFlags.puzzle = !!replay.puzzle;
   } catch (err) {
     report(`?replay: ${(err as Error).message}`);
   }
 }
+// (their drawing is a file of its own, fetched only now and only for them; not to be had, with no network, say, the game is played without them)
+if (levels.on) {
+  try { await loadLevels(); } catch {
+    report(`hyperspace's levels could not be fetched: this is the game without them${replay ? ', and not the replay' : ''}`);
+    levels.on = false;
+    replay = null;
+    replayFlags.puzzle = true;
+  }
+}
+if (!replay) {
+  tuning.hyperLevels = levels.on;
+  // (in the defaults too: asked for, it is no setting changed, and the code says it by its rules)
+  defaults.tuning.hyperLevels = levels.on;
+  replayFlags.rules = levels.on ? RULES : Math.min(RULES, LEVELS_RULES - 1);
+}
+// ?choices (with ?levels=1): Ed's choices by riding, src/choices.ts
+const choices = levels.on && params.has('choices') ? await import('./choices') : null;
 // A replay sets its own start and plays with its own rules: the switches that would change them are ignored with it,
 // and said so, rather than left to show as drift at the end (issue #538, finding 8).
 const REPLAY_IGNORES = ['score', 'lanes', 'speed', 'topspeed', 'levels'];
 if (replay) {
-  const ignored = REPLAY_IGNORES.filter((k) => params.has(k)).map((k) => `?${k}`);
+  const ignored = REPLAY_IGNORES.filter((k) => params.has(k) && !(k === 'levels' && asksForLevels(params.get(k)) === levels.on)).map((k) => `?${k}`);
   if (params.get('ending') === 'now') ignored.push('?ending=now');
-  if (params.get('hyperspace') === 'below') ignored.push('?hyperspace=below');
+  for (const at of ['below', 'first']) if (params.get('hyperspace') === at) ignored.push(`?hyperspace=${at}`);
   if (ignored.length) report(`?replay: ${ignored.join(', ')} ignored (a replay sets its own start)`);
 }
 if (!replay && Number(params.get('score')) >= 2) tuning.startScore = Number(params.get('score'));
@@ -202,6 +225,9 @@ if (!replay && params.get('levels') === 'index') tuning.levelScale = 'index';
 // ?hyperspace=below (the /hyperspace page, Ed 2026-12-07): start on the largest power of two below the number where
 // hyperspace begins (tuning.hyperspaceEnter: 2^33 = 8,589,934,592 below ten billion), so it follows that number if it changes.
 if (!replay && params.get('hyperspace') === 'below') tuning.startScore = belowHyperspace(tuning.hyperspaceEnter);
+// ?hyperspace=first (Ed, 2026-12-23: "Make one that loads us at the first prime after hyperspace starts"): that prime, one bike,
+// with hyperspace coming as the game brings it; with the levels, as ?hyperspace=soon does, once the loading screen has gone.
+if (!replay && params.get('hyperspace') === 'first') tuning.startScore = firstInHyperspace(tuning.hyperspaceEnter);
 if (!replay && Number(params.get('lanes')) >= 1) tuning.laneCount = Math.floor(Number(params.get('lanes')));
 // ?runupclear=0 keeps only the old 40 m before each jump ramp, not its whole run-up (tuning.rampRunupClear), to compare.
 // ?speed=150 rides at that speed whatever the number (startSpeed and fullSpeed both set to it): for looking at the
@@ -322,11 +348,15 @@ if (params.has('treedim')) look.treeDim = params.get('treedim') === '' ? 0.35 : 
 for (const [k, key] of [['archclear', 'archClearSeconds'], ['archmax', 'archMaxLanes']] as const) {
   if (params.has(k) && Number.isFinite(Number(params.get(k)))) tuning[key] = Number(params.get(k));
 }
+// (`?choices=743:1,746:1` begins with some chosen, a replay too)
+choices?.readChoices(params.get('choices')!, tuning);
 let state: SimState = createState(replay ? replay.seed : Number(params.get('seed')) || newSeed(), tuning);
 drift.deal(state.seed);
 /** The run so far, for the pause screen's replay code. */
 let recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount, mixNow);
 // Switches that change the road or the rules' settings cannot be replayed from the code alone.
+// (`level` and `hyperspace=soon` can: the code says how the ride began, `rideStart`)
+if (params.get('levels') === 'index') recorder.spoil('?levels');
 for (const k of ['skip', 'ramp', 'wall', 'drop', 'river', 'trio', 'arch', 'mecharch', 'runupclear', 'join', 'walk', 'archclear', 'archmax']) if (params.has(k)) recorder.spoil(`?${k}`);
 if (params.get('cones') === 'often' || params.get('cones')?.startsWith('near')) recorder.spoil('?cones');
 for (const k of ['jam', 'platoon']) if (params.get(k)?.startsWith('near')) recorder.spoil(`?${k}`);
@@ -345,6 +375,7 @@ if (replay) {
   recorder.title = replay.title;
   recorder.holdSteps = replay.holdSteps;
   recorder.from = replay.from;
+  recorder.start = replay.start;
   // `&replaylead=8` plays the last 8 s on screen instead of 2, to watch what led up to the pause.
   const lead = Math.round(60 * (Number(params.get('replaylead')) || 2));
   const quiet = Math.min(replay.steps - 1, Math.max(replay.steps - lead, replay.title ? replay.holdSteps + 1 : 0));
@@ -765,6 +796,19 @@ if (replaying) drift.advance(replaying.done * STEP, palettePinned ? 0 : look.pal
 // ?zetat=1000 starts the zeta range in the sky that far up the strip (t = 1,000, about three hours' riding at 40 m/s), drawing only.
 // ?hyperspace=near: hyperspace starts 450 m down the road (with &score=10000000019 it stays; below 5e9 (tuning.hyperspaceLeave) its end is placed at once).
 if (params.get('hyperspace') === 'near') state.hyperspace = [{ from: state.dist + 450, to: Infinity }];
+// ?hyperspace=soon: as near, but with its own calm entry, three seconds of it, and the road widening over it.
+const waitsForLoading = levels.on && ['soon', 'first'].includes(params.get('hyperspace') ?? '') && !replay;
+// ?level=0, 1 or 2: the road starts on that level, the ground, the middle or the top (with hyperspace=near, to see that level's hyperspace).
+if (levels.on && !replay && (waitsForLoading || params.has('level'))) {
+  recorder.start = { ...(waitsForLoading ? { soon: true } : {}), ...(params.has('level') ? { level: Math.max(0, Math.min(2, Math.round(Number(params.get('level')) || 0))) } : {}) };
+  startRide(state, tuning, recorder.start);
+}
+// ?night=storm: that night in hyperspace's sky, whatever the run's is (src/render/nights.ts), for looking.
+if (params.has('night') && view.levelSky) view.levelSky.held = kit.now!.NIGHTS.find((n) => n.id === params.get('night'))?.id ?? null;
+// ?jumps: the jump watcher (src/render/jumpWatch.ts): what jumps ahead in hyperspace, listed in the debug text.
+if (params.has('jumps') && kit.now) view.jumps = new kit.now.JumpWatch();
+// (for scripts/horizon.cjs: where the shaders carry a point on one of the levels' roads)
+if (params.has('jumps')) (window as unknown as { nfTwist: typeof twistPoint }).nfTwist = twistPoint;
 if (params.has('zetat')) view.zeta.startAt(Number(params.get('zetat')) || 0);
 if (nearDrop) view.forceDrop();
 if (skyParam in SKIES) view.sky.preset = skyParam;
@@ -870,6 +914,8 @@ const hud = new Hud(
   },
   () => togglePause(),
 );
+// (a ride begun past ten billion by its address sets no best score)
+hud.keepsBest = params.get('hyperspace') !== 'first';
 // The pause screen's whisper switch (saved).
 hud.whisperSwitch(audio.whisperOn, (on) => audio.setWhisperOn(on));
 // The score's flames at your peak are fed on the beat of the music heard (src/hud.ts, peakEffect).
@@ -1044,6 +1090,52 @@ function resume(): void {
   pauseScene?.close();
   posedPause = false;
 }
+/** the choices' sheet is open (src/choicePanel.ts): no time passes, but the frame is drawn on, so a look is seen as it is chosen */
+let held = false;
+/** frames drawn with a little time still passing in the drawing alone, for what eases to settle after a choice */
+let settling = 0;
+if (choices) void import('./choicePanel').then((m) => m.choicePanel({
+  hold: (on) => {
+    held = on;
+    input.drain();
+    last = performance.now();
+    view.markFrameGap();
+    if (!paused) audio.setPaused(on);
+  },
+  choose: (id, n) => {
+    choices.choose(id, n, tuning);
+    settling = 30;
+  },
+  again: (place) => {
+    if (paused) resume();
+    const seed = place ? place.seed ?? newSeed() : state.seed, start = place ? { soon: true, level: place.level } : recorder.start;
+    if (place) tuning.startScore = place.score;
+    restart(seed, start);
+    // (a place holds its palette and its night until another is gone to)
+    if (place) {
+      forceBlend(place.palette ?? null);
+      if (view.levelSky) view.levelSky.held = place.night ?? null;
+    }
+    crossing = -1;
+  },
+  cross: () => {
+    if (mode !== 'play' || !state.alive || state.proved) return;
+    recorder.spoil('a fall and a crossing made by the choices panel');
+    view.levelSky?.longAfter({ seconds: drift.seconds, step: look.paletteStep });
+    putNumber(choices.FALL.below);
+    crossing = choices.FALL.seconds;
+  },
+}));
+/** seconds of play until the number crosses into the starfield again (the choices panel's `cross`); below 0 none */
+let crossing = -1;
+/** The number, and the bikes with it, put to n (the choices panel only). */
+function putNumber(n: number): void {
+  state.score = n;
+  state.peak = Math.max(state.peak, n);
+  state.factors = factorise(n);
+  state.facing = 1;
+  state.lead = Math.max(state.roadLeft, Math.min(state.roadRight - state.factors.length + 1, state.lead));
+}
 function togglePause(): void {
   if (paused) resume();
   else pause();
@@ -1132,12 +1224,13 @@ hud.tutorialButton({
  * A fresh run, for the debug panel only (a changed lane count or starting score, a pinned palette).
  * Players ride one long run: a wipeout sends a new 2, and reloading the page is the only reset.
  */
-function restart(): void {
+function restart(seed = newSeed(), start?: RideStart): void {
   // No palette jump (Ed, 2026-12-06): a pinned palette is applied, otherwise the drift carries on where it is.
   if (palettePinned) setPalette(look.palette);
   hud.keptPeak = 0;
-  state = createState(newSeed(), tuning);
+  state = createState(seed, tuning);
   recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount, mixNow);
+  if (start) startRide(state, tuning, (recorder.start = start));
   replaying = null;
   view.reset(state);
   audio.restart();
@@ -1345,6 +1438,14 @@ function frame(now: number): void {
     requestAnimationFrame(frame);
     return;
   }
+  if (held) {
+    last = now;
+    input.drain();
+    view.render(state, acc / STEP, settling > 0 ? (settling--, STEP) : 0);
+    perfFrameEnd();
+    requestAnimationFrame(frame);
+    return;
+  }
   // Never backwards: a frame's timestamp can be older than `last` (performance.now() at a resume, or before a long
   // block of work at the load: the cruise bot playing ahead, a long replay's catch-up), and a negative time flung the
   // bikes' drawn places to NaN, the view grey and, in hyperspace, the frame loop into an exception (the playtest bot,
@@ -1365,7 +1466,9 @@ function frame(now: number): void {
     gameDt = dt * (slowFloor + (1 - slowFloor) * (1 - Math.min(1, Math.max(0, slowMo) / slowRamp)));
   }
   gameDt *= timeScale;
-  acc += gameDt;
+  // (?hyperspace=soon waits for the loading screen to go: an address that skips the title rides on behind it, and here that
+  // would be most of the way into the first level)
+  if (!(waitsForLoading && loadingShowing())) acc += gameDt;
   // A replay that has arrived holds still behind the loading screen until it has gone, and pauses then (below): paused,
   // no frame is drawn, and the loading screen, which lifts once frames come smoothly, would stay up for ever (the
   // playtest bot, 2026-12-20: on a slow load the last 2 s of a replay are played before the loading screen has gone).
@@ -1513,6 +1616,7 @@ function frame(now: number): void {
   // The palette drifts with play (a pinned palette stays put), faster in hyperspace (look.hyperDrift), eased with the crossing.
   const driftPace = look.paletteDrift * (1 + (Math.max(0, look.hyperDrift) - 1) * view.hyperspace.here);
   drift.advance(gameDt, palettePinned ? 0 : driftPace, look.paletteStep);
+  if (crossing > 0 && (crossing -= gameDt) <= 0 && state.alive && choices) putNumber(choices.FALL.above);
   // Behind the loading screen, draw the first frame (it compiles the shaders) and then nothing more until
   // the game is ready, so the curve has the whole machine to itself; from then on draw behind it (the
   // title-card camera), and the screen fades the city in once those frames come smoothly (src/loading.ts).
@@ -1817,7 +1921,7 @@ function finishLoad(): void {
 /** The load's line kept for the crash report and the next page's debug text; the whole breakdown with `?loadprofile`. */
 function saveLoad(r: LoadReport): void {
   try {
-    localStorage.setItem('nightfactor.load', JSON.stringify({ at: Date.now(), line: summaryLine(r) }));
+    localStorage.setItem(keptAs('nightfactor.load'), JSON.stringify({ at: Date.now(), line: summaryLine(r) }));
   } catch {
     /* storage refused */
   }
@@ -1839,7 +1943,7 @@ function loadLines(): string[] {
 }
 const lastLoad = ((): { at: number; line: string } | null => {
   try {
-    const v = JSON.parse(localStorage.getItem('nightfactor.load') ?? 'null');
+    const v = JSON.parse(localStorage.getItem(keptAs('nightfactor.load')) ?? 'null');
     return v && typeof v.line === 'string' ? v : null;
   } catch {
     return null;
@@ -1949,7 +2053,8 @@ function gpu(): string {
 const REPLAY_SHOWN = 1500;
 /** The replay code of the run so far, or why there is none. */
 function replayCode(): { code: string; inputs: number } | { off: string; code?: string } {
-  const changed = replayBlockers(defaults.tuning, tuning as unknown as Record<string, unknown>);
+  // (a choice of Ed's is one from the ride's start, and named beside the code: choicesText)
+  const changed = replayBlockers(defaults.tuning, tuning as unknown as Record<string, unknown>).filter((x) => !choices || !choices.ruleKeys.some((k) => x.trim().startsWith(`.${k} `)));
   if (recorder.spoilt) return { off: recorder.spoilt };
   if (changed.length) return { off: `rules changed:${changed.join(',')}` };
   const r = recorder.replay(state);
@@ -1961,7 +2066,8 @@ function replayCode(): { code: string; inputs: number } | { off: string; code?: 
     return { off: `replay code failed: ${e instanceof Error ? e.message : String(e)}` };
   }
   // Past about ten minutes of play the code is too long to read off a screenshot.
-  if (code.length > REPLAY_SHOWN * 1.2) return { off: `run too long to show: ${r.inputs.length} inputs, ${code.replace(/ /g, '').length} characters`, code };
+  // (a ride begun from an address is reported by copying: whole, up to an hour or so of it)
+  if (code.length > REPLAY_SHOWN * (recorder.start ? 20 : 1.2)) return { off: `run too long to show: ${r.inputs.length} inputs, ${code.replace(/ /g, '').length} characters`, code };
   return { code, inputs: r.inputs.length };
 }
 
@@ -1993,11 +2099,11 @@ function debugLinesNow(camera: ReturnType<typeof view.cameraReport> | undefined,
       ...changedSettings('look', defaults.look, look, ['quality', 'palette']),
       ...changedSettings('cinematic', defaults.cinematic, cinematic),
       ...changedSettings('tuning', defaults.tuning, tuning, MIX_KEYS),
-      ...(replayFlags.rules !== RULES ? [`replay ${olderRulesText(replayFlags.rules)}`] : []),
+      ...(olderRulesText(replayFlags.rules) ? [`replay ${olderRulesText(replayFlags.rules)}`] : []),
       ...(replayStopped ? [`REPLAY STOPPED: ${replayStopped}`] : []),
     ],
     replay: replayCode(), near, replayCheck, load: loadLines(), mix: mixLine(mixNow), cruise: cruise?.status(state, tuning),
-  }).concat(endedText(crashes), [`offline: ${offlineStatus()}`]).join('\n');
+  }).concat(choices?.choiceLine() ? [`choices ${choices.choiceLine()} (replay with &choices=${choices.choiceLine().replace(/ /g, ':').replace(/,:/g, ',')})`] : [], view.jumps?.lines() ?? [], endedText(crashes), [`offline: ${offlineStatus()}`]).join('\n');
 }
 
 document.addEventListener('visibilitychange', () => {

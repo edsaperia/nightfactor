@@ -19,11 +19,16 @@
  */
 import * as THREE from 'three';
 import type { AuxRoad, RoadSegment, Stretch } from '../sim/sim';
-import { keepUntwisted, TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
-import { T0, METRES_PER_T, THIN_IN, THIN_OUT, COLS, ROWS, DT, AHEAD_MIN, AHEAD_MAX, ALONG, TUNNEL_FAR, TUNNEL_NEAR, RIBBON_HOT } from './hyperspaceParts';
-import { RIBBON_VERT, RIBBON_OUTER_FRAG, RIBBON_FRAG, PTS_VERT, PTS_FRAG } from './hyperspaceShaders';
+import { TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
+import { voidAt, T0, METRES_PER_T, THIN_IN, THIN_OUT, COLS, ROWS, DT, AHEAD_MIN, AHEAD_MAX, ALONG, RIBBON_HOT } from './hyperspaceParts';
+import { RIBBON_VERT, RIBBON_OUTER_FRAG, RIBBON_FRAG } from './hyperspaceShaders';
+import { levels } from '../levelsOn';
+import type { LevelDeck } from './levelDeck';
+import type { LevelCaves } from './levelCaves';
+import type { LevelGround } from './levelGround';
+import { kit } from './levelsKit';
+import type { LevelRoads, Strand } from './levelRoads';
 import { Ribbon, type RibbonShape, lerpTable } from './hyperspaceRibbon';
-import { VORTEX_P_MAX, primesTo } from './hyperspaceVortex';
 import * as fieldParts from './hyperspaceField';
 import * as vortexParts from './hyperspaceVortex';
 import * as updateParts from './hyperspaceUpdate';
@@ -69,6 +74,12 @@ export interface HyperspaceScene {
   twistRate: number;
   rollTime: number;
   shape: RibbonShape;
+  /** on the levels: every road as drawn (levelRoads.ts; undefined without them: one floor, no decks) */
+  strands?: readonly Strand[];
+  /** on the levels: the roads as laid (levelRoads.ts), from which the strip's shape under the bikes is read */
+  levels?: LevelRoads;
+  /** false: the floor is not drawn */
+  floor?: boolean;
   /** look.hyperLead (view.ts): the lead-in's strength on the horizon, 0 to 1 (0: the horizon follows the void alone) */
   lead?: number;
 }
@@ -115,6 +126,12 @@ export class Hyperspace {
   paletteNear(hue: number, lum: number, out: THREE.Color): THREE.Color { return fieldParts.paletteNear(this, hue, lum, out); }
   readonly aheads = new Float32Array(ALONG);
   readonly main: Ribbon;
+  /** the levels' roads (rules 31); this and the two below null without the levels */
+  readonly deck: LevelDeck | null;
+  /** the levels' ground */
+  readonly ground: LevelGround | null = kit.now ? new kit.now.LevelGround() : null;
+  /** the rock near the camera, with the ground level's caves and the land's hollows cut into it */
+  readonly caves: LevelCaves | null = kit.now ? new kit.now.LevelCaves(this.ground!.mat) : null;
   /** by a fork's d: the side its branch not taken left by, and where that branch is out of sight */
   readonly branchGone = new Map<number, { side: number; d: number }>();
   /**
@@ -145,8 +162,13 @@ export class Hyperspace {
     this.vortexMat.uniforms.uOpen.value = k;
   }
 
+  /** on the levels it stands in the sky, behind the mountains, the clouds and the rock; elsewhere before all but the strip */
+  set behind(on: boolean) { this.vortexMat.uniforms.uBehind.value = on ? 1 : 0; this.endOnTop(this.onTop); }
+  private onTop = false;
+
   endOnTop(on: boolean): void {
-    this.vortex.renderOrder = on ? 1001 : 0.5;
+    this.onTop = on;
+    this.vortex.renderOrder = on ? 1001 : this.vortexMat.uniforms.uBehind.value > 0 ? -9.2 : 0.5;
     if (this.vortexMat.depthTest === !on) return;
     this.vortexMat.depthTest = !on;
   }
@@ -158,8 +180,12 @@ export class Hyperspace {
   /** the stretches round forks where the twist holds still, and how much twist distance is held behind them */
   holds: { fork: number; a: number; b: number; morph: number }[] = [];
   heldBehind = 0;
+  /** how far the strip's end, once placed, has come over the shape ahead, 0 to 1 (on the levels) */
+  endK = 1;
   /** dives placed along the road (Ed, 2026-12-07: "sometimes curve downwards"): where each starts, how long, how deep, eased in */
   dives: { d: number; length: number; depth: number; morph: number }[] = [];
+  /** how much of the strip's roll the camera follows (1 all of it; levelLook.ts LEVELS.follow on the levels) */
+  rollShare = 1;
   /** whether the twist table is in use this frame */
   twisting = false;
   zeros: number[] = [];
@@ -200,44 +226,18 @@ export class Hyperspace {
       uniforms: this.mat.uniforms,
     });
     this.main = new Ribbon(this.mat, this.aheads, outerMat);
+    this.deck = kit.now ? new kit.now.LevelDeck(this.aheads) : null;
     this.group.add(this.main.mesh, this.main.outer);
+    if (this.deck) this.group.add(this.deck.mesh, this.deck.glass, this.ground!.mesh, this.caves!.group);
 
-    const primes = primesTo(VORTEX_P_MAX);
-    // one quad, x along the streak (0 tail, 1 head), y across; one instance a prime
-    const vgeo = new THREE.InstancedBufferGeometry();
-    vgeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, -0.5, 0, 1, -0.5, 0, 1, 0.5, 0, 0, 0.5, 0]), 3));
-    vgeo.setIndex([0, 1, 2, 0, 2, 3]);
-    vgeo.setAttribute('aP', new THREE.InstancedBufferAttribute(Float32Array.from(primes), 1));
-    const directions = new Float32Array(primes.length * 2);
-    for (let i = 0; i < primes.length; i++) {
-      directions[2 * i] = Math.cos(primes[i]);
-      directions[2 * i + 1] = Math.sin(primes[i]);
-    }
-    vgeo.setAttribute('aDir', new THREE.InstancedBufferAttribute(directions, 2));
-    vgeo.instanceCount = primes.length;
-    this.vortexMat = new THREE.ShaderMaterial({
-      vertexShader: PTS_VERT,
-      fragmentShader: PTS_FRAG,
-      side: THREE.DoubleSide,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      uniforms: {
-        uTurn: { value: 0 }, uCount: { value: 1500 }, uFlow: { value: 0 }, uLen: { value: 0.02 }, uNear: { value: TUNNEL_NEAR },
-        uFar: { value: TUNNEL_FAR }, uR0: { value: 30 }, uR1: { value: 70 }, uWidthPx: { value: 2.5 }, uViewport: { value: new THREE.Vector2(1280, 720) },
-        uOpacity: { value: 0 }, uA: c(), uHot: c(), uOpen: { value: 0 },
-        uWinkT: { value: 1e3 }, uWinkDur: { value: 1 }, uDotScale: { value: 1.4 },
-      },
-    });
-    keepUntwisted(this.vortexMat);
-    this.vortex = new THREE.Mesh(vgeo, this.vortexMat);
-    this.vortex.frustumCulled = false;
+    const { mesh, material } = vortexParts.makeVortex();
+    this.vortexMat = material;
+    this.vortex = mesh;
     // Drawn before the strip (Ed, 2026-12-08: "sometimes I see the front edge of the ribbon"): the strip fades out far
     // ahead but writes depth, so drawn after it the vortex was cut away wherever the faded strip lay, even where it was
     // nearly transparent, leaving the strip's far end as a dark edge against the streaks. Drawn first, the strip blends
     // over it as it fades (and still covers it wholly where it is solid).
     this.vortex.renderOrder = 0.5;
-    this.vortex.name = 'vortex';
     // (pinned to the middle of the screen each frame by pinVortex, not turned with the far group)
     this.skyGroup.add(this.vortex);
     this.vortex.visible = false;
@@ -266,6 +266,7 @@ export class Hyperspace {
   /** Forget everything (a new run). */
   reset(): void {
     this.current = null;
+    this.caves?.reset();
     this.texStart = NaN;
     this.zeros = [];
     this.markedTo = -Infinity;
@@ -275,6 +276,7 @@ export class Hyperspace {
     this.dives = [];
     this.holds = [];
     this.heldBehind = 0;
+    this.ends.clear();
     this.twisting = false;
     this.here = 0;
     this.horizon = 0;
@@ -291,7 +293,26 @@ export class Hyperspace {
 
   update(p: HyperspaceScene): void { return updateParts.update(this, p); }
 
-  wipeLeft(): number { return fieldParts.wipeLeft(this); }
+  /** where a strip's end was placed, by its start, kept through a crash (which opens it again for its fade) */
+  readonly ends = new Map<number, number>();
+  /** On the levels: how much of the void there is at d for the roads: as voidAt, but an end just placed comes in with endK. */
+  roadVoid(d: number): number {
+    let most = 0;
+    for (const x of this.strips) {
+      const now = x === this.current;
+      if (x.wipe && !now) continue;
+      const to = x.wipe ? this.ends.get(x.from) ?? Infinity : x.to;
+      const e = now ? this.endK : 1;
+      const u = Math.max(0, Math.min(1, (d - to) / THIN_OUT));
+      most = Math.max(most, voidAt([{ from: x.from, to: Infinity }], d, 1) * (x.wipe ? this.fade : 1) * (to === Infinity ? 1 : 1 - e * e * (3 - 2 * e) * u * u * (3 - 2 * u)));
+    }
+    return most;
+  }
+  /** every stretch the rules have now */
+  strips: readonly Stretch[] = [];
+
+  /** what is left of a wipeout's fade back to the city, 1 to 0 (`of`: that stretch's, all of it before its first frame) */
+  wipeLeft(of?: Stretch): number { return levels.on && of && `${of.from}:${of.to}` !== this.wipeKey ? 1 : fieldParts.wipeLeft(this); }
 
   fillRows(cur: Stretch, dist: number): void { return fieldParts.fillRows(this, cur, dist); }
 

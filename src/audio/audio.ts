@@ -3,6 +3,7 @@
  * Browsers only allow sound after a tap or key press: the engine is made in the load (`prepare()`), on a context left
  * suspended, and `unlock()`, called from a tap or key, starts it.
  */
+import { keptAs } from '../levelsOn';
 import { APPROACH_TIME } from '../approach';
 import type { FightEvent } from '../render/duels';
 import { applyFightShock, FIGHT_STYLE, fightDuck, fightLag, fightShock } from './sfx';
@@ -155,7 +156,7 @@ export class GameAudio {
 
   constructor() {
     try {
-      this.muted = localStorage.getItem('battlebike.muted') === '1';
+      this.muted = localStorage.getItem(keptAs('battlebike.muted')) === '1';
     } catch {
       /* no storage: start unmuted */
     }
@@ -443,7 +444,7 @@ export class GameAudio {
     this.endingVoice?.setMuted(muted);
     if (!save) return;
     try {
-      localStorage.setItem('battlebike.muted', muted ? '1' : '0');
+      localStorage.setItem(keptAs('battlebike.muted'), muted ? '1' : '0');
     } catch {
       /* ignore */
     }
@@ -658,7 +659,7 @@ export class GameAudio {
     if (this.whisper) this.whisper.setOn(on);
     else {
       try {
-        localStorage.setItem('battlebike.whisper', on ? '1' : '0');
+        localStorage.setItem(keptAs('battlebike.whisper'), on ? '1' : '0');
       } catch {
         /* not saved */
       }

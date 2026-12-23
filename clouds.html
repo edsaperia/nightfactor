@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#05040b" />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" href="data:," />
+    <title>Night Factor clouds</title>
+    <style>
+      /* A test page (not linked from the game): the clouds, lightning and nights of hyperspace's sky (Ed, 2026-12-22 and 23), before they go into the game. */
+      :root { --ink: #e9e6f7; --mute: #aaa3d0; --line: #3a3268; --on: #ffd98a; }
+      html, body { margin: 0; height: 100%; background: #05040b; overflow: hidden; }
+      body { font: 14px/1.35 system-ui, -apple-system, sans-serif; color: var(--ink); -webkit-user-select: none; user-select: none; overscroll-behavior: none; }
+      #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+      #panel { position: fixed; left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); bottom: max(8px, env(safe-area-inset-bottom)); max-width: 940px; margin: auto; display: flex; flex-direction: column; gap: 5px; }
+      .row { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; align-items: center; }
+      .row::-webkit-scrollbar { display: none; }
+      .row > span { flex: none; width: 54px; font-size: 12px; color: var(--mute); text-shadow: 0 1px 2px #000; }
+      button { flex: none; min-height: 38px; padding: 0 11px; font: inherit; color: inherit; background: #1c1738e6; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; white-space: nowrap; }
+      button[aria-pressed='true'] { background: var(--on); border-color: var(--on); color: #1c1302; }
+      button:focus-visible { outline: 2px solid var(--on); outline-offset: 1px; }
+      #sliders { background: #0d0a1ceb; border: 1px solid #2c2650; border-radius: 8px; padding: 8px 12px; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 2px 14px; max-height: 38vh; overflow-y: auto; }
+      #sliders[hidden] { display: none; }
+      label { display: block; font-size: 12px; color: var(--mute); }
+      label b { float: right; color: var(--ink); font-weight: 500; font-variant-numeric: tabular-nums; }
+      input[type='range'] { width: 100%; margin: 4px 0; }
+      #sliders textarea { grid-column: 1 / -1; height: 70px; font: 12px ui-monospace, Menlo, monospace; color: var(--ink); background: #05040b; border: 1px solid var(--line); -webkit-user-select: text; user-select: text; }
+      #stats { position: fixed; top: max(8px, env(safe-area-inset-top)); left: max(10px, env(safe-area-inset-left)); font: 11px/1.4 ui-monospace, Menlo, monospace; color: var(--mute); white-space: pre; pointer-events: none; text-shadow: 0 1px 2px #000; }
+      #caption { position: fixed; top: max(10px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); max-width: 92vw; background: #0b0918d9; border-radius: 6px; padding: 7px 12px; pointer-events: none; opacity: 0; transition: opacity 0.6s; }
+      #veil { position: fixed; inset: 0; background: #05040b; pointer-events: none; transition: opacity 0.35s; }
+      body.bare #panel, body.bare #caption, body.bare #stats { display: none; }
+    </style>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="veil"></div>
+    <div id="stats"></div>
+    <div id="caption"></div>
+    <div id="panel">
+      <div id="sliders" hidden></div>
+      <div class="row" id="tools"></div>
+      <div class="row" id="deal"><span>Nights</span></div>
+      <div class="row" id="nights"><span>In the sky</span></div>
+      <div class="row" id="clouds"><span>Clouds</span></div>
+      <div class="row" id="rides"><span>Ride</span></div>
+      <div class="row" id="levels"><span>Level</span></div>
+      <div class="row" id="speeds"><span>Speed</span></div>
+      <div class="row" id="palettes"><span>Colours</span></div>
+    </div>
+    <script type="module" src="/src/clouds/main.ts"></script>
+  </body>
+</html>

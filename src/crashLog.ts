@@ -12,6 +12,7 @@
  */
 
 /** One breadcrumb: what the game was doing at `at`. */
+import { keptAs } from './levelsOn';
 export interface Crumb {
   /** wall clock, ms since 1970 */
   at: number;
@@ -66,7 +67,7 @@ export const EVERY_MS = 4000;
 
 function read<T>(store: Store, key: string): T | null {
   try {
-    const s = store.getItem(key);
+    const s = store.getItem(keptAs(key));
     return s ? (JSON.parse(s) as T) : null;
   } catch {
     return null;
@@ -75,7 +76,7 @@ function read<T>(store: Store, key: string): T | null {
 
 function write(store: Store, key: string, v: unknown): void {
   try {
-    store.setItem(key, JSON.stringify(v));
+    store.setItem(keptAs(key), JSON.stringify(v));
   } catch {
     /* storage full or refused: the crash report is a nicety */
   }

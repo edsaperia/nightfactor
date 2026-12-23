@@ -1,3 +1,5 @@
+import { LEVELS_ARE_THE_GAME } from '../levelsOn';
+
 /**
  * Every gameplay number lives here, so mechanics can be tuned (and exposed in
  * the debug panel) without touching the rules.
@@ -742,6 +744,39 @@ export const tuning = {
    */
   archMergeMin: 450,
   archMergeMax: 650,
+  /**
+   * Hyperspace on three levels (Ed, 2026-12-22; rules 31; hyperspaceLevels.ts): the road on the ground, the middle or the
+   * top, each with its own obstacle; at half of the splits one half climbs or dives a level; and arches on their own spacing,
+   * over random lanes, apart from the splits. Off: one level, an arch over each split's wider half (rules 23 to 30).
+   */
+  hyperLevels: LEVELS_ARE_THE_GAME,
+  /**
+   * Seconds of riding from one split to the next on the levels, least and most, at the speed the bikes are to have there: about 15
+   * at every speed, as in the city at a million (Ed, 2026-12-23: "Make splits the same frequency in hyperspace as in the city";
+   * question 750), and never nearer than splitGapMin metres.
+   */
+  splitSeconds: [11, 19] as readonly [number, number],
+  splitGapMin: 660,
+  /**
+   * metres from one arch to the next on the levels, least and most, drawn apart from the splits (the least further than an arch is
+   * seen from, RING_SHOW, so only one is ever on screen); further the faster the bikes (hyperspaceLevels.ts archSpread)
+   */
+  levelArchGap: [660, 1350] as [number, number],
+  /** the share of splits where one half climbs or dives a level (Ed, 2026-12-23: "Only about half of splits should change level"; "at most splits" the day before) */
+  splitChange: 0.5,
+  /** metres ahead a split on the levels is planned, on both halves of one still to come: past where its roads are laid (src/render/levelRoads.ts LAID, 1,540 m, as the caves need), with the stretch before it that is flat for it (without them, spawnAhead + 300) */
+  splitAhead: 1700,
+  /**
+   * `crowdObstacles`: from four bikes an obstacle may stand where it costs at most one of them, never two such within CROWD_GAP
+   * seconds; three or fewer can always all pass (Ed, 2026-12-23, question 742: "From four bikes up, allow obstacles that cost at most
+   * one bike (I.e. you can drive safely with three)."). Without it none stands where the whole formation cannot pass, so the more bikes
+   * the fewer there are. `climbArches`: Ed's to choose by riding, off (question 746; src/choices.ts, the ride page's panel): a climb or a dive with no
+   * arch on it is given one, where one is seen in time.
+   */
+  crowdObstacles: true,
+  climbArches: false,
+  /** how many lanes an arch on the levels spans, least and most */
+  archWidths: [4, 7] as [number, number],
   hyperspaceAhead: 720,
   hyperspaceMinLength: 600,
   /**

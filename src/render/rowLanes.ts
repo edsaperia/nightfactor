@@ -10,11 +10,14 @@
  * Two draw calls (instanced strips lying on the floor, everything drawn in their shaders), compiled with the scene at
  * load (no instances outside hyperspace).
  */
+import { levelsText } from '../levelsOn';
 import * as THREE from 'three';
 import type { Ramp, RoadSegment } from '../sim/sim';
 import { quietly } from './colors';
 import { THIN_IN, THIN_OUT } from './hyperspace';
-import { ARCH_POLY_SECONDS, PLUS_GREY, RING_SHOW, type ArchLight } from './rings';
+import { ARCH_POLY_SECONDS, PLUS_GREY, RING_SHOW, type ArchLight, type ArchPlace } from './rings';
+import { rowW } from './bend';
+import type { Strand } from './levelRoads';
 import { NO_REFLECT } from './world';
 
 /** metres between beads along a lane line (the critical line's were 1.5 m) */
@@ -160,8 +163,21 @@ void main() {
 }
 `;
 
+/**
+ * How an arch's chevrons go by the riders (Ed's choice 740; as they are they flash, #636): 0 all the way and as bright as ever; 1 each
+ * faded out before it reaches them; 2 all the way, but never brighter than white.
+ */
+export const CHEVRONS: { calm: 0 | 1 | 2 } = { calm: 0 };
+/** metres from the camera over which one comes in, by `calm` */
+const CHEVRON_NEAR = [[1, 4], [14, 34], [1, 4]] as const;
+
 const CHEVRON_FRAG = /* glsl */ `
+//@levels
+uniform float uWidth, uWhite;
+uniform vec2 uNear;
+//@else
 uniform float uWidth;
+//@end
 varying vec2 vP;
 varying vec4 vTint;
 varying float vFade, vDepth, vBefore, vGrow;
@@ -188,6 +204,9 @@ void main() {
   float seen = min(ldSeen(${CHEVRON_GAP.toFixed(1)}, fwA), ldSeen(half_ * 2.0, fwX));
   // (their colour as the arch's half is lit: archChevronLook)
   vec3 col = vTint.rgb;
+  //@levels
+  if (uWhite > 0.5) col /= max(1.0, max(col.r, max(col.g, col.b)));
+  //@end
   // the glow: falling off over CHEVRON_GLOW metres outside the band, along the road and across
   float outA = max(-e, e - ${CHEVRON_BAND.toFixed(2)}) / ${Math.hypot(1, CHEVRON_SWEEP).toFixed(3)};
   float outX = ax - half_;
@@ -196,7 +215,11 @@ void main() {
   float cover = max(along * across * seen, glow);
   // fading in at its far start, and ending sharply at the arch; nothing in the camera's face or beyond the arches' reach
   float ends = smoothstep(-1.0, 1.0, vP.y) * (1.0 - smoothstep(vBefore - 80.0, vBefore, vP.y));
+  //@levels
+  cover *= ends * vFade * smoothstep(uNear.x, uNear.y, vDepth) * (1.0 - smoothstep(${(RING_SHOW - 140).toFixed(1)}, ${RING_SHOW.toFixed(1)}, vDepth));
+  //@else
   cover *= ends * vFade * smoothstep(1.0, 4.0, vDepth) * (1.0 - smoothstep(${(RING_SHOW - 140).toFixed(1)}, ${RING_SHOW.toFixed(1)}, vDepth));
+  //@end
   gl_FragColor = vec4(col, clamp(cover, 0.0, 1.0));
   if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0);
   gl_FragColor.rgb = clamp(gl_FragColor.rgb, 0.0, 8.0);
@@ -215,7 +238,7 @@ function stripMesh(max: number, frag: string, uniforms: Record<string, THREE.IUn
   geo.setAttribute('aTint', tint);
   const mat = quietly(() => new THREE.ShaderMaterial({
     vertexShader: STRIP_VERT,
-    fragmentShader: frag,
+    fragmentShader: levelsText(frag),
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
@@ -247,7 +270,7 @@ const WRAP = 4736;
  */
 function addLine(st: Strip, m4: THREE.Matrix4, x: number, dNear: number, dFar: number, dist: number, fade: number,
   along: (d: number) => number, before: number, grownAt: number, lift: (d: number) => number, xAt?: (d: number) => number,
-  fadeAt?: (d: number) => number, tint?: THREE.Color): void {
+  fadeAt?: (d: number) => number, tint?: THREE.Color, row = 0): void {
   for (let far = dFar; far > dNear + 0.01 && st.n < st.max; far -= PIECE) {
     const near = Math.max(dNear, far - PIECE);
     const n = st.n++;
@@ -256,6 +279,7 @@ function addLine(st: Strip, m4: THREE.Matrix4, x: number, dNear: number, dFar: n
     // (a line that runs across as it goes, a side road's curving away or sliding in: sheared, x following z, so it
     // slants from its far end's place to its near end's rather than standing in steps)
     if (xAt) m4.elements[8] = (xAt(near) - xAt(far)) / Math.max(1e-3, far - near);
+    if (row) m4.elements[15] = rowW(row);
     st.mesh.setMatrixAt(n, m4);
     const info = st.info.array as Float32Array;
     const extra = st.extra.array as Float32Array;
@@ -319,6 +343,15 @@ function toLum(out: THREE.Color, c: THREE.Color, lum: number): THREE.Color {
 export class RowLanes {
   /** the arches' states as the rings drew them this frame (rings.ts archLights; view.ts hands it over) */
   arches: ReadonlyMap<number, ArchLight> | null = null;
+  /** on hyperspace's levels, the arches fading out (rings.ts) */
+  leaving: ReadonlyMap<number, { r: Ramp; k: number }> | null = null;
+  /** for jumpWatch.ts, while it watches: the near end of each arch's chevrons this frame */
+  watched = false;
+  readonly chevEnds: { id: number; side: string; x: number; row: number; ahead: number; fade: number }[] = [];
+  /** on hyperspace's levels, every road there (levelRoads.ts): the lane dots lie on them, not on `road` */
+  strands: readonly Strand[] | null = null;
+  /** on hyperspace's levels, where an arch's road is (view.ts archPlace): its chevrons lie along it, and only where its lanes are */
+  place: ArchPlace | null = null;
   private readonly tintTmp = new THREE.Color();
   // Three.js ids draw on Math.random: everything here is made quietly, so a seeded run is otherwise unchanged.
   readonly group = quietly(() => new THREE.Group());
@@ -326,7 +359,7 @@ export class RowLanes {
   /** draw the lane dots as thick solid lines (?lanesolid=1, for checking) */
   set solid(on: boolean) { this.lanes.mat.uniforms.uSolid.value = on ? 1 : 0; }
   private readonly chevrons = stripMesh(MAX_CHEVRON_LANES, CHEVRON_FRAG, {
-    uWidth: { value: 3 },
+    uWidth: { value: 3 }, uNear: { value: new THREE.Vector2(1, 4) }, uWhite: { value: 0 },
   }, 'arch chevrons', THREE.NormalBlending);
   private readonly m4 = new THREE.Matrix4();
   private seen = new Map<number, number>();
@@ -375,6 +408,10 @@ export class RowLanes {
       const fadeAt = end > x.to ? (d: number) => Math.max(0, Math.min(1, (end - d) / LANE_OUT_FADE)) : undefined;
       const b0 = Math.min(end, dist + LANE_SHOW);
       if (!(b0 > a0)) continue;
+      if (this.strands) {
+        for (const s of this.strands) this.strandLines(s, a0, b0, dist, fade, laneToX, fadeAt);
+        continue;
+      }
       for (let i = 0; i < road.length; i++) {
         const seg = road[i];
         // (the first stretch kept stands for the road before it too, as roadAt reads it)
@@ -394,6 +431,25 @@ export class RowLanes {
     // (forget strips long gone)
     for (const from of this.enteredAt.keys()) if (!strips.some((x) => x.from === from)) this.enteredAt.delete(from);
     finish(st);
+  }
+
+  /** The lane dots of one of the levels' roads, from `a0` to `b0`: shorter pieces where it curves or climbs. */
+  private strandLines(s: Strand, a0: number, b0: number, dist: number, fade: number, laneToX: (lane: number) => number, fadeAt?: (d: number) => number): void {
+    const alpha = (d: number) => s.alpha(d) * (fadeAt?.(d) ?? 1);
+    s.part.forEach((seg, i) => {
+      const a = Math.max(a0, s.from, i ? seg.d : -Infinity);
+      const b = Math.min(b0, s.to, s.part[i + 1]?.d ?? Infinity);
+      const prev = i ? s.part[i - 1] : null;
+      for (let near = a; near < b - 0.01;) {
+        // (pieces cut at the same places along the road every frame)
+        const far = Math.min(b, (Math.floor(near / SIDE_PIECE + 1e-6) + 1) * SIDE_PIECE);
+        if (alpha((near + far) / 2) > 0.01) for (const e of laneEdges(seg.left, seg.right)) {
+          const fresh = prev !== null && (e < prev.left || e > prev.right);
+          addLine(this.lanes, this.m4, laneToX(e), near, far, dist, fade, (d) => -(d % WRAP), lineSeed(e, s.own), fresh ? seg.d : NaN, () => 0, undefined, alpha, undefined, s.row);
+        }
+        near = far;
+      }
+    });
   }
 
   /**
@@ -439,23 +495,38 @@ export class RowLanes {
     laneToX: (lane: number) => number, lift: (d: number) => number): void {
     const st = this.chevrons;
     st.mat.uniforms.uWidth.value = laneWidth;
+    st.mat.uniforms.uNear.value.set(...CHEVRON_NEAR[CHEVRONS.calm]);
+    st.mat.uniforms.uWhite.value = CHEVRONS.calm === 2 ? 1 : 0;
     st.n = 0;
+    this.chevEnds.length = 0;
     const seenNow = new Map<number, number>();
-    if (ARCHCHEV.on > 0) for (const r of ramps) if (r.arch) this.archChevrons(r, dist, speed, laneToX, lift, seenNow);
+    if (ARCHCHEV.on > 0) for (const r of this.leaving?.size ? [...ramps, ...[...this.leaving.values()].map((x) => x.r)] : ramps) if (r.arch) this.archChevrons(r, dist, speed, laneToX, lift, seenNow);
     this.seen = seenNow;
+    if (this.chevLast.size > 40) for (const [k, x] of this.chevLast) if (this.time - x.at > 1) this.chevLast.delete(k);
     finish(st);
+  }
+
+  private readonly chevLast = new Map<string, { row: number; from: number; at: number }>();
+  /** Chevrons whose road has gone from under them (up the half not taken, or called off): they fade where they lay. */
+  private chevGone(r: Ramp, side: string, lane: number, far: number, before: number, dist: number, fade: number, laneToX: (lane: number) => number, c: THREE.Color): void {
+    const was = this.chevLast.get(`${r.id}${side}`);
+    const k = was ? 1 - (this.time - was.at) / 0.5 : 0;
+    if (!was || k <= 0 || was.from >= far) return;
+    if (this.watched) this.chevEnds.push({ id: r.id, side, x: laneToX(lane), row: was.row, ahead: was.from - dist, fade: fade * k });
+    addLine(this.chevrons, this.m4, laneToX(lane), Math.max(was.from, dist - BEHIND), far, dist, fade * k, (d) => r.d - d, before, NaN, () => 0, undefined, undefined, c, was.row);
   }
 
   /** An arch's chevrons, on its two outer lanes (ARCHCHEV, archChevronLook), over the count-in's span before it. */
   private archChevrons(r: Ramp, dist: number, speed: number, laneToX: (lane: number) => number, lift: (d: number) => number, seenNow: Map<number, number>): void {
     const st = this.chevrons;
-    const before = Math.max(20, speed * ARCH_POLY_SECONDS);
+    // (on the levels by the speed it was placed for, as its polygons: rings.ts)
+    const before = Math.max(20, (this.place ? r.pace ?? speed : speed) * ARCH_POLY_SECONDS);
     // (fading once passed, as the polygons do: the shader ends them at the arch)
     if (r.d - before - dist > RING_SHOW || r.d - dist < -BEHIND) return;
     const first = this.seen.get(r.id) ?? this.time;
     seenNow.set(r.id, first);
     const k = Math.min(1, (this.time - first) / FADE_IN);
-    const fade = k * k * (3 - 2 * k);
+    const fade = k * k * (3 - 2 * k) * (this.leaving?.get(r.id)?.k ?? 1);
     const near = Math.max(r.d - before, dist - BEHIND);
     const far = Math.min(r.d, dist + RING_SHOW);
     if (!(far > near)) return;
@@ -468,7 +539,19 @@ export class RowLanes {
       if (look.state === 'dim') c.copy(PLUS_GREY).multiplyScalar(ARCHCHEV.dim);
       else if (look.state === 'flare') c.copy(WHITE).multiplyScalar(ARCHCHEV_FLARE * (1 + 0.5 * look.flash));
       else toLum(c, this.tintTmp.copy(light?.color ?? WHITE).lerp(WHITE, 0.35), ARCHCHEV_LIT * (1 + ARCHCHEV_FLASH * look.flash));
-      addLine(st, this.m4, laneToX(lane), near, far, dist, fade, (d) => r.d - d, before, NaN, lift, undefined, undefined, c);
+      const at = this.place;
+      if (!at) addLine(st, this.m4, laneToX(lane), near, far, dist, fade, (d) => r.d - d, before, NaN, lift, undefined, undefined, c);
+      else {
+        // (back from the arch as far as its lanes run unbroken)
+        // (looked for at places fixed from the arch, whatever of them is in sight yet, so their near end stands still)
+        let from = r.d;
+        while (from > near && at(r, from)) from -= 10;
+        from = Math.max(near, from < r.d && !at(r, Math.max(near, from)) ? from + 10 : from);
+        if (this.watched && from < far) this.chevEnds.push({ id: r.id, side, x: laneToX(lane), row: at(r, from)?.row ?? 0, ahead: from - dist, fade });
+        if (from < far) this.chevLast.set(`${r.id}${side}`, { row: at(r, from)?.row ?? 0, from, at: this.time });
+        else this.chevGone(r, side, lane, far, before, dist, fade, laneToX, c);
+        if (from < far) addLine(st, this.m4, laneToX(lane), from, far, dist, fade, (d) => r.d - d, before, NaN, () => 0, undefined, undefined, c, at(r, from)?.row ?? 0);
+      }
     }
   }
 }

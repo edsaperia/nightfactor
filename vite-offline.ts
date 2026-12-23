@@ -84,6 +84,30 @@ export function reachable(bundle: Record<string, OutFile>, start = 'index.html')
   return [...seen].sort();
 }
 
+/** the chunks only a page with `?levels=1` asks for (src/render/levelsKit.ts, src/main.ts), by the names of the modules imported */
+const LEVELS_CHUNKS = ['levels', 'choices', 'choicePanel'];
+/**
+ * What of the build is for hyperspace's levels alone, while they are behind a parameter: reached through those chunks and no other
+ * way. Not in everyone's offline copy: the worker keeps it once a page has asked for the levels (src/offline/sw.template.js, LATER).
+ */
+export function levelsOnly(bundle: Record<string, OutFile>, start = 'index.html'): string[] {
+  const chunks = Object.keys(bundle).filter((n) => bundle[n].type === 'chunk');
+  const first = chunks.filter((n) => LEVELS_CHUNKS.some((k) => new RegExp(`(^|/)${k}-[\\w-]+\\.js$`).test(n)));
+  const from = (starts: string[], not: Set<string>): Set<string> => {
+    const seen = new Set<string>(), queue = [...starts];
+    while (queue.length) {
+      const n = queue.pop()!, f = bundle[n];
+      if (!f || seen.has(n) || not.has(n)) continue;
+      seen.add(n);
+      queue.push(...(f.imports ?? []), ...(f.dynamicImports ?? []));
+    }
+    return seen;
+  };
+  const html = bundle[start] ? text(bundle[start]) : '';
+  const game = from(chunks.filter((n) => html.includes(basename(n))), new Set(first));
+  return [...from(first, new Set())].filter((n) => !game.has(n)).sort();
+}
+
 function walk(dir: string): string[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir).flatMap((n: string) => {
@@ -107,8 +131,9 @@ export function offline() {
       const manifest = JSON.stringify(MANIFEST, null, 2);
       // (this.emitFile: the manifest and the worker are part of the bundle Vite writes)
       const self = this as unknown as { emitFile(f: { type: 'asset'; fileName: string; source: string }): void };
-      const entries: [string, string][] = [];
-      for (const n of reachable(bundle)) entries.push([n, rev(n === 'index.html' ? text(bundle[n]) : bundle[n].type === 'chunk' ? bundle[n].code! : bundle[n].source!)]);
+      const entries: [string, string][] = [], levels = new Set(levelsOnly(bundle));
+      const later = [...levels].map((n): [string, string] => [n, rev(bundle[n].code!)]);
+      for (const n of reachable(bundle)) if (!levels.has(n)) entries.push([n, rev(n === 'index.html' ? text(bundle[n]) : bundle[n].type === 'chunk' ? bundle[n].code! : bundle[n].source!)]);
       for (const d of PUBLIC_DIRS)
         for (const p of walk(join(publicDir, d))) {
           const name = relative(publicDir, p).split('\\').join('/');
@@ -117,9 +142,9 @@ export function offline() {
       for (const name of PUBLIC_FILES) if (existsSync(join(publicDir, name))) entries.push([name, rev(readFileSync(join(publicDir, name)))]);
       entries.push(['manifest.webmanifest', rev(manifest)]);
       entries.sort((a, b) => (a[0] < b[0] ? -1 : 1));
-      const version = rev(JSON.stringify(entries));
+      const version = rev(JSON.stringify([entries, later]));
       self.emitFile({ type: 'asset', fileName: 'manifest.webmanifest', source: manifest });
-      const sw = template.replace('self.__NF_PRECACHE__', JSON.stringify(entries)).replace('self.__NF_VERSION__', JSON.stringify(version));
+      const sw = template.replace('self.__NF_PRECACHE__', JSON.stringify(entries)).replace('self.__NF_LATER__', JSON.stringify(later)).replace('self.__NF_VERSION__', JSON.stringify(version));
       self.emitFile({ type: 'asset', fileName: 'sw.js', source: sw });
     } },
   };
