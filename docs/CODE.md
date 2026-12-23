@@ -172,6 +172,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   nightBodies.ts ...its moons, black hole and nebula drawn, a patch of sky for the one that is up (one draw, one program)
   cloudColours.ts ...its colours from the live palette, as dark in every one and never near the hazard red. Pure
   cloudSky.ts    ...the sky behind: stars, a body's glow, the sunset, storm's cloud and aurora, the far banks of cloud (one draw, one program)
+  laneStrikes.ts when lightning strikes a spot in a lane, again and again, on the beat, and never too often for photosensitive players (not in the game yet). Pure
   lightningPlan.ts distant lightning: when it strikes, how it flickers (never more than three flashes a second), and where. Pure
   lightningShape.ts ...a bolt's shape: a crystal tree (crystalTree.ts `plan`) upside down; the far sort and the lanes' two rows of one table (BOLTS). Pure
   lightning.ts   ...both sorts drawn (two draws, one program)

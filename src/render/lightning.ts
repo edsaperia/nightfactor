@@ -27,7 +27,7 @@ export const arcReach = (a = LANE_ARC): number => a.wide + Math.SQRT2 * a.kink +
 export const ARC_CLEAR = 30;
 const MOST = 40;
 /** half the length of lane a spot marks, metres */
-const MARK = 13;
+const MARK = 23;
 
 const VERT = /* glsl */ `
 #define TWIST_SURFACE
@@ -100,7 +100,6 @@ void main() {
     vFoot = 1.0;
     vBright = iLane.w;
     vAt = vec2(aWay.w, (aFoot.w * 2.0 - 1.0) * ${(MARK / 2.6).toFixed(3)});
-    vBright *= smoothstep(4.0, 10.0, distance(iB, cameraPosition));
     gl_Position = projectionMatrix * modelViewMatrix * vec4(iB + iLane.xyz * (vAt.x * ${(LANE_ARC.lane * 0.47).toFixed(3)}) + iM * (vAt.y * 2.6), 1.0);
     return;
   }
@@ -113,7 +112,7 @@ void main() {
   float u = aFoot.w * s, by = 0.04;
   vec3 p0 = at(aFoot.xyz + aWay.xyz * u), p1 = at(aFoot.xyz + aWay.xyz * max(0.0, u - by)), p2 = at(aFoot.xyz + aWay.xyz * min(1.0, u + by));
   // (one the camera is about to pass through does not fill the view)
-  vBright *= mix(1.0, smoothstep(3.5, 10.0, distance(p0, cameraPosition)), lane);
+  vBright *= mix(1.0, smoothstep(6.0, 14.0, distance(p0, cameraPosition)), lane);
   vec4 mv = modelViewMatrix * vec4(p0, 1.0), mv1 = modelViewMatrix * vec4(p1, 1.0), mv2 = modelViewMatrix * vec4(p2, 1.0);
   vec2 way = mv2.xy / -mv2.z - mv1.xy / -mv1.z;
   way = length(way) > 1e-7 ? normalize(way) : vec2(0.0, -1.0);
@@ -141,9 +140,11 @@ void main() {
   if (vFoot > 0.5) {
     float d = length(vAt), ray = 0.6 + 0.4 * sin(atan(vAt.y, vAt.x) * 7.0 + uTime * 5.0);
     float across = abs(vAt.x), along = abs(vAt.y) / ${(MARK / 2.6).toFixed(3)}, side = 1.0 - smoothstep(0.8, 1.0, across);
-    col = (vTint.rgb * (exp(-d * d * 3.5) * 0.9 + ray * exp(-d * 3.0) * 0.4) + vec3(1.0) * exp(-d * d * 34.0) * 1.1 * vTint.a) * side * vBright;
+    col = (vTint.rgb * (exp(-d * d * 3.5) * 0.9 + ray * exp(-d * 3.0) * 0.4) + vec3(1.0) * exp(-d * d * 34.0) * 1.1 * vTint.a) * side * vBright * 0.75;
     // (the lane's glow hardly changes as it is struck: it is large, and near)
-    col += vTint.rgb * (0.10 * side + 0.42 * smoothstep(0.74, 0.9, across) * (1.0 - smoothstep(0.93, 1.0, across))) * (1.0 - along) * min(1.0, vBright * 2.0) * (0.9 + 0.1 * vBright);
+    col += vTint.rgb * (0.26 * side + 0.75 * smoothstep(0.74, 0.9, across) * (1.0 - smoothstep(0.93, 1.0, across))) * (1.0 - along) * min(1.0, vBright * 2.0) * (0.9 + 0.1 * vBright);
+    // (gone behind the riders, where it would sweep wide under the camera)
+    col *= smoothstep(7.0, 14.0, 1.0 / gl_FragCoord.w);
     vec3 lit = clamp(col, 0.0, 3.0);
     gl_FragColor = vec4(any(isnan(lit)) || any(isinf(lit)) ? vec3(0.0) : lit, 1.0);
     return;
