@@ -2,7 +2,7 @@
 /**
  * Load-time memory check (2026-12-07: the live game crashed on Ed's iPhone right after loading). Loads the
  * built game in Chromium as a phone (390x844 at 3x, an iPhone's user agent, touch, so the quality ladder
- * starts at 1.5x), taps Play once the loading screen has gone, and watches the first `--secs` seconds:
+ * starts at 1.5x), taps Play once the loading screen has gone, and watches the first `--secs` seconds, and on until it has ridden 25:
  * the graphics memory (every texture, render target and buffer the game allocates, tallied by wrapping
  * WebGL's allocation calls: scripts/glmem.js), the JavaScript heap, 2D canvases, WebGL contexts and
  * shader programs. Twice: the city, and then hyperspace on its levels, by itself (`?hyperspace=near`, with trees, caves, clouds and
@@ -31,6 +31,8 @@ const path = require('path');
 const BUDGET = { gpuMB: 160, heapMB: 220, canvas2dMB: 44, programs: 175, contexts: 2 };
 // A figure within this share of its budget is called out (not a failure): creep shows before it breaks the budget.
 const NEAR = 0.85;
+// Seconds each ride is ridden at least, and the most it is waited for past `--secs`.
+const RIDDEN = 25, MOST = 120;
 
 const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
 const dir = path.resolve(arg('dist', 'dist'));
@@ -66,7 +68,11 @@ async function measure(name, query) {
   const t0 = Date.now();
   await page.goto(`http://localhost:${srv.address().port}/${query}`);
   let tapped = false, loadedAt = -1, heap = 0, started = false, rode = 0, inHyper = 0;
-  while (Date.now() - t0 < secs * 1000) {
+  // (`--secs` from the page's opening, and then on until it has been ridden RIDDEN seconds: a slow machine is half a minute drawing its first
+  // frames after Play, and the hyperspace ride had not moved when its minute was up; no more than MOST in all)
+  let from = NaN, movedAt = 0;
+  const enough = () => { const t = (Date.now() - t0) / 1000; return t >= secs && ((movedAt && Date.now() - movedAt >= RIDDEN * 1000) || t >= secs + (started ? MOST : 0)); };
+  while (!enough()) {
     const r = await page.evaluate(() => {
       const n = window.__glmem.now();
       const l = document.querySelector('#loader');
@@ -74,6 +80,8 @@ async function measure(name, query) {
       const b = window.battlebike;
       n.started = !!(b && b.view && b.state);
       n.dist = n.started ? b.state.dist : 0;
+      // (under the title card the road goes by with nobody on it: the first bike leaps in as Play is chosen)
+      n.playing = n.started && !b.view.bikesHidden;
       n.here = n.started ? b.view.hyperspace.here : 0;
       return n;
     }).catch(() => null);
@@ -82,7 +90,7 @@ async function measure(name, query) {
       // (a page with no game on it has no loading screen either: nothing is loaded until the game is there)
       started ||= r.started;
       if (!r.started) r.loading = true;
-      if (tapped) { rode = Math.max(rode, r.dist); inHyper = Math.max(inHyper, r.here); }
+      if (tapped && r.playing) { if (Number.isNaN(from)) from = r.dist; rode = Math.max(rode, r.dist - from); if (rode > 0) movedAt ||= Date.now(); inHyper = Math.max(inHyper, r.here); }
       if (!r.loading && loadedAt < 0) loadedAt = (Date.now() - t0) / 1000;
       if (!r.loading && !tapped && (Date.now() - t0) / 1000 > loadedAt + 2) { tapped = true; await page.click('#play').catch(() => {}); }
     }
