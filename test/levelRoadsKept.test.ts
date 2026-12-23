@@ -16,7 +16,13 @@ it('keeps no road once it is behind, however long the ride', { timeout: 60000 },
   const gc = runInNewContext('gc') as () => void;
   const t: Tuning = { ...structuredClone(tuning), startScore: 1000000000039, laneCount: 7, noHits: true };
   const s = createState(3, t), roads = new LevelRoads(), seen = new WeakSet<Road>(), all: WeakRef<Road>[] = [];
-  const alive = async () => { await new Promise((r) => setTimeout(r, 0)); gc(); return all.filter((r) => r.deref()).length; };
+  // (the fewest of up to ten looks: looking at one holds it until the page's turn is over, so a look may find some that nothing else
+  // holds, by a snapshot of the heap; one truly kept is there at every look)
+  const alive = async () => {
+    let least = Infinity;
+    for (let k = 0; k < 10 && least >= 60; k++) { await new Promise((r) => setTimeout(r, 20)); gc(); least = Math.min(least, all.filter((r) => r.deref()).length); }
+    return least;
+  };
   const counts: number[] = [];
   for (let i = 1; i <= 600 * 60; i++) {
     step(s, [], t);
