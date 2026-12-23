@@ -4,7 +4,7 @@
  * src/choicePanel.ts, and `?choices=742:1,743:1` begins with some chosen. In the ordinary game nothing here is ever set.
  *
  * To add one: a line in CHOICES. `options` are its options in plain words, the first the game as it is now; `set` puts the n-th
- * into the game's own knob. A look is set at once, in the same place. One with `rule`, the tuning it changes, begins the ride
+ * into the game's own knob. A look is set at once, in the same place. One with `rule`, the tuning it changes, or `laid` begins the ride
  * again on the same road, for a ride is one set of rules from its start (so its replay code holds: see `ruleKeys`).
  */
 import { STORM } from './render/cloudLight';
@@ -26,13 +26,17 @@ export interface Choice {
   set(n: number, t: Tuning): void;
   /** the tuning it changes, if it is one of the rules */
   rule?: keyof Tuning;
+  /** a look the roads are laid by, and what is built round them: those in sight cannot change, so it begins the ride again too */
+  laid?: true;
 }
+/** Whether a choice begins the ride again. */
+export const beginsAgain = (c: Choice): boolean => !!c.rule || !!c.laid;
 
 export const CHOICES: readonly Choice[] = [
   { id: 740, what: 'The chevrons before an arch', options: ['they stream by under you, very bright, and flash', 'each fades out before it reaches you', 'all the way, but no brighter than white'], set: (n) => { CHEVRONS.calm = n as 0 | 1 | 2; } },
   { id: 741, what: 'The night\'s light on the land and rock', options: ['none: only clouds and sky are lit', 'its light on them, and haze far off', 'only the haze far off'], set: (n) => { LEVEL_LIGHT.night = n === 1 ? 1 : 0; LEVEL_LIGHT.haze = n ? 1 : 0; } },
   { id: 742, what: 'Six bikes or more', options: ['almost no obstacles', 'some that can cost you one bike'], rule: 'crowdObstacles', set: (n, t) => { t.crowdObstacles = n === 1; } },
-  { id: 743, what: 'The top road\'s roll', options: ['slow and smooth', 'slower still'], set: (n) => { LEVELS.roll = n as RollChoice; } },
+  { id: 743, what: 'The top road\'s roll', options: ['slow and smooth', 'slower still'], laid: true, set: (n) => { LEVELS.roll = n as RollChoice; } },
   { id: 744, what: 'Mountains near danger red', options: ['red-orange in some palettes', 'turned to amber', 'turned to plum'], set: (n) => { RANGE.offRed = n as 0 | 1 | 2; } },
   { id: 745, what: 'The road in Violet and aurora', options: ['teal, as many trails are', 'violet'], set: (n) => { ROAD_EDGE.violet = n === 1; refreshColors(); } },
   { id: 746, what: 'Climbs and dives', options: ['over half are empty', 'an arch on more of them'], rule: 'climbArches', set: (n, t) => { t.climbArches = n === 1; } },
@@ -40,6 +44,7 @@ export const CHOICES: readonly Choice[] = [
   { id: 748, what: 'Trees and crystals', options: ['the same colours in every palette', 'the palette\'s own, kept off red'], set: (n) => { GLASS_COLOUR.live = n === 1; } },
   { id: 749, what: 'A Storm night', options: ['very dark', 'somewhat lighter'], set: (n) => { STORM.light = n as 0 | 1; } },
   { id: 750, what: 'How often the road splits', options: ['every 15 seconds, as in the city at a million', 'every 11, as in the city at its fastest', 'every 20, as in the city at ten thousand'], rule: 'splitSeconds', set: (n, t) => { t.splitSeconds = ([[11, 19], [8.5, 13.5], [15, 25]] as const)[n]; } },
+  { id: 751, what: 'How much the top\'s road bends as it leans', options: ['as physics has it', 'twice as much', 'three times as much'], laid: true, set: (n) => { LEVELS.bend = n + 1; } },
 ];
 
 /** Places to judge them from: a ride begun just before hyperspace. `seed`, if the road matters; `palette` and `night`, held until another place is gone to. */

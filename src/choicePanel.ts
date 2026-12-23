@@ -2,9 +2,9 @@
  * The panel for Ed's choices (src/choices.ts), on the ride page and with `?choices` only: a small button over the game opens a
  * sheet along the bottom, the ride holding still above it. A look chosen shrinks the sheet to a strip with that question alone, so
  * the road is seen as it is flicked between its options in one place. A choice
- * that is one of the rules begins the ride again when the sheet is closed.
+ * that is one of the rules, or changes how the roads are laid, begins the ride again when the sheet is closed.
  */
-import { CHOICES, choiceLine, chosen, PLACES, type Place } from './choices';
+import { beginsAgain, CHOICES, choiceLine, chosen, PLACES, type Place } from './choices';
 
 export interface PanelGame {
   /** the ride holds still (the sheet is open), or goes on */
@@ -42,9 +42,9 @@ export function choicePanel(game: PanelGame): void {
   document.body.append(button, sheet);
   // (no touch or key of the panel's reaches the game under it)
   for (const x of [button, sheet]) for (const t of ['pointerdown', 'pointermove', 'pointerup', 'touchstart', 'touchmove', 'touchend', 'wheel'] as const) x.addEventListener(t, (e) => e.stopPropagation(), { passive: true });
-  /** the rules in force as the sheet was opened: the ride begins again only if one has changed when it is closed */
+  /** the rules in force, and how the roads are laid, as the sheet was opened: the ride begins again only if one has changed when it is closed */
   let rules = '';
-  const rulesNow = () => CHOICES.filter((c) => c.rule).map((c) => chosen.get(c.id) ?? 0).join();
+  const rulesNow = () => CHOICES.filter(beginsAgain).map((c) => chosen.get(c.id) ?? 0).join();
 
   const close = (place?: Place): void => {
     sheet.hidden = true;
@@ -57,7 +57,7 @@ export function choicePanel(game: PanelGame): void {
   let one: number | null = null;
   const pick = (c: (typeof CHOICES)[number], n: number): void => {
     game.choose(c.id, n);
-    one = c.rule ? null : c.id;
+    one = beginsAgain(c) ? null : c.id;
     draw();
     sheet.querySelector<HTMLElement>(`[data-at="${c.id}:${n}"]`)?.focus();
   };
@@ -87,7 +87,7 @@ export function choicePanel(game: PanelGame): void {
     box.append(top);
     for (const c of CHOICES) {
       const head = el('h2', `${c.id}. ${c.what} `), options = el('div', '', { className: 'options' });
-      head.append(el('small', c.rule ? '(starts the ride again)' : '(changes at once)'));
+      head.append(el('small', beginsAgain(c) ? '(starts the ride again)' : '(changes at once)'));
       c.options.forEach((_, n) => options.append(option(c, n, named(c, n))));
       box.append(head, options);
     }

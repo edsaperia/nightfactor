@@ -2,7 +2,7 @@
  * How hyperspace's top road rolls, and with it the camera (Ed, 2026-12-23: "The roll rate on the upper level should be slower (it
  * can roll as far but more smoothly (both first and second derivative actually))"). It is laid out in seconds of riding, not metres,
  * so it is as gentle at the top speed as at the entry: over to one side, across to the other, and back to flat where the road must be
- * (at a split). Every move has both its ends flat to the second derivative, so neither the rate nor how it changes ever steps; one
+ * (at a split); and the road bends as it leans (bendOf). Every move has both its ends flat to the second derivative, so neither the rate nor how it changes ever steps; one
  * with too little time leans less, never quicker.
  */
 import { LEVELS } from './levelLook';
@@ -61,3 +61,30 @@ export function rollBack(angle: number, rate: number, change: number): { seconds
   return { seconds, at: (t) => { const u = Math.max(0, t / end); return u >= 1 ? 0 : angle + u * (v + u * (c2 + u * (c3 + u * (c4 + u * c5)))); } };
 }
 const back = (p: number, v: number, a: number): [number, number, number, number] => [a / 2, -10 * p - 6 * v - 1.5 * a, 15 * p + 8 * v + 1.5 * a, -6 * p - 3 * v - 0.5 * a];
+
+/** gravity, m/s²; and the slowest a road is bent for, m/s, for one may be laid before the bikes are up to speed */
+const G = 9.81, SLOWEST = 110;
+/** metres apart the bend is added up */
+const STEP = 12.5;
+export interface Bend { /** how far the road has turned by d, metres aside a metre on */ slope(d: number): number; /** and how far aside that has carried it */ x(d: number): number }
+/**
+ * How a road that leans bends (Ed, 2026-12-23: "We could connect the top level rolls to turning left and right", and "start with
+ * true to physics, we can increase the multiplier if it's too little"): as a banked curve does, to the side it leans to, by v² / (g tan a), so
+ * that nothing pulls a rider aside, times LEVELS.bend. Made from the lean alone (`lean`, its angle at d, above 0 to the left; 0
+ * before `from`), added up once into its heading and again into its line, so it is smoother than the roll it comes from.
+ */
+export function bendOf(lean: (d: number) => number, from: number, speed: number): Bend {
+  const k = (-G * LEVELS.bend) / Math.max(SLOWEST, speed) ** 2, f = (d: number) => k * Math.tan(lean(d));
+  const slopes = [0], xs = [0];
+  const on = (n: number, w: number) => {
+    const d = from + n * STEP, a = f(d), m = f(d + w / 2);
+    return [slopes[n] + (w * (a + 4 * m + f(d + w))) / 6, xs[n] + w * slopes[n] + (w * w * (a + 2 * m)) / 6] as const;
+  };
+  const at = (d: number) => {
+    if (d <= from) return [0, 0] as const;
+    const n = Math.floor((d - from) / STEP);
+    while (slopes.length <= n) { const [s, x] = on(slopes.length - 1, STEP); slopes.push(s); xs.push(x); }
+    return on(n, d - from - n * STEP);
+  };
+  return { slope: (d) => at(d)[0], x: (d) => at(d)[1] };
+}

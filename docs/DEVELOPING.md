@@ -625,7 +625,7 @@ The whisper (`src/audio/whisper.ts`, Ed 2026-12-08, questions 510 and 511) reads
 Ed, 2026-12-23, of the review's nine questions: "These all need a play to judge. Keep going with fixes." Each is a switch in one table, `CHOICES` in `src/choices.ts`, and **0 is always the game as it is**; in the ordinary game nothing there is ever set. With `?choices`, which the ride page has on, a *Choices* button holds the ride still and opens them (`src/choicePanel.ts`):
 
 - A **look** changes at once. The sheet shrinks to a strip with that question alone, so its options can be flicked between with the road in view.
-- One of the **rules** begins the ride again, on the same road, when the sheet is closed: a ride is one set of rules from its start. The debug text names the choices beside the replay code and says how to replay it with them.
+- One of the **rules**, or a look the roads are laid by (`laid`: 743 and 751), begins the ride again, on the same road, when the sheet is closed: a ride is one set of rules from its start. The debug text names the choices beside the replay code and says how to replay it with them.
 - *Go to* begins a ride to judge them from (`PLACES`), some of them in a palette and under a night that hold until another place is gone to. *Here: fall below ten trillion and cross again* does that to the ride as it is, for 747: at once another night than the Spiral is up, the number drops as if a minute ago, and two and a half seconds later it crosses. The ride's replay code is spoilt by it. And the last line copies what was chosen.
 
 To add one: a line in `CHOICES` with the question's number, a few words, its options (the first the game as it is) and what sets the knob; `rule` with the tuning's name if it changes the rules. A test holds each to being off as built (`test/choices.test.ts`).
@@ -644,6 +644,8 @@ To add one: a line in `CHOICES` with the question's number, a few words, its opt
 | 746 | 1 | A climb or a dive with no arch on it is given one where one is seen in time (`tuning.climbArches`) |
 | 750 | 1 | The road splits about every 11 seconds, 8.5 to 13.5, not every 15 (`tuning.splitSeconds`) |
 | 750 | 2 | It splits about every 20 seconds, 15 to 25 |
+| 751 | 1 | The top's road bends twice as much as it leans as physics has it (`LEVELS.bend`; [how](HYPERSPACE.md#how-the-top-rolls)) |
+| 751 | 2 | Three times |
 | 747 | 1 | The Spiral opens again when the number crosses into the starfield after a minute or more of play below it, unless it is still up (`REOPEN`, `nights.ts`) |
 | 748 | 1 | The trees' and crystals' glass in the live palette's colours, kept off red and drifting with it (`GLASS_COLOUR.live`, `grove.ts`) |
 | 749 | 1 | A Storm night lights the clouds somewhat more (`STORM.light`, `cloudLight.ts`) |

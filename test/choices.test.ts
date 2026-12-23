@@ -1,6 +1,6 @@
 /** Ed's choices by riding (src/choices.ts): off is the game as it is, and what each does when it is on. */
 import { afterEach, describe, expect, it } from 'vitest';
-import { choiceLine, CHOICES, choose, chosen, PLACES, readChoices, ruleKeys } from '../src/choices';
+import { beginsAgain, choiceLine, CHOICES, choose, chosen, PLACES, readChoices, ruleKeys } from '../src/choices';
 import { STORM } from '../src/render/cloudLight';
 import { GLASS_COLOUR } from '../src/render/grove';
 import { LEVELS } from '../src/render/levelLook';
@@ -113,23 +113,8 @@ describe('743: the top road\'s roll at speed', () => {
     expect(slower.lean).toBeGreaterThan(now.lean * 0.9);
     expect(fast.turn).toBeLessThan(now.turn * 0.75);
   });
-  it('is laid again at once where the road is, and back again as it was', () => {
-    const roads = new LevelRoads();
-    let done = false;
-    ride(1, tuned({ startScore: FAST }), 60, (s) => {
-      roads.update(s, s.dist, 1 / 60, true, 3);
-      if (done || !roads.way || Math.abs(roads.way.at(s.dist, 3)) < 0.1) return;
-      done = true;
-      const look = () => { roads.update(s, s.dist, 0, true, 3); return [0, 100, 300].map((x) => [0, 1, 3].map((i) => roads.way!.at(s.dist + x, i as 0))); };
-      const now = look();
-      choose(743, 1, structuredClone(base));
-      const half = look();
-      expect(Math.abs(half[0][2])).toBeLessThan(Math.abs(now[0][2]) * 0.9);
-      expect(half.map((x) => x.slice(0, 2))).toEqual(now.map((x) => x.slice(0, 2)));
-      choose(743, 0, structuredClone(base));
-      expect(look()).toEqual(now);
-    }, 2);
-    expect(done).toBe(true);
+  it('begins the ride again, as 751 does and the rules: what stands round the roads in sight was laid by them', () => {
+    expect(CHOICES.filter(beginsAgain).map((c) => c.id)).toEqual([742, 743, 746, 750, 751]);
   });
 });
 

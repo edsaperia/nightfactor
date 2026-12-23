@@ -175,7 +175,7 @@ The road runs on three levels, as the city's does. What each is to the rules is 
 | --- | --- | --- |
 | ground | crystals | bowed up at its edges, a shallow half-pipe (`cup`) |
 | middle | crystal trees | curving left and right (`sweep`) |
-| top | lightning, where there is cloud | rolling left and right ([below](#how-the-top-rolls)) |
+| top | lightning, where there is cloud | rolling left and right, and bending as it leans ([below](#how-the-top-rolls)) |
 
 **How high they are.** The top is 140 m above the middle (Ed, 2026-12-22: "When I go to the top level I should see trees below.") and the ground as far below it (Ed, the same day, "The bottom level should be deeper"; `STOREY` in `src/sim/levelRamps.ts`). A climb or a dive starts 45 m past its divide, once the halves are a metre and a half apart, and takes 560 m, either way. Hyperspace begins at whatever height the city's road is on, and leaves the city there: nothing climbs to meet it.
 
@@ -188,6 +188,7 @@ Ed, 2026-12-23: "The roll rate on the upper level should be slower (it can roll 
 - Between one split and the next the road goes over to one side, across to the other if there is time, and back to flat, leaning the other way first the next time. It leans **22 degrees** at the most, turns at **15 degrees a second** at the most, and that changes by **10 degrees a second each second** at the most (`ROLL`). Every move is flat at both ends to the second derivative (`ease5`), so neither the rate nor its change ever steps.
 - **With too little time it leans less, never quicker.** At a split the halves part flat, so what a stretch has is the time to the next split: with splits 10 s apart or more, enough for all 22 degrees at every speed, and usually for 18. A road that dives off the top does not roll; one that climbs onto it begins about a third of the way up.
 - Where hyperspace ends the roll goes on as it was and eases to flat past the end, the city on it, at the same gentle rate; after a crash it does so in its own time (`rollBack`), for the bikes may be stopped.
+- **It bends the way it leans** (Ed, 2026-12-23: "We could connect the top level rolls to turning left and right", and of three ways, "start with true to physics, we can increase the multiplier if it's too little"): as a banked curve does, by a radius of v² / (g tan a) at a lean of a, so that nothing pulls a rider aside (`bendOf`). One lean of 22 degrees over and back turns the road about 8 degrees at 120 m/s and 4 at 270. The bend is made from the roll alone, added up into the road's heading, so the camera, the mountains and all below go round with it. `LEVELS.bend` multiplies it (question 751: 1, 2 or 3). The top's own small swings are gone: they were several times sharper than a true bend, and as often against it. Leans go to each side by turns and a road turns most of the way back after a split, so the heading stays within about 18 degrees of where it set out, or 31 at three times (`test/levelBends.test.ts`, which also holds that no two roads cross).
 - `test/levelRoll.test.ts` measures the camera's roll over long rides at the three speeds, through splits, merges, climbs, dives, ends and crashes.
 
 ### One space
