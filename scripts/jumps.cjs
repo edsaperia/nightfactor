@@ -4,7 +4,7 @@
  * trees, crystals, bolts, arches and the horizon moved, came, went or changed in one frame. Nothing is drawn, so it is
  * quick; it exits 1 if anything jumped.
  *
- *   npm run build && node scripts/jumps.cjs [--dist dist] [--minutes 6] [--jobs 3] [--only levels,entry,exit,starfield,hits,again,before,tilted,drift] [--show 12]
+ *   npm run build && node scripts/jumps.cjs [--dist dist] [--minutes 6] [--jobs 3] [--only levels,entry,exit,starfield,hits,again,before,tilted,drift] [--show 12] [--choices 740:1,741:1 (Ed's choices, src/choices.ts)]
  *
  * levels: a ride on each level, changing lanes often (most of all before a split) and swiping now and then; entry: into
  * hyperspace, on each level; exit: a big fall, on each level; starfield: crossing to it; hits: with real hits;
@@ -19,6 +19,7 @@ const dist = path.resolve(arg('dist', 'dist'));
 const minutes = Number(arg('minutes', 6));
 const show = Number(arg('show', 12));
 const only = arg('only', 'levels,entry,exit,starfield,hits,again,before,tilted,drift').split(',');
+const choices = arg('choices', '');
 const seed0 = Number(arg('seed', 100));
 
 const EARLY = 1000000000039, LATE = 9999999999971;
@@ -110,7 +111,7 @@ async function ride(r) {
       while (queue.length) {
         const r = queue.shift();
         const s = await h.open('phone');
-        await s.load({ scene: 'custom', query: `seed=${r.seed}&score=${r.score}&jumps&hyperspace=${r.how || 'near'}&quality=2${r.kind === 'drift' ? '' : '&palette=ink'}&level=${r.level}${r.kind === 'hits' || r.kind === 'again' || r.kind === 'before' || r.kind === 'tilted' ? '' : '&autopilot'}` });
+        await s.load({ scene: 'custom', query: `seed=${r.seed}&score=${r.score}${choices ? `&choices=${choices}` : ''}&jumps&hyperspace=${r.how || 'near'}&quality=2${r.kind === 'drift' ? '' : '&palette=ink'}&level=${r.level}${r.kind === 'hits' || r.kind === 'again' || r.kind === 'before' || r.kind === 'tilted' ? '' : '&autopilot'}` });
         const out = await s.page.evaluate(`(${ride.toString()})(${JSON.stringify(r)})`);
         most = Math.max(most, out.most);
         frames += out.frames; ms += out.ms; taken += out.taken;
