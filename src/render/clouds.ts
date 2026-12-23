@@ -138,6 +138,8 @@ export class Clouds {
   built = CLOUD_BUILT;
   /** the cosine of how far to a side it is wanted, far off (cloudView.ts cloudAside) */
   aside: number | undefined = undefined;
+  /** the way the camera itself looks along the ground, a unit, if that is not the way it rides (a crash is looked back at): nothing there is let go while it is seen */
+  readonly looks = { x: 0, z: 0 };
   private seen = CLOUD_FAR;
   /** in the game: hyperspace's start and end, metres along, and how much of it there is */
   readonly ends = { from: -1e7, to: 1e7, fade: 1 };
@@ -286,7 +288,10 @@ export class Clouds {
     // (what is still seen stays until it is not)
     const T = CLOUD_TILE, built = Math.max(this.built, this.seen + 0.75 * T);
     const keep = (ix: number, iz: number, more: number) => cloudWanted((ix + 0.5) * T - x, (iz + 0.5) * T - z, hx, hz, more, built, this.aside);
-    for (const [key, p] of this.tiles) if (!keep(Math.floor(key / KEY) - KEY / 2, (key % KEY) - KEY / 2, T)) this.drop(key, p);
+    for (const [key, p] of this.tiles) {
+      const ix = Math.floor(key / KEY) - KEY / 2, iz = (key % KEY) - KEY / 2, l = this.looks;
+      if (!keep(ix, iz, T) && !((l.x || l.z) && cloudWanted((ix + 0.5) * T - x, (iz + 0.5) * T - z, l.x, l.z, T, built))) this.drop(key, p);
+    }
     this.want.length = 0;
     const r = Math.ceil(built / T), cx = Math.floor(x / T), cz = Math.floor(z / T);
     for (let ix = cx - r; ix <= cx + r; ix++) for (let iz = cz - r; iz <= cz + r; iz++) {

@@ -127,6 +127,7 @@ export class LevelSky {
   /** how much of the sky is hyperspace's, 0 to 1 */
   private amount = 0;
   private quality = 3;
+  private readonly way = new THREE.Vector3();
   /** how far the clouds have come up, once the first of them were all in: 0 to 1 */
   private lit = 0;
 
@@ -249,16 +250,21 @@ export class LevelSky {
     CLOUD_LOOK.folds = this.quality > 0 ? 0.55 : 0;
     this.clouds.built = CLOUD_BUILT_AT[Math.max(0, Math.min(3, Math.round(this.quality)))];
     this.clouds.aside = cloudAside(Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * cam.aspect);
+    cam.getWorldDirection(this.way);
+    const wx = this.way.x - g.head * this.way.z, wz = this.way.z, wl = Math.hypot(wx, wz) || 1;
+    Object.assign(this.clouds.looks, { x: wx / wl, z: wz / wl });
     // (they come up as the city goes, and go as it comes back: with the sky they are in)
     // (the last stretch's end ridden past, and the next one drawn at once: its clouds come up as any do)
     if (g.from !== this.clouds.ends.from && this.clouds.ends.to < g.dist + 300) this.lit = 0;
     if (this.lit > 0 || this.clouds.whole) this.lit = Math.min(1, this.lit + dt / 1.5);
-    Object.assign(this.clouds.ends, { from: g.from, to: g.to, fade: g.fade * this.lit * this.amount });
+    // (and through a crash's fade they are gone well before the void is)
+    const fade = THREE.MathUtils.smoothstep(g.fade, 0.3, 1);
+    Object.assign(this.clouds.ends, { from: g.from, to: g.to, fade: fade * THREE.MathUtils.smoothstep(this.lit, 0, 1) * this.amount });
     this.clouds.update(x, y, z, hx, hz, dt);
     const px = tall / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)));
     // (no far strikes on a machine that cannot keep up)
-    const storm = nightNow.id === 'storm' && this.quality >= 2 ? nightNow.up * nightNow.fade * this.amount * g.fade : 0;
-    for (const a of this.bolts) a.fade = a.seen * g.fade;
+    const storm = nightNow.id === 'storm' && this.quality >= 2 ? nightNow.up * nightNow.fade * this.amount * fade : 0;
+    for (const a of this.bolts) a.fade = a.seen * fade;
     this.lightning.update(dt, storm, this.clouds.solid, [x, y, z], hx, hz, g.level, 1 / px, this.bolts, hazard, this.speed, g.dist);
   }
   /** A point of the clouds' world, as it stands in the view (jumpWatch.ts). */
