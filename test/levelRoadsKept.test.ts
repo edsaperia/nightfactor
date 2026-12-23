@@ -20,7 +20,7 @@ it('keeps no road once it is behind, however long the ride', { timeout: 60000 },
   // again and again kept roads that nothing else did, by a snapshot of the heap)
   let laid = 0, gone = 0;
   const freed = new FinalizationRegistry<null>(() => { gone++; });
-  const alive = async () => { for (let k = 0; k < 20 && (!k || laid - gone >= 60); k++) { await new Promise((r) => setTimeout(r, 20)); gc(); } return laid - gone; };
+  const alive = async () => { for (let k = 0; k < 20 && (!k || laid - gone >= 30); k++) { await new Promise((r) => setTimeout(r, 20)); gc(); } return laid - gone; };
   const counts: number[] = [];
   for (let i = 1; i <= 600 * 60; i++) {
     step(s, [], t);
@@ -32,5 +32,5 @@ it('keeps no road once it is behind, however long the ride', { timeout: 60000 },
   }
   expect(laid).toBeGreaterThan(120);
   // (those about, and what they hold: the halves and merges ahead of them, and the one behind)
-  for (const n of counts) expect(n, `roads alive at each minute: ${counts.join(', ')}, of ${laid} laid`).toBeLessThan(60);
+  for (const n of counts) expect(n, `roads alive at each minute: ${counts.join(', ')}, of ${laid} laid`).toBeLessThan(30);
 });
