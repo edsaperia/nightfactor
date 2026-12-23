@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { buildCaveTile, CELL, TILE } from '../src/render/caveMesh';
 import { CAVE_CLEAR, CaveRock, STATION } from '../src/render/caveRock';
-import { CAVE_BUILT, Room } from '../src/render/caves';
+import { CAVE_BUILT } from '../src/render/caves';
+import { Room } from '../src/render/tileStore';
 import { CAVE_REACH, CAVES, type CaveRoad } from '../src/render/caveRock';
 import { get, on, SEED, same, tilesAlong } from './cavesKit';
 
@@ -135,4 +136,33 @@ describe('room in the one mesh', () => {
     room.give(c, 300);
     expect(room.used).toBe(600);
   });
+
+  it('has a rim where the rock truly ends, in curves, not corners', () => {
+    let points = 0, off = 0, turns = 0, sharp = 0;
+    for (const id of ['split-ravine', 'climb-ravine', 'dive-tunnel', 'sinkholes']) {
+      const { map, rock } = get(id);
+      for (const [ix, iz] of tilesAlong(map, 300, 1500)) {
+        const t = buildCaveTile(rock, ix, iz), next = new Map<string, [number, number][]>(), p = t.position;
+        // the ground's edges that are the rim: both ends of one are 0 metres from it
+        for (let k = 0; k < t.index.length; k += 3) for (let e = 0; e < 3; e++) {
+          const a = t.index[k + e], b = t.index[k + ((e + 1) % 3)];
+          if (t.line[a * 4] > -0.5 || t.line[b * 4] > -0.5 || t.line[a * 4 + 1] !== 0 || t.line[b * 4 + 1] !== 0) continue;
+          for (const [q, r] of [[a, b], [b, a]]) { const key = `${p[q * 3]},${p[q * 3 + 2]}`; next.set(key, [...(next.get(key) ?? []), [p[r * 3], p[r * 3 + 2]]]); }
+        }
+        for (const [key, to] of next) {
+          const [x, z] = key.split(',').map(Number);
+          points++;
+          if (Math.abs(rock.field(rock.column(x, z), x, 0, z)) > 0.12) off++;
+          if (to.length !== 2) continue;
+          const [u, v] = to.map(([a, b]) => [a - x, b - z]), lu = Math.hypot(u[0], u[1]), lv = Math.hypot(v[0], v[1]);
+          if (Math.min(lu, lv) < 0.3) continue;
+          turns++;
+          if (-(u[0] * v[0] + u[1] * v[1]) / (lu * lv) < Math.cos(0.45)) sharp++;
+        }
+      }
+    }
+    expect(points).toBeGreaterThan(1500);
+    expect(off / points).toBeLessThan(0.02);
+    expect(sharp / turns).toBeLessThan(0.02);
+  }, 60000);
 });

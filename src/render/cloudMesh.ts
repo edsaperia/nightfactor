@@ -11,6 +11,7 @@
  * At the lid (CLOUD_LID) a deck overhead is cut off open: no road is high enough to see over it.
  */
 import type { CaveRoad } from './caveRock';
+import { CUBE_FACES, CUBES, fans, runs } from './cubes';
 import { CLOUD_FLOOR, CLOUD_LID, CLOUD_LOW, newColumn, type CloudSolid } from './cloudSolid';
 
 export const CLOUD_TILE = 128;
@@ -24,6 +25,9 @@ export const CLOUD_TILE_REACH = Math.max(CLOUD_TILE * Math.SQRT2 + FINE, 160);
 export interface CloudTile {
   ix: number;
   iz: number;
+  /** what its points are measured from, metres, so that they stay exact however far the ride goes */
+  ox: number;
+  oz: number;
   position: Float32Array;
   /** the way it faces, -127 to 127 (and a spare) */
   normal: Int8Array;
@@ -43,57 +47,20 @@ export function cloudFine(roads: readonly CaveRoad[], ix: number, iz: number): b
   return false;
 }
 
-/** a cube's six faces, each its corners in turn as seen from outside; a corner is numbered by its bits: x 1, y 2, z 4 */
-const SIDES: number[][] = [];
-for (let axis = 0; axis < 3; axis++) for (let far = 0; far < 2; far++) {
-  const p = 1 << ((axis + 1) % 3), q = 1 << ((axis + 2) % 3), base = far << axis;
-  SIDES.push(far ? [base, base | p, base | p | q, base | q] : [base, base | q, base | p | q, base | p]);
-}
-/**
- * The surface's edges on one face: each run of cloud corners round it is cut off by a line from where the run begins to where it ends.
- * All go the same way round, so they join into loops that face the air. `link(a, b)` is given corner pairs [clear, cloud] by their places round the face.
- */
-function runs(n: number, cloud: (i: number) => boolean, link: (a: number, b: number) => void): void {
-  for (let i = 0; i < n; i++) {
-    if (cloud(i) || !cloud((i + 1) % n)) continue;
-    let j = (i + 1) % n;
-    while (cloud((j + 1) % n)) j = (j + 1) % n;
-    link(i, j);
-  }
-}
-/** For each way a cube's corners can be in cloud (a bit each): triangles, each corner an edge of the cube (low corner * 3 + axis). */
-const CUBES: number[][] = Array.from({ length: 256 }, (_, mask) => {
-  const edge = (a: number, b: number) => Math.min(a, b) * 3 + Math.log2(a ^ b);
-  const next = new Map<number, number>();
-  for (const f of SIDES) runs(4, (i) => ((mask >> f[i]) & 1) === 1, (a, b) => next.set(edge(f[a], f[(a + 1) % 4]), edge(f[b], f[(b + 1) % 4])));
-  return fans(next);
-});
-/** loops, each followed round and cut into triangles */
-function fans(next: Map<number, number>): number[] {
-  const out: number[] = [];
-  for (const [start] of next) {
-    if (!next.has(start)) continue;
-    const loop: number[] = [];
-    for (let e = start; next.has(e);) { loop.push(e); const n = next.get(e)!; next.delete(e); e = n; }
-    for (let i = 2; i < loop.length; i++) out.push(loop[0], loop[i - 1], loop[i]);
-  }
-  return out;
-}
-
 const U = CLOUD_CELLS[0];
 const HIGH = (CLOUD_LID - CLOUD_LOW) / U;
 const SPAN = CLOUD_TILE / U;
-const none = (ix: number, iz: number): CloudTile => ({ ix, iz, position: new Float32Array(0), normal: new Int8Array(0), open: new Uint8Array(0), index: new Uint32Array(0) });
+const none = (ix: number, iz: number, ox: number, oz: number): CloudTile => ({ ix, iz, ox, oz, position: new Float32Array(0), normal: new Int8Array(0), open: new Uint8Array(0), index: new Uint32Array(0) });
 const f = new Float64Array((SPAN + 1) * (SPAN + 1) * (HIGH + 1));
 const col = newColumn();
 /** how far off the openness is felt for, metres */
 const FEEL = [15, 40] as const;
 
-export function buildCloudTile(solid: CloudSolid, ix: number, iz: number): CloudTile {
+export function buildCloudTile(solid: CloudSolid, ix: number, iz: number, ox = 0, oz = 0): CloudTile {
   // (clear sky: nothing to do. Weather changes over hundreds of metres, so a tile's corners and middle tell)
   let some = false;
   for (let i = 0; i <= 2 && !some; i++) for (let k = 0; k <= 2 && !some; k++) some = solid.column((ix + i / 2) * CLOUD_TILE, (iz + k / 2) * CLOUD_TILE, col).some;
-  if (!some) return none(ix, iz);
+  if (!some) return none(ix, iz, ox, oz);
   const fine = cloudFine(solid.roads, ix, iz);
   /** cube's side, in units of the fine grid: every point is numbered on that */
   const step = fine ? 1 : 2;
@@ -154,7 +121,7 @@ export function buildCloudTile(solid: CloudSolid, ix: number, iz: number): Cloud
     };
     const shared = (p: number[]) => (p[0] === 0 || p[2] === 0 || p[0] === SPAN || p[2] === SPAN) && onFine(p[0], p[2]);
     const mid = (a: number[], b: number[]) => a.map((v, n) => (v + b[n]) / 2);
-    for (const s of SIDES) {
+    for (const s of CUBE_FACES) {
       const c = s.map((v) => [i + (v & 1) * 2, j + ((v >> 1) & 1) * 2, k + (v >> 2) * 2]);
       const m = c.map((p, n) => mid(p, c[(n + 1) % 4])), o = mid(c[0], c[2]);
       if (shared(o)) for (let n = 0; n < 4; n++) face([c[n], m[n], o, m[(n + 3) % 4]]);
@@ -185,5 +152,6 @@ export function buildCloudTile(solid: CloudSolid, ix: number, iz: number): Cloud
     }
     for (const v of m.index) idx.push(first + v);
   }
-  return { ix, iz, position: Float32Array.from(pos), normal: Int8Array.from(nor), open: Uint8Array.from(ope), index: Uint32Array.from(idx) };
+  const position = Float32Array.from(pos, (v, i) => (i % 3 === 0 ? v - ox : i % 3 === 2 ? v - oz : v));
+  return { ix, iz, ox, oz, position, normal: Int8Array.from(nor), open: Uint8Array.from(ope), index: Uint32Array.from(idx) };
 }
