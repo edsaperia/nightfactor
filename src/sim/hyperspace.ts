@@ -7,7 +7,7 @@
 import { RIFT_HOLD, RIFT_SPEED } from './rifts';
 import { citySpeed } from './citySpeed';
 import { crossingReach } from './crossings';
-import { MAX_SCORE } from './primes';
+import { MAX_SCORE, nextPrime } from './primes';
 import { chance, rand, range } from './rng';
 import { roadAt, TOP_LEVEL, type RoadJoin, type RoadSegment } from './road';
 import { ARCH_OFF_MERGE } from './hyperspaceLevels';
@@ -54,6 +54,9 @@ export function belowHyperspace(enter: number): number {
   while (p * 2 < enter) p *= 2;
   return p;
 }
+
+/** The first prime past `enter`: one bike, just where hyperspace begins (`?hyperspace=first`; 10,000,000,019 past ten billion). */
+export const firstInHyperspace = (enter: number): number => nextPrime(Math.floor(enter));
 
 /**
  * The speed the bikes aim for on the number n: in the city, the city's curve (src/sim/citySpeed.ts: Ed, 2026-12-06,

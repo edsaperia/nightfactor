@@ -31,7 +31,7 @@ import { SKIES } from './render/skyLook';
 import { cinematic, smashWeight } from './render/director';
 import { BURN_FROM, burnsThrough } from './render/burnHoles';
 import { withoutHeadlights } from './render/headlights';
-import { belowHyperspace, createState, forceCrossing, handOverOf, handOverState, MIXED_ROW_PRIMES, mixedRowPrimes, placeFootMech, placeGiant, placeMechArch, placeConeColumn, placeMarket0, placeMixedRow, placeRamp, placeStaged, placeTraffic, placeWall, targetSpeed, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
+import { belowHyperspace, createState, firstInHyperspace, forceCrossing, handOverOf, handOverState, MIXED_ROW_PRIMES, mixedRowPrimes, placeFootMech, placeGiant, placeMechArch, placeConeColumn, placeMarket0, placeMixedRow, placeRamp, placeStaged, placeTraffic, placeWall, targetSpeed, roadAt, step, STEP, type Fork, type SimState } from './sim/sim';
 import { tuning } from './sim/tuning';
 import { factorise, prevPrime, primeAbove, primeIndex } from './sim/primes';
 import { holdRoad, Tutorial } from './tutorial';
@@ -209,7 +209,7 @@ const REPLAY_IGNORES = ['score', 'lanes', 'speed', 'topspeed', 'levels'];
 if (replay) {
   const ignored = REPLAY_IGNORES.filter((k) => params.has(k) && !(k === 'levels' && asksForLevels(params.get(k)) === levels.on)).map((k) => `?${k}`);
   if (params.get('ending') === 'now') ignored.push('?ending=now');
-  if (params.get('hyperspace') === 'below') ignored.push('?hyperspace=below');
+  for (const at of ['below', 'first']) if (params.get('hyperspace') === at) ignored.push(`?hyperspace=${at}`);
   if (ignored.length) report(`?replay: ${ignored.join(', ')} ignored (a replay sets its own start)`);
 }
 if (!replay && Number(params.get('score')) >= 2) tuning.startScore = Number(params.get('score'));
@@ -225,6 +225,9 @@ if (!replay && params.get('levels') === 'index') tuning.levelScale = 'index';
 // ?hyperspace=below (the /hyperspace page, Ed 2026-12-07): start on the largest power of two below the number where
 // hyperspace begins (tuning.hyperspaceEnter: 2^33 = 8,589,934,592 below ten billion), so it follows that number if it changes.
 if (!replay && params.get('hyperspace') === 'below') tuning.startScore = belowHyperspace(tuning.hyperspaceEnter);
+// ?hyperspace=first (Ed, 2026-12-23: "Make one that loads us at the first prime after hyperspace starts"): that prime, one bike,
+// with hyperspace coming as the game brings it; with the levels, as ?hyperspace=soon does, once the loading screen has gone.
+if (!replay && params.get('hyperspace') === 'first') tuning.startScore = firstInHyperspace(tuning.hyperspaceEnter);
 if (!replay && Number(params.get('lanes')) >= 1) tuning.laneCount = Math.floor(Number(params.get('lanes')));
 // ?runupclear=0 keeps only the old 40 m before each jump ramp, not its whole run-up (tuning.rampRunupClear), to compare.
 // ?speed=150 rides at that speed whatever the number (startSpeed and fullSpeed both set to it): for looking at the
@@ -794,7 +797,7 @@ if (replaying) drift.advance(replaying.done * STEP, palettePinned ? 0 : look.pal
 // ?hyperspace=near: hyperspace starts 450 m down the road (with &score=10000000019 it stays; below 5e9 (tuning.hyperspaceLeave) its end is placed at once).
 if (params.get('hyperspace') === 'near') state.hyperspace = [{ from: state.dist + 450, to: Infinity }];
 // ?hyperspace=soon: as near, but with its own calm entry, three seconds of it, and the road widening over it.
-const waitsForLoading = levels.on && params.get('hyperspace') === 'soon' && !replay;
+const waitsForLoading = levels.on && ['soon', 'first'].includes(params.get('hyperspace') ?? '') && !replay;
 // ?level=0, 1 or 2: the road starts on that level, the ground, the middle or the top (with hyperspace=near, to see that level's hyperspace).
 if (levels.on && !replay && (waitsForLoading || params.has('level'))) {
   recorder.start = { ...(waitsForLoading ? { soon: true } : {}), ...(params.has('level') ? { level: Math.max(0, Math.min(2, Math.round(Number(params.get('level')) || 0))) } : {}) };
