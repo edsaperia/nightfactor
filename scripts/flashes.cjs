@@ -3,10 +3,10 @@
  * How much hyperspace flashes, for photosensitive players: rides it on a level, every frame drawn as the game draws it (arches, crashes,
  * lightning, lens and all), and counts flashes: over the whole picture; and, by riding the same again without the lightning, of what
  * the lightning alone adds. A pixel flashes as its light (relative luminance) rises by a tenth after falling by as much, the darker
- * under 0.8; a flash is a quarter or more of some ten degree square of the view doing so within three frames. The usual limit is three
- * in any second. This is our own measure, not a certified test.
+ * under 0.8; what is counted is how many times a quarter or more of some ten degree square of the view did so within one second. The
+ * usual limit is three. This is our own measure, not a certified test.
  *
- *   npm run build && node scripts/flashes.cjs [--dist dist] [--seconds 20] [--size 220x476,480x270] [--palette ink,pastel,coral] [--night storm] [--level 2] [--seed 6] [--score N] [--jobs 2] [--show]
+ *   npm run build && node scripts/flashes.cjs [--dist dist] [--seconds 20] [--size 220x476,480x270] [--palette ink,pastel,coral] [--night storm] [--level 2] [--seed 6] [--score N] [--jobs 2]  [--whole (the picture alone: a build with no such sky)]
  */
 'use strict';
 const path = require('path');
@@ -42,23 +42,31 @@ function ride([frames, level, score, dark]) {
   for (let i = 0; i < out.length; i += 32768) str += String.fromCharCode(...out.subarray(i, i + 32768));
   return { W, H, fov: v.camera.fov, bolts, light: btoa(str) };
 }
+/** The most times any quarter of a ten degree square flashed within one second. */
 class Counter {
-  constructor() { this.f = 0; this.flashes = []; this.last = -99; this.widest = 0; }
+  constructor() { this.f = 0; this.most = 0; this.when = 0; this.over = 0; }
   frame(l, W, H, fov) {
-    const n = W * H, k = this;
-    if (!k.low) { k.low = new Float32Array(n).fill(1); k.high = new Float32Array(n); k.up = new Uint8Array(n); k.rose = new Int32Array(n).fill(-99); }
+    const n = W * H, k = this, R = 8;
+    if (!k.low) { k.low = new Float32Array(n).fill(1); k.high = new Float32Array(n); k.up = new Uint8Array(n); k.rose = new Int32Array(n * R).fill(-999); k.many = new Uint8Array(n); }
     for (let i = 0; i < n; i++) {
       const x = l[i];
-      if (k.up[i]) { if (x > k.high[i]) k.high[i] = x; if (x < k.high[i] - 0.1) { k.up[i] = 0; k.low[i] = x; } } else { if (x < k.low[i]) k.low[i] = x; if (x > k.low[i] + 0.1 && k.low[i] < 0.8) { k.up[i] = 1; k.high[i] = x; k.rose[i] = k.f; } }
+      if (k.up[i]) { if (x > k.high[i]) k.high[i] = x; if (x < k.high[i] - 0.1) { k.up[i] = 0; k.low[i] = x; } } else { if (x < k.low[i]) k.low[i] = x; if (x > k.low[i] + 0.1 && k.low[i] < 0.8) { k.up[i] = 1; k.high[i] = x; if (k.f > 5) { k.rose.copyWithin(i * R + 1, i * R, i * R + R - 1); k.rose[i * R] = k.f; } } }
     }
-    const w = Math.round((10 / fov) * H);
+    if (++k.f % 6) return;
+    // (each pixel's flashes in the last second, up to eight)
+    for (let i = 0; i < n; i++) { let c = 0; while (c < R && k.rose[i * R + c] > k.f - 60) c++; k.many[i] = c; }
+    const w = Math.round((10 / fov) * H), by = new Int32Array(R + 1);
     let most = 0;
-    if (k.f >= 5) for (let y = 0; y + w <= H; y += w >> 1) for (let x = 0; x + w <= W; x += w >> 1) { let c = 0; for (let j = y; j < y + w; j++) for (let i = x; i < x + w; i++) if (k.rose[j * W + i] > k.f - 3) c++; most = Math.max(most, c / (w * w)); }
-    k.widest = Math.max(k.widest, most);
-    if (most >= 0.25) { if (k.f - k.last > 3) k.flashes.push(k.f); k.last = k.f; }
-    k.f++;
+    for (let y = 0; y + w <= H; y += w >> 1) for (let x = 0; x + w <= W; x += w >> 1) {
+      by.fill(0);
+      for (let j = y; j < y + w; j++) for (let i = x; i < x + w; i++) by[k.many[j * W + i]]++;
+      let c = 0;
+      for (let q = R; q > most; q--) if ((c += by[q]) >= 0.25 * w * w) { most = q; break; }
+    }
+    if (most > k.most) { k.most = most; k.when = k.f; }
+    if (most > 3) k.over++;
   }
-  get text() { const at = this.flashes; return `${Math.max(0, ...at.map((a) => at.filter((c) => c >= a && c < a + 60).length))} at most in a second (${at.length} in all, the widest ${Math.round(this.widest * 100)}% of a square${process.argv.includes('--show') ? `, at ${at.join(' ')}` : ''})`; }
+  get text() { return `${this.most}${this.most >= 8 ? ' or more' : ''} at most in a second${this.most > 3 ? `, over three for ${Math.round((100 * this.over) / Math.max(1, this.f / 6))}% of the time` : ''}`; }
 }
 (async () => {
   const queue = arg('size', '220x476,480x270').split(',').flatMap((size) => arg('palette', 'ink,pastel,coral').split(',').flatMap((palette) => arg('night', 'storm').split(',').map((night) => ({ size, palette, night }))));
@@ -66,7 +74,7 @@ class Counter {
     const h = await start({ dist });
     while (queue.length) {
       const o = queue.shift(), level = Number(arg('level', 2)), pages = [];
-      for (const dark of [false, true]) {
+      for (const dark of process.argv.includes('--whole') ? [false] : [false, true]) {
         const s = await h.open(o.size);
         await s.load({ scene: 'custom', query: `seed=${arg('seed', 6)}&score=${score}&hyperspace=near&quality=3&palette=${o.palette}&noHits&level=${level}&night=${o.night}` });
         for (let k = 0; k < Number(arg('skip', 8)); k++) { await s.step(60, { draw: 'none' }); await s.page.evaluate(() => window.__bench.waitForGrove()); }
@@ -75,7 +83,7 @@ class Counter {
       const whole = new Counter(), alone = new Counter();
       let bolts = 0, struck = 0;
       for (let k = 0; k < seconds * 4; k++) {
-        const [a, b] = await Promise.all(pages.map(async ({ s, dark }) => { const r = await s.page.evaluate(`(${ride.toString()})(${JSON.stringify([15, level, score, dark])})`); await s.page.evaluate(() => window.__bench.waitForGrove()); return { ...r, light: Buffer.from(r.light, 'base64') }; }));
+        const [a, b = a] = await Promise.all(pages.map(async ({ s, dark }) => { const r = await s.page.evaluate(`(${ride.toString()})(${JSON.stringify([15, level, score, dark])})`); await s.page.evaluate(() => window.__bench.waitForGrove()); return { ...r, light: Buffer.from(r.light, 'base64') }; }));
         const n = a.W * a.H, l = new Float32Array(n), d = new Float32Array(n);
         for (let q = 0; q < 15; q++) {
           for (let i = 0; i < n; i++) { l[i] = a.light[q * n + i] / 255; d[i] = Math.max(0, l[i] - b.light[q * n + i] / 255); }
@@ -85,7 +93,7 @@ class Counter {
           if (a.bolts[q]) struck++;
         }
       }
-      console.log(`${o.size} ${o.palette} ${o.night}: the lightning ${alone.text}; the whole picture ${whole.text}; ${seconds} s, up to ${bolts} bolts ahead, some for ${Math.round(struck / 60)} s`, pages.flatMap((p) => p.s.errors).slice(0, 2).join(' '));
+      console.log(`${o.size} ${o.palette} ${o.night}: ${pages.length > 1 ? `the lightning ${alone.text}; ` : ''}the whole picture ${whole.text}; ${seconds} s, up to ${bolts} bolts ahead, some for ${Math.round(struck / 60)} s`, pages.flatMap((p) => p.s.errors).slice(0, 2).join(' '));
       for (const p of pages) await p.s.close?.();
     }
     await h.close();
