@@ -88,6 +88,8 @@ export class Road {
   floor: Road | null = null;
   /** the middle of the road it comes from, in lanes, where it begins */
   centre: number | null = null;
+  /** the way out past an end of hyperspace: the road that ended there, which it is there instead of as that one's own fades (null after a crash: the city comes back at once) */
+  after: Road | null = null;
   /** hyperspace ended at `d` along it (or a crash did it), `at` this time: what of it is past there fades where it lies */
   over: { d: number; at: number } | null = null;
   private readonly laid = new Map<number, Sample>();
@@ -212,7 +214,7 @@ export class LevelRoads {
         this.on.halves[other(took)].passed = true;
         this.on = this.on.halves[took];
       }
-      if (x && (x.wipe || x.to !== Infinity)) this.end(x.wipe ? dist : x.to);
+      if (x && (x.wipe || x.to !== Infinity)) this.end(s, x.wipe ? dist : x.to, !!x.wipe);
       else if (s.fork?.free && forks) this.plan(this.on, s.fork);
       this.way = this.ended === null ? this.on : this.way;
     } else if (s.fork?.free && s.fork.d < this.ended && x && !x.wipe) this.plan(this.on, s.fork);
@@ -224,7 +226,7 @@ export class LevelRoads {
         this.leave(this.on.halves[other(took)]);
         this.on.halves[other(took)].passed = true;
         this.on = this.on.halves[took];
-        this.end(this.ended);
+        this.end(s, this.ended, false);
       }
     }
     // (what lies past the end fades once it is known which way goes there: not while a split before it is still ahead)
@@ -238,7 +240,7 @@ export class LevelRoads {
     for (const r of this.roads) r.forget(dist - BEHIND - 4 * GRID);
     for (let r = this.way; r; r = r.parent) if (r.parent && r.from < dist - BEHIND - 4 * GRID) { r.parent = null; break; }
     this.rows();
-    this.strands = this.roads.flatMap((r) => (r.row ? this.stretches(r) : []));
+    this.strands = [...this.roads.flatMap((r) => (r.row ? this.stretches(r) : [])), ...this.between()];
     if (this.stood.size > 600) for (const k of [...this.stood.keys()].slice(0, 300)) this.stood.delete(k);
     for (const k of this.woods.keys()) if (Number(k.slice(k.lastIndexOf('|') + 1)) * FOREST.every < dist - 200) this.woods.delete(k);
   }
@@ -393,7 +395,7 @@ export class LevelRoads {
   }
 
   /** Hyperspace ends at `d` (or did, in a crash there): the way goes on from there and straightens out, for the city to stand on. What was laid past it fades where it lies. */
-  private end(d: number): void {
+  private end(s: SimState, d: number, crash: boolean): void {
     const r = this.on!;
     this.ended = d;
     const g = GRID / 2;
@@ -404,15 +406,44 @@ export class LevelRoads {
     const run = (s: number) => (x: number) => s * (x - d - smoothSum(d, d + STRAIGHTEN, x));
     const away = (x: number) => 1 - smooth(d, d + STRAIGHTEN, x);
     const line = { x: (x: number) => x0 + h * (x - d) + run(sx)(x), slope: () => h };
-    const last = new Road(`out:${d}`, r, d, Infinity, [{ ...r.part[r.part.length - 1], d }], [r.level(d), r.level(d)], {
+    // (its lanes the rules' own from there, closing to the city's)
+    const part = [{ ...s.road.reduce((a, p) => (p.d <= d ? p : a)), d }, ...s.road.filter((p) => p.d > d).map((p) => ({ ...p }))];
+    const last = new Road(`out:${d}`, r, d, Infinity, crash ? [{ ...r.part[r.part.length - 1], d }] : part, [r.level(d), r.level(d)], {
       x: line.x, y: (x) => y0 + run(sy)(x), ripple: (x) => q0 + run(sq)(x), angle: (x) => (a0 + run(sa)(x)) * away(x), bow: (x) => Math.max(0, b0 + run(sb)(x)) * away(x), axis: () => c0,
     });
+    if (!crash) { last.whole = true; last.after = r; }
     this.lines.set(last, line);
     this.way = last;
   }
 
   /** How much is left of what was laid past hyperspace's end, fading where it lies. */
   private lasts(r: Road): number { return r.over ? 1 - smooth(0, ENDING, this.time - r.over.at) : 1; }
+
+  /**
+   * **Which road the way is on at `d`**: hyperspace's own, or between its end and the next one's start the way out of the last,
+   * which the next goes on from (one hyperspace comes from the city alone is its own road all the way back).
+   */
+  wayAt(d: number): Road | null {
+    let r = this.way;
+    while (r?.parent && d < r.from) r = r.parent;
+    return r;
+  }
+
+  /**
+   * What is drawn of the way where it is none of hyperspace's own roads: past an end, and on to the next start. All of it is
+   * there: how much is seen is the void's to say (hyperspace.ts roadVoid), going with it past the end and coming with it before
+   * the next start, so the bikes are never on nothing. It is on the way's own row of the shaders' table.
+   */
+  private between(): Strand[] {
+    const out: Strand[] = [];
+    for (let r = this.way, to = Infinity; r; to = r.from, r = r.parent) {
+      const was = r.after, end = Math.min(to, this.dist + SPAN);
+      if (!was || !(end > r.from) || end < this.dist - BEHIND) continue;
+      const road = r, part = r.part;
+      out.push({ key: r.key, road, from: r.from, to: end, part, own: 0, row: 0, alpha: () => 1 - this.lasts(was), over: () => [OVERHANG, OVERHANG], level: (d) => road.level(d), edges: (d) => edgesAt(part, d) });
+    }
+    return out;
+  }
 
   /** A road's stretches as drawn: up to its merge, on from it, and to its end. */
   private stretches(r: Road): Strand[] {

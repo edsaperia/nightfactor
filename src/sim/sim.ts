@@ -23,7 +23,7 @@ import { crossingReach, crossingRoom, drawbridgeClear, kindAt, planCrossing, RIV
 import { shutAt, PASS_SPLIT, type Footprint } from './passable';
 import { inRampLanes } from './rampLanes';
 import { type AuxRoad, type Fork, forkBranches, forkSideRoads, headingFor, roadAt, type RoadJoin, type RoadSegment, TOP_LEVEL } from './road';
-import { aimSpeed, calmZoneEnd, clearStrip, closePastEnd, endAtWipeout, HYPERSPACE_SLIDE_MAX, HYPERSPACE_VOID, inHyperspace, narrowToCity, nearHyperspace, planHyperspace, planSplit, POLE_HALF_LENGTH, splitTaken, type Stretch, stripRowDice, targetSpeed, widenAtEntry } from './hyperspace';
+import { aimSpeed, calmZoneEnd, clearStrip, closePastEnd, endAtWipeout, HYPERSPACE_SLIDE_MAX, HYPERSPACE_VOID, inHyperspace, narrowToCity, nearHyperspace, planHyperspace, planSplit, POLE_HALF_LENGTH, rowsFrom, splitTaken, type Stretch, stripRowDice, targetSpeed, widenAtEntry } from './hyperspace';
 import { planArches, planLevelSplit, planNextSplits, planSkies, type Sky } from './hyperspaceLevels';
 import { type Planting, plantTrees } from './hyperspaceTrees';
 
@@ -1513,6 +1513,12 @@ function spawnRows(s: SimState, t: Tuning): void {
       if (!t.hyperLevels) stripRowDice(s, t, branches, s.nextRowD - rowGap, s.nextRowD, speedThen);
       s.rows++;
       s.nextRowD += rowGap;
+      continue;
+    }
+    // (nor before the city is back past hyperspace's end)
+    const from = rowsFrom(s, t, s.nextRowD);
+    if (from > s.nextRowD) {
+      s.nextRowD = from;
       continue;
     }
     const places: number[] = [];

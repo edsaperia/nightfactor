@@ -222,7 +222,17 @@ function endLevels(s: SimState, t: Tuning, x: Stretch, end: number): void {
   s.obstacles = s.obstacles.filter((o) => !beyond(o));
   s.offRoad = s.offRoad.filter((o) => !beyond(o));
   s.plantings = s.plantings?.filter((pl) => pl.d < end);
-  if (s.nextRowD > end) s.nextRowD = end + t.rowJitter + 1;
+  if (s.nextRowD > end) s.nextRowD = rowsFrom(s, t, end);
+}
+/** metres past hyperspace's end over which the city comes back (the drawing's THIN_OUT, src/render/hyperspaceParts.ts) */
+export const CITY_BACK = 260;
+/**
+ * Where the city's next row may stand, one being due at `d`: on the levels never in the stretch past hyperspace's end where the
+ * city is still coming back, for what stood there showed only about a second before it was reached. Anywhere else, `d`.
+ */
+export function rowsFrom(s: Pick<SimState, 'hyperspace'>, t: Tuning, d: number): number {
+  if (t.hyperLevels) for (const x of s.hyperspace) if (!x.wipe && d >= x.to && d < x.to + CITY_BACK + t.rowJitter + 1) return x.to + CITY_BACK + t.rowJitter + 1;
+  return d;
 }
 /** metres ahead hyperspace on its levels is placed: past where any of it is first seen */
 const LEVELS_AHEAD = 1000;
