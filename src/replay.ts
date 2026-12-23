@@ -13,6 +13,7 @@
  *
  * Recording costs one array push per input; nothing draws on Math.random.
  */
+import { LEVELS_ARE_THE_GAME } from './levelsOn';
 import { createState, handOverState, hyperspaceSoon, step, trafficSeed, type HandOver, type Intent, type SimEvent, type SimState } from './sim/sim';
 import { BILLION_HYPERSPACE, BILLION_LADDERS, TRILLION_HYPERSPACE, TRILLION_LADDERS, tuning, type Tuning } from './sim/tuning';
 import { holdRoad } from './tutorial';
@@ -77,9 +78,14 @@ const VERSION_PUZZLE = 2;
  * side (tuning.duelDown, duelBeside; Ed, 2026-12-13; DUEL_PLACE_RULES). 29: a giant always keeps one foot down
  * (GIANT_FOOT_RULES). 30: at a fork, the branch not taken's joining road on the side of yours has your branch's lanes
  * (tuning.joinsFromBranch; Ed, 2026-12-15, question 648; JOINS_RULES). 31: hyperspace on three levels, its arches apart from its splits
- * (tuning.hyperLevels; Ed, 2026-12-22; LEVELS_RULES).
+ * (tuning.hyperLevels; Ed, 2026-12-22; LEVELS_RULES): a draft, whose codes may stop playing back as it changes.
  */
 export const RULES = 31;
+/**
+ * The rules a run recorded now is made on, where this page's hyperspace is the game's own; and those of a Replay that says none (a code
+ * always says). With `?levels=1`, still a draft, 31 (main.ts, replayFlags): src/levelsOn.ts decides which is the game.
+ */
+export const TODAYS_RULES = LEVELS_ARE_THE_GAME ? RULES : 30;
 /** The rules from which hyperspace is on three levels, its arches apart from its splits (tuning.hyperLevels; Ed, 2026-12-22). */
 export const LEVELS_RULES = 31;
 /** The rules from which the branch not taken's inner joining road has your branch's lanes (tuning.joinsFromBranch; Ed, 2026-12-15, question 648). */
@@ -122,7 +128,7 @@ export const CITY_ONLY = { hyperspace: false, hyperspaceEnter: 2 ** 53, hyperspa
  * replay stops and says so (Replayer.stopped), rather than play on wrongly.
  */
 export function oldHyperspaceAt(r: Pick<Replay, 'rules' | 'puzzle'>): number | null {
-  const rules = r.rules ?? RULES;
+  const rules = r.rules ?? TODAYS_RULES;
   if (rules >= ARCHES_RULES && r.puzzle) return null;
   return rules < 2 ? BILLION_HYPERSPACE : rules < 4 ? TRILLION_HYPERSPACE : TODAYS_HYPERSPACE.hyperspaceEnter;
 }
@@ -131,6 +137,8 @@ export function replayTuning(r: Pick<Replay, 'rules' | 'puzzle' | 'startScore' |
   return {
     startScore: r.startScore, laneCount: r.laneCount,
     ...(r.rules !== undefined ? olderRules(r.rules) : {}), ...(oldHyperspaceAt(r) !== null ? CITY_ONLY : {}),
+    // (whichever the page's own is)
+    hyperLevels: (r.rules ?? TODAYS_RULES) >= LEVELS_RULES,
   };
 }
 /** Rules 26: every crystal tree's trunk a whole number of lanes, 1 to 4 (tuning.archTreeWhole; Ed, 2026-12-13). */
@@ -215,7 +223,7 @@ export function olderRulesText(rules: number): string {
  * What runs recorded now are written with: the rules they are made on, and whether hyperspace is today's (the code's
  * puzzle flag: false only while a code from an older hyperspace is carried on from, so its code stays its own).
  */
-export const replayFlags = { puzzle: true, rules: RULES };
+export const replayFlags = { puzzle: true, rules: TODAYS_RULES };
 
 /** What starts a run, and what the player did. Steps count every call of `step` since the run was made. */
 export interface Replay {
@@ -239,7 +247,7 @@ export interface Replay {
   from?: HandOver;
   /** the puzzle field, or today's hyperspace, which was built on it, was on (oldHyperspaceAt) */
   puzzle?: boolean;
-  /** the rules it was made on (RULES); absent, this build's */
+  /** the rules it was made on (RULES); absent, today's (TODAYS_RULES) */
   rules?: number;
   /** the obstacle-mix options it started with (src/obstacleMix.ts); absent, Classic (every code before MIX_RULES) */
   options?: MixOptions;
@@ -314,7 +322,7 @@ export class Recorder {
       ...(this.from ? { from: { ...this.from } } : {}),
       ...(this.start ? { start: { ...this.start } } : {}),
       ...(replayFlags.puzzle ? { puzzle: true } : {}),
-      ...(replayFlags.rules !== RULES ? { rules: replayFlags.rules } : {}),
+      ...(replayFlags.rules !== TODAYS_RULES ? { rules: replayFlags.rules } : {}),
       options: { ...this.options },
       ...(this.tunes.length ? { tunes: this.tunes.map((x) => ({ at: x.at, options: { ...x.options } })) } : {}),
     };
@@ -450,7 +458,7 @@ function codeCheck(values: number[]): number {
 /** The replay as a code: groups of five characters joined by `sep`. */
 export function encodeReplay(r: Replay, sep = '-'): string {
   const w = new BitWriter();
-  const rules = r.rules ?? RULES;
+  const rules = r.rules ?? TODAYS_RULES;
   if (rules >= 2) {
     w.put(ESCAPE, 3);
     w.golomb(rules - 2, 1);
@@ -568,7 +576,7 @@ export function decodeReplay(given: string): Replay {
   return {
     ...(options ? { options } : {}), ...(tunes.length ? { tunes } : {}),
     seed, startScore, laneCount, title, holdSteps, steps, inputs, check: stateChk, ...(from ? { from } : {}), ...(puzzle ? { puzzle } : {}),
-    ...(rules !== RULES ? { rules } : {}), ...(start ? { start } : {}),
+    ...(rules !== TODAYS_RULES ? { rules } : {}), ...(start ? { start } : {}),
   };
 }
 
@@ -612,7 +620,7 @@ export class Replayer {
   lookAhead(): void {
     const at = oldHyperspaceAt(this.replay);
     if (at === null || this.stopped || this.state.score < at) return;
-    this.stopped = `this run went on into an older hyperspace that this build no longer has (rules ${this.replay.rules ?? RULES}, ${this.done} of ${this.replay.steps} steps replayed)`;
+    this.stopped = `this run went on into an older hyperspace that this build no longer has (rules ${this.replay.rules ?? TODAYS_RULES}, ${this.done} of ${this.replay.steps} steps replayed)`;
   }
 
   /** Apply any change of options due before the step about to run. */

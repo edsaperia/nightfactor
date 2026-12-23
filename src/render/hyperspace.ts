@@ -22,9 +22,11 @@ import type { AuxRoad, RoadSegment, Stretch } from '../sim/sim';
 import { TWIST_FROM, TWIST_SAMPLES, TWIST_STEP } from './bend';
 import { voidAt, T0, METRES_PER_T, THIN_IN, THIN_OUT, COLS, ROWS, DT, AHEAD_MIN, AHEAD_MAX, ALONG, RIBBON_HOT } from './hyperspaceParts';
 import { RIBBON_VERT, RIBBON_OUTER_FRAG, RIBBON_FRAG } from './hyperspaceShaders';
-import { LevelDeck } from './levelDeck';
-import { LevelCaves } from './levelCaves';
-import { LevelGround } from './levelGround';
+import { levels } from '../levelsOn';
+import type { LevelDeck } from './levelDeck';
+import type { LevelCaves } from './levelCaves';
+import type { LevelGround } from './levelGround';
+import { kit } from './levelsKit';
 import type { LevelRoads, Strand } from './levelRoads';
 import { Ribbon, type RibbonShape, lerpTable } from './hyperspaceRibbon';
 import * as fieldParts from './hyperspaceField';
@@ -124,12 +126,12 @@ export class Hyperspace {
   paletteNear(hue: number, lum: number, out: THREE.Color): THREE.Color { return fieldParts.paletteNear(this, hue, lum, out); }
   readonly aheads = new Float32Array(ALONG);
   readonly main: Ribbon;
-  /** the levels' roads (rules 31) */
-  readonly deck: LevelDeck;
+  /** the levels' roads (rules 31); this and the two below null without the levels */
+  readonly deck: LevelDeck | null;
   /** the levels' ground */
-  readonly ground = new LevelGround();
+  readonly ground: LevelGround | null = kit.now ? new kit.now.LevelGround() : null;
   /** the rock near the camera, with the ground level's caves and the land's hollows cut into it */
-  readonly caves = new LevelCaves(this.ground.mat);
+  readonly caves: LevelCaves | null = kit.now ? new kit.now.LevelCaves(this.ground!.mat) : null;
   /** by a fork's d: the side its branch not taken left by, and where that branch is out of sight */
   readonly branchGone = new Map<number, { side: number; d: number }>();
   /**
@@ -224,8 +226,9 @@ export class Hyperspace {
       uniforms: this.mat.uniforms,
     });
     this.main = new Ribbon(this.mat, this.aheads, outerMat);
-    this.deck = new LevelDeck(this.aheads);
-    this.group.add(this.main.mesh, this.main.outer, this.deck.mesh, this.deck.glass, this.ground.mesh, this.caves.group);
+    this.deck = kit.now ? new kit.now.LevelDeck(this.aheads) : null;
+    this.group.add(this.main.mesh, this.main.outer);
+    if (this.deck) this.group.add(this.deck.mesh, this.deck.glass, this.ground!.mesh, this.caves!.group);
 
     const { mesh, material } = vortexParts.makeVortex();
     this.vortexMat = material;
@@ -263,7 +266,7 @@ export class Hyperspace {
   /** Forget everything (a new run). */
   reset(): void {
     this.current = null;
-    this.caves.reset();
+    this.caves?.reset();
     this.texStart = NaN;
     this.zeros = [];
     this.markedTo = -Infinity;
@@ -309,7 +312,7 @@ export class Hyperspace {
   strips: readonly Stretch[] = [];
 
   /** what is left of a wipeout's fade back to the city, 1 to 0 (`of`: that stretch's, all of it before its first frame) */
-  wipeLeft(of?: Stretch): number { return of && `${of.from}:${of.to}` !== this.wipeKey ? 1 : fieldParts.wipeLeft(this); }
+  wipeLeft(of?: Stretch): number { return levels.on && of && `${of.from}:${of.to}` !== this.wipeKey ? 1 : fieldParts.wipeLeft(this); }
 
   fillRows(cur: Stretch, dist: number): void { return fieldParts.fillRows(this, cur, dist); }
 

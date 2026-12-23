@@ -5,10 +5,10 @@
  * starts at 1.5x), taps Play once the loading screen has gone, and watches the first `--secs` seconds, and on until it has ridden 25:
  * the graphics memory (every texture, render target and buffer the game allocates, tallied by wrapping
  * WebGL's allocation calls: scripts/glmem.js), the JavaScript heap, 2D canvases, WebGL contexts and
- * shader programs. Twice: the city, and then hyperspace on its levels, by itself (`?hyperspace=near`, with trees, caves, clouds and
+ * shader programs. Three times: the city, hyperspace by itself (`?hyperspace=near`), and hyperspace on its three levels (`?levels=1`, with trees, caves, clouds and
  * their workers). Fails (exit 1) if any goes past its budget, so growth cannot slip in silently.
  *
- *   npm run build && node scripts/mem-check.cjs [--dist dist] [--secs 60] [--query '?nowarm' (that alone)] [--only city|hyperspace] [--desktop]
+ *   npm run build && node scripts/mem-check.cjs [--dist dist] [--secs 60] [--query '?nowarm' (that alone)] [--only city|hyperspace|levels] [--desktop]
  *
  *   --desktop   as a desktop instead (1280x720 at 1x, Chromium's own user agent, no touch): the same budgets
  *
@@ -37,7 +37,7 @@ const RIDDEN = 25, MOST = 120;
 const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
 const dir = path.resolve(arg('dist', 'dist'));
 const secs = +arg('secs', '60');
-const RIDES = { city: '', hyperspace: '?hyperspace=near&score=2100000006300063&autopilot&seed=6' };
+const RIDES = { city: '', hyperspace: '?hyperspace=near&score=2100000006300063&autopilot&seed=6', levels: '?levels=1&hyperspace=near&score=2100000006300063&autopilot&seed=6' };
 const only = arg('only', '');
 const rides = process.argv.includes('--query') ? { asked: arg('query', '') } : only ? { [only]: RIDES[only] } : RIDES;
 const desktop = process.argv.includes('--desktop');
@@ -102,7 +102,7 @@ async function measure(name, query) {
   const got = { gpuMB: MB(g.peakGL), heapMB: MB(Math.max(heap, g.peakHeap)), canvas2dMB: MB(g.peakC2), programs: g.programs, contexts: g.contexts };
   console.log(`${name}${query ? ` (${query})` : ''}: ${loadedAt < 0 ? 'never loaded' : `loaded at ${loadedAt.toFixed(1)} s, rode ${Math.round(rode)} m`}; shader source compiled ${g.shaderKB} KB`);
   // (the ride must have been ridden, or figures of nothing pass: until 2026-12-23 a page with no game on it was "ok", 0 MB of everything)
-  const not = !started ? 'the game never started: these are figures of nothing' : loadedAt < 0 ? 'the loading screen never went' : !(rode > 0) ? 'the game loaded but nobody rode' : !(g.peakGL > 0) || !g.programs ? 'nothing was ever drawn' : name === 'hyperspace' && !(inHyper > 0) ? 'the ride never came into hyperspace' : '';
+  const not = !started ? 'the game never started: these are figures of nothing' : loadedAt < 0 ? 'the loading screen never went' : !(rode > 0) ? 'the game loaded but nobody rode' : !(g.peakGL > 0) || !g.programs ? 'nothing was ever drawn' : (name === 'hyperspace' || name === 'levels') && !(inHyper > 0) ? 'the ride never came into hyperspace' : '';
   if (not) console.log(`FAIL ${not}`);
   if (!started) { if (errors.length) console.log('FAIL page errors:', errors.slice(0, 3).join(' | ')); return false; }
   let fail = !!not;

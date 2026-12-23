@@ -4,6 +4,7 @@
  * camera's view (drawVortex, placeVortex, pinVortex), and the horizon led into hyperspace (leadOn). Hyperspace keeps
  * the state; the functions take it as their first parameter. hyperspace.ts re-exports STARS and starStage.
  */
+import { levelsText } from '../levelsOn';
 import * as THREE from 'three';
 import type { Stretch } from '../sim/sim';
 import { live } from './colors';
@@ -77,7 +78,7 @@ export function makeVortex(sky = false): { mesh: THREE.Mesh; material: THREE.Sha
   vgeo.setAttribute('aDir', new THREE.InstancedBufferAttribute(directions, 2));
   vgeo.instanceCount = primes.length;
   const material = new THREE.ShaderMaterial({
-    vertexShader: PTS_VERT,
+    vertexShader: levelsText(PTS_VERT),
     fragmentShader: PTS_FRAG,
     side: THREE.DoubleSide,
     transparent: true,

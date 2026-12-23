@@ -146,6 +146,7 @@ Every decision Ed has made about the game, grouped by topic. Each carries who de
 
 ## Hyperspace
 
+- **The three levels live behind a switch** (Ed, 2026-12-23, through the coordinator): "Can we put it live behind a parameter?" The site's own address stays exactly the game it was, on rules 30; `?levels=1` is the same game with the new hyperspace, on rules 31, a draft. In full: [the levels' switch](DEVELOPING.md#the-levels-switch).
 - **Three levels, a first rough version** (Ed, 2026-12-22, through the coordinator; rules 31, not live until Ed says so): "We start with the basic 3 level setup and then we can iterate each level to give them distinctive identities. I'm unclear on what the transitions should look like yet." Crystals on the ground, trees in the middle, lightning at the top; at most splits one half climbs or dives; the purple floor off for now. In full: [HYPERSPACE](HYPERSPACE.md#three-levels).
 - **Arches apart from splits** (Ed, 2026-12-22): "arches are just placed in random lanes, not necessarily near or far from splits". That lone arches are easier to score is welcome: "honestly this is a relief".
 - **No red on arches** (Ed, 2026-12-22): "I don't think we need red lights on arches anymore, since they don't line up with splits".

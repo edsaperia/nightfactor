@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { makeRng, rand } from '../src/sim/rng';
 import { createState, handOverOf, handOverState, roadAt, step, trafficSeed, type Intent, type SimEvent, type SimState } from '../src/sim/sim';
 import { TRILLION_LADDERS, tuning as base } from '../src/sim/tuning';
 import { holdRoad } from '../src/tutorial';
-import { ARCHES_RULES, CITY_ONLY, decodeReplay, encodeReplay, oldHyperspaceAt, olderRules, Recorder, replayFlags, Replayer, replayTuning, RULES, startPlay, startRide, stateCheck, type Replay } from '../src/replay';
+import { ARCHES_RULES, CITY_ONLY, decodeReplay, encodeReplay, oldHyperspaceAt, olderRules, Recorder, replayFlags, Replayer, replayTuning, RULES, startPlay, startRide, stateCheck, TODAYS_RULES, type Replay } from '../src/replay';
 
 const INTENTS: Intent[] = [
   { type: 'lane', dir: -1 }, { type: 'lane', dir: 1 },
@@ -214,6 +214,8 @@ describe('codes made on an older build (hyperspace at a billion, before 2026-12-
 
   it('writes this build\'s rules into every new code, and an older build refuses one rather than playing it wrongly', () => {
     expect(RULES).toBe(31);
+    // (31, hyperspace on its three levels, is a draft: the game's own rides make codes of rules 30)
+    expect(TODAYS_RULES).toBe(30);
     const run = playRun(4243, 300, 60 * 20);
     const code = encodeReplay(run.rec.replay(run.s), '');
     // the first character's top three bits are the version's: an escape (7, so W to Z) where 1 to 4 were
@@ -228,7 +230,7 @@ describe('codes made on an older build (hyperspace at a billion, before 2026-12-
       const again = decodeReplay(encodeReplay(run.rec.replay(run.s)));
       expect(again.rules).toBe(1);
     } finally {
-      replayFlags.rules = RULES;
+      replayFlags.rules = TODAYS_RULES;
     }
     // A code from a newer build's rules is refused.
     expect(() => decodeReplay(encodeReplay({ ...run.rec.replay(run.s), rules: RULES + 1 }))).toThrow(/newer build/);
@@ -320,7 +322,7 @@ describe('codes made on rules 2 (before mechs stomped and lifted their feet, 202
     try {
       code = encodeReplay(run.rec.replay(run.s));
     } finally {
-      replayFlags.rules = RULES;
+      replayFlags.rules = TODAYS_RULES;
     }
     const replay = decodeReplay(code);
     expect(replay.rules).toBe(2);
@@ -383,7 +385,7 @@ describe('hyperspace as splits and arches, for everyone from rules 23 (Ed, 2026-
     expect(run.events.filter((e) => e.type === 'fork').length).toBeGreaterThan(1);
     const replay = decodeReplay(encodeReplay(run.rec.replay(run.s)));
     // (this build's rules are not written into a code: it is read as made on them)
-    expect(replay.rules ?? RULES).toBe(RULES);
+    expect(replay.rules ?? TODAYS_RULES).toBe(TODAYS_RULES);
     const r = new Replayer(replay, { ...base, ...replayTuning(replay), noHits: true });
     for (let i = 49; i < replay.steps; i += 50) {
       r.advance(i + 1);
@@ -476,8 +478,10 @@ describe('runs handed over from the tutorial (#538, finding 3)', () => {
 });
 
 describe('a ride begun from an address (?level=, ?hyperspace=soon; the levels\' page)', () => {
+  beforeAll(() => { replayFlags.rules = RULES; });
+  afterAll(() => { replayFlags.rules = TODAYS_RULES; });
   const ride = (start: { level?: number; soon?: boolean }, seed: number, steps: number) => {
-    const t = { ...base, startScore: 315000000210 };
+    const t = { ...base, hyperLevels: true, startScore: 315000000210 };
     const s = createState(seed, t);
     const rec = new Recorder(seed, t.startScore, t.laneCount);
     rec.start = start;
@@ -509,6 +513,7 @@ describe('a ride begun from an address (?level=, ?hyperspace=soon; the levels\' 
     expect(code.startsWith(`U${level + 4} `)).toBe(true);
     const back = decodeReplay(code.toLowerCase());
     expect(back.start).toEqual({ level, soon: true });
+    expect(back.rules).toBe(RULES);
     const t = { ...base, ...replayTuning(back) };
     const re = new Replayer(back, t);
     for (const want of run.digests) { re.stepOnce(); expect(digest(re.state)).toEqual(want); }

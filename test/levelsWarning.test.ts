@@ -11,7 +11,7 @@ import { CavePlan, GAME_CAVES, GROUND_UNDER } from '../src/render/levelCaves';
 import { LevelRoads, type Road } from '../src/render/levelRoads';
 import { CREST_SIGHT } from '../src/sim/hyperspaceLevels';
 import { createState, step, type SimState } from '../src/sim/sim';
-import { tuning as base } from '../src/sim/tuning';
+import { tuning as base } from './onLevels';
 
 /** the camera: behind the lead bike and over the road, metres (view.ts, a tall phone; a wide screen's is a little lower) */
 const BACK = 13.4, OVER = 5.6;

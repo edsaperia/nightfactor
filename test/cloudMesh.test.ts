@@ -1,4 +1,5 @@
 /** The clouds' mesh (src/render/cloudMesh.ts): no holes, tiles that meet though one is finer, the same whenever they are built, and nothing changed once it can be seen. */
+import '../src/levelsPage'; // (hyperspace's levels, asked for)
 import { describe, expect, it } from 'vitest';
 import { CLOUD_TILE, CLOUD_TILE_REACH, buildCloudTile, cloudFine, type CloudTile } from '../src/render/cloudMesh';
 import { CLOUD_BUILT, CLOUD_LAY, cloudWanted } from '../src/render/cloudView';

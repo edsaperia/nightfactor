@@ -12,7 +12,7 @@ import { ROWS } from '../src/render/bend';
 import { FOREST, STOREY } from '../src/render/levelLook';
 import { LAID, LevelRoads, SIGHT, type Road } from '../src/render/levelRoads';
 import { CLIMB_SIGHT, climbAt, createState, headingFor, LEVEL_RAMP_START, levelRamp, step, targetSpeed, type SimState } from '../src/sim/sim';
-import { tuning as defaults, type Tuning } from '../src/sim/tuning';
+import { tuning as defaults, type Tuning } from './onLevels';
 
 const LANE = 3;
 /** Ride with one bike held at a number, calling `each` every step. */

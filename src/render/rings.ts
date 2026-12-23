@@ -12,6 +12,7 @@
  * pay, is the rules'. The rows of rings and of polygons this grew out of are in docs/HYPERSPACE-IDEAS.md.
  */
 import { rowW, standOn } from './bend';
+import { levelsText } from '../levelsOn';
 import * as THREE from 'three';
 import type { Ramp } from '../sim/sim';
 import { inRampLanes } from '../sim/rampLanes';
@@ -71,7 +72,11 @@ export function rowMid(r: Pick<Ramp, 'lane' | 'span'>): number {
 const RISE = String(Math.SQRT1_2);
 
 const VERT = /* glsl */ `
+//@levels
 uniform float uR, uPixel, uUp;
+//@else
+uniform float uR, uPixel;
+//@end
 attribute vec4 aRing; // metres before the arch, flare, fade, 1 for the arch itself, 2 for a burst
 attribute vec2 aShape; // -2 the arch, -(10 + n) a polygon of n sides; its size (times a one-lane arch's)
 attribute float aFill; // how the bikes fill it (ArchLight)
@@ -101,8 +106,12 @@ void main() {
   vFar = smoothstep(80.0, 400.0, depth);
   vQ = position.xy * 2.0 * 1.25;
   vec4 local = vec4(position.x * 2.0 * 1.25 * uR, uR * ${RISE} + position.y * 2.0 * 1.25 * uR, 0.0, 1.0);
+  //@levels
   // (raised on the levels: the floor is uUp of its radius below its centre)
   vUp = (instanceMatrix * local).y - (instanceMatrix[3].y + uR * ${RISE} * aShape.y) + uR * uUp * aShape.y;
+  //@else
+  vUp = (instanceMatrix * local).y - (instanceMatrix[3].y + uR * ${RISE} * aShape.y);
+  //@end
   mvPosition = modelViewMatrix * instanceMatrix * local;
   vDepth = -mvPosition.z;
   gl_Position = projectionMatrix * mvPosition;
@@ -302,8 +311,8 @@ export class RingRows {
     this.fill = new THREE.InstancedBufferAttribute(new Float32Array(MAX_RINGS), 1);
     geo.setAttribute('aFill', this.fill);
     this.mat = quietly(() => new THREE.ShaderMaterial({
-      vertexShader: VERT,
-      fragmentShader: FRAG,
+      vertexShader: levelsText(VERT),
+      fragmentShader: levelsText(FRAG),
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,

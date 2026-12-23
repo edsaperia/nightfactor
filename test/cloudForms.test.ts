@@ -1,4 +1,5 @@
 /** The ready-made clouds (src/render/cloudForms.ts): shaped as clouds are, drawn from their own solid, no hole to be seen into, and never in a road's way. */
+import '../src/levelsPage'; // (hyperspace's levels, asked for)
 import { describe, expect, it } from 'vitest';
 import { DISCS, Heap, HEAPS, type CloudForm } from '../src/render/cloudForms';
 import { buildCloudTile, CLOUD_TILE } from '../src/render/cloudMesh';

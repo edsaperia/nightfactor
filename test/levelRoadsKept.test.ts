@@ -9,7 +9,7 @@ import { runInNewContext } from 'node:vm';
 import { expect, it } from 'vitest';
 import { LevelRoads, type Road } from '../src/render/levelRoads';
 import { createState, step } from '../src/sim/sim';
-import { tuning, type Tuning } from '../src/sim/tuning';
+import { tuning, type Tuning } from './onLevels';
 
 it('keeps no road once it is behind, however long the ride', { timeout: 60000 }, async () => {
   setFlagsFromString('--expose-gc');

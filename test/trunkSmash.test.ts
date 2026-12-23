@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { bomps, catalogueStats } from '../src/render/obstacleCatalogue';
 import { obstacleDebris } from '../src/render/obstacleParts';
 import { createState, step, type Obstacle } from '../src/sim/sim';
-import { tuning } from '../src/sim/tuning';
+import { tuning } from './onLevels';
 
 afterEach(() => vi.restoreAllMocks());
 

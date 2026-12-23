@@ -63,7 +63,7 @@ describe('where the strip starts and ends', () => {
     expect(s.hyperspace).toEqual([]);
     step(s, [], tuning);
     expect(s.hyperspace.length).toBe(1);
-    expect(s.hyperspace[0].from).toBeCloseTo(s.dist + 1000, 6); // (on its levels, past where any of it is first seen; before them hyperspaceAhead)
+    expect(s.hyperspace[0].from).toBeCloseTo(s.dist + tuning.hyperspaceAhead, 6);
     expect(s.hyperspace[0].to).toBe(Infinity);
     // Rows are placed spawnAhead (320 m) ahead: none yet at the strip's start.
     expect(placedBefore()).toBeLessThan(s.hyperspace[0].from);
@@ -303,7 +303,7 @@ describe('a crash just before hyperspace starts', () => {
   };
 
   it('on the levels calls the stretch off, kept a few seconds for its fade and holding nothing, and hyperspace can come again', () => {
-    const { s, t, from } = crashBefore({});
+    const { s, t, from } = crashBefore({ hyperLevels: true });
     expect(s.hyperspace).toHaveLength(1);
     expect(s.hyperspace[0]).toMatchObject({ from, wipe: true });
     for (let d = s.dist; d < from + 2000; d += 10) expect(inHyperspace(s, d)).toBe(false);

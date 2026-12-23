@@ -7,6 +7,7 @@
  * Address extras: ?clouds=, ?night=, ?ride=, ?level= (0 ground, 1 middle, 2 top), ?palette= (or drift), ?d= (metres along), ?still (no
  * time passing: for frames), ?seed=, ?speed=, ?bare (no buttons), ?stats, ?ratio=.
  */
+import '../levelsPage';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';

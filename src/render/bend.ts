@@ -6,6 +6,7 @@
  *
  * It works by patching every material's vertex shader as it is compiled.
  */
+import { levels } from '../levelsOn';
 import * as THREE from 'three';
 import { uploadOnce } from './uploadOnce';
 import { applyHeadlights } from './headlights';
@@ -295,15 +296,19 @@ export function standOn(o: THREE.Object3D, row: number): void {
 export const ROWS = 40;
 /** the table the shaders read, two texels an entry: (angle, height, across, up) and (bow, axis); a row a road */
 const TABLE_WIDE = TWIST_SAMPLES * 2;
-export const roadTable = new Float32Array(TABLE_WIDE * ROWS * 4);
-export const roadTexture = new THREE.DataTexture(roadTable, TABLE_WIDE, ROWS, THREE.RGBAFormat, THREE.FloatType);
-roadTexture.needsUpdate = true;
-const roadTex = { value: roadTexture };
+let made: { table: Float32Array; texture: THREE.DataTexture } | null = null;
+/** ... made when it is first wanted, which without the levels is never */
+export function roads(): { table: Float32Array; texture: THREE.DataTexture } {
+  if (made) return made;
+  const table = new Float32Array(TABLE_WIDE * ROWS * 4), texture = new THREE.DataTexture(table, TABLE_WIDE, ROWS, THREE.RGBAFormat, THREE.FloatType);
+  texture.needsUpdate = true;
+  return (made = { table, texture });
+}
 /** metres ahead of the bikes the levels' first entry is at this frame (a whole number of GRIDs along the road) */
 export const twistFrom = { value: TWIST_FROM };
 /** Set one entry of a road's row. */
 export function setRoadEntry(row: number, i: number, angle: number, across: number, up: number, bow: number, axis: number): void {
-  const k = (row * TABLE_WIDE + i * 2) * 4;
+  const k = (row * TABLE_WIDE + i * 2) * 4, roadTable = roads().table;
   roadTable[k] = angle; roadTable[k + 1] = 0; roadTable[k + 2] = across; roadTable[k + 3] = up;
   roadTable[k + 4] = bow; roadTable[k + 5] = axis;
 }
@@ -328,9 +333,9 @@ uploadOnce(twistBow, () => twistOn.value < 0.5);
  */
 export const BOW_REACH = 26;
 /** how far up a bow of 1 is `x` metres out from the strip's middle (the shader's twE, squared) */
-export const bowRise = (x: number): number => (BOW_REACH * Math.tanh(x / BOW_REACH)) ** 2;
+export const bowRise = (x: number): number => (levels.on ? (BOW_REACH * Math.tanh(x / BOW_REACH)) ** 2 : x * x);
 
-const rowEntry = (row: number, i: number, c: number): number => roadTable[(row * TABLE_WIDE + i * 2) * 4 + c];
+const rowEntry = (row: number, i: number, c: number): number => roads().table[(row * TABLE_WIDE + i * 2) * 4 + c];
 /** twistPoint on the levels, for a point on the road of that row. */
 function roadPoint(p: THREE.Vector3, row: number): THREE.Vector3 {
   const f = Math.max(1, Math.min(TWIST_SAMPLES - 2, (-p.z - twistFrom.value) / GRID)), i = Math.floor(f + 0.5), t = f - i;
@@ -354,7 +359,48 @@ export function twistPoint(p: THREE.Vector3, _cam: THREE.Camera, row = 0): THREE
   return p.set(mix(A.z, B.z) + c * x - s * y, mix(A.w, B.w) + s * x + c * y, p.z);
 }
 
+const TWIST_DECL_OFF = `uniform vec4 uTwist[${TWIST_SAMPLES}];\nuniform vec2 uTwistBow[${TWIST_SAMPLES}];\nuniform float uTwistOn;\nuniform mat4 uTwistCam;\n`;
+/** ... and on hyperspace's levels, whose roads have each a row of a table (src/levelsOn.ts) */
 const TWIST_DECL = `uniform vec4 uTwist[${TWIST_SAMPLES}];\nuniform vec2 uTwistBow[${TWIST_SAMPLES}];\nuniform float uTwistOn;\nuniform highp sampler2D uRoads;\nuniform float uTwistFrom;\nuniform mat4 uTwistCam;\nfloat twE(float x) { return ${BOW_REACH.toFixed(1)} * tanh(x / ${BOW_REACH.toFixed(1)}); }\nfloat twD(float x) { float e = twE(x); return 2.0 * e * (1.0 - e * e / ${(BOW_REACH * BOW_REACH).toFixed(1)}); }\n`;
+const TWIST_OFF = `
+  if (uTwistOn > 0.5) {
+    vec4 twW = uTwistCam * mvPosition;
+    float twF = clamp((-twW.z - (${TWIST_FROM.toFixed(1)})) / ${TWIST_STEP.toFixed(1)}, 0.0, ${(TWIST_SAMPLES - 1.001).toFixed(3)});
+    int twI = int(twF);
+    vec4 twA = mix(uTwist[twI], uTwist[twI + 1], twF - float(twI));
+    vec2 twB = mix(uTwistBow[twI], uTwistBow[twI + 1], twF - float(twI));
+    vec2 twQ = twW.xy - vec2(twB.y, twA.y);
+    // Standing on the bow (Ed, 2026-12-08: "objects on it should point according to the normal vector"): the surface
+    // there is y = bow · x², and what stands on it turns rigidly with the surface's normal at its own origin (each mesh's,
+    // or each instance's), so a pole or a bike in an outer lane leans with the slope; flat things on the surface (glows,
+    // chevrons, sparks at rest) follow the surface point by point, blending to the rigid turn over their lowest 0.3 m.
+    #ifdef USE_INSTANCING
+      vec4 twO = uTwistCam * (modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0));
+    #else
+      vec4 twO = uTwistCam * (modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0));
+    #endif
+    float twAx = twO.x - twB.y;
+    float twSl = 2.0 * twB.x * twAx;
+    float twNc = inversesqrt(1.0 + twSl * twSl);
+    float twNs = twSl * twNc;
+    float twDx = twQ.x - twAx;
+    float twH = twQ.y;
+    vec2 twFlat = vec2(twQ.x, twQ.y + twB.x * twQ.x * twQ.x);
+    vec2 twRigid = vec2(twAx + twDx * twNc - twH * twNs, twB.x * twAx * twAx + twDx * twNs + twH * twNc);
+    // (a surface, the critical strip, follows the bow point by point; what stands off it rises along the bowed surface's
+    // own normal there)
+    #ifdef TWIST_SURFACE
+      float twSs = 2.0 * twB.x * twQ.x;
+      float twSc = inversesqrt(1.0 + twSs * twSs);
+      twQ = vec2(twQ.x - twH * twSs * twSc, twB.x * twQ.x * twQ.x + twH * twSc);
+    #else
+      twQ = mix(twFlat, twRigid, smoothstep(0.0, 0.3, twH));
+    #endif
+    float twCos = cos(twA.x), twSin = sin(twA.x);
+    twW.xy = twA.zw + vec2(twCos * twQ.x - twSin * twQ.y, twSin * twQ.x + twCos * twQ.y);
+    mvPosition = viewMatrix * twW;
+  }
+`;
 const TWIST = `
   if (uTwistOn > 0.5) {
     vec4 twW = uTwistCam * mvPosition;
@@ -411,15 +457,18 @@ const TWIST = `
 
 function applyTwist(shader: Shader): void {
   if (!shader.vertexShader.includes('gl_Position = projectionMatrix * mvPosition;') || shader.vertexShader.includes('uTwistOn')) return;
-  // (a sprite faces the camera, and is turned with its road by the twist below: so on the levels, whose camera is itself rolled,
-  // it is set upright first, or it would be turned twice)
-  shader.vertexShader = shader.vertexShader.replace('mvPosition.xy += rotatedPosition;', `{
-    vec2 twUp = uTwistOn > 1.5 ? normalize(vec2(uTwistCam[1].y, uTwistCam[0].y)) : vec2(1.0, 0.0);
-    mvPosition.xy += vec2(twUp.x * rotatedPosition.x + twUp.y * rotatedPosition.y, twUp.x * rotatedPosition.y - twUp.y * rotatedPosition.x);
-  }`);
+  if (levels.on) {
+    // (a sprite faces the camera, and is turned with its road by the twist below: so on the levels, whose camera is itself rolled,
+    // it is set upright first, or it would be turned twice)
+    shader.vertexShader = shader.vertexShader.replace('mvPosition.xy += rotatedPosition;', `{
+      vec2 twUp = uTwistOn > 1.5 ? normalize(vec2(uTwistCam[1].y, uTwistCam[0].y)) : vec2(1.0, 0.0);
+      mvPosition.xy += vec2(twUp.x * rotatedPosition.x + twUp.y * rotatedPosition.y, twUp.x * rotatedPosition.y - twUp.y * rotatedPosition.x);
+    }`);
+  }
   // Before the bend (and the void's sink), on the straight road.
-  shader.vertexShader = TWIST_DECL + shader.vertexShader.replace(/\n\s*\{\s*\n\s*float bendDepth|gl_Position = projectionMatrix \* mvPosition;/, (hit) => `${TWIST}${hit}`);
-  Object.assign(shader.uniforms, { uTwist: twistTable, uTwistBow: twistBow, uTwistOn: twistOn, uRoads: roadTex, uTwistFrom: twistFrom, uTwistCam: twistCam });
+  shader.vertexShader = (levels.on ? TWIST_DECL : TWIST_DECL_OFF) + shader.vertexShader.replace(/\n\s*\{\s*\n\s*float bendDepth|gl_Position = projectionMatrix \* mvPosition;/, (hit) => `${levels.on ? TWIST : TWIST_OFF}${hit}`);
+  Object.assign(shader.uniforms, { uTwist: twistTable, uTwistBow: twistBow, uTwistOn: twistOn, uTwistCam: twistCam });
+  if (levels.on) Object.assign(shader.uniforms, { uRoads: { value: roads().texture }, uTwistFrom: twistFrom });
 }
 
 /**

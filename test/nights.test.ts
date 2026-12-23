@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { DriftSchedule } from '../src/render/drift';
 import { joining, MAKE_WAY, NIGHT_PALETTES, nightRow, NIGHTS, Nights, REOPEN, REOPEN_AFTER, Reopening, SECOND_FROM, type Joined, type NightAt, type NightId } from '../src/render/nights';
 import { nightNow, setNight, skyUniforms } from '../src/render/cloudLight';
-import { tuning } from '../src/sim/tuning';
+import { tuning } from './onLevels';
 
 const STEP = 60, NIGHT = STEP * NIGHT_PALETTES;
 const never: Joined = [0, Infinity, Infinity];

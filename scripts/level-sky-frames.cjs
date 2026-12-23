@@ -53,7 +53,7 @@ function go([o, n]) {
       while (queue.length) {
         const o = { at: 1200, level: 2, palette: 'ink', seed: 3, q: 3, ...queue.shift() };
         const s = await h.open(o.size, { final: scale > 1 });
-        await s.load({ scene: 'custom', query: `seed=${o.seed}&score=${o.score || 210 * 10000000019}&hyperspace=near&quality=${o.q}${o.palette === 'run' ? '' : `&palette=${o.palette}`}&autopilot&level=${o.level}${o.night ? `&night=${o.night}` : ''}` });
+        await s.load({ scene: 'custom', query: `seed=${o.seed}&score=${o.score || 210 * 10000000019}&levels=1&hyperspace=near&quality=${o.q}${o.palette === 'run' ? '' : `&palette=${o.palette}`}&autopilot&level=${o.level}${o.night ? `&night=${o.night}` : ''}` });
         let got = null;
         for (let k = 0; k < 90 && !got; k++) { got = await s.page.evaluate(`(${go.toString()})(${JSON.stringify([o, 60])})`); await s.page.evaluate(() => window.__bench.waitForGrove()); }
         // (its clouds, a tile a frame; the bikes hardly move meanwhile)

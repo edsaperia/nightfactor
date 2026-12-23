@@ -10,7 +10,7 @@ import { RING_SHOW } from '../src/render/rings';
 import { LEVEL_LOOK } from '../src/render/levelLook';
 import { olderRules } from '../src/replay';
 import { ARCH_OFF_DIVIDE, createState, forkBranches, inHyperspace, LEVEL_RULES, roadAt, standsAt, step, type Intent, type SimState } from '../src/sim/sim';
-import { tuning as defaults, type Tuning } from '../src/sim/tuning';
+import { tuning as defaults, type Tuning } from './onLevels';
 
 const run = (seed: number, score: number, each: (s: SimState, t: Tuning) => void, over: Partial<Tuning> = {}, steps = 60 * 45) => {
   const t: Tuning = { ...structuredClone(defaults), startScore: score, laneCount: 7, noHits: true, ...over };

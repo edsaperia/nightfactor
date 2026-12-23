@@ -112,7 +112,7 @@ async function ride(r) {
       while (queue.length) {
         const r = queue.shift();
         const s = await h.open('phone');
-        await s.load({ scene: 'custom', query: `seed=${r.seed}&score=${r.score}${choices ? `&choices=${choices}` : ''}&jumps&hyperspace=${r.how || 'near'}&quality=2${r.kind === 'drift' ? '' : '&palette=ink'}&level=${r.level}${r.kind === 'hits' || r.kind === 'again' || r.kind === 'before' || r.kind === 'tilted' ? '' : '&autopilot'}` });
+        await s.load({ scene: 'custom', query: `seed=${r.seed}&score=${r.score}${choices ? `&choices=${choices}` : ''}&levels=1&jumps&hyperspace=${r.how || 'near'}&quality=2${r.kind === 'drift' ? '' : '&palette=ink'}&level=${r.level}${r.kind === 'hits' || r.kind === 'again' || r.kind === 'before' || r.kind === 'tilted' ? '' : '&autopilot'}` });
         const out = await s.page.evaluate(`(${ride.toString()})(${JSON.stringify(r)})`);
         most = Math.max(most, out.most);
         // (a ride that watched nothing, or never came into hyperspace, says nothing of jumps)

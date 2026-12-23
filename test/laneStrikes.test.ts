@@ -1,7 +1,7 @@
 /** The lightning in the lanes (src/render/laneStrikes.ts; Ed, 2026-12-23): each spot struck again and again, the last time as you ride through it, on the beat; and safe for photosensitive players. */
 import { describe, expect, it } from 'vitest';
 import { BIG_GAP, LaneStrikes, STRIKE, STRIKE_EARLY, STRIKE_EVERY, strikeLine, type Struck } from '../src/render/laneStrikes';
-import { tuning } from '../src/sim/tuning';
+import { tuning } from './onLevels';
 
 const BEAT = 60 / tuning.archTreeBpm, DT = 1 / 120;
 const out: Struck = { line: 0, reach: 0, mark: 0, glow: 0, n: 0 };

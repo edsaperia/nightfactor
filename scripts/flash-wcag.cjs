@@ -137,7 +137,7 @@ async function ride({ score, level, hide, cross, look, k }) {
   try {
     for (const r of rides) {
       const s = await h.open(r.size), [w, hh] = r.size.split('x').map(Number), t0 = Date.now();
-      await s.load({ scene: 'custom', query: `seed=${r.seed}&score=${r.score}&quality=${arg('quality', 3)}&palette=${r.palette}${has('hits') ? '' : '&autopilot'}&hyperspace=near&level=${r.level}&night=${r.night}${arg('query', '')}` });
+      await s.load({ scene: 'custom', query: `seed=${r.seed}&score=${r.score}&quality=${arg('quality', 3)}&palette=${r.palette}${has('hits') ? '' : '&autopilot'}&levels=1&hyperspace=near&level=${r.level}&night=${r.night}${arg('query', '')}` });
       for (let k = 0; k < r.skip; k += 20) { await s.step(20, { draw: 'none' }); await s.page.evaluate(() => window.__bench.waitForGrove()); }
       await s.page.evaluate(`(${meter.toString()})(${JSON.stringify({ css: Number(arg('css', hh > w ? 390 : 1280)), cell: Number(arg('cell', 2)), win: Number(arg('window', 1)) })})`);
       for (let k = 0; k < r.secs * 4; k++) await s.page.evaluate(`(${ride.toString()})(${JSON.stringify({ score: r.score, level: r.level, hide, cross: Number(arg('cross', 0)), look: JSON.parse(arg('look', 'null')), k })})`);

@@ -109,7 +109,7 @@ export class JumpWatch {
       }
       this.tints.set(m.uuid, { frame: this.frames, c });
     };
-    const roots = [view.hyperspace.group, view.hyperspace.skyGroup, view.levelSky.back, view.levelSky.moved, view.grove?.group, view.zeta.mesh];
+    const roots = [view.hyperspace.group, view.hyperspace.skyGroup, view.levelSky!.back, view.levelSky!.moved, view.grove?.group, view.zeta.mesh];
     for (const r of roots) r?.traverseVisible((o: THREE.Object3D) => { const m = (o as THREE.Mesh).material; if (m) for (const x of [m].flat()) look(x, o.name || o.parent?.name || o.type); });
     if (this.tints.size > 400) for (const [k, x] of this.tints) if (x.frame < this.frames - 60) this.tints.delete(k);
   }
@@ -170,7 +170,7 @@ export class JumpWatch {
     };
     const fade = (d: number) => view.hyperspace.roadVoid(d);
     const c = live.roadEdge.color, edge: [number, number, number] = [c.r, c.g, c.b];
-    for (const r of view.levelRoads.strands) {
+    for (const r of view.levelRoads!.strands) {
       for (let d = Math.ceil((D + 20) / EVERY) * EVERY; d < D + 900; d += EVERY) {
         if (d < r.from || d > r.to) continue;
         const e = r.edges(d), row = r.row;
@@ -187,8 +187,8 @@ export class JumpWatch {
     for (const p of view.rings.spots) add(`arch:${p.id}:${p.k}`, p.k ? 'polygon' : 'arch', p.x, p.row, p.ahead, p.fade);
     for (const p of view.rowLanes.chevEnds) add(`chevrons:${p.id}:${p.side}`, 'chevrons', p.x, p.row, p.ahead, p.fade * Math.max(0, Math.min(1, (620 - p.ahead) / 140)));
     // (the rock, a tile at a time, and the openings of the caves and hollows: as bright as it is lit that far off)
-    const caves = view.hyperspace.caves;
-    if (caves.up && view.hyperspace.ground.mesh.visible) {
+    const caves = view.hyperspace.caves!;
+    if (caves.up && view.hyperspace.ground!.mesh.visible) {
       const at = (key: string, kind: string, x: number, y: number, z: number) => {
         caves.toView(v.set(x, y, z));
         const far = v.distanceTo(cam.position), ahead = -v.z;
@@ -198,7 +198,7 @@ export class JumpWatch {
       for (const [key, x, z] of caves.caves.drawn()) at(`tile:${key}`, 'rock', x, 0, z);
       for (const [id, o] of caves.caves.openings) for (let i = 0; i < o.length; i += 3) at(`opening:${id}:${i}`, 'rim', o[i] + o[i + 2], 0, o[i + 1]);
     }
-    const sky = view.levelSky;
+    const sky = view.levelSky!;
     // (a bolt's spot by the mark on its lane, which stays: its strikes are meant to come and go)
     for (const b of sky.bolts) { sky.toView(v.set(b.x, b.y, b.z)); if (-v.z > 5) put(`bolt:${b.id}`, 'bolt', -v.z, b.fade); }
     // (the clouds, a tile at a time, as far as each has faded into the sky; and what the night has in it, wherever that goes as it sets)

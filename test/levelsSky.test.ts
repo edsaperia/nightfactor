@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { createState, inHyperspace, roadAt, SKY_AHEAD, SKY_FREE, type Sky, step } from '../src/sim/sim';
-import { tuning as defaults, type Tuning } from '../src/sim/tuning';
+import { tuning as defaults, type Tuning } from './onLevels';
 
 const SCORE = 1000000000039;
 const ride = (seed: number, minutes: number) => {

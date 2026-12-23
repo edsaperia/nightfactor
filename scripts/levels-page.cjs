@@ -48,7 +48,7 @@ document.getElementById('nf-levels').addEventListener('click', (e) => {
   if (!b) return;
   const s = document.createElement('script');
   s.type = 'module';
-  s.textContent = document.getElementById('nf-game').textContent.replaceAll('${HOLE.slice(0, 4)}' + '${HOLE.slice(4)}', 'score=${NUMBER}&notitle&hyperspace=soon&jumps&choices&level=' + b.dataset.l);
+  s.textContent = document.getElementById('nf-game').textContent.replaceAll('${HOLE.slice(0, 4)}' + '${HOLE.slice(4)}', 'score=${NUMBER}&levels=1&notitle&hyperspace=soon&jumps&choices&level=' + b.dataset.l);
   document.getElementById('nf-levels').remove();
   document.body.append(s);
 });

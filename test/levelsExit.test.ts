@@ -8,7 +8,7 @@ import { THIN_OUT, voidAt } from '../src/render/hyperspaceParts';
 import { LevelRoads } from '../src/render/levelRoads';
 import { factorise } from '../src/sim/primes';
 import { CITY_BACK, CREST_SIGHT, createState, roadAt, step, type SimState } from '../src/sim/sim';
-import { tuning as base, type Tuning } from '../src/sim/tuning';
+import { tuning as base, type Tuning } from './onLevels';
 
 const HIGH = 1000000000039;
 const set = (s: SimState, n: number) => { s.score = n; s.factors = factorise(n); s.lead = Math.max(s.roadLeft, Math.min(s.roadRight - s.factors.length + 1, s.lead)); s.facing = 1; };

@@ -1,6 +1,6 @@
 # Hyperspace
 
-**Hyperspace is on three levels** (Ed, 2026-12-22; rules 31, a first rough version): see [Three levels](#three-levels). It grew from the strip of splits and arches (rules 23 to 30), which older replay codes still ride: [Splits and arches](#splits-and-arches). The hyperspaces before it, and the ideas in them, are remembered in [Hyperspace's old ideas](HYPERSPACE-IDEAS.md), with where to find their code.
+**Hyperspace is the strip of splits and arches** (rules 23 to 30): [Splits and arches](#splits-and-arches). **With `?levels=1` it is on three levels** (Ed, 2026-12-22; rules 31, a draft, on the live site behind that switch since he asked, 2026-12-23): [Three levels](#three-levels). The hyperspaces before it, and the ideas in them, are remembered in [Hyperspace's old ideas](HYPERSPACE-IDEAS.md), with where to find their code.
 
 ## The strip and the vortex
 
@@ -167,7 +167,9 @@ Ed, 2026-12-12: "a more defined transition between mountains and starfield, like
 
 ## Three levels
 
-**Rules 31, a first rough version** (Ed, 2026-12-22, by the coordinator's brief). Ed: "We start with the basic 3 level setup and then we can iterate each level to give them distinctive identities. I'm unclear on what the transitions should look like yet." Where this section and the ones around it differ, this one is right; [Splits and arches](#splits-and-arches) describes rules 23 to 30, which replay codes from then still ride (`?levels=0` rides it now, to compare).
+**Rules 31, a first rough version** (Ed, 2026-12-22, by the coordinator's brief). Ed: "We start with the basic 3 level setup and then we can iterate each level to give them distinctive identities. I'm unclear on what the transitions should look like yet." Where this section and the ones around it differ, this one is right; [Splits and arches](#splits-and-arches) describes rules 23 to 30, which is the game without `?levels=1`, and what replay codes from then ride.
+
+**Only with `?levels=1`** (Ed, 2026-12-23: "Can we put it live behind a parameter?"). `https://nightf.actor/` is the game as it was; `https://nightf.actor/?levels=1` the same game with these levels when its number gets to ten billion. One file decides, `src/levelsOn.ts`: [the levels' switch](DEVELOPING.md#the-levels-switch).
 
 The road runs on three levels, as the city's does. What each is to the rules is one table (`LEVEL_RULES` in `src/sim/hyperspaceLevels.ts`), how it is drawn another (`LEVEL_LOOK` in `src/render/levelLook.ts`), a row a level in each:
 
@@ -274,7 +276,7 @@ To the rules everything is a pole. The wave that plants the trees plants whateve
 
 ### Riding it apart from the site
 
-`node scripts/levels-page.cjs` makes one HTML file with a choice of the level to begin on, starting just before hyperspace (`?hyperspace=soon`). In the game's address, `?level=0`, `1` or `2` starts the road on that level.
+`node scripts/levels-page.cjs` makes one HTML file with a choice of the level to begin on, starting just before hyperspace (`?levels=1&hyperspace=soon`). In the game's address, with `?levels=1`, `&level=0`, `1` or `2` starts the road on that level.
 
 **Reporting what looked wrong.** Pause and tap *debug*: the text has a replay code, which says how the ride began (`U` and a digit in front: [SCREENS](SCREENS.md#the-pause-screen)), and with `?jumps`, which the page has on, what jumped ahead in the last ten seconds ([the jump watcher](DEVELOPING.md#what-jumps-ahead-in-hyperspace)). Where the browser will not copy, a box shows the text to copy by hand.
 
@@ -390,7 +392,7 @@ Of the coordinator's sketches: "These look good! I don't like the way that the c
 
 ### In the game
 
-`src/render/levelSky.ts`; Ed, 2026-12-22 and 23, through the coordinator, on #633. On the levels alone (rules 31): `?levels=0` has the hyperspace it had, and the city its own skies.
+`src/render/levelSky.ts`; Ed, 2026-12-22 and 23, through the coordinator, on #633. On the levels alone (rules 31, `?levels=1`): without them hyperspace is as it was, and the city has its own skies.
 
 - **The clouds have the levels' own roads**, from the rock's own cross-sections (`sections` in `levelCaves.ts`), and the rules' own stretches of cloudy and clear (`SimState.skies`), each laid before any cloud near it is built and never changed. They are seen 1,024 m off, where the test page first had 1,200: the roads are laid 1,540 m ahead, and the clouds need theirs before anything is built.
 - **No cloud hides what is coming.** Past the way each road keeps clear, cloud also keeps off the lines of sight along it, on to both halves of the next split, for as long as the rules have everything in the way seen (`roadSight`, the caves' own; `test/levelSky.test.ts`).

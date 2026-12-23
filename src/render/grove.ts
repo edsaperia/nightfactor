@@ -16,7 +16,7 @@
  * patch like every other (bend.ts), so it stands on the strip however it turns. A worker builds their shapes ahead of the bikes.
  * Its knobs are `groveKnobs` and `groveGlass`, on the ?crystals panel (main.ts).
  */
-import { groundColour } from './levelGround';
+import { kit } from './levelsKit';
 import { standOn } from './bend';
 import * as THREE from 'three';
 import TreeWorker from './grove.worker?worker&inline';
@@ -257,7 +257,7 @@ export class Grove {
     const g = groveGlass;
     this.material.uniforms.uHazardBloom.value = g.hazardBloom;
     // (what the levels' feet are dimmed towards)
-    groundColour(this.material.uniforms.uGround.value as THREE.Color);
+    kit.now?.groundColour(this.material.uniforms.uGround.value as THREE.Color);
     // The transition (Ed, 2026-12-13: "Make this a transition moment when you go from mountains to starfield where the
     // trees flash"): crossing into the starfield, every tree in view flashes, the flash running out from the road, and its
     // glass turns to the starfield's in it; already past it on entering hyperspace, the starfield's glass and no flash.

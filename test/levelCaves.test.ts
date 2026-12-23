@@ -5,7 +5,7 @@ import { buildCaveTile, TILE } from '../src/render/caveMesh';
 import { CavePlan, GAME_CAVES, GROUND_UNDER } from '../src/render/levelCaves';
 import { LevelRoads } from '../src/render/levelRoads';
 import { createState, step, type SimState } from '../src/sim/sim';
-import { tuning as base, type Tuning } from '../src/sim/tuning';
+import { tuning as base, type Tuning } from './onLevels';
 
 const CAVE_BUILT = 1040; // caves.ts, which needs a browser
 const LANE = 3;

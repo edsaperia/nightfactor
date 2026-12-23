@@ -35,11 +35,12 @@ import { roadFloor, type Floor } from './sparkFloor';
 import { JUMP, jumpArc, landingBounce, trickFrame, trickPivot } from './jumpMotion';
 import { Walls } from './walls';
 import { RunUps } from './runup';
-import { LevelSky, type BoltAt } from './levelSky';
+import type { BoltAt, LevelSky } from './levelSky';
+import { kit } from './levelsKit';
 import { LEVELS } from './levelLook';
 import { levelled } from './viewRoad';
 import type { JumpWatch } from './jumpWatch';
-import { LevelRoads, type Road } from './levelRoads';
+import type { LevelRoads, Road } from './levelRoads';
 import { ARCH_BLUE, type ArchPlace, RingRows } from './rings';
 import { RowLanes } from './rowLanes';
 import { installBend, keepUntwisted, nearFade, setOnRoad, sinkIntoVoid, twistCam, updateBend, voidCam, voidFade, voidZone } from './bend';
@@ -244,8 +245,8 @@ export class View {
   crossings: readonly Crossing[] = NO_CROSSINGS;
   /** the critical strip, drawn (hyperspace.ts) */
   readonly hyperspace = new Hyperspace();
-  /** the sky of hyperspace's levels: clouds, nights and lightning (levelSky.ts); and this frame's bolts in the lanes, as the rules have them */
-  readonly levelSky = new LevelSky();
+  /** (null without the levels, as levelRoads below is) the sky of hyperspace's levels: clouds, nights and lightning (levelSky.ts); and this frame's bolts in the lanes, as the rules have them */
+  readonly levelSky: LevelSky | null = kit.now ? new kit.now.LevelSky() : null;
   private readonly boltsNow: BoltAt[] = [];
   voidMarked = 0;
   readonly spaceTint = new THREE.Color();
@@ -631,12 +632,13 @@ export class View {
     this.scene.add(this.zeta.mesh);
     if (look.crystals) {
       this.grove = new Grove(currentPalette(), this.renderer.getContext());
-      this.grove.also = () => (this.rings.levels ? this.hyperspace.caves.caves.owed + this.levelSky.clouds.owed : 0);
+      this.grove.also = () => (this.rings.levels ? this.hyperspace.caves!.caves.owed + this.levelSky!.clouds.owed : 0);
       this.scene.add(this.grove.group);
     }
     this.sky = new SkyDome();
     this.scene.add(this.sky.mesh, this.sky.light, this.sky.light.target);
-    this.scene.add(this.hyperspace.group, this.hyperspace.skyGroup, this.levelSky.back, this.levelSky.moved);
+    this.scene.add(this.hyperspace.group, this.hyperspace.skyGroup);
+    if (this.levelSky) this.scene.add(this.levelSky.back, this.levelSky.moved);
     this.veil.frustumCulled = false;
     this.veil.renderOrder = 1000;
     this.veil.visible = false;
@@ -781,7 +783,7 @@ export class View {
     this.drops = NO_DROPS;
     this.riverPlanner.reset();
     this.hyperspace.reset();
-    this.levelRoads.reset();
+    this.levelRoads?.reset();
     this.grove?.clear();
     voidFade.value = 0;
     this.crossings = NO_CROSSINGS;
@@ -1093,7 +1095,7 @@ export class View {
   /** whether the ending runs (setEnding) */
   endingOn = false;
   /** Whether hyperspace is, or was as it fades, on the levels (rules 31), whose sky is their own. */
-  onLevels(state: SimState): boolean { return levelled(state, this) || (this.hyperspace.horizon > 0 && this.t.hyperLevels && this.levelSky.back.visible); }
+  onLevels(state: SimState): boolean { return levelled(state, this) || (this.hyperspace.horizon > 0 && this.t.hyperLevels && !!this.levelSky?.back.visible); }
   /** the bikes' distance along as drawn this frame (splitBend) */
   bendDist = 0;
   /**
@@ -1132,7 +1134,7 @@ export class View {
     return x;
   };
   /** on hyperspace's levels: every road drawn there, the same whichever lanes the bikes are in (levelRoads.ts) */
-  readonly levelRoads = new LevelRoads();
+  readonly levelRoads: LevelRoads | null = kit.now ? new kit.now.LevelRoads() : null;
   /** which level the bikes are on, between two on a climb or a dive */
   levelNow = 1;
   stateNow: SimState | null = null;
@@ -1140,12 +1142,12 @@ export class View {
   private zetaHeld = 0;
   private zetaLast = 0;
   /** how high the way ahead is at d from where the bikes are: what the camera looks along (`lift` is what a thing there is lifted by) */
-  rise = (d: number): number => this.lift(d) + (this.rings.levels && this.levelRoads.bent ? this.levelRoads.rise(d) : 0);
+  rise = (d: number): number => this.lift(d) + (this.rings.levels && this.levelRoads?.bent ? this.levelRoads.rise(d) : 0);
   /** Where the road an arch stands on is at d (rings.ts ArchPlace). */
   private archPlace: ArchPlace = (r, d) => {
     const f = this.stateNow?.fork;
     const half = f && r.d > f.d ? (r.lane > f.boundary ? 'right' as const : 'left' as const) : undefined;
-    const at = this.levelRoads.standsOn(r.id, r.d, half, r.away, r.lane, false);
+    const at = this.levelRoads!.standsOn(r.id, r.d, half, r.away, r.lane, false);
     if (!at) return null;
     // (how much of the road round there has all its lanes: a polygon comes in as they do)
     const on = (x: number) => { const g = at.road.lanes(x); return r.lane >= g.left - 1e-6 && r.lane + (r.span ?? 1) - 1 <= g.right + 1e-6; };
@@ -1156,24 +1158,24 @@ export class View {
   };
   /** Where a planting stands (grove.ts): on or beside the road it was first seen by, ever after; or null, its road behind and forgotten. */
   private plantAt = (pl: Planting): { x: number; row: number; hidden?: boolean } | null => {
-    const at = this.levelRoads.standsOn(pl.id, pl.d, pl.half, pl.away, pl.x, !pl.poles?.length);
+    const at = this.levelRoads!.standsOn(pl.id, pl.d, pl.half, pl.away, pl.x, !pl.poles?.length);
     return at?.road.row ? { x: this.laneToX(pl.x), row: at.road.row, hidden: at.hidden } : null;
   };
   /** How a planting stands on the rock (levelCaves.ts): one in the lanes on the road itself, one beside it on the land or the cave's floor, where there is any. */
   private standOf(pl: Planting): { up: number; hidden: boolean } {
     if (pl.poles?.length) return ON_ROAD;
     const f = pl.id < 0 ? this.forestAt.get(pl.id) : undefined;
-    const road = f?.on ?? this.levelRoads.standsOn(pl.id, pl.d, pl.half, pl.away, pl.x, true)?.road;
+    const road = f?.on ?? this.levelRoads!.standsOn(pl.id, pl.d, pl.half, pl.away, pl.x, true)?.road;
     if (!road) return ON_ROAD;
-    return this.hyperspace.caves.stand(pl.id, road, this.levelRoads, f?.lane ?? pl.x, f?.d ?? pl.d, pl.form === 'tree' ? 4 : ((pl.lanes ?? 1) * this.lane) / 2, pl.form === 'tree');
+    return this.hyperspace.caves!.stand(pl.id, road, this.levelRoads!, f?.lane ?? pl.x, f?.d ?? pl.d, pl.form === 'tree' ? 4 : ((pl.lanes ?? 1) * this.lane) / 2, pl.form === 'tree');
   }
   private underRoad(pl: Planting): boolean {
-    const at = this.levelRoads.standsOn(pl.id, pl.d, pl.half, pl.away, pl.x, !pl.poles?.length);
-    return !!at && this.levelRoads.overhead(at.road, pl.d, 12);
+    const at = this.levelRoads!.standsOn(pl.id, pl.d, pl.half, pl.away, pl.x, !pl.poles?.length);
+    return !!at && this.levelRoads!.overhead(at.road, pl.d, 12);
   }
   /** Where what rides or stands on the half not taken is drawn. */
   private aside(a: AuxRoad, d: number): number | null {
-    return this.rings.levels && a.kind === 'split' ? this.levelRoads.aside(a.d, d)?.x ?? null : this.world.awayShift(a, d);
+    return this.rings.levels && a.kind === 'split' ? this.levelRoads!.aside(a.d, d)?.x ?? null : this.world.awayShift(a, d);
   }
   /** where any planting is, one of the trees below the top road (its id below 0) too */
   private placeOf(pl: Planting): { x: number; row: number } | null {
@@ -1193,7 +1195,7 @@ export class View {
     for (const [id, f] of this.forestAt) { if (f.alpha <= -1) this.forestAt.delete(id); else f.alpha = f.alpha > 0 ? 0 : f.alpha - 0.01; }
     if (this.hyperspace.here > 0) {
       const p = Math.min(1, towardsStarfield(state.score, this.t));
-      for (const f of this.levelRoads.forest(FOREST_REACH)) {
+      for (const f of this.levelRoads!.forest(FOREST_REACH)) {
         this.forestAt.set(f.id, { lane: f.x, d: f.d, on: f.on, alpha: f.alpha });
         this.forestNow.push({ id: f.id, d: f.d, x: f.x, p, lanes: 1, form: 'tree' });
       }
@@ -1497,9 +1499,9 @@ export class View {
     }
     // (hyperspace's levels: the roads there have places of their own, each laid once; what stands on one is as high as the road
     // is by its row of the shaders' table, so nothing here lifts it)
-    if (levels) {
+    if (levels && this.levelRoads) {
       this.levelRoads.update(state, dist, dt, this.t.forks, this.lane, this.camera.aspect < 1);
-      this.hyperspace.caves.update(this.levelRoads, state.seed, dist, this.lane);
+      this.hyperspace.caves!.update(this.levelRoads, state.seed, dist, this.lane);
       this.levelNow = this.levelRoads.on?.level(dist) ?? 1;
       this.slope += this.levelRoads.bent ? this.levelRoads.steep(dist) : 0;
     }
@@ -1557,7 +1559,7 @@ export class View {
     updateBend(this.bendAlong, look.bend * (levels ? 1 - this.hyperspace.here : 1 - (1 - look.ribbonShape.bend) * this.hyperspace.here));
     this.rings.levels = levels;
     this.rowLanes.place = levels ? this.archPlace : null;
-    this.rowLanes.strands = levels ? this.levelRoads.strands : null;
+    this.rowLanes.strands = levels ? this.levelRoads!.strands : null;
     this.rowLanes.leaving = levels ? this.rings.leaving : null;
     this.drawStrip(state, roads, dist, dt);
     // (the trees the rules planted, beside the road and in its lanes, never on a side road)
@@ -1581,13 +1583,13 @@ export class View {
     if (levels && this.hyperspace.here > 0) {
       for (const pl of state.plantings ?? []) {
         if (pl.form !== 'bolt' || !pl.poles?.length || pl.d < dist - 20) continue;
-        const road = this.levelRoads.standsOn(pl.id, pl.d, pl.half, pl.away, pl.x, false)?.road;
+        const road = this.levelRoads!.standsOn(pl.id, pl.d, pl.half, pl.away, pl.x, false)?.road;
         if (!road) continue;
         const lit = state.obstacles.some((o) => o.id === pl.poles![0] && state.factors.some((_, i) => Math.abs(o.lane - (state.lead + state.facing * i)) < 0.5));
         this.boltsNow.push({ id: pl.id, d: pl.d, road, lane: pl.x, lit });
       }
     }
-    this.levelSky.update({
+    if (this.levelSky && this.levelRoads) this.levelSky.update({
       roads: this.levelRoads, seed: state.seed, dist, lane: this.lane, dt, speed: state.speed, skies: state.skies, amount: this.hyperspace.horizon, on: this.onLevels(state),
       drift: { seconds: drift.seconds, step: look.paletteStep }, score: state.score, highest: state.peak, starfieldAt: this.t.starfieldAt, bolts: this.boltsNow, ending: this.endingOn, quality: look.quality,
     });
@@ -1605,7 +1607,7 @@ export class View {
     // (on the levels, gone from the ground: the range sinks into the dark as the bikes dive. A trace of it is kept, unseen, so
     // its rows are ready as it comes back)
     // (on the levels the starfield is one of the nights, the Spiral, and the mountains give way to it alone: nights.ts)
-    const stars = this.onLevels(state) ? this.levelSky.night.stars : 0;
+    const stars = this.onLevels(state) ? this.levelSky!.night.stars : 0;
     this.givenWay += Math.max(-dt / 2, Math.min(dt / 2, stars - this.givenWay));
     const range = look.zetaRange * (1 - strip * (this.onLevels(state) ? THREE.MathUtils.smoothstep(this.givenWay, 0, 1) : this.backdropMix(state.speed)));
     // (on the levels it stands still, far off on the ground: only the way the camera heads moves it; elsewhere it goes by as you ride)
@@ -2143,7 +2145,7 @@ export class View {
       }
       const slot = g.slot;
       const ahead = this.aside(g.branch, g.d + 2) ?? away;
-      const y = (this.rings.levels ? this.levelRoads.aside(g.branch.d, g.d)?.y : undefined) ?? sideRoadElevation(g.branch, g.d, this.drops) - this.elevation;
+      const y = (this.rings.levels ? this.levelRoads!.aside(g.branch.d, g.d)?.y : undefined) ?? sideRoadElevation(g.branch, g.d, this.drops) - this.elevation;
       slot.root.position.set(slot.x + away, y, back);
       // Turned to follow the branch's bend (and leaning into it).
       const yaw = Math.atan2(ahead - away, 2);
@@ -2406,7 +2408,7 @@ export class View {
     // (what has sunk wholly into hyperspace's void, drawing nothing, left out of the scene pass: voidCull.ts)
     if (draw) hideSunk(this.scene, voidZone.value, voidFade.value, this.sunk);
     // (nor the city's painted sky, once the levels' own covers the whole of it)
-    if (draw && this.levelSky.shown >= 1) for (const o of this.world.group.children) if (o.name === 'sky' && o.visible) { o.visible = false; this.sunk.push(o); }
+    if (draw && this.levelSky && this.levelSky.shown >= 1) for (const o of this.world.group.children) if (o.name === 'sky' && o.visible) { o.visible = false; this.sunk.push(o); }
     if (draw) this.composer.render(dt);
     unhide(this.sunk);
     if (twisted) this.untwistCamera();

@@ -1,4 +1,5 @@
 /** The mesh of the caves' rock (src/render/caveMesh.ts): closed, tile to tile, the same whenever it is built. */
+import '../src/levelsPage'; // (hyperspace's levels, asked for)
 import { describe, expect, it } from 'vitest';
 import { buildCaveTile, CELL, TILE } from '../src/render/caveMesh';
 import { CAVE_CLEAR, CaveRock, STATION } from '../src/render/caveRock';

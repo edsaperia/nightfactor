@@ -22,6 +22,7 @@
  *   RIEMANN HYPOTHESIS: PROVED! where it says LOADING; behind it the game is reset as at a first load, and the usual
  *   hand-over (the city fades in behind the curve, the curve fades, the title card) follows.
  */
+import { keptAs } from './levelsOn';
 
 /** seconds over which the ribbon, poles, rings, riders and HUD fade out */
 export const FADE_S = 1.6;
@@ -234,8 +235,8 @@ export function nextProved(stored: string | null, when: Date): ProvedRecord {
 /** Remember in this browser that it has proved the Riemann hypothesis (quietly nothing where storage is refused). */
 export function rememberProved(when = new Date()): ProvedRecord | null {
   try {
-    const record = nextProved(localStorage.getItem(PROVED_KEY), when);
-    localStorage.setItem(PROVED_KEY, JSON.stringify(record));
+    const record = nextProved(localStorage.getItem(keptAs(PROVED_KEY)), when);
+    localStorage.setItem(keptAs(PROVED_KEY), JSON.stringify(record));
     return record;
   } catch {
     return null;
@@ -245,7 +246,7 @@ export function rememberProved(when = new Date()): ProvedRecord | null {
 /** What this browser has stored of its proofs, or null (never proved, or no storage). */
 export function provedRecord(): ProvedRecord | null {
   try {
-    const stored = localStorage.getItem(PROVED_KEY);
+    const stored = localStorage.getItem(keptAs(PROVED_KEY));
     return stored ? nextProvedRead(stored) : null;
   } catch {
     return null;

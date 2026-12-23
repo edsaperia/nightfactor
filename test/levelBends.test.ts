@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { LEVELS } from '../src/render/levelLook';
 import { LevelRoads } from '../src/render/levelRoads';
 import { createState, hyperspaceSoon, step, type SimState } from '../src/sim/sim';
-import { tuning as base, type Tuning } from '../src/sim/tuning';
+import { tuning as base, type Tuning } from './onLevels';
 
 const SPEEDS: readonly [number, number][] = [[120, 10000000019], [195, 35000000000071], [270, 8900000000000159]];
 /** Ride from just before hyperspace on the top, the number held. */

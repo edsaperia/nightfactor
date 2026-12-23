@@ -1,4 +1,5 @@
 /** The clouds as a solid (src/render/cloudSolid.ts): clear of every road, whole under the glass, one sky for all three levels, and nothing changed by a road out of reach. */
+import '../src/levelsPage'; // (hyperspace's levels, asked for)
 import { describe, expect, it } from 'vitest';
 import { CLOUD_CLEAR, CLOUD_FLOOR, CLOUD_KINDS, CLOUD_REACH, CLOUDS, CloudSolid, newColumn, puff, PUFF_MOST, TOP_UP } from '../src/render/cloudSolid';
 import { STATION } from '../src/render/caveRock';

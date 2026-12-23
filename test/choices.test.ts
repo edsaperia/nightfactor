@@ -14,7 +14,7 @@ import { RANGE } from '../src/render/zetaRange';
 import { LevelRoads } from '../src/render/levelRoads';
 import { factorise } from '../src/sim/primes';
 import { CROWD_GAP, climbAt, createState, hyperspaceSoon, inHyperspace, roadAt, step, type SimState } from '../src/sim/sim';
-import { tuning as base, type Tuning } from '../src/sim/tuning';
+import { tuning as base, type Tuning } from './onLevels';
 
 afterEach(() => { for (const c of CHOICES) c.set(0, structuredClone(base)); chosen.clear(); });
 const tuned = (over: Partial<Tuning>): Tuning => ({ ...structuredClone(base), noHits: true, ...over });

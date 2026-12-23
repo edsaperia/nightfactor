@@ -23,6 +23,7 @@
  * the road does. Its colours are the live palette's (src/render/colors.ts), so it
  * follows the drift with nothing rebuilt. Made quietly (no Math.random).
  */
+import { levelsText } from '../levelsOn';
 import * as THREE from 'three';
 import { perfEnd, perfNote, perfStart } from '../perf';
 import { live, liveColorVersion, livePrime, PaletteColours, paletteRgb, quietly } from './colors';
@@ -98,7 +99,9 @@ uniform sampler2D tHeight;
 uniform float uRow0;
 uniform float uSlide;
 uniform vec2 uBend;
+//@levels
 uniform float uFoot;
+//@end
 varying vec2 vUv;
 varying float vU;
 varying float vS;
@@ -112,8 +115,10 @@ void main() {
   float u = s01 * ${((TEX_W - 1) / TEX_W).toFixed(6)} + ${(0.5 / TEX_W).toFixed(6)};
   vUv = vec2(u, row + 0.5);
   float h = texture2D(tHeight, vec2(u, fract((row + 0.5) / ${TEX_H.toFixed(1)}))).r;
+  //@levels
   // (standing on hyperspace's ground, its flanks come down to it before and behind)
   h = mix(h, ${HEIGHT_MIN.toFixed(2)}, uFoot * (1.0 - smoothstep(0.0, 0.1, s01) * (1.0 - smoothstep(0.8, 1.0, s01))));
+  //@end
   vH = (h - (${HEIGHT_MIN.toFixed(2)})) / ${(HEIGHT_MAX - HEIGHT_MIN).toFixed(2)};
   vU = k / ${(RANGE_WINDOW * MESH_PER_T).toFixed(1)};
   vS = s01;
@@ -142,7 +147,9 @@ uniform vec3 uHaze;
 uniform vec3 uLight;
 uniform float uAmount;
 uniform float uGain;
+//@levels
 uniform float uFoot;
+//@end
 uniform vec4 uSkyRim;
 uniform vec3 uSkyLightDir;
 uniform float uSkyShade;
@@ -188,10 +195,18 @@ void main() {
   // Never bright enough to bloom or throw a flare (the bloom starts at 1.0).
   col = min(col, vec3(0.85));
   // No hard edge anywhere: the base melts into the horizon haze, the ends and sides fade out.
+  //@levels
   // (on hyperspace's levels its feet stand on the ground, at the horizon: levelGround.ts)
   float a = mix(smoothstep(0.03, 0.26, vH), 1.0, uFoot);
+  //@else
+  float a = smoothstep(0.03, 0.26, vH);
+  //@end
   a *= smoothstep(0.0, 0.08, vU) * (1.0 - smoothstep(0.8, 1.0, vU));
+  //@levels
   a *= mix(smoothstep(0.0, 0.12, vS) * (1.0 - smoothstep(0.72, 1.0, vS)), 1.0, uFoot);
+  //@else
+  a *= smoothstep(0.0, 0.12, vS) * (1.0 - smoothstep(0.72, 1.0, vS));
+  //@end
   gl_FragColor = vec4(col, a * uAmount);
   #include <colorspace_fragment>
 }
@@ -289,7 +304,7 @@ export class ZetaRange {
         ...skyLight,
       };
       const material = new THREE.ShaderMaterial({
-        uniforms, vertexShader: VERT, fragmentShader: FRAG,
+        uniforms, vertexShader: levelsText(VERT), fragmentShader: levelsText(FRAG),
         transparent: true, depthWrite: false, depthTest: true, fog: false,
       });
       const mesh = new THREE.Mesh(geometry, material);

@@ -1,4 +1,5 @@
 /** The caves' colours (src/render/caveColours.ts) in every palette and in the blends the drift passes through. */
+import '../src/levelsPage'; // (hyperspace's levels, asked for)
 import { describe, expect, it } from 'vitest';
 import { CAVE_PRIMES, CAVE_TONES, caveColours } from '../src/render/caveColours';
 import { redness, type RGB } from '../src/render/offRed';

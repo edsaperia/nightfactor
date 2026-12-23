@@ -8,7 +8,7 @@ src/sim/       The rules. Plain data, fixed 60 Hz step, seeded randomness. No Th
   road.ts        the road as the rules keep it: its stretches and levels, a fork coming, the roads beside yours (`roadAt`, `forkBranches`, `forkSideRoads`)
   hyperspace.ts  hyperspace's rules: where the strip starts and ends, its speed, its road (entry, splits with their arches, merges, exit), what of the city's it clears away
   hyperspaceTrees.ts hyperspace's obstacles: the crystal trees planted along the wave, in a lane (poles) or beside the road (scenery)
-  hyperspaceLevels.ts hyperspace's three levels (rules 31): what each level is (LEVEL_RULES), its splits (planLevelSplit) and the arches on their own spacing (planArches), what stands on a climb or a dive (standsAt), and the cloudy and clear stretches of the top's sky (planSkies)
+  hyperspaceLevels.ts hyperspace's three levels (rules 31, a draft: only with ?levels=1): what each level is (LEVEL_RULES), its splits (planLevelSplit) and the arches on their own spacing (planArches), what stands on a climb or a dive (standsAt), and the cloudy and clear stretches of the top's sky (planSkies)
   rifts.ts       the ravines across the middle level's road, leapt: where one is, how wide, and the flight over it
   levelRamps.ts  where a climb or a dive between hyperspace's levels begins and how long it is; the drawing goes by it too
   rampLanes.ts   which lanes a ramp or an arch stands in (`inRampLanes`), asked by the rules and the drawing alike
@@ -157,6 +157,8 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   levelGround.ts the ground of hyperspace's levels: one dark level plane out to the horizon, past where the rock is drawn (caves.ts)
   levelLook.ts   hyperspace's three levels as drawn: one table of each level's shape (LEVEL_LOOK), eased by height; what the roads' one colour is mixed from (ROAD_BODY)
   levelRoads.ts  the levels' roads, each laid once at real places in space, 1,540 m ahead, and never changed; the one function that says where a point on a road is (place); and where the trees below the top road stand
+  levels.ts      everything the levels are drawn with, in one file of its own, fetched only with ?levels=1; levelsKit.ts, the door to it for the drawing both share
+  levelsCamera.ts the camera, and the road's shape, on the levels
   levelRoll.ts   how the top's road rolls, and the camera with it, and how it bends as it leans: in seconds of riding, never quicker than a set rate, flat to the second derivative at both ends of every move
   levelDeck.ts   the levels' roads: every road a deck with a soft light in from its edges, solid on the ground and the middle, glass on the top (two draws)
   caveRock.ts    the caves of the ground level as one solid: what is rock, from the roads near; the one table of kinds (CAVES). Pure
@@ -325,6 +327,8 @@ src/glTiming.ts  With ?perf&gltime: the time a frame spends inside WebGL calls, 
 src/titleExit.ts The title card's grow as it fades at Play, set by the page each frame so the browser draws nothing again (tested).
 src/loadProfile.ts  The load profile: each phase of the load timed (performance.mark/measure), the shader compiles charged to their
                programs, the summary line for the debug text. Summary and breakdown pure, tested in test/loadProfile.test.ts.
+src/levelsOn.ts Whether hyperspace is on its three levels (`?levels=1`; docs/DEVELOPING.md, *The levels' switch*): the one place that decides, the names things
+               are kept under apart, and a shader's text with or without their part. src/levelsPage.ts: says yes, for the levels' test pages and tests
 src/letGo.ts     Large arrays freed at once, not when the browser next clears up: tiles, trees and sculpting scratch
 src/wallClock.ts The wall clock, for time-boxing work that is never drawn in play (the pause screen's riders built in the
                background): the bench's real clock where the bench holds performance.now() still; tested in

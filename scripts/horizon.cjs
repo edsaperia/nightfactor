@@ -102,7 +102,7 @@ async function ride(r) {
       while (queue.length) {
         const r = queue.shift();
         const s = await h.open('phone');
-        await s.load({ scene: 'custom', query: `seed=${r.seed}&score=1000000000039&autopilot&hyperspace=near&quality=2&palette=ink&jumps&level=${r.level}` });
+        await s.load({ scene: 'custom', query: `seed=${r.seed}&score=1000000000039&autopilot&levels=1&hyperspace=near&quality=2&palette=ink&jumps&level=${r.level}` });
         const o = await s.page.evaluate(`(${ride.toString()})(${JSON.stringify(r)})`);
         const ok = o.off < 8e-3 && o.late < 0.08 && o.flat < 3e-3 && o.foot < 1e-3 && o.under === 0 && o.through === 0 && o.frames > 0 && o.looks > 0;
         if (!ok) bad++;

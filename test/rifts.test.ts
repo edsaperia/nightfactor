@@ -4,7 +4,7 @@ import { GRID } from '../src/render/bend';
 import { LevelRoads } from '../src/render/levelRoads';
 import { createState, step, type SimState } from '../src/sim/sim';
 import { inRift, RIFT_LEAP, RIFT_SPEED, riftLeap, riftRise, riftStraight, type Rift } from '../src/sim/rifts';
-import { tuning as base } from '../src/sim/tuning';
+import { tuning as base } from './onLevels';
 
 const env = (globalThis as unknown as { process: { env: Record<string, string | undefined>; stderr: { write(x: string): void } } }).process;
 const ride = (seed: number, score: number, seconds: number, each: (s: SimState) => void) => {

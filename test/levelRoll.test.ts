@@ -10,7 +10,7 @@ import { LEVELS } from '../src/render/levelLook';
 import { moveSeconds, ROLL, rollBack, rollOver } from '../src/render/levelRoll';
 import { hyperspaceSpeedAt } from '../src/sim/hyperspace';
 import { createState, hyperspaceSoon, step, type SimState } from '../src/sim/sim';
-import { tuning as base, type Tuning } from '../src/sim/tuning';
+import { tuning as base, type Tuning } from './onLevels';
 
 const DEG = Math.PI / 180, DT = 1 / 60;
 /** primes ridden at about 120, 195 and 270 m/s */

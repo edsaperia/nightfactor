@@ -7,7 +7,7 @@ import { makeRng, rand } from '../src/sim/rng';
 import { createState, step, type Fork, type Intent, type SimState } from '../src/sim/sim';
 import { forkBranches } from '../src/sim/road';
 import { inHyperspace } from '../src/sim/hyperspace';
-import { tuning as base } from '../src/sim/tuning';
+import { tuning as base } from './onLevels';
 
 /** metres ahead a split must be known: anything of a road is first seen at 960 (levelRoads.ts SIGHT), and a split's edge says which half goes where from 500 before it */
 const SIGHT = 1460;

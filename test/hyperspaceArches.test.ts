@@ -16,7 +16,7 @@ import { RING_SHOW } from '../src/render/rings';
  */
 for (const levels of [true, false]) describe(levels ? 'on the three levels' : 'before the levels (rules 30)', () => {
 // (its poles are the trees in its lanes, on the levels crystals and lightning too: their wave in test/transition.test.ts)
-const t: Tuning = { ...base, startScore: 2 ** 35, ...(levels ? {} : olderRules(30)) };
+const t: Tuning = { ...base, startScore: 2 ** 35, ...(levels ? { hyperLevels: true } : olderRules(30)) };
 const PRIMES = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31];
 
 /** Ride; with `fit`, just before each arch be exactly as many bikes as it spans, in its lanes. Hits are not counted. */

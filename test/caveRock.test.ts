@@ -1,4 +1,5 @@
 /** The caves' rock (src/render/caveRock.ts), tested against the model, not pictures. */
+import '../src/levelsPage'; // (hyperspace's levels, asked for)
 import { describe, expect, it } from 'vitest';
 import { bowRise } from '../src/render/bend';
 import { buildCaveTile, TILE } from '../src/render/caveMesh';

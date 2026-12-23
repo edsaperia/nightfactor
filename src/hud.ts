@@ -1,4 +1,5 @@
 /** On-screen readouts. Plain DOM, driven by state and events; the dial is a small canvas (src/dial.ts). */
+import { keptAs } from './levelsOn';
 import { TITLE_EXIT_S, titleExitScale } from './titleExit';
 import { makeQr, QR_STEP, QR_URL, QUIET, qrCells, qrGlitch, type QrCell, type QrCode } from './qr';
 import * as THREE from 'three';
@@ -132,7 +133,7 @@ export class Hud {
     this.attachCardSwipe();
     this.wireQr();
     try {
-      this.best = Number(localStorage.getItem('battlebike.bestScore')) || 0;
+      this.best = Number(localStorage.getItem(keptAs('battlebike.bestScore'))) || 0;
     } catch {
       /* storage unavailable: play without a saved best */
     }
@@ -194,7 +195,7 @@ export class Hud {
     if (peak <= this.best) return;
     this.best = peak;
     try {
-      localStorage.setItem('battlebike.bestScore', String(peak));
+      localStorage.setItem(keptAs('battlebike.bestScore'), String(peak));
     } catch {
       /* ignore */
     }

@@ -1,4 +1,5 @@
 /** How the trees and crystals of hyperspace's levels join the ground (src/render/crystalTree.ts `set`, `flare`; Ed, 2026-12-23, question 731: "Set in, dim at the foot. Also roots for trees."). */
+import '../src/levelsPage'; // (hyperspace's levels, asked for)
 import { describe, expect, it } from 'vitest';
 import { buildGroveShape, pickTree, TREE_RANGES, type TreeShape } from '../src/render/crystalTree';
 import { groveKnobs } from '../src/render/grove';

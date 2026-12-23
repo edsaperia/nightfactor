@@ -1,3 +1,5 @@
+import { LEVELS_ARE_THE_GAME } from '../levelsOn';
+
 /**
  * Every gameplay number lives here, so mechanics can be tuned (and exposed in
  * the debug panel) without touching the rules.
@@ -747,7 +749,7 @@ export const tuning = {
    * top, each with its own obstacle; at half of the splits one half climbs or dives a level; and arches on their own spacing,
    * over random lanes, apart from the splits. Off: one level, an arch over each split's wider half (rules 23 to 30).
    */
-  hyperLevels: true,
+  hyperLevels: LEVELS_ARE_THE_GAME,
   /**
    * Seconds of riding from one split to the next on the levels, least and most, at the speed the bikes are to have there: about 15
    * at every speed, as in the city at a million (Ed, 2026-12-23: "Make splits the same frequency in hyperspace as in the city";

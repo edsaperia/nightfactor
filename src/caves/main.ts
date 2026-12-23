@@ -6,6 +6,7 @@
  *
  * Address extras: ?ride=<preset id>, ?d= (metres along), ?still (no time passing: for frames), ?seed=, ?speed=, ?depth=, ?bare (no buttons), ?stats.
  */
+import '../levelsPage';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';

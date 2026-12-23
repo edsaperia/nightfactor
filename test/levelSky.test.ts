@@ -8,7 +8,7 @@ import { LAID, LevelRoads, type Road } from '../src/render/levelRoads';
 import { CloudPlan, GAME_CLOUDS } from '../src/render/levelSky';
 import { CREST_SIGHT, skyAt, stormy } from '../src/sim/hyperspaceLevels';
 import { createState, step, type SimState } from '../src/sim/sim';
-import { tuning as base } from '../src/sim/tuning';
+import { tuning as base } from './onLevels';
 
 const LANE = 3;
 interface Ridden { s: SimState; roads: LevelRoads; solid: CloudSolid; laid: { r: CaveRoad; at: number }[]; fronts: { f: Front; at: number }[] }

@@ -9,7 +9,7 @@ import { live, primeColor } from './colors';
 import { ribbonCool, T0, THIN_IN, THIN_OUT, ROWS, DT, AHEAD_MAX, JOIN_SHOW, SWEEP_TIGHT, BRANCH_GONE_MOST, FLOOR_MARGIN, JOIN_FADE, JOIN_SLIDE, JOIN_FAR, JOIN_GAP, ALONG, ROLL_AHEAD, ROLL_MIN, voidAt } from './hyperspaceParts';
 import { LEVELS } from './levelLook';
 import { bowAlong, besideRoad, edgesAt } from './hyperspaceRibbon';
-import { type LevelRoads, SIGHT } from './levelRoads';
+import { kit } from './levelsKit';
 import type { Hyperspace, HyperspaceScene, SideRoad } from './hyperspace';
 
 /** how many branches, and how many roads merging in, are followed at once (addSides) */
@@ -152,9 +152,11 @@ export function update(v: Hyperspace, p: HyperspaceScene): void {
   // The levels' roads as decks (levelDeck.ts); which there are, and where, is levelRoads.ts's.
   v.rollShare = p.strands ? LEVELS.follow : 1;
   if (p.strands) v.sides = [];
-  v.ground.mesh.visible = !!p.strands && !!p.levels?.way;
-  if (!v.ground.mesh.visible) v.caves.reset();
-  v.deck.update(!!p.strands, dist, p.strands ?? [], p.laneToX, (d) => v.roadVoid(d));
+  if (v.ground && v.caves && v.deck) {
+    v.ground.mesh.visible = !!p.strands && !!p.levels?.way;
+    if (!v.ground.mesh.visible) v.caves.reset();
+    v.deck.update(!!p.strands, dist, p.strands ?? [], p.laneToX, (d) => v.roadVoid(d));
+  }
 
   // colours, live from the palette (its drift carries through)
   u.uC0.value.copy(primeColor(2));
@@ -200,7 +202,7 @@ export function update(v: Hyperspace, p: HyperspaceScene): void {
  * the bikes (View.twistCamera), so the near strip stays level with the bottom of the screen while the void wheels round.
  */
 export function shape(view: Hyperspace, p: HyperspaceScene, cur: Stretch, wipe: number): void {
-  if (p.levels) return levelsShape(view, p, p.levels, cur);
+  if (p.levels) return kit.now!.levelsShape(view, p, p.levels, cur);
   const { dist } = p;
   const updown = p.upright ? 0.6 : 1;
   const smooth = (a: number, b: number, v: number) => {
@@ -341,24 +343,4 @@ export function shape(view: Hyperspace, p: HyperspaceScene, cur: Stretch, wipe: 
   // The centre line across: the floor's middle (a split or a merge of your road does not move its shape).
   view.axisTable.fill(p.floorToX((p.field[0] + p.field[1]) / 2));
   view.twisting = any;
-}
-
-/**
- * On the levels: the shape is the roads', each laid once (levelRoads.ts); here only what the camera asks of the way under the
- * bikes and just ahead, and how far hyperspace's end has come in since it was placed: what was laid past it fades where it
- * lies, and the city comes in (once the last split before it is taken, for it stands beyond whichever half that is).
- */
-function levelsShape(view: Hyperspace, p: HyperspaceScene, roads: LevelRoads, cur: Stretch): void {
-  if (cur.wipe) { /* (as it was at the crash) */ } else if (cur.to === Infinity || (p.fork && p.fork.d < cur.to)) view.endK = 0;
-  else view.endK = Math.min(1, view.endK + p.dt / 1.4);
-  view.twisting = roads.bent;
-  const way = roads.way;
-  if (!way) return;
-  const { dist } = p, h = roads.heading(dist), x0 = way.at(dist, 0), y0 = way.at(dist, 1);
-  for (let i = 0; i < TWIST_SAMPLES; i++) {
-    const d = Math.min(dist + SIGHT, dist + TWIST_FROM + TWIST_STEP * i);
-    view.shapeTable[i].set(way.at(d, 3), way.at(d, 1) - y0, way.at(d, 0) - x0 - h * (d - dist), way.at(d, 2));
-    view.bowTable[i] = way.at(d, 4);
-    view.axisTable[i] = p.laneToX(way.at(d, 5));
-  }
 }

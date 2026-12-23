@@ -1,4 +1,5 @@
 /** Lightning (src/render/lightningPlan.ts, lightning.ts): safe for photosensitive players, far from the roads, its ends in cloud; and a lane's arc in its lane. */
+import '../src/levelsPage'; // (hyperspace's levels, asked for)
 import { describe, expect, it } from 'vitest';
 import { PALETTES } from '../src/render/palettes';
 import { redness, type RGB } from '../src/render/offRed';
