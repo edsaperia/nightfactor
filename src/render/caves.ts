@@ -30,7 +30,7 @@ const CORNERS = 720_000;
 export const CAVE_FILLS = ['lines', 'bands', 'strata'] as const;
 export type CaveFill = (typeof CAVE_FILLS)[number];
 /** how it looks: `lines` how many lines or bands from floor to roof; `layer` metres a layer of rock is thick; how bright the wall lines, the rims, the arches' crests and the rock are */
-export const CAVE_LOOK = { fill: 'strata' as CaveFill, lines: 8, layer: 9, line: 0.5, rim: 0.8, crest: 0.6, rock: 1 };
+export const CAVE_LOOK = { fill: 'strata' as CaveFill, lines: 8, layer: 9, line: 0.5, rim: 0, crest: 0.6, rock: 1 };
 
 const VERT = /* glsl */ `
 #define TWIST_SURFACE
