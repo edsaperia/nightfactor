@@ -60,12 +60,12 @@ describe('the camera\'s roll', () => {
   for (const [speed, score] of SPEEDS) it(`at ${speed} m/s goes over as far as there is time for, up to 22 degrees, never above 15 degrees a second, that never changing by above 10 a second, and with no step in either`, { timeout: 120000 }, () => {
     expect(hyperspaceSpeedAt(score, base)).toBeGreaterThan(speed - 8);
     expect(hyperspaceSpeedAt(score, base)).toBeLessThan(speed + 8);
-    const x = watch(score, 10, 90);
+    const x = watch(score, 30, 90);
     say(`${speed} m/s`, x);
     expect(x.climbs).toBeGreaterThan(5);
     expect(x.dives).toBeGreaterThan(5);
     expect(x.angle).toBeLessThan(22.2 * DEG);
-    expect(x.angle).toBeGreaterThan((speed > 250 ? 14 : 20) * DEG);
+    expect(x.angle).toBeGreaterThan(21.5 * DEG);
     expect(x.rate).toBeLessThan(15.2 * DEG);
     expect(x.change).toBeLessThan(10.5 * DEG);
     // (one frame to the next: a step in how it changes would be all of it at once)

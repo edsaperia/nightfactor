@@ -16,7 +16,7 @@ import { yPart } from './curveAway';
 import { CAVE_FAR, Caves } from './caves';
 import { LAID, OVERHANG, type LevelRoads, type Road } from './levelRoads';
 import { type RoofCrystal, ROOF_CRYSTAL, RoofCrystals } from './roofCrystals';
-import type { Rift } from '../sim/rifts';
+import { riftStraight, type Rift } from '../sim/rifts';
 
 /** metres the ground lies under the roads on it */
 export const GROUND_UNDER = 0.6;
@@ -60,6 +60,16 @@ interface Piece { id: number; from: number; to: number }
 export interface Stand { up: number; hidden: boolean }
 
 const textHash = (s: string): number => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h; };
+
+/** a half is given this much at a time at the most, metres, or about: it may be 7 km to the next split */
+const LONG = 1300;
+/** Where the piece of a road that begins at `a` ends: at the road's own end if that is near, and never in a ravine across it or near one, nor past one and on to another. */
+export function pieceEnd(r: Road, a: number): number {
+  const rifts = (r.part[1]?.rifts ?? []).map(riftStraight).filter((q) => q[1] > a), end = r.to - a < LONG * 1.4 ? r.to : a + LONG;
+  // (past the first, and short of the second)
+  if (rifts[1] && end > rifts[1][0]) return (rifts[0][1] + rifts[1][0]) / 2;
+  return end < r.to && rifts[0] && end > rifts[0][0] && end < rifts[0][1] ? rifts[0][1] : end;
+}
 
 /** A road's cross-sections from `from` to `to`, for the rock and the clouds to go by: as they are laid, each at one distance along; and how low it comes, metres over the ground. */
 export function sections(r: Road, from: number, to: number, ground: number, lane: number): { c: CaveRoad; low: number } {
@@ -165,17 +175,27 @@ export class CavePlan {
     if (r.to !== Infinity && g.to === r.from && !r.whole) {
       const joined = r.part[1], whole = r.parent ? r.parent.lanes(r.from - 1e-6) : null;
       if (joined && joined.d < r.to) {
-        const { to } = r;
-        this.jobs.push(() => this.piece(r, r.from, joined.d, { from: whole, into: joined }), () => this.piece(r, joined.d, to, { rift: joined.rift }));
+        this.jobs.push(() => this.piece(r, r.from, joined.d, { from: whole, into: joined }));
+        this.on(r, g, joined.d, known);
+        return;
       } else { const { to } = r, into = r.own ? this.wholeOf(r) : null; this.jobs.push(() => this.piece(r, r.from, to, { from: r.own ? null : whole, into, loose: !!r.own })); }
       g.to = r.to;
       return;
     }
+    if (r.to !== Infinity && !r.whole && r.part[1]) return this.on(r, g, g.to, known);
     while (g.to < r.to) {
       const end = r.to - g.to < PIECE * 1.4 ? r.to : g.to + PIECE;
       if (end > known) break;
       this.piece(r, g.to, end, {});
       g.to = end;
+    }
+  }
+  /** A half on from its merge, as much of it as is within reach (pieceEnd). */
+  private on(r: Road, g: { to: number }, from: number, known: number): void {
+    for (g.to = from; g.to < r.to && g.to < known;) {
+      const a = g.to, b = pieceEnd(r, a);
+      this.jobs.push(() => this.piece(r, a, b, { rift: r.part[1].rifts?.find((q) => q.from > a && q.to < b) }));
+      g.to = b;
     }
   }
   /** the road a merging one runs into, as wide as both */
@@ -278,8 +298,7 @@ export class CavePlan {
     const x = this.middle(own, h, d), lane = this.lane;
     for (const r of this.roads.roads) {
       if (r.bare) continue;
-      const rift = r.part.find((p) => p.rift)?.rift;
-      if (rift && d > rift.from - 260 && d < rift.to + 260 && Math.abs(r.at(d, 0) - x) < 620) return false;
+      if (r.part.some((p) => p.rifts?.some((q) => d > q.from - 260 && d < q.to + 260)) && Math.abs(r.at(d, 0) - x) < 620) return false;
       if (d < r.from || d > r.to || (r === own ? r.level(d) >= 1.3 : r.at(d, 1) - this.roads.ground > HIGH)) continue;
       if (r.at(d, 1) - this.roads.ground < -60) continue;
       const e = r.lanes(d), at = r.at(d, 0);

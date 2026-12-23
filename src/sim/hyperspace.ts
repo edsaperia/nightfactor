@@ -72,7 +72,7 @@ export function targetSpeed(n: number, t: Tuning = defaultTuning): number {
 export function aimSpeed(s: Pick<SimState, 'score' | 'dist' | 'hyperspace'> & Partial<Pick<SimState, 'road'>>, t: Tuning = defaultTuning): number {
   const aim = aimAt(s, t);
   // (a ravine is never leapt slowly, however the number has fallen: rifts.ts)
-  const rift = s.road?.find((r) => r.rift && r.rift.to > s.dist && r.rift.from < s.dist + RIFT_HOLD)?.rift;
+  const rift = s.road?.flatMap((r) => r.rifts ?? []).find((r) => r.to > s.dist && r.from < s.dist + RIFT_HOLD);
   return rift && s.hyperspace.some((x) => !x.wipe && x.to > rift.to && x.from < rift.from) ? Math.max(aim, RIFT_SPEED * rift.speed) : aim;
 }
 function aimAt(s: Pick<SimState, 'score' | 'dist' | 'hyperspace'>, t: Tuning): number {
@@ -208,9 +208,9 @@ function endLevels(s: SimState, t: Tuning, x: Stretch, end: number): void {
   }
   for (const a of s.aux) if (a.kind === 'join' && a.d > s.dist) end = Math.max(end, a.d + LEVEL_END_PAST);
   // (nor over a ravine to leap, nor just before or after one)
-  for (const r of s.road) if (r.rift && r.rift.to > s.dist && end > r.rift.from - LEVEL_END_RIFT[0] && end < r.rift.to + LEVEL_END_RIFT[1]) {
-    const before = r.rift.from - LEVEL_END_RIFT[0];
-    end = before >= least ? before : r.rift.to + LEVEL_END_RIFT[1];
+  for (const r of s.road.flatMap((g) => g.rifts ?? [])) if (r.to > s.dist && end > r.from - LEVEL_END_RIFT[0] && end < r.to + LEVEL_END_RIFT[1]) {
+    const before = r.from - LEVEL_END_RIFT[0];
+    end = before >= least ? before : r.to + LEVEL_END_RIFT[1];
   }
   x.to = x.calmFrom = end;
   if (!s.fork) {

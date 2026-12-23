@@ -31,7 +31,7 @@ const ride = (seed: number, minutes: number) => {
 describe('the sky of the top level', () => {
   it('about a quarter of it is clear, 8 to 15 s at a time, never two running, with no lightning there nor 3 s either side; known far ahead and never changed', { timeout: 60000 }, () => {
     let clear = 0, all = 0, bolts = 0, arches = 0;
-    for (let seed = 1; seed <= 12; seed++) {
+    for (let seed = 1; seed <= 20; seed++) {
       const r = ride(seed, 4);
       bolts += r.bolts.length;
       arches += r.arches;

@@ -1,6 +1,6 @@
 /**
  * Hyperspace on three levels (rules 31, tuning.hyperLevels; docs/HYPERSPACE.md, "Three levels"): the road runs on the
- * ground, the middle or the top as the city's does, each level with its own obstacle; at most splits one half climbs or
+ * ground, the middle or the top as the city's does, each level with its own obstacle; at half of the splits one half climbs or
  * dives to the next; and arches stand anywhere, apart from the splits. What each level is to the rules is one table,
  * LEVEL_RULES; how each is drawn is the drawing's table (src/render/levelLook.ts).
  */
@@ -8,7 +8,7 @@ import { inArchClear, targetSpeed } from './hyperspace';
 import { climbAt, CREST_OVER, LEVEL_RAMP_START, levelRamp, seenFrom } from './levelRamps';
 import { MAX_SCORE } from './primes';
 import { chance, rand, range } from './rng';
-import { planRift, RIFT_LEAP } from './rifts';
+import { planRifts, RIFT_LEAP } from './rifts';
 import { type Fork, forkBranches, roadAt, TOP_LEVEL, type RoadJoin, type RoadSegment } from './road';
 import type { Tuning } from './tuning';
 import type { SimState } from './sim';
@@ -116,8 +116,8 @@ const ARCH_COUNT_IN = 2.3;
 export const ARCH_PLACED: readonly [number, number] = [1200, 500];
 
 /**
- * A split on the levels, `d` metres along `road`: a true Y anywhere across the road, both halves two lanes or more. At most
- * splits (tuning.splitChange) one half climbs or dives to the next level and the other stays; the merge after it is from a
+ * A split on the levels, `d` metres along `road`: a true Y anywhere across the road, both halves two lanes or more. At half of
+ * the splits (tuning.splitChange) one half climbs or dives to the next level and the other stays; the merge after it is from a
  * road on the half's own level, and brings it back to archMergeTo lanes.
  */
 export function planLevelSplit(s: SimState, t: Tuning, road: RoadSegment, d: number): void {
@@ -143,9 +143,10 @@ function levelSplit(s: SimState, t: Tuning, road: RoadSegment, d: number): Fork 
   const change = chance(s.rng, t.splitChange);
   const ramp = chance(s.rng, 0.5) ? 'left' as const : 'right' as const;
   const up = road.level <= 0 || (road.level < TOP_LEVEL && chance(s.rng, 0.5));
-  let gap = range(s.rng, t.splitGapMin, t.splitGapMax);
+  const speed = Math.max(s.speed, targetSpeed(s.score, t)), most = t.splitSeconds[1] * speed;
+  let gap = Math.max(t.splitGapMin, range(s.rng, t.splitSeconds[0], t.splitSeconds[1]) * speed);
   // (past the crest of a climb or a dive the next divide is far enough on to be seen in time)
-  if (change) while (gap < t.splitGapMax && seenFrom(road.level, road.level + (up ? 1 : -1), gap, SPLIT_SHOWS) < (CREST_SIGHT + SPLIT_SPARE) * targetSpeed(s.score, t)) gap += 20;
+  if (change) while (gap < most && seenFrom(road.level, road.level + (up ? 1 : -1), gap, SPLIT_SHOWS) < (CREST_SIGHT + SPLIT_SPARE) * targetSpeed(s.score, t)) gap += 20;
   const joinD = d + Math.min(range(s.rng, t.archMergeMin, t.archMergeMax), gap - 200);
   // (from the outer side, away from the other half, so the road coming in never crosses it, in sight together)
   const joinFor = (side: -1 | 1, width: number): RoadJoin => {
@@ -153,12 +154,12 @@ function levelSplit(s: SimState, t: Tuning, road: RoadSegment, d: number): Fork 
     const to = least + Math.floor(rand(s.rng) * (Math.max(least, t.archMergeTo[1]) - least + 1));
     return { side, lanes: to - width };
   };
-  // (a ravine to leap on either half, once in a while: no draw from the run's random numbers)
-  const speed = Math.max(s.speed, targetSpeed(s.score, t)), to = change ? road.level + (up ? 1 : -1) : road.level;
-  const rift = (side: 'left' | 'right', n: number) => planRift(d, joinD, d + gap, road.level, side === ramp ? to : road.level, speed, hash01(s.seed, d, n), hash01(s.seed, d, n + 1));
+  // (ravines to leap on either half, once in a while: no draw from the run's random numbers)
+  const to = change ? road.level + (up ? 1 : -1) : road.level;
+  const rift = (side: 'left' | 'right', n: number) => planRifts(d, joinD, d + gap, road.level, side === ramp ? to : road.level, speed, (i) => hash01(s.seed, d, n + (i < 2 ? i : 100 + i)));
   const rifts = { left: rift('left', 11), right: rift('right', 13) };
   return {
-    ...(rifts.left || rifts.right ? { rifts } : {}),
+    ...(rifts.left.length || rifts.right.length ? { rifts } : {}),
     d, joinD, gap: d + gap - joinD, left: road.left, right: road.right, boundary, level: road.level, ramp,
     rampTo: change ? road.level + (up ? 1 : -1) : road.level,
     joins: { left: joinFor(-1, boundary - road.left + 1), right: joinFor(1, road.right - boundary) }, free: true, byLarger: true,
@@ -209,16 +210,20 @@ export function planArches(s: SimState, t: Tuning): void {
       continue;
     }
     // (nor in the air over a ravine, nor its count-in there, which stands on the road before it)
-    const rift = roads.find((r) => r.rift && d > r.rift.from - RIFT_LEAP.clearBefore - 20 && d < r.rift.to + RIFT_LEAP.clearAfter + ARCH_COUNT_IN * r.rift.speed)?.rift;
+    const rift = roads.flatMap((r) => r.rifts ?? []).find((r) => d > r.from - RIFT_LEAP.clearBefore - 20 && d < r.to + RIFT_LEAP.clearAfter + ARCH_COUNT_IN * r.speed);
     if (rift) { s.nextArchD = rift.to + RIFT_LEAP.clearAfter + ARCH_COUNT_IN * rift.speed; continue; }
     const road = roads[Math.floor(rand(s.rng) * roads.length)];
     const widths = widthsOn(road);
     const span = widths[Math.floor(rand(s.rng) * widths.length)];
     const lane = road.left + Math.floor(rand(s.rng) * (road.right - road.left + 2 - span));
     standArch(s, t, lane, d, span);
-    s.nextArchD = d + range(s.rng, t.levelArchGap[0], t.levelArchGap[1]);
+    s.nextArchD = d + range(s.rng, t.levelArchGap[0], t.levelArchGap[1]) * archSpread(s, t);
   }
 }
+
+/** The faster the bikes the further apart in metres the splits, which hold the arches off: spaced out so that about as many come a minute as when each split had one. */
+const archSpread = (s: SimState, t: Tuning): number => Math.max(1, Math.max(s.speed, targetSpeed(s.score, t)) / t.hyperspaceSpeedEntry) ** ARCH_SPREAD;
+const ARCH_SPREAD = 0.45;
 
 function standArch(s: SimState, t: Tuning, lane: number, d: number, span: number): void {
   s.ramps.push({ id: s.nextId++, lane, d, runup: 0, passed: false, span, arch: true, pace: Math.max(s.speed, targetSpeed(s.score, t)) });

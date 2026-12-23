@@ -18,7 +18,7 @@ it('keeps no road once it is behind, however long the ride', { timeout: 60000 },
   const s = createState(3, t), roads = new LevelRoads(), seen = new WeakSet<Road>(), all: WeakRef<Road>[] = [];
   const alive = async () => { await new Promise((r) => setTimeout(r, 0)); gc(); return all.filter((r) => r.deref()).length; };
   const counts: number[] = [];
-  for (let i = 1; i <= 240 * 60; i++) {
+  for (let i = 1; i <= 600 * 60; i++) {
     step(s, [], t);
     roads.update(s, s.dist, 1 / 60, true, 3);
     // (a thing by the road now and then, as on the ground: it knows the road it stands on)
