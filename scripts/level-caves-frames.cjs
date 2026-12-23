@@ -3,10 +3,10 @@
  * Pictures of the caves in the real game: rides hyperspace's levels undrawn, steering for what is wanted, until it comes, and
  * shoots it. Each wanted thing is a ride of its own, several at once.
  *
- *   npm run build && node scripts/level-caves-frames.cjs [--dist dist] [--want slot,ravine,arches,cavern,hall,hallLeft,hallRight,dive,climb,split,crystals,leap]
+ *   npm run build && node scripts/level-caves-frames.cjs [--dist dist] [--want slot,ravine,arches,cavern,hall,hallLeft,hallRight,dive,climb,split,crystals,leap,top]
  *     [--size phone] [--scale 2 (sharp)] [--palette ink] [--out frames/caves] [--jobs 3] [--seed 1] [--score N]
  *
- * leap is seven frames, from the run-up to the landing; dive and climb are four each.
+ * leap is seven frames, from the run-up to the landing; dive, climb and top (a climb from the middle) are four each.
  */
 'use strict';
 const path = require('path');
@@ -14,7 +14,7 @@ const fs = require('fs');
 const { start } = require('./scene.cjs');
 const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
 const dist = path.resolve(arg('dist', 'dist')), out = path.resolve(arg('out', 'frames/caves'));
-const want = arg('want', 'slot,ravine,arches,cavern,hall,hallLeft,hallRight,dive,climb,split,crystals,leap').split(',');
+const want = arg('want', 'slot,ravine,arches,cavern,hall,hallLeft,hallRight,dive,climb,split,crystals,leap,top').split(',');
 const size = arg('size', 'phone'), scale = Number(arg('scale', 1)), palette = arg('palette', 'ink'), seed0 = Number(arg('seed', 1)), jobs = Number(arg('jobs', 3)), score = arg('score', '315000000210');
 
 /** in the page: one step, steering for `w`; what is here */
@@ -28,6 +28,7 @@ function go([w, n]) {
       const rift = f.rifts;
       const best = w === 'leap' ? (rift?.left ? 'left' : rift?.right ? 'right' : goes('left') === 1 ? 'left' : 'right')
         : w === 'dive' ? (from === 1 && goes('left') === 0 ? 'left' : from === 1 && goes('right') === 0 ? 'right' : goes('left') === 1 ? 'left' : 'right')
+        : w === 'top' ? (from === 1 && goes('left') === 2 ? 'left' : from === 1 && goes('right') === 2 ? 'right' : goes('left') > goes('right') ? 'left' : 'right')
         : w === 'climb' ? (from === 0 && goes('left') === 1 ? 'left' : from === 0 && goes('right') === 1 ? 'right' : goes('left') < goes('right') ? 'left' : 'right')
         : (goes('left') < goes('right') ? 'left' : 'right');
       const on = s.lead + s.factors.length / 2 > f.boundary + 1 ? 'right' : 'left';
@@ -42,6 +43,7 @@ function go([w, n]) {
     if (w === 'leap') { const g = s.road.find((q) => q.rift && q.rift.from > s.dist)?.rift; if (g && g.from - s.dist < 260) got = { rift: g }; }
     else if (w === 'dive') { if (l < 0.995 && l > 0.9 && r.on.levels[1] === 0) got = {}; }
     else if (w === 'climb') { if (l > 0.3 && l < 0.4 && r.on.levels[1] === 1) got = {}; }
+    else if (w === 'top') { if (l > 1.25 && l < 1.4 && r.on.levels[1] === 2) got = {}; }
     else if (w === 'crystals') { if (l < 0.01 && (s.plantings || []).filter((p) => p.form === 'crystals' && p.away === undefined && p.d - s.dist > 18 && p.d - s.dist < 75 && !v.standOf(p).hidden && Math.abs(p.x - s.leadX) < 9).length > 0) got = {}; }
     else if (w === 'split') { if (l < 0.01 && ahead < 170 && ahead > 90) got = {}; }
     else if (l < 0.01 && ahead > 330 && c.kind(s.dist + 60) === w && c.kind(s.dist + 300) === w) got = {};
@@ -60,12 +62,12 @@ function go([w, n]) {
         let ok = false;
         for (let seed = seed0; seed < seed0 + 12 && !ok; seed++) {
           const s = await h.open(size, { final: scale > 1 });
-          await s.load({ scene: 'custom', query: `seed=${seed}&score=${score}&hyperspace=near&quality=3&palette=${palette}&noHits&level=${w === 'leap' || w === 'dive' ? 1 : 0}` });
+          await s.load({ scene: 'custom', query: `seed=${seed}&score=${score}&hyperspace=near&quality=3&palette=${palette}&noHits&level=${w === 'leap' || w === 'dive' || w === 'top' ? 1 : 0}` });
           let got = null;
           for (let k = 0; k < 60 && !got; k++) { got = await s.page.evaluate(`(${go.toString()})(${JSON.stringify([w, 60])})`); await s.page.evaluate(() => window.__bench.waitForGrove()); }
           if (got && !got.dead) {
             ok = true;
-            const at = w === 'leap' ? [-200, -60, -8, 0.25, 0.5, 0.8, 1.15] : w === 'dive' || w === 'climb' ? [0, 60, 120, 200] : [0];
+            const at = w === 'leap' ? [-200, -60, -8, 0.25, 0.5, 0.8, 1.15] : w === 'top' ? [0, 120, 260, 420] : w === 'dive' || w === 'climb' ? [0, 60, 120, 200] : [0];
             let n = 0;
             for (const q of at) {
               const g = got.rift, to = !g ? got.dist + q * (got.speed / 60) : q <= 0 ? g.from + q : g.from + q * (g.to - g.from);
