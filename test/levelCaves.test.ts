@@ -5,13 +5,13 @@ import { buildCaveTile, TILE } from '../src/render/caveMesh';
 import { CavePlan, GAME_CAVES, GROUND_UNDER } from '../src/render/levelCaves';
 import { LevelRoads } from '../src/render/levelRoads';
 import { createState, step, type SimState } from '../src/sim/sim';
-import { tuning as base } from '../src/sim/tuning';
+import { tuning as base, type Tuning } from '../src/sim/tuning';
 
 const CAVE_BUILT = 1040; // caves.ts, which needs a browser
 const LANE = 3;
 interface Ridden { s: SimState; roads: LevelRoads; rock: CaveRock; laid: { r: CaveRoad; at: number }[] }
-const ride = (seed: number, score: number, seconds: number, each: (q: Ridden, i: number) => void) => {
-  const t = { ...structuredClone(base), startScore: score, noHits: true };
+const ride = (seed: number, score: number, seconds: number, each: (q: Ridden, i: number) => void, over: Partial<Tuning> = {}) => {
+  const t: Tuning = { ...structuredClone(base), startScore: score, noHits: true, ...over };
   const s = createState(seed, t), roads = new LevelRoads(), laid: Ridden['laid'] = [];
   const rock = new CaveRock(GAME_CAVES, seed);
   let plan: CavePlan | null = null, strip = NaN;
@@ -28,10 +28,12 @@ const ride = (seed: number, score: number, seconds: number, each: (q: Ridden, i:
 
 describe('the caves in the game', () => {
   it('have every road and hollow laid before any rock near it is built', { timeout: 60000 }, () => {
-    let n = 0, bare = 0, rifts = 0;
-    for (const score of [1000000000039, 30000000000011]) for (let seed = 1; seed <= 6; seed++) {
+    let n = 0, bare = 0, rifts = 0, long = 0;
+    // (and with the longest roads there may be, question 750: 28 s to the next split at the top speed, given a piece at a time)
+    for (const score of [1000000000039, 30000000000011, 8900000000000159]) for (let seed = 1; seed <= 6; seed++) {
       let from = 0;
-      ride(seed, score, 45, ({ laid, s }) => {
+      ride(seed, score, 45, ({ laid, s, roads }) => {
+        long = Math.max(long, roads.on!.to === Infinity ? 0 : roads.on!.to - roads.on!.from);
         const start = s.hyperspace[0].from;
         for (; from < laid.length; from++) {
           const { r, at } = laid[from], first = Math.min(...Array.from(r.z, (z) => -z));
@@ -42,12 +44,14 @@ describe('the caves in the game', () => {
           // (what it shapes: along its own cross-sections, and the land's flat round its ends or its rim)
           const reach = r.bare ? (r.bare.runs ? 0 : CAVE_REACH / 2) : 0;
           expect(first - reach, `${r.bare ? 'hollow' : 'road'} ${r.id} laid at ${at}`).toBeGreaterThan(at + CAVE_BUILT + TILE);
+          expect(first + 2600).toBeGreaterThan(Math.max(...Array.from(r.z, (z) => -z)));
         }
-      });
+      }, score > 1e15 ? { splitSeconds: [16, 28] } : {});
     }
     expect(n).toBeGreaterThan(200);
     expect(bare).toBeGreaterThan(80);
     expect(rifts).toBeGreaterThan(2);
+    expect(long).toBeGreaterThan(6500);
   });
 
   it('leave every lane of every road clear, with ground under the ones on it, and the openings of a ravine just where its road stops', { timeout: 120000 }, () => {
