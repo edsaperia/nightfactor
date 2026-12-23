@@ -309,7 +309,7 @@ Of the coordinator's sketches: "These look good! I don't like the way that the c
 
 **Nothing changes once it can be seen.** Tiles of 128 m, on a grid fixed in the world, are built in a worker 1,300 m ahead, faded into the sky until they are nearer, never changed, and dropped behind. A tile is fine (8 m) beside a road up among the clouds and coarse (16 m) elsewhere: that goes by the roads and never by the camera, so nothing is swapped for a finer thing as it nears. **Roads must be laid 1,669 m ahead** (`CLOUD_LAY`; the caves need 1,540).
 
-**The light is the whole sky's** (`cloudLight.ts`): sunset, moon, storm, aurora, or part way between. About nine flat tones, deep and cool in the folds, warm where light comes through a thin edge: for each point the mesh carries how open the sky is in six directions, so any light can be asked how thin the cloud is towards it. All colours are the live palette's, brought to the same four brightnesses in every one; the aurora's foot leans three quarters of the way to green (a slider). From below, the clouds are drawn at about half their brightness, so trees and mountains stand out.
+**The light is the whole sky's** (`cloudLight.ts`), and it is whatever the night has in the sky: [The nights](#the-nights). About nine flat tones, deep and cool in the folds, warm where light comes through a thin edge: for each point the mesh carries how open the sky is in six directions, so any light can be asked how thin the cloud is towards it. All colours are the live palette's, brought to the same four brightnesses in every one. From below, the clouds are drawn at about half their brightness, so trees and mountains stand out.
 
 **Far clouds** are flat banks along the horizon, part of the sky behind (`cloudSky.ts`): as far off as the stars, so they never come, go or change.
 
@@ -320,7 +320,29 @@ Of the coordinator's sketches: "These look good! I don't like the way that the c
 
 **For photosensitive players, always**: no two flashes begin within 0.36 s of each other, whichever strokes they are of, so never more than three in any second; only cloud near the stroke is lit; none is red.
 
-**Offered, off until Ed chooses** (sliders on the page): shafts of sunlight, rain far off, the storm's glow on the beat. The ring of colour round your shadow (a glory) is not made: it stands opposite the light, and both lights are ahead of you.
+**Offered, off until Ed chooses** (sliders on the page): rain far off, the storm's glow on the beat. The ring of colour round your shadow (a glory) is not made: it stands opposite the light, and the lights are ahead of you.
+
+## The nights
+
+**Not in the game yet**: on the clouds' test page. Ed, 2026-12-23, of the first moon, two hoops round a disc: "We can do better than this moon." Then, of the coordinator's sketch of eleven, question 736: **each night has one thing in the sky, and that thing is the light.** It colours the clouds' edges.
+
+| In the pack | Nights |
+| --- | --- |
+| from hyperspace's start | Layers, Crescent, Rising, Aurora, Sunset, Storm |
+| from a trillion (`SECOND_FROM`) | Twins, Nebula, Primes |
+| from the starfield (`tuning.starfieldAt`) | Broken, Black hole |
+
+**Dealt as the palettes are** (`src/render/nights.ts`, pure): by the run's seed, each once before any repeats, newcomers first from the next night on, and by turns a body and what fills the sky, where that can be. It goes by the drift's clock and by when the number first got far enough (`joining`), so a replay has the same nights, and nothing leaves the pack when the number falls. Layers and Twins show another phase each time.
+
+**A night lasts three palettes** and changes in the last one's fade: out in its first half, the next in over its second, so there are never two; between them the clouds have only the dark of the sky. Bodies (Layers, Crescent, Rising, Primes, Broken, Twins, the Black hole) set and rise behind the mountains; the rest fade.
+
+**In the world's sky.** Each stands at a heading of its own, settled as it comes up by the way ridden then, a little to one side, and turns as you turn; from every level, behind mountains, cloud and rock.
+
+**The road comes first.** Nothing in the sky is as bright as a scoring arch in any palette, none is near the hazard red, and all of it is dim where the road goes out of sight: `nightsCheck` on the test page measures every night in every palette.
+
+**Drawn** by the sky (`cloudSky.ts`: sunset, storm's cloud, aurora, and the rings round a body) and one patch just large enough for the body that is up (`nightBodies.ts`), after the coordinator's sketch: one draw and one program for all of them, made at load. The primes are the real ones to 961, on Ulam's spiral wrapped over a ball. The nebula's shape is baked once, before play, into a small map with no colour in it. How each lights the clouds is a row of `LAMPS`. The black hole's size is a setting (`CLOUD_LOOK.hole`), as it may one day grow towards the ceiling.
+
+Far lightning comes on Storm nights, and only where there is cloud. The lanes' lightning goes by the cloudy stretches alone, whatever the night.
 
 ## Splits and arches
 

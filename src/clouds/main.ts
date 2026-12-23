@@ -4,7 +4,7 @@
  * lightning.ts), and the caves under them; the roads are laid in space by maps.ts and drawn with the game's deck; mountains,
  * trees and crystals are the game's. The riders and the white scoring arches are stand-ins, for size and to be told from the rest.
  *
- * Address extras: ?clouds=, ?light=, ?ride=, ?level= (0 ground, 1 middle, 2 top), ?palette= (or drift), ?d= (metres along), ?still (no
+ * Address extras: ?clouds=, ?night=, ?ride=, ?level= (0 ground, 1 middle, 2 top), ?palette= (or drift), ?d= (metres along), ?still (no
  * time passing: for frames), ?seed=, ?speed=, ?bare (no buttons), ?stats, ?ratio=.
  */
 import * as THREE from 'three';
@@ -15,11 +15,15 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { Caves, CAVE_BUILT } from '../render/caves';
 import { TILE } from '../render/caveMesh';
 import { CAVE_REACH, caveBow, caveHash, CAVES, smooth, STATION, type CaveRoad, type CaveSettings } from '../render/caveRock';
-import { CLOUD_LOOK, setLight, SKY_LIGHTS, skyUniforms, updateSky, type SkyLight } from '../render/cloudLight';
+import { CLOUD_LOOK, nightNow, setNight, skyUniforms, updateSky } from '../render/cloudLight';
+import { NightBodies } from '../render/nightBodies';
+import { DriftSchedule } from '../render/drift';
+import { nightRow, NIGHTS, Nights, PHASES, type Joined, type NightId } from '../render/nights';
 import { Clouds } from '../render/clouds';
 import { CLOUD_LAY } from '../render/cloudView';
 import { CloudSky } from '../render/cloudSky';
 import { CLOUDS, type CloudSettings, type Weather } from '../render/cloudSolid';
+import { redness } from '../render/caveColours';
 import { currentPalette, drift, forceBlend, live, liveColorVersion, setPalette } from '../render/colors';
 import { buildTree } from '../render/crystalTree';
 import { CrystalMesh, GLASS_DEFAULTS, makeCrystalMaterial, ringColours, setColours, setGlass, treeGeometry } from '../render/crystals';
@@ -43,8 +47,8 @@ const seed = num('seed', 3);
 let speed = num('speed', 120);
 const pick = <T extends string>(k: string, from: readonly T[], or: T): T => (from.includes(Q.get(k) as T) ? (Q.get(k) as T) : or);
 const RIDES = Object.keys(RIDE_NAMES) as RideId[];
-const st = { clouds: pick<Weather>('clouds', WEATHERS, 'sea'), light: pick<SkyLight>('light', SKY_LIGHTS, 'sunset'), ride: pick<RideId>('ride', RIDES, 'straight'), level: Math.max(0, Math.min(2, num('level', 2))) as Level };
-/** seconds a step of the page's own drift takes (the game's: about a minute) */
+const st = { clouds: pick<Weather>('clouds', WEATHERS, 'sea'), night: pick<NightId>('night', NIGHTS.map((n) => n.id), 'layers'), ride: pick<RideId>('ride', RIDES, 'straight'), level: Math.max(0, Math.min(2, num('level', 2))) as Level };
+/** seconds a step of the page's own drift takes (the game's: about a minute), and so a night three times that */
 const DRIFT_STEP = 20;
 let drifting = Q.get('palette') === 'drift';
 setPalette(PALETTES.some((p) => p.id === Q.get('palette')) ? Q.get('palette')! : 'ink');
@@ -63,11 +67,12 @@ composer.addPass(new OutputPass());
 const sky = new CloudSky();
 const range = new ZetaRange();
 const far = new THREE.Group();
+const bodies = new NightBodies();
 far.add(sky.mesh, range.mesh);
 const clouds = new Clouds();
 const lightning = new Lightning(seed + 2);
 const caves = new Caves();
-scene.add(far, clouds.group, lightning.group, caves.group);
+scene.add(far, bodies.mesh, clouds.group, lightning.group, caves.group);
 /**
  * The middle level's ground (Ed, 2026-12-22, of the levels: "Can you think about the horizon and how it relates to the road? It doesn't
  * stay level how I expect, and I can see 'through the floor'"): dark and solid, level, running out to the mountains and hiding all
@@ -282,15 +287,53 @@ function middle(D: number, up: number, out: THREE.Vector3): number {
   const r = roadAt(D), s = Math.max(0, D - r.d), i = Math.min(r.x.length - 1, Math.round(s / STATION));
   return place(r, s, (r.left[i] + r.right[i]) / 2, up, out);
 }
-/** the light here: the button's, or on the ride through all the ride's own, going over to the next across 900 m */
-function lightHere(): void {
-  const l = map.lights;
-  if (st.ride !== 'all' || !l.length) { setLight(st.light); return; }
-  let i = 0;
-  while (i + 1 < l.length && l[i + 1].d <= d) i++;
-  setLight(i ? l[i - 1].light : l[0].light, l[i].light, i ? smooth(l[i].d, l[i].d + 900, d) : 1);
+// --- The nights -------------------------------------------------------------------------------------------------------------
+
+/** what is up, and what is to come after it; the change here takes a few seconds, in the game the whole of a palette's fade */
+const CHANGE = 7;
+const shown_ = { id: st.night, phase: 0.32, up: 1, azimuth: 0.14 };
+let coming: { id: NightId; phase: number; aside: number } | null = null;
+let phases = 0;
+/** Next night: a pack of its own, its later parts joining after six nights and eleven, as if the number had grown */
+const pack = new Nights(seed + 40), JOINS: Joined = [0, 6, 11];
+let nth = -1, order = new DriftSchedule(currentPalette().id, Math.random);
+/** Run by itself: the game's own clock, the drift dealing the palettes and nights.ts the nights, three times as fast */
+let running: { nights: Nights; joined: Joined; n: number } | null = null;
+let yawNow = 0;
+function change(id: NightId, phase: number, aside: number): void { coming = { id, phase, aside }; st.night = id; }
+function choose(id: NightId): void { running = null; change(id, nightRow(id).phased ? PHASES[phases++ % PHASES.length] : 0, phases % 2 ? 0.14 : -0.16); }
+function nextNight(): void {
+  running = null;
+  nth++;
+  const d = pack.deal(nth + 1, JOINS, (n) => n)[nth];
+  change(d.id, d.phase, d.aside);
+  drifting = false;
+  setPalette(order.palette(nth + 1));
+  say(`Night ${nth + 1}, from ${nth < 6 ? 'ten billion' : nth < 11 ? 'a trillion' : 'the starfield'}: ${nightRow(d.id).name}, ${currentPalette().name}`);
 }
-const stormy = () => (sky.mesh.material as THREE.ShaderMaterial).uniforms.uLight.value.z as number;
+function runNights(on: boolean): void {
+  running = on ? { nights: new Nights(Math.floor(Math.random() * 1e9)), joined: [0, 6 * 3 * DRIFT_STEP, 11 * 3 * DRIFT_STEP], n: -1 } : null;
+  if (on) { drift.deal(Math.floor(Math.random() * 1e9)); drift.start(currentPalette().id); coming = null; }
+  drifting = on;
+}
+function nightHere(dt: number): void {
+  const now = shown_;
+  if (running) {
+    const a = running.nights.at(drift.seconds, DRIFT_STEP, running.joined);
+    // (where it stands is settled as it comes up, by the way ridden then, and is the world's from there on)
+    if (a.n !== running.n) { running.n = a.n; now.azimuth = yawNow + a.aside; st.night = a.id; say(`Night ${a.n + 1}: ${nightRow(a.id).name}`); press(); }
+    Object.assign(now, { id: a.id, phase: a.phase, up: a.up });
+  } else if (coming) {
+    now.up = Math.max(0, now.up - (dt * 2) / CHANGE);
+    if (!now.up) { Object.assign(now, { id: coming.id, phase: coming.phase, azimuth: yawNow + coming.aside }); coming = null; }
+  } else now.up = Math.min(1, now.up + (dt * 2) / CHANGE);
+  const e = running ? now.up : now.up * now.up * (3 - 2 * now.up);
+  setNight(now.id, e, now.phase, now.azimuth);
+  bodies.update();
+}
+const stormy = () => (nightNow.id === 'storm' ? nightNow.up : 0);
+let saying = 0;
+function say(text: string): void { const c = $('caption'); c.textContent = text; c.style.opacity = '1'; clearTimeout(saying); saying = window.setTimeout(() => (c.style.opacity = '0'), 6000); }
 
 /** how much of a climb's or a dive's slope the camera tilts by */
 const TILT = 0.6;
@@ -330,7 +373,8 @@ function look(dt: number): void {
   ground.visible = !caves.group.visible;
   recolour();
   range.update(d, 1);
-  lightHere();
+  yawNow = yaw;
+  nightHere(dt);
   updateSky(dt, Math.exp(-((clock * 2) % 1) * 4));
   glass.uniforms.uTime.value += dt;
   for (const t of things) {
@@ -396,15 +440,17 @@ function row<T>(id: string, all: readonly T[], name: (v: T) => string, now: () =
   const bs = all.map((v) => button(id, name(v), () => { set(v); press(); }));
   presses.push(() => bs.forEach((b, i) => b.setAttribute('aria-pressed', String(all[i] === now()))));
 }
-const LIGHT_NAMES: Record<SkyLight, string> = { sunset: 'Sunset', moon: 'Moon', storm: 'Storm', aurora: 'Aurora' };
 row('clouds', WEATHERS, (k) => CLOUD_NAMES[k], () => (st.ride === 'all' ? null : st.clouds) as Weather, (k) => { st.clouds = k; const here = st.ride !== 'all'; if (!here) st.ride = 'straight'; again(here ? d : 0); });
-row('lights', SKY_LIGHTS, (k) => LIGHT_NAMES[k], () => (st.ride === 'all' ? null : st.light) as SkyLight, (k) => { st.light = k; if (st.ride === 'all') { st.ride = 'straight'; again(); } });
+row('nights', NIGHTS.map((n) => n.id), (k) => nightRow(k).name, () => st.night, (k) => choose(k));
+button('deal', 'Next night', () => { nextNight(); press(); });
+const runButton = button('deal', 'Run by itself', () => { runNights(!running); press(); });
+presses.push(() => runButton.setAttribute('aria-pressed', String(!!running)));
 row('rides', RIDES, (k) => RIDE_NAMES[k], () => st.ride, (k) => { st.ride = k; again(); });
 row('levels', [2, 1, 0] as Level[], (k) => ['Ground', 'Middle', 'Top'][k], () => (st.ride === 'straight' || st.ride === 'split' ? st.level : -1) as Level, (k) => { st.level = k; const keep = st.ride === 'straight' || st.ride === 'split'; if (!keep) st.ride = 'straight'; again(keep ? d : 0); });
-row('palettes', [...PALETTES.map((p) => p.id), 'drift'], (k) => PALETTES.find((p) => p.id === k)?.name ?? 'Drift through them', () => (drifting ? 'drift' : currentPalette().id), (k) => { drifting = k === 'drift'; if (!drifting) setPalette(k); });
+row('palettes', [...PALETTES.map((p) => p.id), 'drift'], (k) => PALETTES.find((p) => p.id === k)?.name ?? 'Drift through them', () => (drifting ? 'drift' : currentPalette().id), (k) => { running = null; drifting = k === 'drift'; if (!drifting) setPalette(k); });
 button('tools', 'Stop', (b) => { riding = !riding; b.textContent = riding ? 'Stop' : 'Ride'; });
 button('tools', 'Back 200 m', () => { shown = 0; rideFrom(Math.max(0, d - 200)); });
-button('tools', 'Lightning now', () => { if (st.light !== 'storm' || st.ride === 'all') { st.light = 'storm'; if (st.ride === 'all') { st.ride = 'straight'; again(); } press(); } lightning.hurry(); });
+button('tools', 'Lightning now', () => { if (st.night !== 'storm') { choose('storm'); press(); } lightning.hurry(); });
 const sliderButton = button('tools', 'Sliders', (b) => { const s = $('sliders'); s.hidden = !s.hidden; b.setAttribute('aria-pressed', String(!s.hidden)); });
 sliderButton.setAttribute('aria-pressed', 'false');
 button('tools', 'Copy settings', async (b) => {
@@ -431,7 +477,7 @@ const drawn = (name: string, k: keyof typeof CLOUD_LOOK, lo: number, hi: number,
 const SLIDERS: Slider[] = [
   solid('Spacing', 'spacing', 0.6, 2.2), solid('How many', 'many', 0.3, 1.35), solid('Size', 'size', 0.6, 1.5), solid('Depth of folds', 'billow', 0.3, 1.5), solid('Room round the road', 'room', 0, 60, (v) => `${Math.round(v)} m`),
   drawn('Flat tones', 'tones', 4, 16, (v) => String(Math.round(v))), drawn('Softness of their edges', 'soft', 0, 0.5), drawn('Small folds', 'folds', 0, 1), drawn('Brightness', 'bright', 0.4, 1.6), drawn('Brightness from below', 'below', 0.2, 1),
-  drawn('Green in the aurora', 'green', 0, 1), drawn('Shafts of sunlight', 'shafts', 0, 1), drawn('Rain far off', 'rain', 0, 1), drawn('Storm glow on the beat', 'beat', 0, 1),
+  drawn('Green in the aurora', 'green', 0, 1), drawn('Shafts at sunset', 'shafts', 0, 1), drawn('Size of the moons', 'body', 0.5, 1.6), drawn('Size of the black hole', 'hole', 0.5, 2.2), drawn('Rain far off', 'rain', 0, 1), drawn('Storm glow on the beat', 'beat', 0, 1),
   { name: 'Far lightning', lo: 0, hi: 1.5, show: share, get: () => lightning.strength, set: (v) => { lightning.strength = v; } },
   { name: 'How often', lo: 0.3, hi: 3, show: share, get: () => lightning.often, set: (v) => { lightning.often = v; } },
   { name: 'Speed', lo: 20, hi: 270, show: (v) => `${Math.round(v)} m/s`, get: () => speed, set: (v) => { speed = v; } },
@@ -456,8 +502,8 @@ $('sliders').append(box);
 function settingsText(): string {
   const out: Record<string, number> = {};
   SLIDERS.forEach((s, i) => { if (Math.abs(s.get() - FIRST[i]) > 1e-4) out[s.name] = Math.round(s.get() * 1000) / 1000; });
-  const where = st.ride === 'all' ? '' : `${CLOUD_NAMES[st.clouds]}, ${LIGHT_NAMES[st.light]}, `;
-  return `Clouds: ${where}${RIDE_NAMES[st.ride]}, ${['ground', 'middle', 'top'][st.level]}, ${Math.round(d)} m, ${drifting ? 'drifting' : currentPalette().id}: ${Object.keys(out).length ? JSON.stringify(out) : 'as built'}`;
+  const where = st.ride === 'all' ? '' : `${CLOUD_NAMES[st.clouds]}, `;
+  return `Clouds: ${nightRow(shown_.id).name}, ${where}${RIDE_NAMES[st.ride]}, ${['ground', 'middle', 'top'][st.level]}, ${Math.round(d)} m, ${drifting ? 'drifting' : currentPalette().id}: ${Object.keys(out).length ? JSON.stringify(out) : 'as built'}`;
 }
 
 resize();
@@ -466,16 +512,18 @@ press();
 if (!STILL) renderer.setAnimationLoop(frame);
 
 /** For frame scripts: a place on a ride, drawn once its clouds are in; and what it cost. */
-export interface Shot { clouds?: Weather; light?: SkyLight; ride?: RideId; level?: Level; d: number; palette?: string; stroke?: StrokeKind | 'any'; t?: number; look?: Partial<typeof CLOUD_LOOK>; hide?: boolean }
+export interface Shot { clouds?: Weather; night?: NightId; up?: number; phase?: number; aside?: number; ride?: RideId; level?: Level; d: number; palette?: string; stroke?: StrokeKind | 'any'; t?: number; look?: Partial<typeof CLOUD_LOOK>; hide?: boolean }
 const LOOK0 = { ...CLOUD_LOOK };
 let was = '';
 const shot = async (s: Shot) => {
   Object.assign(CLOUD_LOOK, LOOK0, s.look);
   if (s.palette?.includes('>')) { const [a, b, w] = s.palette.split('>'); forceBlend(a, b, +w); } else { forceBlend(null); setPalette(s.palette ?? 'ink'); }
-  Object.assign(st, { clouds: s.clouds ?? 'sea', light: s.light ?? 'sunset', ride: s.ride ?? 'straight', level: s.level ?? 2 });
+  Object.assign(st, { clouds: s.clouds ?? 'sea', night: s.night ?? 'sunset', ride: s.ride ?? 'straight', level: s.level ?? 2 });
   const now = [st.clouds, st.ride, st.level].join();
   if (now !== was) begin(s.d); else rideFrom(s.d);
   was = now;
+  coming = running = null;
+  Object.assign(shown_, { id: st.night, up: s.up ?? 1, phase: s.phase ?? 0.32, azimuth: s.aside ?? 0.14 });
   do { layRoads(); look(0); await new Promise((r) => setTimeout(r, 4)); } while (!whole());
   let stroke = null;
   if (s.stroke) stroke = lightning.hold(clouds.solid, s.stroke === 'any' ? null : s.stroke, eye(), hx, hz, levelOf(P.y), s.t ?? 0.06);
@@ -487,10 +535,10 @@ const shot = async (s: Shot) => {
   return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, programs: renderer.info.programs?.length, stroke: stroke?.kind, marks: map.marks.map((m) => [m.leg.leg, m.leg.kind, Math.round(m.d)]), length: Math.round(length), clouds: { ...clouds.stats } };
 };
 /** What the clouds, the sky and the lightning cost here: milliseconds a frame drawn and waited for, with each and without; and, over 700 m of riding, the page's own work on them and any program made. */
-const cost = async (kind: Weather, light: SkyLight, level: Level) => {
-  await shot({ clouds: kind, light, level, d: 700, stroke: light === 'storm' ? 'any' : undefined });
+const cost = async (kind: Weather, night: NightId, level: Level) => {
+  await shot({ clouds: kind, night, level, d: 700, stroke: night === 'storm' ? 'any' : undefined });
   const gl = renderer.getContext(), px = new Uint8Array(4);
-  const parts: Record<string, THREE.Object3D[]> = { clouds: [clouds.group], sky: [sky.mesh], lightning: [lightning.group], all: [clouds.group, sky.mesh, lightning.group] };
+  const parts: Record<string, THREE.Object3D[]> = { clouds: [clouds.group], sky: [sky.mesh, bodies.mesh], lightning: [lightning.group], all: [clouds.group, sky.mesh, bodies.mesh, lightning.group] };
   const time = (off: THREE.Object3D[]) => {
     for (const o of off) o.visible = false;
     renderer.info.reset();
@@ -523,4 +571,55 @@ const rideOn = async (metres: number) => {
   composer.render();
   lightning.group.visible = stands.visible = true;
 };
-Object.assign(window, { cloudsShot: shot, cloudsCost: cost, cloudsRide: rideOn });
+/** Every night in every palette, its sky alone (no clouds, mountains or road): how bright it gets, there and low down over the road's end, beside an arch; and how much of it is near the hazard's red. */
+const nightsCheck = async (palettes: string[], nights: NightId[]) => {
+  await shot({ clouds: 'clear', d: 500 });
+  const rt = new THREE.WebGLRenderTarget(480, 270, { type: THREE.FloatType }), px = new Float32Array(480 * 270 * 4), out: unknown[] = [];
+  const hide: THREE.Object3D[] = [clouds.group, lightning.group, caves.group, range.mesh, ground, deck, stands, riders], was_ = hide.map((o) => o.visible);
+  hide.forEach((o) => (o.visible = false));
+  const lum = (i: number) => 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
+  for (const palette of palettes) for (const night of nights) {
+    setPalette(palette);
+    Object.assign(shown_, { id: night, up: 1, phase: 0, azimuth: yawNow });
+    nightHere(0);
+    updateSky(0);
+    renderer.setRenderTarget(rt);
+    renderer.render(scene, camera);
+    renderer.readRenderTargetPixels(rt, 0, 0, 480, 270, px);
+    renderer.setRenderTarget(null);
+    let most = 0, low = 0, red = 0;
+    const v = new THREE.Vector3(camera.position.x + hx * 1000, camera.position.y, camera.position.z + hz * 1000).project(camera), ex = (v.x + 1) * 240, ey = (v.y + 1) * 135;
+    for (let y = 0; y < 270; y++) for (let x = 0; x < 480; x++) {
+      const i = (y * 480 + x) * 4, l = lum(i);
+      most = Math.max(most, l);
+      // (within about three degrees of where the road goes out of sight)
+      if (Math.hypot(x - ex, y - ey) < 10) low = Math.max(low, l);
+      if (l > 0.05 && redness([px[i], px[i + 1], px[i + 2]]) > 0.5) red++;
+    }
+    out.push({ palette, night, most: +most.toFixed(3), low: +low.toFixed(3), red: +((100 * red) / (480 * 270)).toFixed(2), arch: 0.816 });
+  }
+  hide.forEach((o, i) => (o.visible = was_[i]));
+  rt.dispose();
+  return out;
+};
+/** What each night's sky costs: milliseconds a frame drawn and waited for, with it and with none (black), turn about; its draws; and any program made on the way. */
+const nightsCost = async (nights: NightId[], rounds = 5) => {
+  await shot({ clouds: 'clear', d: 560 });
+  const gl = renderer.getContext(), px = new Uint8Array(4), mid = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1];
+  const draw = () => { const t0 = performance.now(); for (let i = 0; i < 3; i++) { composer.render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); } return (performance.now() - t0) / 3; };
+  const got = Object.fromEntries(nights.map((n) => [n, { on: [] as number[], off: [] as number[], calls: 0 }])), programs = renderer.info.programs!.length;
+  for (let r = 0; r <= rounds; r++) for (const n of nights) {
+    Object.assign(shown_, { id: n, up: 1, phase: 0.32 });
+    nightHere(0);
+    renderer.info.reset();
+    const on = draw(), calls = renderer.info.render.calls / 3, was_ = bodies.mesh.visible;
+    sky.mesh.visible = bodies.mesh.visible = false;
+    const off = draw();
+    sky.mesh.visible = true;
+    bodies.mesh.visible = was_;
+    // (the first round warms up)
+    if (r) { got[n].on.push(on); got[n].off.push(off); got[n].calls = calls; }
+  }
+  return { programs, after: renderer.info.programs!.length, nights: Object.fromEntries(nights.map((n) => [n, { frame: +mid(got[n].on).toFixed(1), sky: +(mid(got[n].on.map((v, i) => v - got[n].off[i]))).toFixed(1), calls: got[n].calls }])) };
+};
+Object.assign(window, { nightsCheck, nightsCost, cloudsShot: shot, cloudsCost: cost, cloudsRide: rideOn });

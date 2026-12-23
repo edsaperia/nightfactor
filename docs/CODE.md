@@ -166,9 +166,11 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   cloudMesh.ts   ...its mesh, in tiles of two grains, fine beside a road among the clouds, that meet without a crack. Pure
   cloudView.ts   ...how far off cloud is built and seen, and how far ahead roads must be laid
   clouds.ts      ...drawn in flat tones: tiles from the worker (clouds.worker.ts) in one mesh (two draws, one program)
-  cloudLight.ts  ...the one light of the whole sky: sunset, moon, storm, aurora; the uniforms all of it shares, and how it looks (CLOUD_LOOK)
+  nights.ts      hyperspace's nights dealt (not in the game yet): which it is, how far in or out, its phase, from the seed, the drift's clock and when the number got far enough. Pure
+  cloudLight.ts  ...the one light of the whole sky, the night's own: how each lights the clouds (LAMPS); the uniforms all of it shares, and how it looks (CLOUD_LOOK)
+  nightBodies.ts ...its moons, black hole and nebula drawn, a patch of sky for the one that is up (one draw, one program)
   cloudColours.ts ...its colours from the live palette, as dark in every one and never near the hazard red. Pure
-  cloudSky.ts    ...the sky behind: glow, moon and halo, stars, aurora, the far banks of cloud (one draw, one program)
+  cloudSky.ts    ...the sky behind: stars, a body's glow, the sunset, storm's cloud and aurora, the far banks of cloud (one draw, one program)
   lightningPlan.ts distant lightning: when it strikes, how it flickers (never more than three flashes a second), and where. Pure
   lightningShape.ts ...a bolt's shape: a crystal tree (crystalTree.ts `plan`) upside down; the far sort and the lanes' two rows of one table (BOLTS). Pure
   lightning.ts   ...both sorts drawn (two draws, one program)

@@ -27,9 +27,9 @@ const VERT = /* glsl */ `
 attribute vec4 aFace;
 attribute vec4 aOpenA, aOpenB;
 uniform vec4 uGlow[${STRIKES * 2}];
-uniform vec3 uSun, uMoon;
+uniform vec3 uLamp;
 varying vec3 vPos, vFace;
-varying vec4 vOpen; // towards the way it faces, the sun and the moon; lit by lightning
+varying vec3 vOpen; // towards the way it faces, and towards the light; lit by lightning
 varying float vFar;
 // how open to the sky it is one way
 float openTo(vec3 d) {
@@ -47,18 +47,18 @@ void main() {
     float g = dot(to, to);
     lit += uGlow[i].w / (1.0 + g / 3200.0) * (0.35 + 0.65 * openTo(to / sqrt(g + 1.0)));
   }
-  vOpen = vec4(openTo(aFace.xyz), openTo(uSun), openTo(uMoon), lit);
+  vOpen = vec3(openTo(aFace.xyz), openTo(uLamp), lit);
   vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
   vFar = length(mvPosition.xyz);
   gl_Position = projectionMatrix * mvPosition;
 }
 `;
 const FRAG = /* glsl */ `
-uniform vec4 uLight;
-uniform vec3 uSun, uMoon, uAurora;
+uniform vec4 uLampA, uLampB, uLampC;
+uniform vec3 uLamp, uAurora, uFill;
 uniform float uFolds, uBright, uBelow, uBeat;
 varying vec3 vPos, vFace;
-varying vec4 vOpen;
+varying vec3 vOpen;
 varying float vFar;
 ${TONES_GLSL}
 // the slope of small rounded folds, the solid's own shape gone on at a smaller size
@@ -82,20 +82,18 @@ void main() {
   n = normalize(n + (g - n * dot(g, n)) * uFolds * 0.75);
   float ao = vOpen.x * (1.0 - uFolds * 0.5 * (0.75 - deep)), up = n.y * 0.5 + 0.5;
   float edge = pow(1.0 - abs(dot(n, r)), 2.2);
-  float toSun = pow(max(0.0, dot(r, uSun)), 4.0), toMoon = pow(max(0.0, dot(r, uMoon)), 4.0);
-  float q = 0.0;
-  // the sunset behind it: warm through its thin edges, and all the more towards the sun
-  if (uLight.x > 0.001) q += uLight.x * (0.05 + 0.15 * ao + 0.10 * up + 0.48 * vOpen.y * (0.35 + 0.65 * toSun) + 0.34 * edge * toSun + 0.10 * toSun);
-  if (uLight.y > 0.001) q += uLight.y * (0.03 + 0.16 * ao + 0.40 * max(0.0, dot(n, uMoon)) * (0.4 + 0.6 * vOpen.z) + 0.20 * vOpen.z * (0.5 + 0.5 * toMoon) + 0.16 * edge * toMoon);
-  if (uLight.z > 0.001) q += uLight.z * (0.02 + 0.30 * ao * (0.55 + 0.45 * up) + 0.10 * edge + uBeat * 0.05 * (1.0 - ao));
-  if (uLight.w > 0.001) q += uLight.w * (0.03 + 0.12 * ao + 0.16 * up + 0.12 * edge + 0.06 * vOpen.x);
+  float to = pow(max(0.0, dot(r, uLamp)), 4.0);
+  // the night's own light (cloudLight.ts Lamp): through thin edges, and all the more towards it
+  float q = uLampA.x + ao * (uLampA.y + uLampA.w * up) + uLampA.z * up + vOpen.y * (uLampB.x + uLampB.y * to) + edge * (uLampB.z + uLampB.w * to)
+    + uLampC.x * to + uLampC.y * max(0.0, dot(n, uLamp)) * (0.4 + 0.6 * vOpen.y) + uFill.y * uBeat * 0.05 * (1.0 - ao);
+  q = min(q, uLampC.z);
   // lightning's own light, from where it is
-  float lit = vOpen.w * (0.45 + 0.55 * ao);
+  float lit = vOpen.z * (0.45 + 0.55 * ao);
   q = band(clamp(q + lit, 0.0, 1.0), uTones);
   vec3 col = ramp(q);
   // (paler and cooler than the sun's)
   col = mix(col, vec3(dot(col, vec3(0.4))) * vec3(1.25, 1.3, 1.75), clamp(lit * 1.6, 0.0, 0.75));
-  if (uLight.w > 0.001) col += uLight.w * uAurora * band(max(0.0, n.y) * (0.2 + 0.8 * ao * ao) * 0.9, 4.0) * 0.30;
+  if (uFill.z > 0.001) col += uFill.z * uAurora * band(max(0.0, n.y) * (0.2 + 0.8 * ao * ao) * 0.9, 4.0) * 0.30;
   gl_FragColor = vec4(col * uBright * uBelow, there);
   if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
 }
@@ -127,11 +125,11 @@ export class Clouds {
   readonly stats = { tiles: 0, triangles: 0, built: 0, ms: 0, slowest: 0, full: 0 };
 
   constructor() {
-    const { uC0, uC1, uC2, uC3, uAurora, uLight, uSun, uMoon, uTones, uSoft, uBeat, uGlow } = skyUniforms;
+    const { uC0, uC1, uC2, uC3, uAurora, uFill, uLamp, uLampA, uLampB, uLampC, uTones, uSoft, uBeat, uGlow } = skyUniforms;
     const make = (depthOnly: boolean) => {
       const m = new THREE.ShaderMaterial({
         vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: depthOnly, colorWrite: !depthOnly,
-        uniforms: { uC0, uC1, uC2, uC3, uAurora, uLight, uSun, uMoon, uTones, uSoft, uBeat, uGlow, uFolds: { value: 0 }, uBright: { value: 1 }, uBelow: { value: 1 } },
+        uniforms: { uC0, uC1, uC2, uC3, uAurora, uFill, uLamp, uLampA, uLampB, uLampC, uTones, uSoft, uBeat, uGlow, uFolds: { value: 0 }, uBright: { value: 1 }, uBelow: { value: 1 } },
       });
       return m;
     };

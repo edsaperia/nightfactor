@@ -1,21 +1,49 @@
 /**
- * The one light of the whole sky, shared by the clouds (clouds.ts), the sky behind them (cloudSky.ts) and the distant
- * lightning: a sunset, the moon, a storm, the aurora, or part way from one to another. The same on every level.
+ * The one light of the whole sky, shared by the clouds (clouds.ts), the sky behind them (cloudSky.ts, nightBodies.ts) and the
+ * distant lightning. Each night has one thing in the sky, and that thing is the light (Ed, 2026-12-23, question 736; nights.ts deals
+ * them): LAMPS is how each lights the clouds, a row a night. While one goes and the next comes there is only the dark of the
+ * sky between, so no two ever light them at once. The same on every level.
  */
 import * as THREE from 'three';
 import type { RGB } from './caveColours';
 import { CLOUD_PRIMES, cloudColours } from './cloudColours';
 import { liveColorVersion, primeColor } from './colors';
+import { nightRow, type NightId } from './nights';
 
-export const SKY_LIGHTS = ['sunset', 'moon', 'storm', 'aurora'] as const;
-export type SkyLight = (typeof SKY_LIGHTS)[number];
-/** where each light comes from (a heading of 0 looks along -z); the storm's own is dim and from high up */
-const FROM: Record<SkyLight, THREE.Vector3> = {
-  sunset: new THREE.Vector3(0.10, 0.055, -1).normalize(),
-  moon: new THREE.Vector3(-0.34, 0.40, -1).normalize(),
-  storm: new THREE.Vector3(0.1, 0.5, -0.6).normalize(),
-  aurora: new THREE.Vector3(0.05, 0.55, -0.8).normalize(),
+/** how a night's thing stands in the sky and lights the clouds */
+export interface Lamp {
+  /** how high its middle is, and half how wide it is, radians */
+  high: number;
+  size: number;
+  /** the tone of cloud: always, by how open it is to the sky, by how much it faces up, and by both */
+  dark: number; open: number; up: number; openUp: number;
+  /** ... through thin edges towards the light: all round, and more looking towards it; along edges seen side on, the same two */
+  thin: number; thinTo: number; edge: number; edgeTo: number;
+  /** ... looking towards it at all, and where cloud faces it */
+  near: number; faced: number;
+  /** the brightest tone its light gives, of the ramp (0.85 the palette's third colour, 1 its last) */
+  most: number;
+  /** the glow round it in the sky, and which tone that is */
+  halo: number; haloTone: number;
+}
+const MOON = { open: 0.16, up: 0, openUp: 0, near: 0.02, most: 1 };
+const deg = Math.PI / 180;
+export const LAMPS: Record<NightId, Lamp> = {
+  layers: { ...MOON, high: 17.5 * deg, size: 9 * deg, dark: 0.03, thin: 0.10, thinTo: 0.16, edge: 0.03, edgeTo: 0.24, faced: 0.36, halo: 1, haloTone: 0.72 },
+  crescent: { ...MOON, high: 17.5 * deg, size: 9 * deg, dark: 0.025, thin: 0.06, thinTo: 0.12, edge: 0.03, edgeTo: 0.24, faced: 0.20, halo: 0.75, haloTone: 0.72 },
+  rising: { high: 1.5 * deg, size: 21 * deg, dark: 0.045, open: 0.14, up: 0.07, openUp: 0, thin: 0.13, thinTo: 0.32, edge: 0.02, edgeTo: 0.32, near: 0.08, faced: 0.05, most: 0.88, halo: 0.8, haloTone: 0.62 },
+  aurora: { high: 40 * deg, size: 0, dark: 0.03, open: 0.18, up: 0.16, openUp: 0, thin: 0, thinTo: 0, edge: 0.12, edgeTo: 0, near: 0, faced: 0, most: 0.86, halo: 0, haloTone: 0 },
+  sunset: { high: 3 * deg, size: 0, dark: 0.05, open: 0.15, up: 0.10, openUp: 0, thin: 0.17, thinTo: 0.31, edge: 0, edgeTo: 0.34, near: 0.10, faced: 0, most: 1, halo: 0, haloTone: 0 },
+  storm: { high: 40 * deg, size: 0, dark: 0.02, open: 0.165, up: 0, openUp: 0.135, thin: 0, thinTo: 0, edge: 0.10, edgeTo: 0, near: 0, faced: 0, most: 0.8, halo: 0, haloTone: 0 },
+  twins: { ...MOON, high: 17.5 * deg, size: 9 * deg, dark: 0.03, thin: 0.10, thinTo: 0.16, edge: 0.04, edgeTo: 0.26, faced: 0.34, halo: 0.9, haloTone: 0.72 },
+  nebula: { high: 19 * deg, size: 8.5 * deg, dark: 0.04, open: 0.17, up: 0.10, openUp: 0, thin: 0.12, thinTo: 0.18, edge: 0.05, edgeTo: 0.20, near: 0.03, faced: 0.10, most: 0.86, halo: 0, haloTone: 0 },
+  primes: { ...MOON, high: 17.5 * deg, size: 9 * deg, dark: 0.03, thin: 0.06, thinTo: 0.12, edge: 0.03, edgeTo: 0.22, faced: 0.16, most: 0.84, halo: 0.9, haloTone: 0.55 },
+  broken: { ...MOON, high: 17.5 * deg, size: 9 * deg, dark: 0.03, thin: 0.09, thinTo: 0.15, edge: 0.03, edgeTo: 0.24, faced: 0.28, halo: 0.9, haloTone: 0.66 },
+  hole: { ...MOON, high: 17.5 * deg, size: 9 * deg, dark: 0.025, thin: 0.10, thinTo: 0.24, edge: 0.08, edgeTo: 0.42, faced: 0.06, halo: 0.8, haloTone: 0.66 },
 };
+/** cloud with no light but the night's own, between one thing and the next */
+const DARK: Partial<Lamp> = { dark: 0.022, open: 0.13, up: 0.05, edge: 0.03, most: 0.8 };
+
 /** how it is drawn, for the test page's sliders */
 export const CLOUD_LOOK = {
   /** flat tones from dark to light, and how soft their edges are (0 a pixel) */
@@ -25,8 +53,10 @@ export const CLOUD_LOOK = {
   /** the small folds drawn on them */
   folds: 0.55,
   green: 0.75,
-  /** effects offered: shafts of sunlight, rain far off, the storm's glow on the beat */
-  shafts: 0, rain: 0, beat: 0,
+  /** shafts of sunlight at sunset; and offered, rain far off and the storm's glow on the beat */
+  shafts: 0.5, rain: 0, beat: 0,
+  /** how large the black hole is (it may one day grow towards the ceiling), and every other body */
+  hole: 1, body: 1,
 };
 /** the most strikes alight at once */
 export const STRIKES = 3;
@@ -35,9 +65,13 @@ export const STRIKES = 3;
 export const skyUniforms = {
   uC0: { value: new THREE.Color() }, uC1: { value: new THREE.Color() }, uC2: { value: new THREE.Color() }, uC3: { value: new THREE.Color() },
   uAurora: { value: new THREE.Color() }, uAuroraTop: { value: new THREE.Color() },
-  /** how much of each light, in SKY_LIGHTS' order */
-  uLight: { value: new THREE.Vector4(1, 0, 0, 0) },
-  uSun: { value: FROM.sunset.clone() }, uMoon: { value: FROM.moon.clone() },
+  /** the light: which way it is, and how it lights the clouds (Lamp, in its order) */
+  uLamp: { value: new THREE.Vector3(0, 0.4, -1).normalize() },
+  uLampA: { value: new THREE.Vector4() }, uLampB: { value: new THREE.Vector4() }, uLampC: { value: new THREE.Vector4() },
+  /** how much there is of each that fills the sky: a sunset, a storm, the aurora */
+  uFill: { value: new THREE.Vector3() },
+  /** the glow round a body: how strong, its tone, and the body's half width */
+  uHalo: { value: new THREE.Vector3() },
   uTones: { value: 9 }, uSoft: { value: 0.1 }, uTime: { value: 0 },
   uShafts: { value: 0 }, uRain: { value: 0 }, uBeat: { value: 0 },
   /** each strike's glow: two places along it, and how strong now (w) */
@@ -78,10 +112,23 @@ export function updateSky(dt: number, beat = 0): void {
   u.uAurora.value.setRGB(...aurora);
   u.uAuroraTop.value.setRGB(...auroraTop);
 }
-/** The light, or `k` of the way from one to another. Wherever the light is changing its direction eases round too. */
-export function setLight(a: SkyLight, b: SkyLight = a, k = 0): void {
-  const w = skyUniforms.uLight.value, i = SKY_LIGHTS.indexOf(a), j = SKY_LIGHTS.indexOf(b);
-  w.set(0, 0, 0, 0);
-  w.setComponent(i, 1 - k);
-  w.setComponent(j, w.getComponent(j) + k);
+/** what is up: for nightBodies.ts, and whoever asks (a storm's lightning, a readout) */
+export const nightNow = { id: 'sunset' as NightId, up: 1, phase: 0, azimuth: 0, /** its middle's height now, radians */ high: 0, size: 0 };
+const mix = (k: keyof Lamp, l: Lamp, up: number) => { const d = DARK[k] ?? 0; return d + (l[k] - d) * up; };
+/**
+ * Each frame: the night, how much of it there is (nights.ts `up`), its phase, and the heading it stands at in the world, which must
+ * not change while there is any of it. A body goes down behind the mountains as `up` falls; the rest fade.
+ */
+export function setNight(id: NightId, up = 1, phase = 0, azimuth = 0): void {
+  const l = LAMPS[id], u = skyUniforms, body = nightRow(id).body;
+  const size = l.size * (id === 'hole' ? CLOUD_LOOK.hole : CLOUD_LOOK.body);
+  const high = l.high - (body ? (1 - up) * (l.high + size * (id === 'hole' ? 1.3 : 1.1)) : 0);
+  Object.assign(nightNow, { id, up, phase, azimuth, high, size });
+  u.uLamp.value.set(Math.sin(azimuth) * Math.cos(high), Math.sin(high), -Math.cos(azimuth) * Math.cos(high));
+  u.uLampA.value.set(mix('dark', l, up), mix('open', l, up), mix('up', l, up), mix('openUp', l, up));
+  u.uLampB.value.set(mix('thin', l, up), mix('thinTo', l, up), mix('edge', l, up), mix('edgeTo', l, up));
+  u.uLampC.value.set(mix('near', l, up), mix('faced', l, up), mix('most', l, up), 0);
+  u.uFill.value.set(id === 'sunset' ? up : 0, id === 'storm' ? up : 0, id === 'aurora' ? up : 0);
+  // (a halo goes out as its body nears the ground)
+  u.uHalo.value.set(l.halo * up, l.haloTone, size);
 }

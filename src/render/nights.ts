@@ -1,0 +1,116 @@
+/**
+ * The nights of hyperspace (Ed, 2026-12-23, question 736): each night has one thing in the sky, and that thing is the light. This
+ * is the dealing alone: which night it is, how far it is in or out, and where and in what phase. Plain numbers, from the run's
+ * seed, the drift's clock and when the number first got far enough, so a replay has the nights it was ridden in
+ * (test/nights.test.ts). cloudLight.ts says how each lights the clouds, nightBodies.ts and cloudSky.ts draw them.
+ *
+ * They come as the palettes do (drift.ts): a shuffled pack, each once before any repeats. A night lasts NIGHT_PALETTES of the
+ * drift's steps, and changes in the last one's fade: out in its first half, the next in over its second, so there are never two.
+ */
+import { DRIFT_HOLD_SHARE } from './drift';
+import { chance, makeRng, pick, rand } from '../sim/rng';
+
+export type NightId = 'layers' | 'crescent' | 'rising' | 'aurora' | 'sunset' | 'storm' | 'twins' | 'nebula' | 'primes' | 'broken' | 'hole';
+export interface NightRow {
+  id: NightId;
+  name: string;
+  /** from when it is in the pack: 0 hyperspace's start, 1 a trillion, 2 the starfield */
+  from: 0 | 1 | 2;
+  /** a body, which rises and sets behind the mountains; or else it fills the sky, and fades */
+  body: boolean;
+  /** it shows another phase each time */
+  phased?: boolean;
+}
+export const NIGHTS: readonly NightRow[] = [
+  { id: 'layers', name: 'Layers', from: 0, body: true, phased: true },
+  { id: 'crescent', name: 'Crescent', from: 0, body: true },
+  { id: 'rising', name: 'Rising', from: 0, body: true },
+  { id: 'aurora', name: 'Aurora', from: 0, body: false },
+  { id: 'sunset', name: 'Sunset', from: 0, body: false },
+  { id: 'storm', name: 'Storm', from: 0, body: false },
+  { id: 'twins', name: 'Twins', from: 1, body: true, phased: true },
+  { id: 'nebula', name: 'Nebula', from: 1, body: false },
+  { id: 'primes', name: 'Primes', from: 1, body: true },
+  { id: 'broken', name: 'Broken', from: 2, body: true },
+  { id: 'hole', name: 'Black hole', from: 2, body: true },
+];
+export const nightRow = (id: NightId): NightRow => NIGHTS.find((n) => n.id === id)!;
+/** the number at which the pack's second part joins (its third at tuning.starfieldAt) */
+export const SECOND_FROM = 1e12;
+/** palettes a night lasts */
+export const NIGHT_PALETTES = 3;
+/** the phases in the order they are shown, each from full (0) towards new (1); which comes first is the run's */
+export const PHASES = [0.32, 0.12, 0, 0.62, 0.8] as const;
+/** seconds the first night takes to come, as hyperspace opens */
+const FIRST_IN = 8;
+
+/**
+ * When each part of the pack joined, seconds on the drift's clock: hyperspace's start, the first time the number reached
+ * SECOND_FROM, and the starfield; Infinity for one not reached. Never undone when the number falls.
+ */
+export type Joined = readonly [number, number, number];
+/** `joined` brought up to date: the highest number so far, at t. The same array while nothing has changed. */
+export function joining(joined: Joined, highest: number, starfieldAt: number, t: number): Joined {
+  const now = [SECOND_FROM, starfieldAt].map((at, i) => (joined[i + 1] === Infinity && highest >= at ? t : joined[i + 1]));
+  return now[0] === joined[1] && now[1] === joined[2] ? joined : [joined[0], now[0], now[1]];
+}
+
+export interface Dealt { id: NightId; phase: number; /** how far to a side of straight ahead it comes up, radians */ aside: number }
+export interface NightAt extends Dealt {
+  /** its place in the run, from 0 */
+  n: number;
+  /** how much of it there is: 0 gone (set, or faded), 1 all there */
+  up: number;
+}
+const smooth = (x: number) => { const k = Math.max(0, Math.min(1, x)); return k * k * (3 - 2 * k); };
+
+export class Nights {
+  private dealt: Dealt[] = [];
+  private key = '';
+  constructor(readonly seed: number) {}
+
+  /** The first `many` nights, where the n-th is dealt at `when(n)`: what has joined by then is in the pack, the newest first. */
+  deal(many: number, joined: Joined, when: (n: number) => number): readonly Dealt[] {
+    const key = joined.join();
+    if (key !== this.key) { this.key = key; this.dealt = []; }
+    if (this.dealt.length >= many) return this.dealt;
+    // (dealt again from the first, by numbers of its own: the same however it is asked)
+    const rng = makeRng(this.seed ^ 0x5eed0736), out: Dealt[] = [], fresh = new Set<NightRow>(), shown = new Map<NightId, number>(), first = Math.floor(rand(rng) * PHASES.length);
+    let pack: NightRow[] = [], parts = 0;
+    for (let n = 0; n < many; n++) {
+      let now = 1;
+      while (now < 3 && joined[now] <= when(n)) now++;
+      if (now > parts) { const came = NIGHTS.filter((r) => r.from >= parts && r.from < now); pack.push(...came); if (parts) came.forEach((r) => fresh.add(r)); parts = now; }
+      const last = out[n - 1]?.id;
+      if (!pack.length) pack = NIGHTS.filter((r) => r.from < parts);
+      // newcomers first; then, of those, not the kind the last was, if there is one; and never the same again
+      const of = (fresh.size ? [...fresh] : pack).filter((r) => r.id !== last);
+      const turn = last ? of.filter((r) => r.body !== nightRow(last).body) : of;
+      const r = pick(rng, turn.length ? turn : of);
+      pack.splice(pack.indexOf(r), 1);
+      fresh.delete(r);
+      const times = shown.get(r.id) ?? 0;
+      shown.set(r.id, times + 1);
+      out.push({ id: r.id, phase: r.phased ? PHASES[(first + (r.id === 'twins' ? 2 : 0) + times) % PHASES.length] : 0, aside: (chance(rng, 0.5) ? 1 : -1) * (0.10 + 0.16 * rand(rng)) });
+    }
+    this.dealt = out;
+    return out;
+  }
+
+  /** The night at t, on the drift's clock whose steps are `step` seconds. Written into `out` if given (the game asks every frame). */
+  at(t: number, step: number, joined: Joined, out: NightAt = { id: 'layers', phase: 0, aside: 0, n: 0, up: 0 }): NightAt {
+    const len = Math.max(1, step), k0 = Math.floor(joined[0] / len), long = NIGHT_PALETTES * len, start = k0 * len;
+    // a night's change: over its last palette's fade, half of it for the going and half for the coming
+    const hold = long - len * (1 - DRIFT_HOLD_SHARE), half = (long - hold) / 2;
+    const into = Math.max(0, t - start), n0 = Math.floor(into / long), local = into - n0 * long;
+    const coming = local >= hold + half, n = n0 + (coming ? 1 : 0);
+    const d = this.deal(n + 1, joined, (i) => (i ? start + i * long - half : joined[0]))[n];
+    out.id = d.id;
+    out.phase = d.phase;
+    out.aside = d.aside;
+    out.n = n;
+    out.up = coming ? smooth((local - hold - half) / half) : local > hold ? smooth(1 - (local - hold) / half) : 1;
+    if (!n) out.up = Math.min(out.up, smooth((t - joined[0]) / FIRST_IN));
+    return out;
+  }
+}

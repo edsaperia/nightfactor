@@ -8,7 +8,7 @@
     <link rel="icon" href="data:," />
     <title>Night Factor clouds</title>
     <style>
-      /* A test page (not linked from the game): the clouds and lightning of hyperspace's sky (Ed, 2026-12-22), before they go into the game. */
+      /* A test page (not linked from the game): the clouds, lightning and nights of hyperspace's sky (Ed, 2026-12-22 and 23), before they go into the game. */
       :root { --ink: #e9e6f7; --mute: #aaa3d0; --line: #3a3268; --on: #ffd98a; }
       html, body { margin: 0; height: 100%; background: #05040b; overflow: hidden; }
       body { font: 14px/1.35 system-ui, -apple-system, sans-serif; color: var(--ink); -webkit-user-select: none; user-select: none; overscroll-behavior: none; }
@@ -27,19 +27,22 @@
       input[type='range'] { width: 100%; margin: 4px 0; }
       #sliders textarea { grid-column: 1 / -1; height: 70px; font: 12px ui-monospace, Menlo, monospace; color: var(--ink); background: #05040b; border: 1px solid var(--line); -webkit-user-select: text; user-select: text; }
       #stats { position: fixed; top: max(8px, env(safe-area-inset-top)); left: max(10px, env(safe-area-inset-left)); font: 11px/1.4 ui-monospace, Menlo, monospace; color: var(--mute); white-space: pre; pointer-events: none; text-shadow: 0 1px 2px #000; }
+      #caption { position: fixed; top: max(10px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); max-width: 92vw; background: #0b0918d9; border-radius: 6px; padding: 7px 12px; pointer-events: none; opacity: 0; transition: opacity 0.6s; }
       #veil { position: fixed; inset: 0; background: #05040b; pointer-events: none; transition: opacity 0.35s; }
-      body.bare #panel, body.bare #stats { display: none; }
+      body.bare #panel, body.bare #caption, body.bare #stats { display: none; }
     </style>
   </head>
   <body>
     <canvas id="view"></canvas>
     <div id="veil"></div>
     <div id="stats"></div>
+    <div id="caption"></div>
     <div id="panel">
       <div id="sliders" hidden></div>
       <div class="row" id="tools"></div>
+      <div class="row" id="deal"><span>Nights</span></div>
+      <div class="row" id="nights"><span>In the sky</span></div>
       <div class="row" id="clouds"><span>Clouds</span></div>
-      <div class="row" id="lights"><span>Light</span></div>
       <div class="row" id="rides"><span>Ride</span></div>
       <div class="row" id="levels"><span>Level</span></div>
       <div class="row" id="palettes"><span>Colours</span></div>

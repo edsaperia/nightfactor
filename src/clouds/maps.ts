@@ -5,12 +5,11 @@
 import { CAVES, smooth, STATION, type CaveRoad } from '../render/caveRock';
 import { climbLength, endOf, layJoin, layRoad, laySplit, MIDDLE_UP, startIds, type RoadEnd } from '../render/caveRoads';
 import { LANE_ARC } from '../render/lightning';
-import type { SkyLight } from '../render/cloudLight';
 import { CLOUD_KINDS, CLOUDS, TOP_UP, type CloudKind, type Weather } from '../render/cloudSolid';
 
 export type Level = 0 | 1 | 2;
 export const LEVEL_UP: readonly number[] = [-CAVES.depth, MIDDLE_UP, TOP_UP];
-export interface SkyLeg { leg: 'straight' | 'split' | 'climb' | 'dive'; length?: number; side?: -1 | 1; kind: Weather; light?: SkyLight }
+export interface SkyLeg { leg: 'straight' | 'split' | 'climb' | 'dive'; length?: number; side?: -1 | 1; kind: Weather }
 /** something standing on a road: a scoring arch with its count-in, or a lightning arc in a lane */
 export interface SkyStand { road: CaveRoad; s: number; u: number; what: 'arch' | 'arc'; lanes: number }
 export interface SkyMap {
@@ -20,7 +19,6 @@ export interface SkyMap {
   plan: { at: number; kind: CloudKind }[];
   /** cloudy or clear from each distance along on: a stand-in for what the rules will say. The first is what the ride begins in */
   skies: { d: number; x: number; z: number; heading: number; cloudy: boolean }[];
-  lights: { d: number; light: SkyLight }[];
   stands: SkyStand[];
   marks: { leg: SkyLeg; d: number }[];
 }
@@ -30,7 +28,7 @@ const bendOf = (most: number, length: number) => (s: number): number => most * M
 
 export function buildSky(legs: readonly SkyLeg[], level: Level): SkyMap {
   startIds();
-  const roads: CaveRoad[] = [], route: CaveRoad[] = [], stands: SkyStand[] = [], plan: SkyMap['plan'] = [], lights: SkyMap['lights'] = [], marks: SkyMap['marks'] = [], skies: SkyMap['skies'] = [];
+  const roads: CaveRoad[] = [], route: CaveRoad[] = [], stands: SkyStand[] = [], plan: SkyMap['plan'] = [], marks: SkyMap['marks'] = [], skies: SkyMap['skies'] = [];
   let up = level as number;
   let at: RoadEnd = { x: 0, y: LEVEL_UP[level], z: 0, heading: 0, d: 0, left: -4 * LANE, right: 4 * LANE };
   const ride = (r: CaveRoad) => { roads.push(r); route.push(r); at = endOf(r); };
@@ -48,7 +46,6 @@ export function buildSky(legs: readonly SkyLeg[], level: Level): SkyMap {
     if (leg.kind !== 'clear' && plan[plan.length - 1]?.kind !== leg.kind) plan.push({ at: -at.z, kind: leg.kind });
     const cloudy = leg.kind !== 'clear';
     if (skies[skies.length - 1]?.cloudy !== cloudy) skies.push({ d: at.d, x: at.x, z: at.z, heading: at.heading, cloudy });
-    if (leg.light && lights[lights.length - 1]?.light !== leg.light) lights.push({ d: at.d, light: leg.light });
     const lead = on(leg.length ?? (leg.leg === 'straight' ? 1500 : 560), n % 2 ? 0.15 : -0.15);
     marks.push({ leg, d: at.d });
     const dress = (road: CaveRoad, from: number, to: number, k: number) => {
@@ -99,7 +96,7 @@ export function buildSky(legs: readonly SkyLeg[], level: Level): SkyMap {
   });
   on(1900, 0);
   if (!plan.length) plan.push({ at: 0, kind: 'sea' });
-  return { roads, route, plan, skies, lights, stands, marks };
+  return { roads, route, plan, skies, stands, marks };
 }
 
 export const CLOUD_NAMES: Record<Weather, string> = {
@@ -107,16 +104,16 @@ export const CLOUD_NAMES: Record<Weather, string> = {
 };
 export type RideId = 'straight' | 'split' | 'climb' | 'dive' | 'all';
 export const RIDE_NAMES: Record<RideId, string> = { straight: 'Straight on', split: 'Split and merge', climb: 'Climb from the middle', dive: 'Dive from the top', all: 'Ride through all' };
-/** the legs of a ride under one kind of cloud; or, for `all`, through every kind, with clear sky between and the light changing */
+/** the legs of a ride under one kind of cloud; or, for `all`, through every kind, with clear sky between */
 export function legsOf(ride: RideId, kind: Weather): SkyLeg[] {
   if (ride === 'straight') return [{ leg: 'straight', kind, length: 5200 }];
   if (ride === 'split') return [{ leg: 'split', kind }, { leg: 'split', kind }];
   if (ride === 'climb') return [{ leg: 'climb', kind }, { leg: 'straight', kind, length: 1500 }];
   if (ride === 'dive') return [{ leg: 'dive', kind }, { leg: 'straight', kind, length: 1500 }];
   return [
-    { leg: 'climb', kind: 'sea', light: 'sunset' }, { leg: 'split', kind: 'towers' }, { leg: 'straight', kind: 'clear', length: 900, light: 'aurora' },
-    { leg: 'straight', kind: 'scattered', length: 1100 }, { leg: 'straight', kind: 'decks', length: 1300, light: 'moon' }, { leg: 'split', kind: 'through' },
-    { leg: 'straight', kind: 'ceiling', length: 1300, light: 'storm' }, { leg: 'straight', kind: 'towers', length: 1200 }, { leg: 'straight', kind: 'discs', length: 1200, light: 'sunset' },
+    { leg: 'climb', kind: 'sea' }, { leg: 'split', kind: 'towers' }, { leg: 'straight', kind: 'clear', length: 900 },
+    { leg: 'straight', kind: 'scattered', length: 1100 }, { leg: 'straight', kind: 'decks', length: 1300 }, { leg: 'split', kind: 'through' },
+    { leg: 'straight', kind: 'ceiling', length: 1300 }, { leg: 'straight', kind: 'towers', length: 1200 }, { leg: 'straight', kind: 'discs', length: 1200 },
     { leg: 'dive', kind: 'waves' }, { leg: 'straight', kind: 'sea', length: 900 },
   ];
 }

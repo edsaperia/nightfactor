@@ -2,7 +2,7 @@
 /**
  * Frames of the clouds' test page (clouds.html), for a PR.
  *
- *   node scripts/clouds-frames.cjs [--out DIR] [--size 1280x720] [--scale 2] [--query 'seed=4'] --shots 'NAME=clouds:towers,light:storm,ride:split,level:2,d:600,palette:ink,stroke:ground,t:0.06; ...'
+ *   node scripts/clouds-frames.cjs [--out DIR] [--size 1280x720] [--scale 2] [--query 'seed=4'] --shots 'NAME=clouds:towers,night:storm,ride:split,level:2,d:600,palette:ink,stroke:ground,t:0.06; ...'
  *
  * Each shot's parts are the page's own (src/clouds/main.ts Shot); all but d may be left out. `look.shafts:1` sets one of CLOUD_LOOK. `t` is seconds after
  * the stroke strikes. Starts its own dev server; `--at URL` uses one already running.
