@@ -50,6 +50,9 @@ export function standsAt(s: SimState, level: number, d: number, half?: 'left' | 
 
 /** seconds everything in the way is seen for before it is reached, whatever crest it stands past: as long as CLIMB_SIGHT, and a little over for the road's own rise and fall and the number growing */
 export const CREST_SIGHT = CLIMB_SIGHT + 0.2;
+/** a divide is a line on the road, metres up, and is worked out for this much longer than CREST_SIGHT, for the top road's own swells, which seenFrom leaves out */
+const SPLIT_SHOWS = 0.3;
+const SPLIT_SPARE = 0.15;
 /** how much of what stands in a lane must show to be seen, metres up: of a crystal still growing, a tree, a bolt */
 const SHOWS: Record<LevelObstacle, number> = { crystals: 2, tree: 20, bolt: 80 };
 
@@ -142,7 +145,7 @@ function levelSplit(s: SimState, t: Tuning, road: RoadSegment, d: number): Fork 
   const up = road.level <= 0 || (road.level < TOP_LEVEL && chance(s.rng, 0.5));
   let gap = range(s.rng, t.splitGapMin, t.splitGapMax);
   // (past the crest of a climb or a dive the next divide is far enough on to be seen in time)
-  if (change) while (gap < t.splitGapMax && seenFrom(road.level, road.level + (up ? 1 : -1), gap, 0.5) < CREST_SIGHT * targetSpeed(s.score, t)) gap += 20;
+  if (change) while (gap < t.splitGapMax && seenFrom(road.level, road.level + (up ? 1 : -1), gap, SPLIT_SHOWS) < (CREST_SIGHT + SPLIT_SPARE) * targetSpeed(s.score, t)) gap += 20;
   const joinD = d + Math.min(range(s.rng, t.archMergeMin, t.archMergeMax), gap - 200);
   // (from the outer side, away from the other half, so the road coming in never crosses it, in sight together)
   const joinFor = (side: -1 | 1, width: number): RoadJoin => {

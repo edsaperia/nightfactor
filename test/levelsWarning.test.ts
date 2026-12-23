@@ -9,7 +9,7 @@ import { groveKnobs } from '../src/render/grove';
 import { CaveRock, type Column } from '../src/render/caveRock';
 import { CavePlan, GAME_CAVES, GROUND_UNDER } from '../src/render/levelCaves';
 import { LevelRoads, type Road } from '../src/render/levelRoads';
-import { CLIMB_SIGHT } from '../src/sim/hyperspaceLevels';
+import { CREST_SIGHT } from '../src/sim/hyperspaceLevels';
 import { createState, step, type SimState } from '../src/sim/sim';
 import { tuning as base } from '../src/sim/tuning';
 
@@ -92,14 +92,14 @@ export function warnings(seeds: number[], score: number, caves = false, seconds 
 }
 
 describe('fair warning on the levels', () => {
-  it('gives every obstacle, split and arch at least the least already set for what comes into view on a climb, crests and all', { timeout: 60000 }, () => {
+  it('gives every obstacle, split and arch at least the seconds the rules promise, crests and all', { timeout: 60000 }, () => {
     for (const score of [1000000000039, 30000000000011, 4000000000000037]) {
       const { least, n } = warnings([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], score);
       expect(n).toBeGreaterThan(100);
       const node = (globalThis as unknown as { process: { env: Record<string, string | undefined>; stderr: { write(x: string): void } } }).process;
       // (WARN=1 npx vitest run test/levelsWarning.test.ts lists the least of each)
       if (node.env.WARN) node.stderr.write(`${score}\n${[...least].sort().map(([k, v]) => `  ${k}: ${v.s.toFixed(2)} s, ${v.m.toFixed(0)} m (${v.at})`).join('\n')}\n`);
-      for (const [k, v] of least) expect(v.s, `${k}: ${v.at}`).toBeGreaterThan(CLIMB_SIGHT);
+      for (const [k, v] of least) expect(v.s, `${k}: ${v.at}`).toBeGreaterThanOrEqual(CREST_SIGHT);
     }
   });
 
@@ -108,6 +108,6 @@ describe('fair warning on the levels', () => {
     expect(n).toBeGreaterThan(50);
     const node = (globalThis as unknown as { process: { env: Record<string, string | undefined>; stderr: { write(x: string): void } } }).process;
     if (node.env.WARN) node.stderr.write(`caves, ${score}\n${[...least].sort().map(([k, v]) => `  ${k}: ${v.s.toFixed(2)} s, ${v.m.toFixed(0)} m (${v.at})`).join('\n')}\n`);
-    for (const [k, v] of least) expect(v.s, `${k}: ${v.at}`).toBeGreaterThan(CLIMB_SIGHT);
+    for (const [k, v] of least) expect(v.s, `${k}: ${v.at}`).toBeGreaterThanOrEqual(CREST_SIGHT);
   });
 });

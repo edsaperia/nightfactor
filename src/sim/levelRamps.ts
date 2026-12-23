@@ -43,7 +43,7 @@ const STEP_X = 10;
  * clear of the road between, and of the ground where the road is well under it. Worked out once for each.
  */
 export function seenFrom(from: number, to: number, x: number, up: number): number {
-  const key = `${from}>${to}:${Math.round(x / STEP_X)}:${Math.round(up)}`;
+  const key = `${from}>${to}:${Math.round(x / STEP_X)}:${up}`;
   let m = SEEN.get(key);
   if (m === undefined) {
     const long = levelRamp(from, to), ground = STOREY * (1 - from);

@@ -167,7 +167,12 @@ export class LevelDeck {
         }
       }
     }
-    for (const a of [position, aRow, aHalf]) a.needsUpdate = true;
+    // (only the roads there are go to the graphics card, not room for the most there may be)
+    if (n) for (const a of [position, aRow, aHalf]) {
+      a.clearUpdateRanges();
+      a.addUpdateRange(0, n * this.rows * ACROSS * a.itemSize);
+      a.needsUpdate = true;
+    }
   }
 
   /** How high the ground is, as the camera sees it (levelGround.ts): how far down what is seen through the glass lies. */

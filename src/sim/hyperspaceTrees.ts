@@ -235,6 +235,8 @@ function plantBeside(s: SimState, roads: RoadSegment[], pl: Planting, side: numb
       // colour, that you pass through without crashing. I just passed one on the left": the right half's wave had planted
       // it far out on the left, and when the left branch was taken it went right with the other, across the riders.)
       const half = roads.length === 2 ? (x < (roads[0].right + roads[1].left) / 2 ? 'left' : 'right') : pl.half;
+      // (nor in a ravine's clear stretch there: plantTree has looked only at the half whose wave this is)
+      if (half !== pl.half && half && inRift(roads[half === 'left' ? 0 : 1].rift, pl.d, 10)) return;
       // (and on the levels it is what stands on that half's own level, if anything does)
       const other = pl.form && half !== pl.half && half ? standsAt(s, roads[half === 'left' ? 0 : 1].level, pl.d, half) : null;
       if (other && !other.scenery) return;
