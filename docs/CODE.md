@@ -304,6 +304,7 @@ src/main.ts    Wires it together.
 src/lockstep.ts  ?lockstep=lead|follow: two copies of the game kept on one run for the compare page (the lead logs inputs with their steps, the follow copy runs no step past it and takes them; state checks every 30 steps). Tested in test/lockstep.test.ts.
 src/compare.ts  The compare page (compare.html): the two copies in iframes, inputs to the lead, the lead's inputs to the follow copy, the checks compared, pause, sound, flip, blink, the OK/NO code. DEVELOPING, *The compare page*.
 src/compareCandidates.ts  The compare page's candidates (one link each: name, title, what to look for, switches, start) and the OK/NO code.
+src/choices.ts Ed's choices by riding: every open question a switch, off as built (`?choices`, the ride page); src/choicePanel.ts, the sheet they are chosen on
 src/debugApi.ts `window.battlebike`: the game as the browser console and the automated checks see it, read through main.ts's `mainContext()`.
 src/debugPanels.ts The tuning panels main.ts opens: the debug panel (#debug or the backquote key), the crystal trees' (?crystals)
                and seeing the obstacles (?lights); each reads and sets the running game through main.ts's `mainContext()`.

@@ -98,6 +98,10 @@ export function plantTrees(s: SimState, t: Tuning): void {
   }
 }
 
+/** tuning.crowdObstacles: how many bikes it is for, and the least seconds between two obstacles that cost one */
+const CROWD = 6;
+export const CROWD_GAP = 6;
+
 /** One planting of the wave, at `phase` round it, `d` metres along, on `roads[i]` (a split not yet taken has two). */
 function plantTree(s: SimState, t: Tuning, roads: RoadSegment[], i: number, d: number, p: number, swing: number, phase: number): void {
   const road = roads[i];
@@ -129,8 +133,14 @@ function plantTree(s: SimState, t: Tuning, roads: RoadSegment[], i: number, d: n
   const L = road.left - 0.5;
   const R = road.right + 0.5;
   const hw = trunk / 2;
+  // (six bikes or more, tuning.crowdObstacles: where they would have no room past it, moved out until it covers no more than leaves
+  // room for all but one; not within CROWD_GAP seconds of the last that did)
+  const ride = Math.min(s.factors.length, width), spare = width - (ride - 1);
+  const apart = s.crowdD === undefined || d === s.crowdD || d > s.crowdD + CROWD_GAP * Math.max(s.speed, targetSpeed(s.score, t));
+  const crowd = t.crowdObstacles && level && ride >= CROWD && spare - 1 < Math.min(band, trunk) && spare > 0 && apart;
+  const most = crowd ? Math.min(band, spare) : band;
   let cx = x;
-  if (cx < mid ? cx + hw - L > band : R - (cx - hw) > band) cx = cx < mid ? L + band - hw : R - band + hw;
+  if (cx < mid ? cx + hw - L > most : R - (cx - hw) > most) cx = cx < mid ? L + most - hw : R - most + hw;
   // (a trunk about a lane wide stands in the middle of its lane, so it covers one lane, never the line between two:
   // Ed, 2026-12-12, "Post transition trunks don't always seem to be one lane wide")
   if (trunk < 1.5 && cx >= L && cx <= R) cx = Math.max(road.left, Math.min(road.right, Math.round(cx)));
@@ -146,7 +156,7 @@ function plantTree(s: SimState, t: Tuning, roads: RoadSegment[], i: number, d: n
     return;
   }
   // (room for the whole formation on one side of it, and none of it in an arch's clear stretch)
-  const room = Math.max(lanes[0] - road.left, road.right - lanes[lanes.length - 1]) >= s.factors.length;
+  const room = Math.max(lanes[0] - road.left, road.right - lanes[lanes.length - 1]) >= (crowd ? ride - 1 : s.factors.length);
   if (!room || lanes.some((lane) => inArchClear(s, t, lane, d))) return;
   // (climbing out of the ground the middle's trees come into view as you rise: none in a lane until each has been seen for
   // CLIMB_SIGHT seconds, from halfway up)
@@ -154,6 +164,7 @@ function plantTree(s: SimState, t: Tuning, roads: RoadSegment[], i: number, d: n
   if (climb && climb.from === 0 && d < climb.d + LEVEL_RAMP_START + levelRamp(0, 1) / 2 + CLIMB_SIGHT * Math.max(s.speed, targetSpeed(s.score, t))) return;
   // (nor past a crest that would hide it too long)
   if (level && !inPlainSight(s, t, d, half, level.obstacle)) return;
+  if (crowd && Math.max(lanes[0] - road.left, road.right - lanes[lanes.length - 1]) < ride) s.crowdD = d;
   const poles = lanes.map((lane) => {
     const id = s.nextId++;
     s.obstacles.push({

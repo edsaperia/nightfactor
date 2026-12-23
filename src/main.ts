@@ -44,6 +44,7 @@ import { Ending, HANDOVER_AT, PROVED_SHOW_S, PROVED_WORD, rememberProved, SHRINK
 import { MAX_SCORE } from './sim/primes';
 import { PauseScene, type WarmReport } from './render/pauseScene';
 import { graphicsNotes, rendererLabel } from './render/graphicsHealth';
+import { choiceLine, choose, readChoices, ruleKeys } from './choices';
 import { BUILD, changedSettings, debugLines, MIX_KEYS, replayBlockers, snapshotSettings } from './debugLine';
 import { deviceNow, appleWebKit, gecko, musicDrawnAhead } from './deviceInfo';
 import { installProgramShare } from './render/programShare';
@@ -62,7 +63,7 @@ import { TunePanel } from './tunePanel';
 import { attachRibbonSliders } from './ribbonSliders';
 import { twistPoint } from './render/bend';
 import { JumpWatch } from './render/jumpWatch';
-import { decodeReplay, encodeReplay, oldHyperspaceAt, olderRulesText, Recorder, replayFlags, Replayer, replayTuning, RULES, startPlay, startRide, stateCheck, TODAYS_HYPERSPACE, type Replay } from './replay';
+import { decodeReplay, encodeReplay, oldHyperspaceAt, olderRulesText, Recorder, replayFlags, Replayer, replayTuning, RULES, startPlay, startRide, stateCheck, TODAYS_HYPERSPACE, type Replay, type RideStart } from './replay';
 import { openGrovePanel, openLightsPanel, openPanel } from './debugPanels';
 import { battlebikeApi } from './debugApi';
 import { Lockstep } from './lockstep';
@@ -327,6 +328,8 @@ if (params.has('treedim')) look.treeDim = params.get('treedim') === '' ? 0.35 : 
 for (const [k, key] of [['archclear', 'archClearSeconds'], ['archmax', 'archMaxLanes']] as const) {
   if (params.has(k) && Number.isFinite(Number(params.get(k)))) tuning[key] = Number(params.get(k));
 }
+// ?choices (the ride page): Ed's choices by riding, src/choices.ts; `?choices=742:1,743:2` begins with some chosen, a replay too.
+if (params.has('choices')) readChoices(params.get('choices')!, tuning);
 let state: SimState = createState(replay ? replay.seed : Number(params.get('seed')) || newSeed(), tuning);
 drift.deal(state.seed);
 /** The run so far, for the pause screen's replay code. */
@@ -1064,6 +1067,29 @@ function resume(): void {
   pauseScene?.close();
   posedPause = false;
 }
+/** the choices' sheet is open (src/choicePanel.ts): no time passes, but the frame is drawn on, so a look is seen as it is chosen */
+let held = false;
+/** frames drawn with a little time still passing in the drawing alone, for what eases to settle after a choice */
+let settling = 0;
+if (params.has('choices')) void import('./choicePanel').then((m) => m.choicePanel({
+  hold: (on) => {
+    held = on;
+    input.drain();
+    last = performance.now();
+    view.markFrameGap();
+    if (!paused) audio.setPaused(on);
+  },
+  choose: (id, n) => {
+    choose(id, n, tuning);
+    settling = 30;
+  },
+  again: (place) => {
+    if (paused) resume();
+    const seed = place ? place.seed ?? newSeed() : state.seed, start = place ? { soon: true, level: place.level } : recorder.start;
+    if (place) tuning.startScore = place.score;
+    restart(seed, start);
+  },
+}));
 function togglePause(): void {
   if (paused) resume();
   else pause();
@@ -1152,12 +1178,13 @@ hud.tutorialButton({
  * A fresh run, for the debug panel only (a changed lane count or starting score, a pinned palette).
  * Players ride one long run: a wipeout sends a new 2, and reloading the page is the only reset.
  */
-function restart(): void {
+function restart(seed = newSeed(), start?: RideStart): void {
   // No palette jump (Ed, 2026-12-06): a pinned palette is applied, otherwise the drift carries on where it is.
   if (palettePinned) setPalette(look.palette);
   hud.keptPeak = 0;
-  state = createState(newSeed(), tuning);
+  state = createState(seed, tuning);
   recorder = new Recorder(state.seed, tuning.startScore, tuning.laneCount, mixNow);
+  if (start) startRide(state, tuning, (recorder.start = start));
   replaying = null;
   view.reset(state);
   audio.restart();
@@ -1361,6 +1388,14 @@ function frame(now: number): void {
     }
     last = now;
     input.drain();
+    perfFrameEnd();
+    requestAnimationFrame(frame);
+    return;
+  }
+  if (held) {
+    last = now;
+    input.drain();
+    view.render(state, acc / STEP, settling > 0 ? (settling--, STEP) : 0);
     perfFrameEnd();
     requestAnimationFrame(frame);
     return;
@@ -1971,7 +2006,8 @@ function gpu(): string {
 const REPLAY_SHOWN = 1500;
 /** The replay code of the run so far, or why there is none. */
 function replayCode(): { code: string; inputs: number } | { off: string; code?: string } {
-  const changed = replayBlockers(defaults.tuning, tuning as unknown as Record<string, unknown>);
+  // (a choice of Ed's is one from the ride's start, and named beside the code: choicesText)
+  const changed = replayBlockers(defaults.tuning, tuning as unknown as Record<string, unknown>).filter((x) => !params.has('choices') || !ruleKeys.some((k) => x.trim().startsWith(`.${k} `)));
   if (recorder.spoilt) return { off: recorder.spoilt };
   if (changed.length) return { off: `rules changed:${changed.join(',')}` };
   const r = recorder.replay(state);
@@ -2020,7 +2056,7 @@ function debugLinesNow(camera: ReturnType<typeof view.cameraReport> | undefined,
       ...(replayStopped ? [`REPLAY STOPPED: ${replayStopped}`] : []),
     ],
     replay: replayCode(), near, replayCheck, load: loadLines(), mix: mixLine(mixNow), cruise: cruise?.status(state, tuning),
-  }).concat(view.jumps?.lines() ?? [], endedText(crashes), [`offline: ${offlineStatus()}`]).join('\n');
+  }).concat(choiceLine() ? [`choices ${choiceLine()} (replay with &choices=${choiceLine().replace(/ /g, ':').replace(/,:/g, ',')})`] : [], view.jumps?.lines() ?? [], endedText(crashes), [`offline: ${offlineStatus()}`]).join('\n');
 }
 
 document.addEventListener('visibilitychange', () => {

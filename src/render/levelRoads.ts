@@ -26,7 +26,7 @@ import { bowRise, GRID, ROWS } from './bend';
 import { yPart, ySlope } from './curveAway';
 import { JOIN_FADE, JOIN_FAR, JOIN_GAP, JOIN_SHOW, JOIN_SLIDE, SWEEP_TIGHT } from './hyperspaceParts';
 import { bankAlong, cupAlong, edgesAt } from './hyperspaceRibbon';
-import { FOREST, LEVEL_LOOK, STOREY } from './levelLook';
+import { FOREST, LEVEL_LOOK, LEVELS, STOREY } from './levelLook';
 
 /** metres each deck reaches past its outer lanes */
 export const OVERHANG = 0.5;
@@ -164,6 +164,9 @@ export interface Strand {
   over(d: number): [number, number];
 }
 
+/** the speeds the roll is chosen between (LEVELS.roll): hyperspace's entry's, and the top speed, m/s */
+const ROLL_SPEED = [120, 270] as const;
+
 export class LevelRoads {
   /** every road known, ahead and not yet behind the camera */
   roads: Road[] = [];
@@ -177,6 +180,8 @@ export class LevelRoads {
   ground = 0;
   private time = 0;
   private dist = 0;
+  private speed = 0;
+  private rolled = LEVELS.roll;
   /** where the stretch of hyperspace they are in began */
   strip = NaN;
   private lane = 3;
@@ -199,6 +204,9 @@ export class LevelRoads {
     this.dist = dist;
     this.time += dt;
     this.lane = laneWidth;
+    this.speed = s.speed;
+    // (the roll chosen anew, question 743: every road laid again with it, where it is)
+    if (this.rolled !== LEVELS.roll) { this.rolled = LEVELS.roll; for (const r of this.roads) r.forget(Infinity); }
     // (the stretch begun last, or, once its end is known, the next; not before it can be seen, for a city fork may lie before it)
     let x = s.hyperspace.find((z) => z.from === this.strip) ?? null;
     const next = s.hyperspace.find((z) => !z.wipe && z.to > dist && z.from < dist + SPAN && (Number.isNaN(this.strip) || (z.from > this.strip && this.ended !== null)));
@@ -306,15 +314,18 @@ export class LevelRoads {
   /** A road along `line`, with its level's shape on it: its swings, its rise and fall, its roll and its half-pipe, by its level at each place. */
   private shaped(strip: number, upright: boolean, line: (d: number) => number, height: (d: number) => number, road: () => Road, split: number | null): Making {
     const env = (d: number) => smooth(strip + 150, strip + 450, d);
+    // (how the top rolls at the speed it is laid at: LEVELS.roll. A road is flat where it leaves the one before, so it may differ from it)
+    const fast = Math.max(0, Math.min(1, (this.speed - ROLL_SPEED[0]) / (ROLL_SPEED[1] - ROLL_SPEED[0]))), pace = Math.min(1, ROLL_SPEED[0] / Math.max(1, this.speed));
+    const roll = (d: number) => (LEVELS.roll === 1 ? bankAlong((d - strip) * pace) : bankAlong(d - strip) * (LEVELS.roll === 2 ? 1 - 0.5 * fast : 1));
     const look = (d: number, k: 'cup' | 'sweep' | 'bank') => {
       const l = Math.max(0, Math.min(LEVEL_LOOK.length - 1, road().level(d))), i = Math.min(LEVEL_LOOK.length - 2, Math.floor(l));
       return LEVEL_LOOK[i].shape[k] + (LEVEL_LOOK[i + 1].shape[k] - LEVEL_LOOK[i].shape[k]) * (l - i);
     };
     // (where a split's halves part, both flat and level, so neither is lifted over the other)
-    const whole = (d: number) => {
-      let p = split !== null ? smooth(split + PART[2], split + PART[3], d) : 1;
+    const whole = (d: number, k = 1) => {
+      let p = split !== null ? smooth(split + PART[2], split + PART[2] + (PART[3] - PART[2]) * k, d) : 1;
       const r = road();
-      if (r.to !== Infinity) p *= 1 - smooth(r.to + PART[0], r.to + PART[1], d);
+      if (r.to !== Infinity) p *= 1 - smooth(r.to + PART[1] + (PART[0] - PART[1]) * k, r.to + PART[1], d);
       return p;
     };
     const sw = (d: number) => (d - strip) * SWEEP_TIGHT;
@@ -323,7 +334,7 @@ export class LevelRoads {
       y: height,
       // (only the top's: the middle's roads lie on the ground)
       ripple: (d) => { const s0 = d - strip; return smooth(1.1, 1.7, road().level(d)) * env(d) * (upright ? 0.6 : 1) * look(d, 'sweep') * (14 * Math.sin(s0 / 430) + 4 * Math.sin(s0 / 120 + 0.5) + 1.2 * Math.sin(s0 / 48)); },
-      angle: (d) => env(d) * look(d, 'bank') * bankAlong(d - strip) * whole(d),
+      angle: (d) => env(d) * look(d, 'bank') * roll(d) * whole(d, LEVELS.roll === 1 ? 1 / pace : 1),
       bow: (d) => env(d) * look(d, 'cup') * cupAlong(d - strip) * whole(d),
       axis: (d) => this.middle(road(), d),
     };

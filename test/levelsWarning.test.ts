@@ -37,11 +37,11 @@ function seen(roads: LevelRoads, r: Road, dist: number, d: number, up: number, r
   return true;
 }
 
-export function warnings(seeds: number[], score: number, caves = false, seconds = 70): { least: Map<string, { s: number; m: number; at: string }>; n: number } {
+export function warnings(seeds: number[], score: number, caves = false, seconds = 70, over: Partial<typeof base> = {}): { least: Map<string, { s: number; m: number; at: string }>; n: number } {
   const least = new Map<string, { s: number; m: number; at: string }>();
   let n = 0;
   for (const seed of seeds) {
-    const t = { ...base, startScore: score, noHits: true };
+    const t = { ...base, startScore: score, noHits: true, ...over };
     const s: SimState = createState(seed, t), roads = new LevelRoads(), rock = new CaveRock(GAME_CAVES, seed);
     let plan: CavePlan | null = null, strip = NaN;
     // (each thing ahead on a road the bikes may ride, and since when it has been in sight without a break)
@@ -99,6 +99,14 @@ describe('fair warning on the levels', () => {
       const node = (globalThis as unknown as { process: { env: Record<string, string | undefined>; stderr: { write(x: string): void } } }).process;
       // (WARN=1 npx vitest run test/levelsWarning.test.ts lists the least of each)
       if (node.env.WARN) node.stderr.write(`${score}\n${[...least].sort().map(([k, v]) => `  ${k}: ${v.s.toFixed(2)} s, ${v.m.toFixed(0)} m (${v.at})`).join('\n')}\n`);
+      for (const [k, v] of least) expect(v.s, `${k}: ${v.at}`).toBeGreaterThanOrEqual(CREST_SIGHT);
+    }
+  });
+
+  it('gives no less with more arches on climbs and dives, and obstacles for a crowd (src/choices.ts)', { timeout: 60000 }, () => {
+    for (const score of [30000000000011, 1021016426430]) {
+      const { least, n } = warnings([1, 2, 3, 4, 5, 6, 7, 8], score, false, 60, { climbArches: true, crowdObstacles: true });
+      expect(n).toBeGreaterThan(10);
       for (const [k, v] of least) expect(v.s, `${k}: ${v.at}`).toBeGreaterThanOrEqual(CREST_SIGHT);
     }
   });

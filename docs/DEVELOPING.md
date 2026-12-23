@@ -62,6 +62,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?river=near` | a river crossing just ahead (*run*) | `main.ts` | [below](#useful-addresses) |
 | `?bridge=` | the kind of bridge every crossing is | `main.ts` | [GLOSSARY](GLOSSARY.md) |
 | `?level=0` | the road starts on the ground; 1 the middle, 2 the top: with `hyperspace=near`, to ride that level (*run*) | `main.ts` | [HYPERSPACE](HYPERSPACE.md#three-levels) |
+| `?choices` | Ed's choices by riding: a *Choices* button over the game (the ride page has it); `?choices=742:1,743:2` begins with some chosen, with `?replay=` too | `main.ts` | [below](#eds-choices-by-riding) |
 | `?jumps` | the jump watcher: what jumps ahead in hyperspace, listed in the debug text | `main.ts` | [below](#what-jumps-ahead-in-hyperspace) |
 | `?levels=0` | hyperspace as it was before its three levels, rules 23 to 30 (*run*) | `main.ts` | [HYPERSPACE](HYPERSPACE.md#three-levels) |
 | `?hyperspace=near` | hyperspace 450 m ahead; `=soon` 400 m, with a short calm entry, waiting for the loading screen; `=below` starts just below where it begins (*run*) | `main.ts` | [GLOSSARY](GLOSSARY.md), [HYPERSPACE](HYPERSPACE.md) |
@@ -618,6 +619,23 @@ The whisper (`src/audio/whisper.ts`, Ed 2026-12-08, questions 510 and 511) reads
 - The debug panel's Look folder has *whisper distance* and *whisper pitch (cents)* beside the level and phone line; `?whisperdistance=` and `?whisperpitch=` set them for one load.
 
 **What makes the CPU wait for the GPU.** `node scripts/gl-sync.cjs [--url URL] [--query "notitle&seed=3&scale=0.75"] [--size 2505x1343@1.5] [--gpu intel] [--bot]` loads the game on a real clock (not the bench's harness, whose own pixel read each frame would be counted) and counts and times, frame by frame, every WebGL call that hands data back or can wait on the GPU (get*, is*, check*, readPixels, finish, flush, fences and query reads) and every texture upload from a canvas or image, with where each came from. `--url https://nightf.actor/` measures the live site; `--gpu intel` leaves Chromium on the machine's own graphics instead of SwiftShader. Made for the laptop's report 4 (issue #494): see [PERFORMANCE](PERFORMANCE.md#cpu-and-gpu-adding-up-2026-12-15).
+
+### Ed's choices by riding
+
+Ed, 2026-12-23, of the review's nine questions: "These all need a play to judge. Keep going with fixes." Each is a switch in one table, `CHOICES` in `src/choices.ts`, and **0 is always the game as it is**; in the ordinary game nothing there is ever set. With `?choices`, which the ride page has on, a *Choices* button holds the ride still and opens them (`src/choicePanel.ts`):
+
+- A **look** changes at once. The sheet shrinks to a strip with that question alone, so its options can be flicked between with the road in view.
+- One of the **rules** begins the ride again, on the same road, when the sheet is closed: a ride is one set of rules from its start. The debug text names the choices beside the replay code and says how to replay it with them.
+- *Go to* begins a ride to judge them from (`PLACES`), and the last line copies what was chosen.
+
+To add one: a line in `CHOICES` with the question's number, a few words, its options (the first the game as it is) and what sets the knob; `rule` with the tuning's name if it changes the rules. A test holds each to being off as built (`test/choices.test.ts`).
+
+| Question | Choice | What it does |
+| --- | --- | --- |
+| 742 | 1 | With six bikes or more, an obstacle may stand where it leaves room for all but one of them, never two such within 6 s (`tuning.crowdObstacles`) |
+| 743 | 1 | The top's road rolls in the rhythm it has at 120 m/s, hyperspace's entry, at every speed (`LEVELS.roll`) |
+| 743 | 2 | It leans less the faster you go, half as far at 270 m/s |
+| 746 | 1 | A climb or a dive with no arch on it is given one where one is seen in time (`tuning.climbArches`) |
 
 ### What jumps ahead in hyperspace
 
