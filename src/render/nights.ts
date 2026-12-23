@@ -122,7 +122,8 @@ export class Nights {
     const from = (s: number) => Math.floor(s / len) * len, start = from(joined[0]), again = from(opened);
     const before = opened === Infinity ? Infinity : opened <= joined[0] ? 0 : Math.max(1, Math.ceil((opened - start + half) / long));
     const when = (n: number) => (n > before ? again + (n - before) * long - half : n === before ? opened : n ? start + n * long - half : joined[0]);
-    const inStars = t >= opened, way = inStars && before > 0 && open < MAKE_WAY;
+    // (by the seconds of play, for a clock that stands never passes the moment)
+    const inStars = open >= 0 && opened < Infinity, way = inStars && before > 0 && open < MAKE_WAY;
     // (while it makes way it stays as it was when the starfield opened)
     const now = way ? opened : t, late = inStars && !way, into = Math.max(0, now - (late ? again : start));
     const n0 = Math.floor(into / long), local = into - n0 * long, coming = local >= hold + half;

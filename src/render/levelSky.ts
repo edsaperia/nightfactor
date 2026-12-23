@@ -122,6 +122,10 @@ export class LevelSky {
   private azimuth = 0;
   private shownN = -1;
   private heading = 0;
+  /** what is left of a turn being eased, how much of the sky was seen last frame, and whether there were roads */
+  private turn = 0;
+  private shownBefore = 0;
+  private roadsBefore = false;
   private plan: CloudPlan | null = null;
   private strip = NaN;
   private seed = NaN;
@@ -171,7 +175,9 @@ export class LevelSky {
    * `drift`: the palettes' clock, and seconds a palette; `highest`: the highest number of the run; `ending`: whether the ending runs.
    */
   update(p: { roads: LevelRoads; seed: number; dist: number; lane: number; dt: number; speed: number; skies: readonly Sky[] | undefined; amount: number; drift: { seconds: number; step: number }; highest: number; starfieldAt: number; bolts: readonly BoltAt[]; ending: boolean; quality: number; on: boolean }): void {
-    this.amount = p.on ? p.amount : 0;
+    // (no faster than in a third of a second, for the horizon's own share may step as a stretch is laid anew half way in or out)
+    const most = p.dt * 3, was = this.amount;
+    this.amount = !p.on ? 0 : was > 0 ? Math.max(was - most, Math.min(was + most, p.amount)) : p.amount;
     this.speed = p.speed;
     this.quality = p.quality;
     this.night_(p);
@@ -198,7 +204,8 @@ export class LevelSky {
     const n = this.night, { seconds, step } = p.drift;
     if (this.nights?.seed !== p.seed) { this.nights = new Nights(p.seed); this.joined = null; this.shownN = -1; this.joinedAt.fill(Infinity); }
     if (this.amount <= 0) { if (!this.joined) return; } else this.joined ??= [seconds, Infinity, Infinity];
-    this.joined = joining(this.joined!, p.highest, p.starfieldAt, seconds);
+    // (what joins the pack later than hyperspace began joins after it, though the drift's clock stands still: nothing already up is dealt again)
+    this.joined = joining(this.joined!, p.highest, p.starfieldAt, this.played > this.joinedAt[0] ? Math.max(seconds, this.joined![0] + 1e-3) : seconds);
     this.played += p.dt;
     for (let i = 0; i < 3; i++) this.joinedAt[i] = this.joined[i] === Infinity ? Infinity : Math.min(this.joinedAt[i], this.played);
     this.nights.at(seconds, step, this.joined, n, this.played - this.joinedAt[0], this.played - this.joinedAt[2]);
@@ -242,7 +249,13 @@ export class LevelSky {
     this.back.visible = this.amount > 0.001;
     this.moved.visible = !!world && !!this.plan;
     if (!this.back.visible && !this.moved.visible) return;
-    this.heading = world ? Math.atan(world.head) : 0;
+    // (which way the road heads turns the sky; with the roads gone while some of it is still seen it stays as it was, and come again it is
+    // turned to them over a second or two, not at once)
+    const seen = this.shownBefore > 0.001;
+    if (!seen) this.turn = 0;
+    if (world) { const to = Math.atan(world.head); if (seen && !this.roadsBefore) this.turn = this.heading - to; this.turn *= Math.exp(-dt / 0.5); this.heading = to + this.turn; } else if (!seen) this.heading = 0;
+    this.shownBefore = this.amount;
+    this.roadsBefore = !!world;
     const n = this.night;
     setNight(n.id, n.up, n.phase, this.azimuth, n.fade, n.stars);
     this.bodies.update();

@@ -154,12 +154,11 @@ describe('what happens as hyperspace and the starfield open takes seconds of pla
     expect([up(0), up(8), up(12)]).toEqual([0, 1, 1]);
     expect(up(4)).toBeCloseTo(0.5, 5);
     // the starfield opens thirty seconds in
-    const at = 100 + 30 * rate, open: Joined = [100, at, at], then = (play: number) => s.at(at + play * rate, 180, open, undefined, 30 + play, play);
-    if (rate) {
-      expect(then(0.5).fade).toBeCloseTo(0.5, 5);
-      expect(then(0.5).id).toBe(s.at(at - 0.01, 180, joined, undefined, 30, -Infinity).id);
-      expect([then(0.5).stars, then(1).id, then(1).up]).toEqual([1, 'spiral', 0]);
-      expect(then(3).up).toBe(1);
-    }
+    // (levelSky.ts: a hair after it began, on a clock that stands)
+    const at = Math.max(100 + 30 * rate, 100.001), open: Joined = [100, at, at], then = (play: number) => s.at(at + play * rate, 180, open, undefined, 30 + play, play);
+    expect(then(0.5).fade).toBeCloseTo(0.5, 5);
+    expect(then(0.5).id).toBe(s.at(at - 0.01, 180, joined, undefined, 30, -Infinity).id);
+    expect([then(0.5).stars, then(1).id, then(1).up]).toEqual([1, 'spiral', 0]);
+    expect(then(3).up).toBe(1);
   });
 });

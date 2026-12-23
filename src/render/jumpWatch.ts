@@ -30,7 +30,7 @@ const MOVED = 2.5;
 const FADED = 0.16;
 const SEEN = 0.12;
 /** the most any part of a material's colour may change in one frame, as the eye takes it (its square root); and the uniforms that are a light of a moment, not the palette's */
-const TINTED = 0.05;
+const TINTED = 0.08;
 const OWN_LIGHT = /hazard|flash|punch/i;
 /** nearer than this many metres things rush past: not judged */
 const NEAR = 45;

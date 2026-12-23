@@ -9,7 +9,7 @@
  * levels: a ride on each level, changing lanes often (most of all before a split) and swiping now and then; entry: into
  * hyperspace, on each level; exit: a big fall, on each level; starfield: crossing to it; hits: with real hits;
  * again: a crash, and hyperspace once more; before: a crash just before hyperspace starts (300, 150 and 30 m), its road in sight; tilted: a
- * crash on the top with the road and the camera rolled well over; drift: a ride on each level with the palette drifting, fast.
+ * crash on the top with the road and the camera rolled well over; drift: a ride on each level with the palette drifting as in play.
  */
 'use strict';
 const path = require('path');
@@ -35,8 +35,8 @@ if (only.includes('again')) for (const level of [0, 1, 2]) rides.push({ kind: 'a
 if (only.includes('before')) for (const level of [0, 1, 2]) rides.push({ kind: 'before', level, seed: seed0 + 50 + level, score: EARLY, seconds: 14, how: 'soon', short: [300, 150, 30][level] });
 if (only.includes('tilted')) rides.push({ kind: 'tilted', level: 2, seed: seed0 + 4, score: EARLY, seconds: 40 });
 
-// (the palette drifting, fast, over the caves: every colour hyperspace has moves, and none may jump)
-if (only.includes('drift')) for (const level of [0, 1, 2]) rides.push({ kind: 'drift', level, seed: seed0 + 110 + level, score: MANY, seconds: 60, step: 12 });
+// (the palette drifting, as the game's does, a whole change of it in each ride: every colour hyperspace has moves, and none may jump. Faster, and colours that only pass quickly by grey look like jumps)
+if (only.includes('drift')) for (const level of [0, 1, 2]) rides.push({ kind: 'drift', level, seed: seed0 + 110 + level, score: MANY, seconds: 60 });
 
 /** in the page: one ride, a step at a time, the trees' worker waited for */
 async function ride(r) {
@@ -50,7 +50,6 @@ async function ride(r) {
   let fork = null, taken = 0, start = null, since = 0, swiped = 0;
   const act = (a) => window.nfScene.act(a);
   let dead = 0;
-  if (r.step) b.look.paletteStep = r.step;
   const planned = r.kind === 'before' || r.kind === 'tilted';
   for (let i = 0; i < r.seconds * 60; i++) {
     const s = b.state;
