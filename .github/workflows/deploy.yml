@@ -7,6 +7,9 @@ on:
 
 permissions:
   contents: read
+  # (to find whether these files have passed `checks` already)
+  checks: read
+  pull-requests: read
   pages: write
   id-token: write
 
@@ -26,7 +29,16 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm test
+      # The tests again only if these exact files have not already passed them on their pull request (Ed, 2026-12-23, question 753).
+      # On any doubt they run.
+      - name: Already tested?
+        id: tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "same=$(bash scripts/already-tested.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA")" >> "$GITHUB_OUTPUT"
+      - name: Test
+        if: steps.tested.outputs.same != 'true'
+        run: npm test
       - run: npm run typecheck
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
