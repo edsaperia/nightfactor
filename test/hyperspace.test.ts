@@ -15,7 +15,7 @@ import { describe, expect, it } from 'vitest';
 import { CITY_ONLY } from '../src/replay';
 import { factorise } from '../src/sim/primes';
 import {
-  belowHyperspace, createState, HYPERSPACE_SLIDE_MAX, STEP, crossingReach, forceCrossing, forkBranches, HYPERSPACE_VOID, inHyperspace, nearHyperspace, POLE_LEVEL, roadAt, step, type Intent, type Obstacle, type Stretch,
+  belowHyperspace, createState, firstInHyperspace, HYPERSPACE_SLIDE_MAX, STEP, crossingReach, forceCrossing, forkBranches, HYPERSPACE_VOID, inHyperspace, nearHyperspace, POLE_LEVEL, roadAt, step, type Intent, type Obstacle, type Stretch,
   type SimEvent, type SimState,
 } from '../src/sim/sim';
 import { BILLION_LADDERS, TRILLION_LADDERS, tuning } from '../src/sim/tuning';
@@ -397,6 +397,9 @@ describe('the /hyperspace page', () => {
     expect(belowHyperspace(tuning.hyperspaceEnter)).toBe(2 ** 33);
     expect(belowHyperspace(1e6)).toBe(2 ** 19);
     expect(belowHyperspace(1024)).toBe(512);
+    // (?hyperspace=first: the first prime past it, one bike)
+    expect(firstInHyperspace(tuning.hyperspaceEnter)).toBe(10_000_000_019);
+    expect(createState(1, { ...tuning, startScore: firstInHyperspace(tuning.hyperspaceEnter) }).factors.length).toBe(1);
   });
 });
 
