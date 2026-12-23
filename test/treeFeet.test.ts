@@ -33,6 +33,11 @@ describe('the feet of trees and crystals', () => {
       const half = Math.max(...points(buildGroveShape(o)).filter((p) => p[1] < 0.5).map((p) => Math.hypot(p[0], p[2]))) / 0.85;
       const set = points(buildGroveShape({ ...o, set: deepTree, flare: { half, turn } }));
       expect(Math.min(...set.map((p) => p[1]))).toBeLessThan(-deepTree + 0.1);
+      // (and the rest of the tree as it was, its colours too)
+      const was = buildGroveShape(o), is = buildGroveShape({ ...o, set: deepTree, flare: { half, turn } });
+      const last = was.farStart, first = last - 500, more = is.farStart - last;
+      expect(is.facet.slice(first + more, last + more)).toEqual(was.facet.slice(first, last));
+      expect(is.position.slice((first + more) * 3, (last + more) * 3)).toEqual(was.position.slice(first * 3, last * 3));
       const reach = (lo: number, hi: number) => set.filter((p) => p[1] > lo && p[1] < hi);
       const foot = reach(-0.1, 0.1);
       // (the whole ring of twelve is at the surface)

@@ -147,7 +147,7 @@ interface Piece {
 
 interface Flare { half: number; turn: number }
 
-/** the sides of a trunk with a flare, every other one a toe; and how far up it is ringed, in lengths of its widening */
+/** the sides of a trunk with a flare, two to each of a branch's: its corners the toes, flat between them above the flare; and how far up it is ringed, in lengths of its widening */
 const FLARE_SIDES = 12;
 const FLARE_RINGS = [0, 0.35, 0.8, 1.4, 2.3, 4];
 /** triangles' corners in a piece */
@@ -353,23 +353,27 @@ function emit(o: TreeOptions, pieces: Piece[]): TreeShape {
         const above = Math.max(0, w - f.at), r = p.r0 + (p.r1 - p.r0) * (above / Math.max(1e-6, p.length - f.at)), wide = Math.exp(-above / f.over) * (k <= FLARE_RINGS.length ? 1 : 0);
         return ring(1, w).map((q, i): V3 => {
           const c = add(p.foot, p.d, w), out: V3 = [q[0] - c[0], q[1] - c[1], q[2] - c[2]];
-          const plain = add(c, out, r), at = add(c, out, r * (1 + toe[i] * wide));
+          const flat = i % 2 ? Math.cos(Math.PI / (p.sides / 2)) : 1;
+          const plain = add(c, out, r * flat), at = add(c, out, r * (flat + toe[i] * wide));
           // (how far across the road it is, the tree turned: no toe reaches out of the lanes the tree shuts)
           const across = at[0] * cos + at[2] * sin, most = Math.max(f.half, Math.abs(plain[0] * cos + plain[2] * sin)), back = Math.max(-most, Math.min(most, across)) - across;
           // (its rings level at the ground, however the trunk leans, so no toe lifts off it)
           return [at[0] + back * cos, c[1] + (at[1] - c[1]) * (1 - wide), at[2] + back * sin];
         });
       });
+      // (each pair of its sides in the colours of the one it was without a flare, so every tree keeps its own)
+      const tints = Array.from({ length: p.sides / 2 }, () => [rand(rng), rand(rng)] as const);
       for (let i = 0; i < p.sides; i++) {
-        const j = (i + 1) % p.sides, fs = rand(rng);
-        // (only the edges that run up it are drawn, not those round it)
+        const j = (i + 1) % p.sides, [fs, fp] = tints[i >> 1];
+        // (only the edges that run up its corners are drawn: not those between, nor those round it)
+        const hi = i % 2, hj = j % 2;
         for (let k = 0; k < rings.length - 1; k++) {
           const [A, B] = [rings[k], rings[k + 1]], [a, b] = [along[k], along[k + 1]];
-          put(p, A[i], a, 0, [1, 2, 3], fs); put(p, A[j], a, 0, [0, 2, 3], fs); put(p, B[j], b, 0, [0, 3, 2], fs);
-          put(p, A[i], a, 0, [0, 2, 3], fs); put(p, B[j], b, 0, [1, 3, 2], fs); put(p, B[i], b, 0, [0, 3, 2], fs);
+          put(p, A[i], a, 0, [1 + hj, 2, 3], fs); put(p, A[j], a, 0, [hj, 2, 3], fs); put(p, B[j], b, 0, [hj, 3, 2], fs);
+          put(p, A[i], a, 0, [hi, 2, 3], fs); put(p, B[j], b, 0, [1 + hi, 3, 2], fs); put(p, B[i], b, 0, [hi, 3, 2], fs);
         }
-        const top2 = rings[rings.length - 1], tipW = p.length + p.r1 * p.point, fp = rand(rng);
-        put(p, top2[i], p.length, 0, [1, 0, 0], fp); put(p, top2[j], p.length, 0, [0, 1, 0], fp); put(p, add(p.foot, p.d, tipW), tipW, 0, [0, 0, 1], fp);
+        const top2 = rings[rings.length - 1], tipW = p.length + p.r1 * p.point;
+        put(p, top2[i], p.length, 0, [1 + hj, hi, 0], fp); put(p, top2[j], p.length, 0, [hj, 1 + hi, 0], fp); put(p, add(p.foot, p.d, tipW), tipW, 0, [hj, hi, 1], fp);
       }
       continue;
     }
