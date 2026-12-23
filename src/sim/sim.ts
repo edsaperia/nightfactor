@@ -627,6 +627,10 @@ export interface SimState {
   archScored?: number;
   /** on hyperspace's levels, where the next arch is due (planArches) */
   nextArchD?: number;
+  /** tuning.climbArches: the last split whose climb or dive was looked at (climbArch) */
+  climbLooked?: number;
+  /** tuning.crowdObstacles: where the last obstacle that costs a bike stands */
+  crowdD?: number;
   /** on hyperspace's levels, the sky's stretches, cloudy and clear, in order (planSkies) */
   skies?: Sky[];
   /** hyperspace's crystal trees' wave (plantTrees): where the next stands, its place round the wave, and its beat */

@@ -760,6 +760,14 @@ export const tuning = {
   splitChange: 0.75,
   /** metres ahead a split on the levels is planned, on both halves of one still to come: past where its roads are laid (src/render/levelRoads.ts LAID, 1,540 m, as the caves need), with the stretch before it that is flat for it (without them, spawnAhead + 300) */
   splitAhead: 1700,
+  /**
+   * Ed's to choose by riding, both off (question 742 and 746; src/choices.ts, the ride page's panel). `crowdObstacles`: with six
+   * bikes or more an obstacle may stand where it costs at most one of them, never two such within CROWD_GAP seconds; without it
+   * none stands where the whole formation cannot pass, so six or more meet almost none. `climbArches`: a climb or a dive with no
+   * arch on it is given one, where one is seen in time.
+   */
+  crowdObstacles: false,
+  climbArches: false,
   /** how many lanes an arch on the levels spans, least and most */
   archWidths: [4, 7] as [number, number],
   hyperspaceAhead: 720,

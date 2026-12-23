@@ -5,7 +5,7 @@
  * LEVEL_RULES; how each is drawn is the drawing's table (src/render/levelLook.ts).
  */
 import { inArchClear, targetSpeed } from './hyperspace';
-import { climbAt, CREST_OVER, seenFrom } from './levelRamps';
+import { climbAt, CREST_OVER, LEVEL_RAMP_START, levelRamp, seenFrom } from './levelRamps';
 import { MAX_SCORE } from './primes';
 import { chance, rand, range } from './rng';
 import { planRift, RIFT_LEAP } from './rifts';
@@ -177,6 +177,7 @@ export function planArches(s: SimState, t: Tuning): void {
   if (!x || !s.alive || x.wipe || x.to <= s.dist || s.score >= MAX_SCORE) return;
   const start = x.quietTo ?? x.from;
   if (s.nextArchD === undefined || s.nextArchD < start) s.nextArchD = start + range(s.rng, 0, t.levelArchGap[1] - t.levelArchGap[0]);
+  if (t.climbArches) climbArch(s, t, start);
   for (let guard = 0; guard < 24; guard++) {
     let d = Math.max(s.nextArchD, s.dist + ARCH_PLACED[1]);
     // off the merges and the divides of the road ahead
@@ -214,14 +215,49 @@ export function planArches(s: SimState, t: Tuning): void {
     const widths = widthsOn(road);
     const span = widths[Math.floor(rand(s.rng) * widths.length)];
     const lane = road.left + Math.floor(rand(s.rng) * (road.right - road.left + 2 - span));
-    s.ramps.push({ id: s.nextId++, lane, d, runup: 0, passed: false, span, arch: true, pace: Math.max(s.speed, targetSpeed(s.score, t)) });
-    s.ramps.sort((p, q) => p.d - q.d);
-    // (one placed late, once a split was taken: what was already planted in its clear stretch goes)
-    const gone = new Set(s.obstacles.filter((o) => o.kind === 'pole' && inArchClear(s, t, o.lane, o.d)).map((o) => o.id));
-    if (gone.size) {
-      s.obstacles = s.obstacles.filter((o) => !gone.has(o.id));
-      s.plantings = s.plantings?.filter((pl) => !pl.poles?.some((id) => gone.has(id)));
-    }
+    standArch(s, t, lane, d, span);
     s.nextArchD = d + range(s.rng, t.levelArchGap[0], t.levelArchGap[1]);
+  }
+}
+
+function standArch(s: SimState, t: Tuning, lane: number, d: number, span: number): void {
+  s.ramps.push({ id: s.nextId++, lane, d, runup: 0, passed: false, span, arch: true, pace: Math.max(s.speed, targetSpeed(s.score, t)) });
+  s.ramps.sort((p, q) => p.d - q.d);
+  // (one placed late, once a split was taken: what was already planted in its clear stretch goes)
+  const gone = new Set(s.obstacles.filter((o) => o.kind === 'pole' && inArchClear(s, t, o.lane, o.d)).map((o) => o.id));
+  if (gone.size) {
+    s.obstacles = s.obstacles.filter((o) => !gone.has(o.id));
+    s.plantings = s.plantings?.filter((pl) => !pl.poles?.some((id) => gone.has(id)));
+  }
+}
+
+/** metres an arch is first drawn from (src/render/rings.ts RING_SHOW): two nearer each other than that would be on screen together */
+const ARCH_SHOW = 640;
+/**
+ * tuning.climbArches: once the next split's climb or dive is near enough to stand an arch on, and none is on it, one is, at the
+ * first place on it from where it is seen in time (inPlainSight); an arch too near it that is not yet in sight goes for it, and
+ * the next comes its usual distance on. No draw from the run's random numbers but the next one's distance is changed.
+ */
+function climbArch(s: SimState, t: Tuning, start: number): void {
+  const f = s.fork;
+  if (!f?.free || f.rampTo === f.level || s.climbLooked === f.d || f.d > s.dist + ARCH_PLACED[0] - 500) return;
+  s.climbLooked = f.d;
+  const road = forkBranches(f)[f.ramp].road, on = (lane: number) => lane >= road.left && lane <= road.right;
+  const lo = Math.max(start, f.d + ARCH_OFF_DIVIDE, s.dist + ARCH_PLACED[1]), hi = Math.min(f.d + LEVEL_RAMP_START + levelRamp(f.level, f.rampTo), f.joinD - ARCH_OFF_MERGE[0]);
+  const arches = s.ramps.filter((r) => r.arch && !r.passed && r.away === undefined);
+  if (arches.some((r) => r.d >= lo && r.d <= hi && on(r.lane))) return;
+  const wide = road.right - road.left + 1, [least, most] = t.archWidths;
+  for (let d = lo; d <= hi; d += 10) {
+    if (!inPlainSight(s, t, d, f.ramp, 6)) continue;
+    const near = arches.filter((r) => Math.abs(r.d - d) < ARCH_SHOW);
+    if (near.some((r) => r.d < s.dist + ARCH_SHOW + 40)) continue;
+    const taken = new Set([s.archScored, ...arches.filter((r) => !near.includes(r)).map((r) => r.span)]);
+    const widths = Array.from({ length: Math.max(0, Math.min(most, wide) - least + 1) }, (_, i) => least + i).filter((w) => !taken.has(w));
+    if (!widths.length) return;
+    s.ramps = s.ramps.filter((r) => !near.includes(r));
+    const span = widths[Math.floor(hash01(s.seed, f.d, 21) * widths.length)];
+    standArch(s, t, road.left + Math.floor(hash01(s.seed, f.d, 22) * (wide - span + 1)), d, span);
+    s.nextArchD = Math.max(s.nextArchD!, d + t.levelArchGap[0]);
+    return;
   }
 }
