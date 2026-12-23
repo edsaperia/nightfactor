@@ -228,8 +228,8 @@ export class LevelRoads {
   /** where the stretch of hyperspace they are in began */
   strip = NaN;
   private lane = 3;
-  /** where each thing the rules put beside a road or on it was first seen to stand, kept ever after */
-  private readonly stood = new Map<number, { road: Road; hidden: boolean }>();
+  /** where each thing the rules put beside a road or on it was first seen to stand, kept until it is well behind (`d`: where it was last) */
+  private readonly stood = new Map<number, { road: Road; hidden: boolean; d: number }>();
   private readonly woods = new Map<string, { id: number; d: number; x: number; road: Road }[]>();
 
   reset(): void {
@@ -288,13 +288,15 @@ export class LevelRoads {
       for (const r of this.roads) if (!r.over || r.over.at === Infinity) r.over = { d: this.ended, at };
     }
     for (const r of this.roads) r.row = 0;
+    const had = this.roads.length;
     // (one hyperspace ended on is kept a while past its end: what stands along it still fades where it is)
     this.roads = this.roads.filter((r) => r === this.on || Math.min(r.to, (r.over?.d ?? Infinity) + SIGHT) > dist - BEHIND);
     for (const r of this.roads) r.forget(dist - BEHIND - 4 * GRID);
     for (let r = this.way; r; r = r.parent) if (r.parent && r.from < dist - BEHIND - 4 * GRID) { r.parent = null; break; }
     this.rows();
     this.strands = [...this.roads.flatMap((r) => (r.row ? this.stretches(r) : [])), ...this.between()];
-    if (this.stood.size > 600) for (const k of [...this.stood.keys()].slice(0, 300)) this.stood.delete(k);
+    // (with a road gone, so is what stood along it: else it would be kept by them)
+    if (this.roads.length < had) for (const [k, t] of this.stood) if (t.d < dist - SIGHT) this.stood.delete(k);
     for (const k of this.woods.keys()) if (Number(k.slice(k.lastIndexOf('|') + 1)) * FOREST.every < dist - 200) this.woods.delete(k);
   }
 
@@ -435,32 +437,36 @@ export class LevelRoads {
     if (!r.halves) {
       if (f.d > this.dist + LAID + GRID) return;
       const b = forkBranches(f);
-      const make = (h: Half): Road => {
-        const { road, joined, joining } = b[h];
-        // (the line it carries on: the road's it comes from, straight on past its end, turning off it; and its height)
-        const s = 0.5 * signOf(h), x0 = this.lineOf(r, f.d), h0 = this.headingOf(r, f.d), y0 = this.heightOf(r, f.d);
-        const to = f.joinD + (f.gap ?? Infinity), straight = joined.rift && riftStraight(joined.rift);
-        // (with a ravine across it, it turns back before that, the halves by then well apart, for there it is straight)
-        const b1 = Math.min(straight ? straight[0] : f.joinD + BACK.from + BACK.over, to), b0 = straight ? Math.max(f.d + BACK.apart, b1 - BACK.over) : f.joinD + BACK.from;
-        const turn = -BACK.share * (h0 + s * ySlope(1e6));
-        const top = road.level < 2 ? null : f.d + (f.level === 2 ? ROLLS.past : LEVEL_RAMP_START + ROLLS.up * levelRamp(f.level, 2));
-        const line = {
-          x: (d: number) => x0 + h0 * (d - f.d) + s * yPart(d - f.d) + turn * smoothSum(b0, b1, d),
-          slope: (d: number) => h0 + s * ySlope(d - f.d) + turn * smooth(b0, b1, d),
-        };
-        const half: Road = new Road(strandKey(r.key, f.d, h), r, f.d, to, [{ ...road }, { ...joined }], [f.level, road.level], this.shaped(
-          this.strip, this.upright, line.x, (d) => y0 + STOREY * (half.level(d) - f.level) + (joined.rift ? riftRise(joined.rift, d) : 0), () => half, f.d,
-          top === null ? null : [top, to], r, joined.rift,
-        ));
-        half.centre = mid(r.part[r.part.length - 1]);
-        this.lines.set(half, line);
-        this.add(half);
-        half.joins.push(this.merging(half, joining));
-        return half;
-      };
-      r.halves = { left: make('left'), right: make('right') };
+      r.halves = { left: this.half(r, f, 'left', b.left), right: this.half(r, f, 'right', b.right) };
     }
     if (f.next && r.halves && f.d === r.split.d) for (const h of ['left', 'right'] as const) if (!r.halves[h].halves || f.next[h].next) this.plan(r.halves[h], f.next[h]);
+  }
+  /**
+   * One half of a split. What makes a road is functions, and a function keeps all that any function beside it uses: so none here, nor in `shaped`, may
+   * use the road it comes from (`r`), or each would keep the one before, and so every road of the ride (test/levelRoadsKept.test.ts).
+   */
+  private half(r: Road, f: Fork, h: Half, { road, joined, joining }: ReturnType<typeof forkBranches>[Half]): Road {
+    // (the line it carries on: the road's it comes from, straight on past its end, turning off it; and its height)
+    const from = f.d, level = f.level, rift = joined.rift;
+    const s = 0.5 * signOf(h), x0 = this.lineOf(r, from), h0 = this.headingOf(r, from), y0 = this.heightOf(r, from);
+    const to = f.joinD + (f.gap ?? Infinity), straight = rift && riftStraight(rift);
+    // (with a ravine across it, it turns back before that, the halves by then well apart, for there it is straight)
+    const b1 = Math.min(straight ? straight[0] : f.joinD + BACK.from + BACK.over, to), b0 = straight ? Math.max(from + BACK.apart, b1 - BACK.over) : f.joinD + BACK.from;
+    const turn = -BACK.share * (h0 + s * ySlope(1e6));
+    const top = road.level < 2 ? null : from + (level === 2 ? ROLLS.past : LEVEL_RAMP_START + ROLLS.up * levelRamp(level, 2));
+    const line = {
+      x: (d: number) => x0 + h0 * (d - from) + s * yPart(d - from) + turn * smoothSum(b0, b1, d),
+      slope: (d: number) => h0 + s * ySlope(d - from) + turn * smooth(b0, b1, d),
+    };
+    const half: Road = new Road(strandKey(r.key, from, h), r, from, to, [{ ...road }, { ...joined }], [level, road.level], this.shaped(
+      this.strip, this.upright, line.x, (d) => y0 + STOREY * (half.level(d) - level) + (rift ? riftRise(rift, d) : 0), () => half, from,
+      top === null ? null : [top, to], r, rift,
+    ));
+    half.centre = mid(r.part[r.part.length - 1]);
+    this.lines.set(half, line);
+    this.add(half);
+    half.joins.push(this.merging(half, joining));
+    return half;
   }
   private upright = true;
   private heightOf(r: Road, d: number): number { return r.parent && d < r.from ? this.heightOf(r.parent, d) : r.making.y(d); }
@@ -609,8 +615,9 @@ export class LevelRoads {
     if (!s) {
       const road = this.roadOf(d, half, away);
       if (!road) return null;
-      this.stood.set(id, (s = { road, hidden: scenery && this.onAnother(road, d, lane) }));
+      this.stood.set(id, (s = { road, hidden: scenery && this.onAnother(road, d, lane), d }));
     }
+    s.d = d;
     return s;
   }
 
