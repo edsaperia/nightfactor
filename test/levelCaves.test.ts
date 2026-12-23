@@ -29,7 +29,7 @@ const ride = (seed: number, score: number, seconds: number, each: (q: Ridden, i:
 describe('the caves in the game', () => {
   it('have every road and hollow laid before any rock near it is built', { timeout: 60000 }, () => {
     let n = 0, bare = 0, rifts = 0, long = 0;
-    // (and with the longest roads there may be, question 750: 28 s to the next split at the top speed, given a piece at a time)
+    // (and with the longest roads there may be, question 750: 25 s to the next split at the top speed, given a piece at a time)
     for (const score of [1000000000039, 30000000000011, 8900000000000159]) for (let seed = 1; seed <= 6; seed++) {
       let from = 0;
       ride(seed, score, 45, ({ laid, s, roads }) => {
@@ -46,12 +46,12 @@ describe('the caves in the game', () => {
           expect(first - reach, `${r.bare ? 'hollow' : 'road'} ${r.id} laid at ${at}`).toBeGreaterThan(at + CAVE_BUILT + TILE);
           expect(first + 2600).toBeGreaterThan(Math.max(...Array.from(r.z, (z) => -z)));
         }
-      }, score > 1e15 ? { splitSeconds: [16, 28] } : {});
+      }, score > 1e15 ? { splitSeconds: [15, 25] } : {});
     }
     expect(n).toBeGreaterThan(200);
     expect(bare).toBeGreaterThan(80);
     expect(rifts).toBeGreaterThan(2);
-    expect(long).toBeGreaterThan(6500);
+    expect(long).toBeGreaterThan(6000);
   });
 
   it('leave every lane of every road clear, with ground under the ones on it, and the openings of a ravine just where its road stops', { timeout: 120000 }, () => {

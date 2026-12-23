@@ -16,8 +16,6 @@ import { LEVEL_RAMP_START, levelRamp } from './levelRamps';
  * from `clearBefore` metres before the gap to `clearAfter` past it.
  */
 export const RIFT_LEAP = { slow: 120, fast: 270, airSlow: 2, airFast: 1.5, lip: 1.6, clearBefore: 40, clearAfter: 80 };
-/** how often, with splits spaced by distance: the share of the middle's stretches long enough for one that have it */
-export const RIFT_SHARE = 0.47;
 /** metres kept between a rift's clear stretch and the split after it */
 const OFF = { split: 180 };
 /**
@@ -60,23 +58,22 @@ export function riftRise(r: Rift, d: number): number {
 /** Is d (or anything within `pad` of it) in the clear stretch of any of these? */
 export const inRift = (rifts: readonly Rift[] | undefined, d: number, pad = 0): boolean => !!rifts?.some((r) => d > r.from - RIFT_LEAP.clearBefore - pad && d < r.to + RIFT_LEAP.clearAfter + pad);
 
-/** Splits spaced by time (tuning.splitSeconds): a stretch is looked at in parts of about `every` seconds, each as likely as `share` to have one (at RIFT_LEAP's slow speed, where a stretch has room for one at the most, and at its fast), and `rest` seconds or more between the straight of one and the next's */
-export const RIFT_PARTS = { every: 12, share: [0.42, 0.33] as const, rest: 3 };
+/** How often (Ed, 2026-12-23: "Halve the number of ravine jumps"; one about every two and a half minutes of hyperspace at every speed): a stretch is looked at in parts of about `every` seconds, one that long as likely as `share` to have one (at RIFT_LEAP's slow speed, where less of a stretch has room, and at its fast) and a shorter one less so, and `rest` seconds or more between the straight of one and the next's */
+export const RIFT_PARTS = { every: 12, share: [0.25, 0.16] as const, rest: 3 };
 
 /**
  * The rifts of the stretch from the merge at `joinD` to the split at `next` on a half that left at `d` for `level` from `from`,
- * nearest first: `hash(n)`, 0 to 1, decides whether (0, 2, 4 …) and where (1, 3, 5 …). `parts`: a long stretch may have more than one.
+ * nearest first: `hash(n)`, 0 to 1, decides whether (0, 2, 4 …) and where (1, 3, 5 …). A long stretch may have more than one.
  */
-export function planRifts(d: number, joinD: number, next: number, from: number, level: number, speed: number, hash: (n: number) => number, parts: boolean): Rift[] {
+export function planRifts(d: number, joinD: number, next: number, from: number, level: number, speed: number, hash: (n: number) => number): Rift[] {
   if (level !== 1) return [];
   const { gap } = riftLeap(speed), [before, after] = riftStraight({ from: 0, to: 0, speed });
   const first = Math.max(joinD, from === level ? 0 : d + LEVEL_RAMP_START + levelRamp(from, level)) - before;
   const last = next - Math.max(after, RIFT_LEAP.clearAfter + OFF.split) - gap;
   if (last < first) return [];
   const rift = (a: number): Rift => ({ from: a, to: a + gap, speed });
-  if (!parts) return hash(0) < RIFT_SHARE ? [rift(first + hash(1) * (last - first))] : [];
-  const share = RIFT_PARTS.share[0] + (RIFT_PARTS.share[1] - RIFT_PARTS.share[0]) * quick(speed);
   // (each part's own run-up, gap and landing within it, with its rest)
   const rest = RIFT_PARTS.rest * speed, whole = gap + after - before + rest, n = Math.max(1, Math.floor((last - first + whole) / (RIFT_PARTS.every * speed))), long = (last - first + whole) / n;
+  const share = ((RIFT_PARTS.share[0] + (RIFT_PARTS.share[1] - RIFT_PARTS.share[0]) * quick(speed)) * long) / (RIFT_PARTS.every * speed);
   return Array.from({ length: n }, (_, i) => i).filter((i) => hash(2 * i) < share).map((i) => rift(first + i * long + hash(2 * i + 1) * (long - whole)));
 }

@@ -36,10 +36,10 @@ const EARLY = 1000000000039;
 const STAR = 30000000000011;
 
 describe('splits on the levels', () => {
-  it('at most of them one half climbs or dives one level and the other stays; they are planned far ahead; every level is ridden', { timeout: 60000 }, () => {
+  it('at about half of them one half climbs or dives one level and the other stays; they are planned far ahead; every level is ridden', { timeout: 60000 }, () => {
     const levels = [0, 0, 0];
     let splits = 0, change = 0, late = 0;
-    for (let seed = 1; seed <= 24; seed++) {
+    for (let seed = 1; seed <= 90; seed++) {
       const seen = new Set<number>();
       run(seed, EARLY, (s) => {
         if (inHyperspace(s, s.dist)) levels[roadAt(s, s.dist).level]++;
@@ -58,8 +58,8 @@ describe('splits on the levels', () => {
       });
     }
     expect(splits).toBeGreaterThan(40);
-    expect(change / splits).toBeGreaterThan(0.6);
-    expect(change / splits).toBeLessThan(0.9);
+    expect(change / splits).toBeGreaterThan(0.4);
+    expect(change / splits).toBeLessThan(0.6);
     expect(late).toBe(0);
     for (const n of levels) expect(n).toBeGreaterThan(500);
   });

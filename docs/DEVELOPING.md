@@ -642,8 +642,8 @@ To add one: a line in `CHOICES` with the question's number, a few words, its opt
 | 744 | 2 | ... to plum |
 | 745 | 1 | The road's edges in Violet and aurora are its violet, not the teal of its middle primes' trails (`ROAD_EDGE.violet`, `palettes.ts`) |
 | 746 | 1 | A climb or a dive with no arch on it is given one where one is seen in time (`tuning.climbArches`) |
-| 750 | 1 | The road splits every 16 to 28 seconds, not 10 to 18 (`tuning.splitSeconds`) |
-| 750 | 2 | It splits every 660 to 1,800 m, as it did until 2026-12-23, with that day's arches and ravine jumps |
+| 750 | 1 | The road splits about every 11 seconds, 8.5 to 13.5, not every 15 (`tuning.splitSeconds`) |
+| 750 | 2 | It splits about every 20 seconds, 15 to 25 |
 | 747 | 1 | The Spiral opens again when the number crosses into the starfield after a minute or more of play below it, unless it is still up (`REOPEN`, `nights.ts`) |
 | 748 | 1 | The trees' and crystals' glass in the live palette's colours, kept off red and drifting with it (`GLASS_COLOUR.live`, `grove.ts`) |
 | 749 | 1 | A Storm night lights the clouds somewhat more (`STORM.light`, `cloudLight.ts`) |

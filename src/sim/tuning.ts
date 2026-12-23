@@ -744,25 +744,24 @@ export const tuning = {
   archMergeMax: 650,
   /**
    * Hyperspace on three levels (Ed, 2026-12-22; rules 31; hyperspaceLevels.ts): the road on the ground, the middle or the
-   * top, each with its own obstacle; at most splits one half climbs or dives a level; and arches on their own spacing,
+   * top, each with its own obstacle; at half of the splits one half climbs or dives a level; and arches on their own spacing,
    * over random lanes, apart from the splits. Off: one level, an arch over each split's wider half (rules 23 to 30).
    */
   hyperLevels: true,
   /**
-   * Seconds of riding from one split to the next on the levels, least and most, at the speed the bikes are to have there (Ed,
-   * 2026-12-23: "splits happen too often"), and never nearer than splitGapMin metres; null: by distance alone, splitGapMin to
-   * splitGapMax, as it was (question 750).
+   * Seconds of riding from one split to the next on the levels, least and most, at the speed the bikes are to have there: about 15
+   * at every speed, as in the city at a million (Ed, 2026-12-23: "Make splits the same frequency in hyperspace as in the city";
+   * question 750), and never nearer than splitGapMin metres.
    */
-  splitSeconds: [10, 18] as [number, number] | null,
+  splitSeconds: [11, 19] as readonly [number, number],
   splitGapMin: 660,
-  splitGapMax: 1800,
   /**
    * metres from one arch to the next on the levels, least and most, drawn apart from the splits (the least further than an arch is
-   * seen from, RING_SHOW, so only one is ever on screen); with splitSeconds, further the faster the bikes (hyperspaceLevels.ts archSpread)
+   * seen from, RING_SHOW, so only one is ever on screen); further the faster the bikes (hyperspaceLevels.ts archSpread)
    */
   levelArchGap: [660, 1350] as [number, number],
-  /** the share of splits where one half climbs or dives a level (Ed: "at most splits") */
-  splitChange: 0.75,
+  /** the share of splits where one half climbs or dives a level (Ed, 2026-12-23: "Only about half of splits should change level"; "at most splits" the day before) */
+  splitChange: 0.5,
   /** metres ahead a split on the levels is planned, on both halves of one still to come: past where its roads are laid (src/render/levelRoads.ts LAID, 1,540 m, as the caves need), with the stretch before it that is flat for it (without them, spawnAhead + 300) */
   splitAhead: 1700,
   /**
