@@ -96,3 +96,31 @@ describe('where they stand', () => {
     expect(corners).toBe(s.reduce((n, q) => n + q.form.mesh.index.length, 0));
   });
 });
+
+/** How much of its hull a form's outline fills, seen along an axis (0 from the end, 1 from below, 2 from the side), and how deep it is for its width. */
+function outline(form: CloudForm, axis: 0 | 1 | 2) {
+  const m = form.mesh, [i, j] = [[2, 1], [0, 2], [0, 1]][axis], N = 160, on = new Uint8Array(N * N), P = (v: number) => [m.position[v * 3 + i], m.position[v * 3 + j]];
+  const pts = Array.from({ length: m.position.length / 3 }, (_, v) => P(v)), cell = 2.6 / N, g = (q: number) => (q + 1.3) / cell;
+  for (let t = 0; t < m.index.length; t += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => pts[m.index[t + k]].map(g)), e = (p: number[], q: number[], x: number, y: number) => (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0]);
+    for (let y = Math.floor(Math.min(a[1], b[1], c[1])); y <= Math.max(a[1], b[1], c[1]); y++) for (let x = Math.floor(Math.min(a[0], b[0], c[0])); x <= Math.max(a[0], b[0], c[0]); x++) {
+      const s = [e(a, b, x + 0.5, y + 0.5), e(b, c, x + 0.5, y + 0.5), e(c, a, x + 0.5, y + 0.5)];
+      if (s.every((q) => q >= 0) || s.every((q) => q <= 0)) on[y * N + x] = 1;
+    }
+  }
+  const area = on.reduce((n, q) => n + q, 0) * cell * cell, sorted = [...pts].sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+  const half = (l: number[][]) => { const h: number[][] = []; for (const p of l) { while (h.length > 1 && (h[h.length - 1][0] - h[h.length - 2][0]) * (p[1] - h[h.length - 2][1]) - (h[h.length - 1][1] - h[h.length - 2][1]) * (p[0] - h[h.length - 2][0]) <= 0) h.pop(); h.push(p); } return h.slice(0, -1); };
+  const hull = [...half(sorted), ...half(sorted.reverse())];
+  let twice = 0;
+  hull.forEach((p, k) => { const q = hull[(k + 1) % hull.length]; twice += p[0] * q[1] - q[0] * p[1]; });
+  const wide = (k: number) => Math.max(...pts.map((p) => p[k])) - Math.min(...pts.map((p) => p[k]));
+  return { fills: area / (Math.abs(twice) / 2), deep: wide(1) / wide(0) };
+}
+
+// (REVIEW 2 of PR #633, bug 2: a small cloud with little behind it, seen from its end or from below, was a row of balls)
+it('a heap is one cloud from its end and from below as from the side: no outline of it is deeply notched, and it is as deep as a cloud', () => {
+  for (const h of [...HEAPS.near, ...HEAPS.far]) {
+    for (const axis of [0, 1, 2] as const) expect(outline(h, axis).fills, `from ${['the end', 'below', 'the side'][axis]}`).toBeGreaterThan(0.8);
+    expect(outline(h, 1).deep).toBeGreaterThan(0.45);
+  }
+});

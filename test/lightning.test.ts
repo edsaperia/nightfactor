@@ -5,13 +5,13 @@ import { redness, type RGB } from '../src/render/caveColours';
 import { CLOUD_PRIMES, CLOUD_TONES, cloudColours } from '../src/render/cloudColours';
 import { arcReach, LANE_ARC } from '../src/render/lightning';
 import { BOLTS, boltShape } from '../src/render/lightningShape';
-import { AFTER, FLASH_GAP, LEADER, placeStroke, STRIKE_FAR, STRIKE_OFF_ROAD, strokeAfter, strokeLight, type Stroke } from '../src/render/lightningPlan';
+import { AFTER, FLASH_GAP, LEADER, placeStroke, stormSeed, STRIKE_FAR, STRIKE_OFF_ROAD, strokeAfter, strokeLight, type Stroke } from '../src/render/lightningPlan';
 import { primeHex } from '../src/render/palettes';
 import { sky } from './cloudsKit';
 
 describe('flashes', () => {
   // (as often as the page's slider allows, three times the usual)
-  for (const often of [1, 3]) for (const seed of [1, 5, 9]) it(`never more than two in any second (seed ${seed}, ${often} x as often)`, () => {
+  for (const often of [1, 3]) for (const seed of [1, 5, 9, 734003200.25]) it(`never more than two in any second (seed ${seed}, ${often} x as often)`, () => {
     const strokes: Pick<Stroke, 'at' | 'flashes' | 'seed'>[] = [];
     let last: Stroke | null = null;
     for (let n = 0; n < 200; n++) { const s = strokeAfter(seed, n, last, often); strokes.push(s); last = { ...s, kind: 'ground', a: [], m: [], b: [] }; }
@@ -58,6 +58,12 @@ describe('where it strikes', () => {
   it('the same storm from the same seed', () => {
     const { solid } = sky('straight', 'towers');
     expect(placeStroke(solid, 4, 2, [0, 146, -500], 0, -1, 2)).toEqual(placeStroke(solid, 4, 2, [0, 146, -500], 0, -1, 2));
+  });
+  it('another storm for another run, and for another stretch of the same (REVIEW 3 of PR #633, 1.6: every storm was the same one)', () => {
+    const when = (seed: number, strip: number) => { let last: Stroke | null = null; return Array.from({ length: 8 }, (_, n) => { const s = strokeAfter(stormSeed(seed, strip), n, last); last = { ...s, kind: 'ground', a: [], m: [], b: [] }; return s.at.toFixed(2); }).join(); };
+    const all = [1, 2, 3, 4, 5].flatMap((seed) => [900, 12400].map((strip) => when(seed, strip)));
+    expect(new Set(all).size).toBe(10);
+    expect(when(3, 900)).toBe(when(3, 900));
   });
 });
 

@@ -4,12 +4,12 @@
  * trees, crystals, bolts, arches and the horizon moved, came, went or changed in one frame. Nothing is drawn, so it is
  * quick; it exits 1 if anything jumped.
  *
- *   npm run build && node scripts/jumps.cjs [--dist dist] [--minutes 6] [--jobs 3] [--only levels,entry,exit,starfield,hits,again,before,tilted] [--show 12]
+ *   npm run build && node scripts/jumps.cjs [--dist dist] [--minutes 6] [--jobs 3] [--only levels,entry,exit,starfield,hits,again,before,tilted,drift] [--show 12]
  *
  * levels: a ride on each level, changing lanes often (most of all before a split) and swiping now and then; entry: into
  * hyperspace, on each level; exit: a big fall, on each level; starfield: crossing to it; hits: with real hits;
  * again: a crash, and hyperspace once more; before: a crash just before hyperspace starts (300, 150 and 30 m), its road in sight; tilted: a
- * crash on the top with the road and the camera rolled well over.
+ * crash on the top with the road and the camera rolled well over; drift: a ride on each level with the palette drifting as in play.
  */
 'use strict';
 const path = require('path');
@@ -18,7 +18,7 @@ const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ?
 const dist = path.resolve(arg('dist', 'dist'));
 const minutes = Number(arg('minutes', 6));
 const show = Number(arg('show', 12));
-const only = arg('only', 'levels,entry,exit,starfield,hits,again,before,tilted').split(',');
+const only = arg('only', 'levels,entry,exit,starfield,hits,again,before,tilted,drift').split(',');
 const seed0 = Number(arg('seed', 100));
 
 const EARLY = 1000000000039, LATE = 9999999999971;
@@ -34,6 +34,9 @@ if (only.includes('hits')) for (const level of [0, 1, 2]) rides.push({ kind: 'hi
 if (only.includes('again')) for (const level of [0, 1, 2]) rides.push({ kind: 'again', level, seed: seed0 + 90 + level, score: EARLY, seconds: 60 });
 if (only.includes('before')) for (const level of [0, 1, 2]) rides.push({ kind: 'before', level, seed: seed0 + 50 + level, score: EARLY, seconds: 14, how: 'soon', short: [300, 150, 30][level] });
 if (only.includes('tilted')) rides.push({ kind: 'tilted', level: 2, seed: seed0 + 4, score: EARLY, seconds: 40 });
+
+// (the palette drifting, as the game's does, a whole change of it in each ride: every colour hyperspace has moves, and none may jump. Faster, and colours that only pass quickly by grey look like jumps)
+if (only.includes('drift')) for (const level of [0, 1, 2]) rides.push({ kind: 'drift', level, seed: seed0 + 110 + level, score: MANY, seconds: 60 });
 
 /** in the page: one ride, a step at a time, the trees' worker waited for */
 async function ride(r) {
@@ -72,7 +75,7 @@ async function ride(r) {
     if (r.kind === 'exit' && i === 60 * 12) { s.score = 1009; s.factors = [{ p: 1009, e: 1 }]; notes.push([s.dist, 'fell to 1009']); }
     if (r.kind === 'starfield' && i === 60 * 8) { s.score = 30000000000011; s.factors = [{ p: 30000000000011, e: 1 }]; notes.push([s.dist, 'to the starfield']); }
     // (a ride kept in hyperspace: the number put back a second after a split has taken some of it, or a hit)
-    if (r.kind === 'levels' || r.kind === 'hits') {
+    if (r.kind === 'levels' || r.kind === 'hits' || r.kind === 'drift') {
       start ??= { score: s.score, factors: s.factors.map((x) => ({ ...x })) };
       const low = s.alive && (s.score < 9e9 || (s.score !== start.score && s.factors.length < start.factors.length));
       since = low ? since + 1 : 0;
@@ -107,7 +110,7 @@ async function ride(r) {
       while (queue.length) {
         const r = queue.shift();
         const s = await h.open('phone');
-        await s.load({ scene: 'custom', query: `seed=${r.seed}&score=${r.score}&jumps&hyperspace=${r.how || 'near'}&quality=2&palette=ink&level=${r.level}${r.kind === 'hits' || r.kind === 'again' || r.kind === 'before' || r.kind === 'tilted' ? '' : '&noHits'}` });
+        await s.load({ scene: 'custom', query: `seed=${r.seed}&score=${r.score}&jumps&hyperspace=${r.how || 'near'}&quality=2${r.kind === 'drift' ? '' : '&palette=ink'}&level=${r.level}${r.kind === 'hits' || r.kind === 'again' || r.kind === 'before' || r.kind === 'tilted' ? '' : '&autopilot'}` });
         const out = await s.page.evaluate(`(${ride.toString()})(${JSON.stringify(r)})`);
         most = Math.max(most, out.most);
         frames += out.frames; ms += out.ms; taken += out.taken;
@@ -115,7 +118,7 @@ async function ride(r) {
         // (one event a frame and kind: the many edges that jump together count once)
         const events = new Map();
         for (const j of out.jumps) {
-          const kind = j.thing.split(' ')[0];
+          const kind = j.thing.startsWith('material ') ? j.thing : j.thing.split(' ')[0];
           const key = `${j.t.toFixed(3)} ${j.what} ${kind}`;
           const e = events.get(key);
           if (!e) events.set(key, { ...j, n: 1, kind }); else { e.n++; if (Math.abs(j.by) > Math.abs(e.by)) Object.assign(e, j); }

@@ -8,7 +8,7 @@
  * its strikes; a night by its own number, so that one coming as the last has gone is another thing, not the same one jumped.
  *
  * It looks at the edges of every road at fixed places along it, the rock and every opening in it (levelCaves.ts), every tree, crystal, bolt and arch (and an arch's polygons
- * and the near end of its chevrons), and the horizon. Each is put on the screen as the shaders put it (bend.ts twistPoint)
+ * and the near end of its chevrons), and the horizon; and at the colours of every material it is all drawn with. Each is put on the screen as the shaders put it (bend.ts twistPoint)
  * and its speed there compared with the frame before; what everything far off did alike is the camera's own turn and is
  * taken away. What is left, past what its own approach allows, is a jump. Drawing only; it changes nothing.
  */
@@ -18,7 +18,7 @@ import { nightNow } from './cloudLight';
 import { live } from './colors';
 import type { View } from './view';
 
-interface Spot { x: number; y: number; w: [number, number, number]; ahead: number; alpha: number; kind: string; size: number; near: number; off?: number; colour?: [number, number, number]; /** out of the picture to a side */ beside?: boolean }
+interface Spot { x: number; y: number; w: [number, number, number]; ahead: number; alpha: number; kind: string; size: number; near: number; off?: number; colour?: [number, number, number]; /** out of the picture, to a side or over or under it */ beside?: boolean }
 export interface Jump { t: number; dist: number; what: 'moved' | 'came' | 'went' | 'faded' | 'colour' | 'kind' | 'size' | 'hitch'; thing: string; ahead: number; by: number }
 
 /** the screen it goes by, this many pixels tall; and how far out from its middle is still looked at */
@@ -29,6 +29,9 @@ const MOVED = 2.5;
 /** the most a thing's opacity may change in one frame, and the least it is seen at */
 const FADED = 0.16;
 const SEEN = 0.12;
+/** the most any part of a material's colour may change in one frame, as the eye takes it (its square root); and the uniforms that are a light of a moment, not the palette's */
+const TINTED = 0.08;
+const OWN_LIGHT = /hazard|flash|punch/i;
 /** nearer than this many metres things rush past: not judged */
 const NEAR = 45;
 /** a frame longer than this many seconds is a hitch: said so, and nothing compared over it */
@@ -72,6 +75,7 @@ export class JumpWatch {
     const a = this.before, b = this.prev;
     if (dt > HITCH) this.jumps.push({ t: this.t, dist: s.dist, what: 'hitch', thing: 'the page', ahead: 0, by: dt });
     if (a && b && dt <= HITCH && this.dt0 <= HITCH) this.compare(a, b, now, dt, s.dist, view.camera);
+    if (dt <= HITCH) this.colours(view, dt, s.dist);
     if (dt <= HITCH && this.dt0 <= HITCH) this.camera(view, dt, s.dist);
     else this.cams = [];
     this.before = b;
@@ -79,6 +83,35 @@ export class JumpWatch {
     this.dt0 = dt;
     if (!this.all) while (this.jumps.length && (this.jumps[0].t < this.t - KEEP || this.jumps.length > 400)) this.jumps.shift();
     this.ms += performance.now() - t0;
+  }
+
+  /** the colours each material of hyperspace's scenery had in the last frame it was drawn in */
+  private tints = new Map<string, { frame: number; c: number[] }>();
+  /**
+   * The colours themselves, of every material hyperspace is drawn with: all of them drift with the palette, a little each frame, so one that
+   * changes at once has been set from the wrong palette (the crystals on the caves' roofs did, half way between two).
+   */
+  private colours(view: View, dt: number, dist: number): void {
+    const seen = new Set<THREE.Material>();
+    const look = (m: THREE.Material, name: string): void => {
+      if (seen.has(m)) return;
+      seen.add(m);
+      const c: number[] = [], add = (v: unknown): void => { if (v instanceof THREE.Color) c.push(v.r, v.g, v.b); else if (Array.isArray(v) && v[0] instanceof THREE.Color) v.forEach(add); };
+      const u = (m as THREE.ShaderMaterial).uniforms as Record<string, { value: unknown }> | undefined;
+      if (u) for (const [k, x] of Object.entries(u)) if (!OWN_LIGHT.test(k)) add(x.value);
+      add((m as THREE.MeshBasicMaterial).color);
+      if (!c.length) return;
+      const was = this.tints.get(m.uuid);
+      if (was && was.frame === this.frames - 1 && was.c.length === c.length) {
+        let by = 0;
+        for (let i = 0; i < c.length; i++) { const a = Math.sqrt(Math.max(0, c[i])), b = Math.sqrt(Math.max(0, was.c[i])); by = Math.max(by, Math.abs(a - b)); }
+        if (by > TINTED * Math.max(1, dt * 60)) this.jumps.push({ t: this.t, dist, what: 'colour', thing: `material ${name}`, ahead: 0, by });
+      }
+      this.tints.set(m.uuid, { frame: this.frames, c });
+    };
+    const roots = [view.hyperspace.group, view.hyperspace.skyGroup, view.levelSky.back, view.levelSky.moved, view.grove?.group, view.zeta.mesh];
+    for (const r of roots) r?.traverseVisible((o: THREE.Object3D) => { const m = (o as THREE.Mesh).material; if (m) for (const x of [m].flat()) look(x, o.name || o.parent?.name || o.type); });
+    if (this.tints.size > 400) for (const [k, x] of this.tints) if (x.frame < this.frames - 60) this.tints.delete(k);
   }
 
   /** a point of the world on a screen TALL pixels high, from its middle; null behind the camera */
@@ -133,7 +166,7 @@ export class JumpWatch {
       const w: [number, number, number] = [v.x - slide, v.y, v.z];
       const at = this.onScreen(w, cam);
       if (!at) return;
-      out.set(key, { x: at[0], y: at[1], w, ahead, alpha: Math.max(0, Math.min(1, alpha)), kind, size, near: Math.max(Math.abs(v.x), Math.abs(v.y)), colour, beside: inPicture && Math.abs(at[0]) > (TALL / 2) * cam.aspect * 1.15 });
+      out.set(key, { x: at[0], y: at[1], w, ahead, alpha: Math.max(0, Math.min(1, alpha)), kind, size, near: Math.max(Math.abs(v.x), Math.abs(v.y)), colour, beside: inPicture && (Math.abs(at[0]) > (TALL / 2) * cam.aspect * 1.15 || Math.abs(at[1]) > (TALL / 2) * 1.15) });
     };
     const fade = (d: number) => view.hyperspace.roadVoid(d);
     const c = live.roadEdge.color, edge: [number, number, number] = [c.r, c.g, c.b];

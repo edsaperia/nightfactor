@@ -17,7 +17,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "jumps": "node scripts/jumps.cjs",
-    "flashes": "node scripts/flashes.cjs",
+    "flashes": "node scripts/flash-wcag.cjs",
     "horizon": "node scripts/horizon.cjs",
     "mem": "node scripts/mem-check.cjs",
     "soak-guard": "node scripts/soak-guard.cjs",

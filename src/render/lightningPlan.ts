@@ -33,6 +33,9 @@ export interface Stroke {
   at: number;
   flashes: [number, number][];
 }
+/** The storm of one stretch of hyperspace: from the run's seed and where the stretch begins, so each run's is its own, and each stretch's. */
+export const stormSeed = (seed: number, from: number): number => caveHash(seed, Math.round(from)) * 2 ** 30;
+
 /** The strokes' times from a seed: the n-th. Each is counted on from the one before, so ask in order. */
 export function strokeAfter(seed: number, n: number, last: Stroke | null, often = 1): Pick<Stroke, 'at' | 'flashes' | 'seed'> {
   const h = (k: number) => caveHash(seed + 200 + k, n);

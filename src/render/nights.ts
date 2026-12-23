@@ -46,9 +46,9 @@ export const SECOND_FROM = 1e12;
 export const NIGHT_PALETTES = 3;
 /** the phases in the order they are shown, each from full (0) towards new (1); which comes first is the run's */
 export const PHASES = [0.32, 0.12, 0, 0.62, 0.8] as const;
-/** seconds the first night takes to come, as hyperspace opens */
+/** seconds of play the first night takes to come, as hyperspace opens */
 const FIRST_IN = 8;
-/** seconds what is up takes to go when the starfield opens under it: as long as the stars take to wink in (STARS.wink) */
+/** seconds of play what is up takes to go when the starfield opens under it: as long as the stars take to wink in (STARS.wink) */
 export const MAKE_WAY = 1;
 
 /**
@@ -109,8 +109,12 @@ export class Nights {
     return out;
   }
 
-  /** The night at t, on the drift's clock whose steps are `step` seconds. Written into `out` if given (the game asks every frame). */
-  at(t: number, step: number, joined: Joined, out: NightAt = { id: 'layers', phase: 0, aside: 0, n: 0, up: 0, fade: 1, stars: 0 }): NightAt {
+  /**
+   * The night at t, on the drift's clock whose steps are `step` seconds. Written into `out` if given (the game asks every frame).
+   * `begun` and `open`: seconds of play since hyperspace first began and since the starfield first opened. What happens at those two
+   * moments takes its time by these, for the drift's clock runs faster in hyperspace (three times), and not at all with a palette pinned.
+   */
+  at(t: number, step: number, joined: Joined, out: NightAt = { id: 'layers', phase: 0, aside: 0, n: 0, up: 0, fade: 1, stars: 0 }, begun = t - joined[0], open = t - joined[2]): NightAt {
     const len = Math.max(1, step), long = NIGHT_PALETTES * len, opened = joined[2];
     // a night's change: over its last palette's fade, half of it for the going and half for the coming
     const hold = long - len * (1 - DRIFT_HOLD_SHARE), half = (long - hold) / 2;
@@ -118,7 +122,8 @@ export class Nights {
     const from = (s: number) => Math.floor(s / len) * len, start = from(joined[0]), again = from(opened);
     const before = opened === Infinity ? Infinity : opened <= joined[0] ? 0 : Math.max(1, Math.ceil((opened - start + half) / long));
     const when = (n: number) => (n > before ? again + (n - before) * long - half : n === before ? opened : n ? start + n * long - half : joined[0]);
-    const inStars = t >= opened, way = inStars && before > 0 && t < opened + MAKE_WAY;
+    // (by the seconds of play, for a clock that stands never passes the moment)
+    const inStars = open >= 0 && opened < Infinity, way = inStars && before > 0 && open < MAKE_WAY;
     // (while it makes way it stays as it was when the starfield opened)
     const now = way ? opened : t, late = inStars && !way, into = Math.max(0, now - (late ? again : start));
     const n0 = Math.floor(into / long), local = into - n0 * long, coming = local >= hold + half;
@@ -129,11 +134,11 @@ export class Nights {
     out.aside = d.aside;
     out.n = n;
     out.up = coming ? smooth((local - hold - half) / half) : local > hold ? smooth(1 - (local - hold) / half) : 1;
-    out.fade = way ? 1 - smooth((t - opened) / MAKE_WAY) : 1;
+    out.fade = way ? 1 - smooth(open / MAKE_WAY) : 1;
     // the Spiral's stars come at once as the starfield opens, and what they give the clouds once the last light has gone
     out.stars = way ? 1 : d.id === 'spiral' ? out.up : 0;
-    if (n === before) out.up = Math.min(out.up, smooth((t - opened - (before ? MAKE_WAY : 0)) / 2));
-    else if (!n) out.up = Math.min(out.up, smooth((now - joined[0]) / FIRST_IN));
+    if (n === before) out.up = Math.min(out.up, smooth((open - (before ? MAKE_WAY : 0)) / 2));
+    else if (!n) out.up = Math.min(out.up, smooth((begun - Math.max(0, way ? open : 0)) / FIRST_IN));
     return out;
   }
 }

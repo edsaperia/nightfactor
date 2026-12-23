@@ -367,6 +367,13 @@ export class RingRows {
   private placed = new Map<string, { row: number; y: number; fade?: number }>();
   /** the arches fading out where the rules have taken them away */
   readonly leaving = new Map<number, { r: Ramp; k: number }>();
+  /** Another run: nothing of the last one's arches is left to fade out in it. */
+  reset(): void {
+    this.last = [];
+    this.placed.clear();
+    this.leaving.clear();
+    this.lost.clear();
+  }
   readonly spots: { id: number; k: number; x: number; row: number; ahead: number; fade: number }[] = [];
 
   /**
