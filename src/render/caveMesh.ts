@@ -6,6 +6,10 @@
  * kept apart). Both cubes that share a face read it alike, so the surface has no holes. The grid's top layer is the ground surface itself (y = 0), where the same edges cut
  * the ground: the rim of an opening is one line of points shared by the wall below and the ground above. Every point
  * is worked out from the two grid points of its edge, taken in the same order in whichever tile, so tiles meet to the last bit.
+ *
+ * The rim is drawn as a bright line, so it is finer than the rest: its points on the grid's edges are where the rock truly ends,
+ * and RIM_MORE others are put between each two, on that same edge (`arc`). Those lie inside one square of the grid, whose wall and
+ * ground share them, so no other square nor tile has to know.
  */
 import { CAVE_REACH, CaveRock, type Column } from './caveRock';
 
@@ -77,6 +81,18 @@ const CUBES: number[][] = Array.from({ length: 256 }, (_, mask) => {
   }
   return out;
 });
+
+/** For each way a cube's corners can be rock: the pairs of edges its top is crossed between, where it is the rim (as CUBES links them). */
+const TOPS: Set<number>[] = Array.from({ length: 256 }, (_, mask) => {
+  const out = new Set<number>(), f = SIDES[3], rock = (i: number) => (mask >> f[(i + 4) % 4]) & 1;
+  const cut = [0, 1, 2, 3].filter((i) => rock(i) !== rock(i + 1)), pair = (a: number, b: number) => out.add(Math.min(a, b) * 12 + Math.max(a, b)), edge = (i: number) => cutOf(f[(i + 4) % 4], f[(i + 5) % 4]);
+  if (cut.length === 2) pair(edge(cut[0]), edge(cut[1]));
+  if (cut.length === 4) for (let i = 0; i < 4; i++) if (rock(i)) pair(edge(i - 1), edge(i));
+  return out;
+});
+/** points put between each two of the rim's; and how far from the straight line between those the rock's edge is looked for, metres */
+const RIM_MORE = 3;
+const RIM_REACH = 2.4;
 
 /** Whether any road's hollow could reach a tile. */
 export function caveNear(rock: CaveRock, ix: number, iz: number): boolean {
@@ -172,7 +188,20 @@ export function buildCaveTile(rock: CaveRock, ix: number, iz: number, ox = 0, oz
   }
 
   const pos: number[] = [], nor: number[] = [], lin: number[] = [], bed: number[] = [], idx: number[] = [];
-  const got = new Float64Array(7);
+  const got = new Float64Array(7), one: Column = [];
+  /** how far into the rock a place on the ground is */
+  const under = (x: number, z: number) => rock.field(rock.column(x, z, one), x, 0, z);
+  /** where, from 0 to 1 along a line on the ground, the rock ends: known to be between */
+  const edge = (x0: number, z0: number, x1: number, z1: number, f0: number, f1: number): number => {
+    let a = 0, b = 1, fa = f0, fb = f1, t = 0.5;
+    for (let n = 0; n < 7; n++) {
+      t = n % 3 === 2 ? (a + b) / 2 : a + ((b - a) * fa) / (fa - fb);
+      const v = under(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t);
+      if (Math.abs(v) < 0.01) break;
+      if (v > 0 === f0 > 0) { a = t; fa = v; } else { b = t; fb = v; }
+    }
+    return t;
+  };
   const ga = [0, 0, 0], gb = [0, 0, 0];
   const slope = (i: number, j: number, k: number, out: number[]) => {
     out[0] = f[at(i + 1, j, k)] - f[at(i - 1, j, k)];
@@ -184,7 +213,7 @@ export function buildCaveTile(rock: CaveRock, ix: number, iz: number, ox = 0, oz
     const a = at(i, j, k), slot = a * 3 + e;
     if (ids[slot]) return ids[slot] - 1;
     const dx = e === 0 ? 1 : 0, dy = e === 1 ? 1 : 0, dz = e === 2 ? 1 : 0;
-    const fa = f[a], fb = f[at(i + dx, j + dy, k + dz)], t = fa / (fa - fb);
+    const fa = f[a], fb = f[at(i + dx, j + dy, k + dz)], t = j === down + 1 && !dy ? edge(X(i), Z(k), X(i + dx), Z(k + dz), fa, fb) : fa / (fa - fb);
     const x = X(i) + dx * t * CELL, y = Y(j) + dy * t * CELL, z = Z(k) + dz * t * CELL;
     slope(i, j, k, ga);
     slope(i + dx, j + dy, k + dz, gb);
@@ -200,12 +229,54 @@ export function buildCaveTile(rock: CaveRock, ix: number, iz: number, ox = 0, oz
     ids[slot] = pos.length / 3;
     return ids[slot] - 1;
   };
+  /** the rim's points between two of them, in order from the first */
+  const arcs = new Map<number, number[]>();
+  const arc = (a: number, b: number): number[] => {
+    if (a > b) return arc(b, a).slice().reverse();
+    const key = a * 1048576 + b, old = arcs.get(key);
+    if (old) return old;
+    const out: number[] = [], ax = pos[a * 3], az = pos[a * 3 + 2], bx = pos[b * 3], bz = pos[b * 3 + 2], long = Math.hypot(bx - ax, bz - az);
+    // (its square of the grid, which it never leaves)
+    const x0 = Math.floor((ax + bx) / 2 / CELL) * CELL, z0 = Math.floor((az + bz) / 2 / CELL) * CELL, held = (v: number, lo: number) => Math.max(lo + 0.01, Math.min(lo + CELL - 0.01, v));
+    if (long > 0.4) for (let n = 1; n <= RIM_MORE; n++) {
+      const t = n / (RIM_MORE + 1);
+      let x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+      const nx = (-(bz - az) / long) * RIM_REACH, nz = ((bx - ax) / long) * RIM_REACH, here = under(x, z);
+      for (const side of [1, -1]) {
+        const v = under(x + nx * side, z + nz * side);
+        if (v > 0 === here > 0) continue;
+        const u = edge(x, z, x + nx * side, z + nz * side, here, v) * side;
+        x += nx * u;
+        z += nz * u;
+        break;
+      }
+      x = held(x, x0);
+      z = held(z, z0);
+      pos.push(x, 0, z);
+      rock.lines(x, 0, z, got);
+      const mix = (c: number) => nor[a * 4 + c] + (nor[b * 4 + c] - nor[a * 4 + c]) * t, l = Math.hypot(mix(0), mix(1), mix(2)) || 1;
+      nor.push(Math.round((mix(0) / l) * 127), Math.round((mix(1) / l) * 127), Math.round((mix(2) / l) * 127), Math.round(got[3] * 127));
+      lin.push(got[0], 0, got[1], got[2]);
+      bed.push(got[4], got[5], got[6]);
+      out.push(pos.length / 3 - 1);
+    }
+    arcs.set(key, out);
+    return out;
+  };
   for (let k = 1; k <= TILE_CELLS; k++) for (let i = 1; i <= TILE_CELLS; i++) for (let j = 1; j <= down; j++) {
     let mask = 0;
     for (let c = 0; c < 8; c++) if (f[at(i + (c & 1), j + ((c >> 1) & 1), k + (c >> 2))] > 0) mask |= 1 << c;
     // (most cubes are all rock or all air)
     if (mask === 0 || mask === 255) continue;
-    for (const e of CUBES[mask]) { const { lo, axis } = CUTS[e]; idx.push(cross(i + (lo & 1), j + ((lo >> 1) & 1), k + (lo >> 2), axis)); }
+    const cut = CUBES[mask], point = (e: number) => { const { lo, axis } = CUTS[e]; return cross(i + (lo & 1), j + ((lo >> 1) & 1), k + (lo >> 2), axis); };
+    for (let t = 0; t < cut.length; t += 3) {
+      const e = [cut[t], cut[t + 1], cut[t + 2]], p = e.map(point);
+      const rim = j === down ? [0, 1, 2].find((n) => { const [a, b] = [e[n], e[(n + 1) % 3]]; return TOPS[mask].has(Math.min(a, b) * 12 + Math.max(a, b)); }) : undefined;
+      if (rim === undefined) { idx.push(p[0], p[1], p[2]); continue; }
+      // (a side of it is the rim: a fan from the corner across from that)
+      const a = p[rim], b = p[(rim + 1) % 3], c = p[(rim + 2) % 3], run = [a, ...arc(a, b), b];
+      for (let n = 1; n < run.length; n++) idx.push(c, run[n - 1], run[n]);
+    }
   }
 
   // The ground, cut by the same edges of the grid's top layer.
@@ -235,21 +306,26 @@ export function buildCaveTile(rock: CaveRock, ix: number, iz: number, ox = 0, oz
     // round the square, its rock corners and where its edges are cut
     const c = [[i, k], [i, k + 1], [i + 1, k + 1], [i + 1, k]];
     const is = c.map(([a, b]) => f[at(a, J, b)] > 0);
-    const cut = (v: number) => {
-      const [p, q] = [c[v], c[(v + 1) % 4]];
-      const w = cross(Math.min(p[0], q[0]), J, Math.min(p[1], q[1]), p[0] === q[0] ? 2 : 0);
-      return ground(w, pos[w * 3], pos[w * 3 + 2], 0);
+    const rim = (v: number) => {
+      const [p, q] = [c[v % 4], c[(v + 1) % 4]];
+      return cross(Math.min(p[0], q[0]), J, Math.min(p[1], q[1]), p[0] === q[0] ? 2 : 0);
     };
+    /** the ground's own points along the rim, from where one side of the square is cut to where another is */
+    const along = (v: number, u: number) => { const [a, b] = [rim(v), rim(u)]; return [a, ...arc(a, b), b].map((w) => ground(w, pos[w * 3], pos[w * 3 + 2], 0)); };
     const fan = (poly: number[]) => { for (let v = 2; v < poly.length; v++) idx.push(poly[0], poly[v - 1], poly[v]); };
     if (is[0] === is[2] && is[1] === is[3] && is[0] !== is[1]) {
-      for (let v = 0; v < 4; v++) if (is[v]) fan([cut((v + 3) % 4), top(...(c[v] as [number, number])), cut(v)]);
+      for (let v = 0; v < 4; v++) if (is[v]) fan([top(...(c[v] as [number, number])), ...along(v, v + 3)]);
       continue;
     }
+    const many = is.filter(Boolean).length;
+    if (!many) continue;
+    if (many === 4) { fan(c.map((p) => top(...(p as [number, number])))); continue; }
+    // (from the middle of its rock corners on round, so that the rim's bend is always in sight of the first)
+    const first = is.findIndex((on, v) => on && !is[(v + 3) % 4]), from = many === 3 ? 1 : 0, corner = (n: number) => top(...(c[(first + n) % 4] as [number, number]));
     const poly: number[] = [];
-    for (let v = 0; v < 4; v++) {
-      if (is[v]) poly.push(top(...(c[v] as [number, number])));
-      if (is[v] !== is[(v + 1) % 4]) poly.push(cut(v));
-    }
+    for (let n = from; n < many; n++) poly.push(corner(n));
+    poly.push(...along(first + many - 1, first + 3));
+    for (let n = 0; n < from; n++) poly.push(corner(n));
     fan(poly);
   }
   const normal = Int8Array.from(nor), line = Float32Array.from(lin);

@@ -146,11 +146,13 @@ const SIDE_DARK: readonly [number, number] = [100, 215];
  * seven lanes, raised two thirds, reaches 15 m up; crystals beside the road, four lanes wide at most and 7.5 m high, stand within `side`.)
  */
 export const CAVE_CLEAR = { side: 13, up: 20 };
+/** ... and a dome over that, this much higher in the middle, metres: were it flat, an opening would narrow in one straight step where the road is just that deep */
+const DOME = 13;
 /** the floor lies this far under the road at its edges (nothing to see, but the road is drawn over it), and this much more under its middle */
 export const FLOOR_UNDER = 0.08;
 const FLOOR_SINK = 0.3;
 /** a road's hollow is the whole road's at a divide, its own this many metres past it */
-const PART = 130;
+export const PART = 130;
 /** the wall between two branches stands this near their edges at first, and as far as its kind's from the second distance to the third */
 const INNER = 14.5;
 const WIDEN: readonly [number, number] = [520, 900];
@@ -171,6 +173,11 @@ const smin = (a: number, b: number, k: number): number => {
   const h = Math.max(0, k - Math.abs(a - b)) / k;
   return Math.min(a, b) - (h * h * k) / 4;
 };
+const smax = (a: number, b: number, k: number): number => -smin(-a, -b, k);
+/** a quarter of an ellipse, 0 to 1 */
+const rounded = (k: number): number => Math.sqrt(1 - (1 - Math.max(0, Math.min(1, k))) ** 2);
+/** metres past its edges a road's opening may reach, `k` of the way down SHOAL */
+const shoalAt = (k: number): number => 0.5 + SHOAL.wide * rounded(k) + 200 * smooth(0.6, 1, k);
 /** 0 to 1 from two whole numbers */
 export function caveHash(seed: number, n: number): number {
   let h = Math.imul((seed | 0) ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(n | 0, 0xc2b2ae35);
@@ -270,6 +277,10 @@ interface Section {
   half: number;
   /** metres clear of rock past its edge, on this side */
   side: number;
+  /** metres past its edges it may open at all, near where its road comes up (SHOAL) */
+  shoal: number;
+  /** half as wide as the road is, the whole road's at a divide or a merge */
+  broad: number;
   up: number;
   aside: number;
   off: number;
@@ -308,9 +319,16 @@ interface Section {
 export type Column = Section[] & {
   /** metres into the ground kept whole under a road on the surface, across: above 0 under one */
   keep?: number;
+  /** how gently that ground runs into the hollows, metres: hardly at all where a hollow is only as deep as that itself, or none of it would open */
+  soft?: number;
 };
 /** The ground is kept whole this far past the edges of a road on it, and this far down: a cave's roof never opens under one, and a ravine passes beneath as under a bridge of rock */
-const BRIDGE = { side: 9, deep: 26 };
+const BRIDGE = { side: 9, deep: 26, /** how gently it runs into a hollow's side, metres */ soft: 7 };
+/**
+ * Where a road comes up out of the ground its opening draws in round it to a rounded end, over the last this many metres of its depth, from
+ * this far past its edges: before, the opening kept its whole width until the ground met it, and ended in a straight line across.
+ */
+const SHOAL = { deep: 5, wide: 26, /** a hollow without a road does the same over this many metres of its own */ bare: 14 };
 
 /** per station: the hollow's left and right edge, roof, lean, rough, crest, metres to it, sway, bulge, the pillars of the kind before, light, the road's edges as its pillars see them, the pillars of the kind after, how far over to it, and how much of either there is */
 const SHAPE = 16;
@@ -446,7 +464,7 @@ export class CaveRock {
   /** The roads' hollows over one place on the plan. The answer is good until the next call. */
   column(x: number, z: number, out: Column = []): Column {
     out.length = 0;
-    let keep = -DEEP, lanes = DEEP;
+    let keep = -DEEP, lanes = DEEP, soft = BRIDGE.soft;
     for (const r of this.roads) {
       const p = CaveRock.place(r, x, z);
       if (!p) continue;
@@ -454,11 +472,17 @@ export class CaveRock {
       if (!r.bare) {
         const y = mix(r.y[i], r.y[i + 1], t), l = mix(r.left[i], r.left[i + 1], t), e = mix(r.right[i], r.right[i + 1], t), out_ = Math.max(l - p.u, p.u - e);
         if (y > 0.25) {
-          // (a road on the surface has no hollow: its verge is not a rim; and the ground under it stays)
-          if (y < 12 && !(r.gap && p.s > r.gap.from - 4 && p.s < r.gap.to + 4)) keep = Math.max(keep, BRIDGE.side - out_);
+          // (a road on the surface has no hollow: its verge is not a rim; and the ground under it stays, less and less as it climbs away)
+          if (y < 12 && !(r.gap && p.s > r.gap.from - 4 && p.s < r.gap.to + 4)) keep = Math.max(keep, BRIDGE.side - 60 * smooth(3, 12, y) - out_);
           continue;
         }
-        if (y > -BRIDGE.deep - CAVE_CLEAR.up) lanes = Math.min(lanes, out_ - 9);
+        if (y > -BRIDGE.deep - CAVE_CLEAR.up) {
+          // (as it comes up the ground beside it is held up more and more, up to its own opening's edge: SHOAL)
+          const deep = Math.max(0, -y);
+          lanes = Math.min(lanes, out_ - Math.min(9, shoalAt(deep / SHOAL.deep)));
+          keep = Math.max(keep, BRIDGE.side - 60 * smooth(0, 3, deep) - out_);
+          soft = Math.min(soft, Math.max(0.05, deep));
+        }
       }
       // (nor is any of it within DEEP of here)
       const far = this.far.get(r.id)!;
@@ -496,6 +520,7 @@ export class CaveRock {
       q.bulge = at(8);
       q.glow = at(10);
       q.beyond = Math.max(at(11) - p.u, p.u - at(12));
+      q.broad = (at(12) - at(11)) / 2;
       q.d = r.d + p.s * (r.pace ?? 1);
       q.bare = !!r.bare;
       q.calm = 0;
@@ -511,7 +536,8 @@ export class CaveRock {
       out.push(q);
     }
     // (but never across the lanes of a road just below)
-    out.keep = Math.min(keep, lanes);
+    out.keep = smin(keep, lanes, 6);
+    out.soft = soft;
     return out;
   }
 
@@ -546,6 +572,9 @@ export class CaveRock {
     const rise = 0.12 * (q.beyond > 6 ? q.beyond - 6 - 5 * Math.tanh((q.beyond - 6) / 5) : 0);
     q.base = q.surface + bump + rise - FLOOR_UNDER - FLOOR_SINK * w * w;
     q.norm = Math.sqrt(1 + q.slope * q.slope);
+    // (a quarter of an ellipse, and then as wide as you like)
+    const k = -q.y0 / (q.bare ? SHOAL.bare : SHOAL.deep);
+    q.shoal = k >= 1 ? 1e3 : (q.bare ? (q.half + 6) * rounded(k) - q.half + 200 * smooth(0.6, 1, k) : shoalAt(k));
   }
 
   /** How far into the rock (x, y, z) is, about, from one road's hollow: below 0 in the hollow. */
@@ -562,7 +591,7 @@ export class CaveRock {
     }
     const across = Math.abs(q.u - mid);
     // (well outside it, whatever its walls do)
-    if (!q.bare && (across - wide > FAR_OUT && out - q.side > DEEP || v - q.high > FAR_OUT && y - q.surface - q.up > DEEP)) return DEEP;
+    if (!q.bare && (across - wide > FAR_OUT && q.beyond - q.side > DEEP || v - q.high > FAR_OUT && y - q.surface - q.up > DEEP + DOME)) return DEEP;
     const a = across / wide, b = v / q.high, A = Math.pow(a, 2.6), B = Math.pow(b, 2.6), S = A + B;
     const f = Math.pow(S, 1 / 2.6);
     let wall: number;
@@ -585,10 +614,13 @@ export class CaveRock {
       wall = -smin(-wall, -(girth - q.pillarFar - 40 * (1 - smooth(20, 38, q.beyond))), 5);
     }
     const inside = -smin(-floor, -wall, CORNER);
-    if (q.bare) return inside;
+    if (q.bare) return q.shoal > 900 ? inside : smax(inside, out - q.shoal, Math.max(0.05, 0.3 * (q.shoal + q.half)));
     // (the clear way, cut whatever the rest says)
-    const way = Math.max(out - q.side, y - q.surface - q.up, floor);
-    return Math.min(inside, way);
+    // (from the whole road's edges at a divide or a merge, so that two roads' are one's there; over it a dome, as wide)
+    const over = y - q.surface - q.up, span = q.side + q.broad;
+    const way = Math.max(over > 0 ? (Math.hypot(Math.max(0, q.beyond + q.broad) / span, over / DOME) - 1) * span : q.beyond - q.side, floor);
+    const open = smin(inside, way, 5 * smooth(3, 18, v));
+    return q.shoal > 900 ? open : smax(open, out - q.shoal, Math.min(6, 0.3 * q.shoal));
   }
 
   /** How far into the rock a place is, going by the hollows alone (above the surface too): 0 on a wall, below 0 in a hollow. */
@@ -609,7 +641,7 @@ export class CaveRock {
     for (let i = 0; i < c.length; i++) if (c[i].h < DEEP) sum += c[i].share * Math.exp((least - c[i].h) / k);
     const f = Math.min(DEEP, least - k * Math.log(sum));
     const keep = c.keep ?? -DEEP;
-    return keep > -DEEP / 2 ? -smin(-f, -smin(keep, y + BRIDGE.deep, 6), 3) : f;
+    return keep > -DEEP / 2 ? -smin(-f, -smin(keep, y + BRIDGE.deep, 6), c.soft ?? BRIDGE.soft) : f;
   }
 
   /** `field` up a whole column at once: n points `step` apart from y up, into `out` from `at` on. */
