@@ -24,7 +24,7 @@ import { shutAt, PASS_SPLIT, type Footprint } from './passable';
 import { inRampLanes } from './rampLanes';
 import { type AuxRoad, type Fork, forkBranches, forkSideRoads, headingFor, roadAt, type RoadJoin, type RoadSegment, TOP_LEVEL } from './road';
 import { aimSpeed, calmZoneEnd, clearStrip, closePastEnd, endAtWipeout, HYPERSPACE_SLIDE_MAX, HYPERSPACE_VOID, inHyperspace, narrowToCity, nearHyperspace, planHyperspace, planSplit, POLE_HALF_LENGTH, splitTaken, type Stretch, stripRowDice, targetSpeed, widenAtEntry } from './hyperspace';
-import { planArches, planLevelSplit, planNextSplits } from './hyperspaceLevels';
+import { planArches, planLevelSplit, planNextSplits, planSkies, type Sky } from './hyperspaceLevels';
 import { type Planting, plantTrees } from './hyperspaceTrees';
 
 // (the rules' parts in files of their own, read by everyone through here)
@@ -627,6 +627,8 @@ export interface SimState {
   archScored?: number;
   /** on hyperspace's levels, where the next arch is due (planArches) */
   nextArchD?: number;
+  /** on hyperspace's levels, the sky's stretches, cloudy and clear, in order (planSkies) */
+  skies?: Sky[];
   /** hyperspace's crystal trees' wave (plantTrees): where the next stands, its place round the wave, and its beat */
   treeWave?: { d: number; phase: number; beat?: number };
   /**
@@ -923,7 +925,7 @@ export function step(
   planCrossings(s, t);
   placeRamps(s, t);
   spawnRows(s, t);
-  if (t.hyperLevels) planArches(s, t);
+  if (t.hyperLevels) { planSkies(s, t); planArches(s, t); }
   plantTrees(s, t);
   moveRiders(s, t);
   moveWalkers(s, t);

@@ -59,6 +59,49 @@ export function inPlainSight(s: SimState, t: Tuning, d: number, half: 'left' | '
   return seenFrom(c.from, c.to, d - c.d, typeof up === 'number' ? up : SHOWS[up]) >= CREST_SIGHT * Math.max(s.speed, targetSpeed(s.score, t));
 }
 
+/**
+ * A stretch of hyperspace's sky (Ed, 2026-12-22: "We can just not have lightning when there are no clouds around."): cloudy, with
+ * lightning in the top level's lanes, or clear, where nothing stands in them. By distance, whatever road is ridden; the drawing's
+ * clouds read it and never decide it.
+ */
+export interface Sky { from: number; to: number; clear: boolean; /** metres kept free of lightning either side of its ends */ free: number }
+
+/** seconds of riding a stretch lasts, the least and the most, at the speed when it is laid */
+export const SKY_SECONDS: readonly [number, number] = [8, 15];
+/** how often the stretch after a cloudy one is clear, never two running: a quarter of them all in the long run (p / (1 + p)) */
+export const SKY_CLEAR = 1 / 3;
+/** seconds either side of a change with no lightning */
+export const SKY_FREE = 3;
+/** metres ahead the sky is known to at the least: well past all that can be seen */
+export const SKY_AHEAD = 3000;
+
+/** Lay the sky ahead, stretch by stretch, from hyperspace's start: from the seed and where each begins (no draw from the run's random numbers). */
+export function planSkies(s: SimState, t: Tuning): void {
+  const x = s.hyperspace[s.hyperspace.length - 1];
+  if (!x || x.wipe) { s.skies = undefined; return; }
+  if (!s.skies || s.skies[s.skies.length - 1].to < x.from) s.skies = [];
+  const v = Math.max(s.speed, targetSpeed(s.score, t));
+  while (!s.skies.length || s.skies[s.skies.length - 1].to < s.dist + SKY_AHEAD) {
+    const last = s.skies[s.skies.length - 1], from = last ? last.to : x.from;
+    const [a, b] = [hash01(s.seed, from, 1), hash01(s.seed, from, 2)];
+    s.skies.push({ from, to: from + v * (SKY_SECONDS[0] + a * (SKY_SECONDS[1] - SKY_SECONDS[0])), clear: !!last && !last.clear && b < SKY_CLEAR, free: v * SKY_FREE });
+  }
+  if (s.skies[0].to < s.dist - 500) s.skies = s.skies.filter((k) => k.to >= s.dist - 500);
+}
+
+/** The stretch of sky at `d`, if it is laid that far. */
+export const skyAt = (s: SimState, d: number): Sky | undefined => s.skies?.find((k) => d >= k.from && d < k.to);
+
+/** Whether lightning may stand at `d`: under cloud, and SKY_FREE seconds or more from a clear stretch. */
+export const stormy = (s: SimState, d: number): boolean => !s.skies?.some((k) => k.clear && d >= k.from - k.free && d < k.to + k.free);
+
+function hash01(seed: number, d: number, n: number): number {
+  let h = Math.imul(seed ^ Math.round(d * 16), 2654435761) + Math.imul(n, 40503) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 3266489917) >>> 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
 /** metres either side of a divide where no arch stands, so none is across it */
 export const ARCH_OFF_DIVIDE = 60;
 /** metres before a merge, and after it (its new lanes taper in: EDGE_TAPER), where no arch stands */

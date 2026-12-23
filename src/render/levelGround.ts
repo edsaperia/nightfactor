@@ -122,11 +122,16 @@ export class LevelGround {
     // (the mottling's own round of the world: 256 of its largest cells)
     const wrap = (x: number) => { const m = 256 * 64; return ((x % m) + m) % m; };
     u.uOver.value.set(wrap(g.across), wrap(g.dist));
-    (u.uColour.value as THREE.Color).copy(live.night.color).multiplyScalar(GROUND.night).add(this.tint.copy(live.haze.color).multiplyScalar(GROUND.haze));
+    groundColour(u.uColour.value as THREE.Color);
     const list = u.uOpen.value as THREE.Vector4[];
     list.forEach((v, i) => { const o = openings[i]; if (o && o.row < ROWS) v.set(o.row, o.from, o.to, o.half); else v.set(0, 0, 0, 0); });
   }
-  private readonly tint = new THREE.Color();
+}
+
+const tint = new THREE.Color();
+/** The ground's colour now, from the live palette. */
+export function groundColour(to: THREE.Color): THREE.Color {
+  return to.copy(live.night.color).multiplyScalar(GROUND.night).add(tint.copy(live.haze.color).multiplyScalar(GROUND.haze));
 }
 
 /** its colour: near black, a share of the palette's night and of its haze */

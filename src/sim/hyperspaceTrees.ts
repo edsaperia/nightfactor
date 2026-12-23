@@ -9,7 +9,7 @@ import { rand } from './rng';
 import { forkBranches, roadAt, type AuxRoad, type RoadSegment } from './road';
 import type { Tuning } from './tuning';
 import { sizeForLevel } from './sizeClasses';
-import { CLIMB_SIGHT, inPlainSight, type LevelObstacle, standsAt } from './hyperspaceLevels';
+import { CLIMB_SIGHT, inPlainSight, type LevelObstacle, standsAt, stormy } from './hyperspaceLevels';
 import { climbAt, LEVEL_RAMP_START, levelRamp } from './levelRamps';
 import type { SimState } from './sim';
 
@@ -105,6 +105,7 @@ function plantTree(s: SimState, t: Tuning, roads: RoadSegment[], i: number, d: n
   const half = roads.length > 1 ? (i === 0 ? 'left' : 'right') : undefined;
   // (on the levels, what stands here is the road's level's, and on a climb or a dive never a tree: hyperspaceLevels.ts standsAt)
   const level = t.hyperLevels ? standsAt(s, road.level, d, half) : null;
+  if (level?.obstacle === 'bolt' && !stormy(s, d)) return;
   const form = level ? { form: level.obstacle } : {};
   const trunk = level?.wide ? widthOf(level.wide, d, i) : trunkLanes(t, p, d, i);
   const onRoad = (lo: number, hi: number) => roads.some((r) => hi > r.left - 0.5 && lo < r.right + 0.5);

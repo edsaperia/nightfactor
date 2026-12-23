@@ -8,7 +8,7 @@ src/sim/       The rules. Plain data, fixed 60 Hz step, seeded randomness. No Th
   road.ts        the road as the rules keep it: its stretches and levels, a fork coming, the roads beside yours (`roadAt`, `forkBranches`, `forkSideRoads`)
   hyperspace.ts  hyperspace's rules: where the strip starts and ends, its speed, its road (entry, splits with their arches, merges, exit), what of the city's it clears away
   hyperspaceTrees.ts hyperspace's obstacles: the crystal trees planted along the wave, in a lane (poles) or beside the road (scenery)
-  hyperspaceLevels.ts hyperspace's three levels (rules 31): what each level is (LEVEL_RULES), its splits (planLevelSplit) and the arches on their own spacing (planArches), and what stands on a climb or a dive (standsAt)
+  hyperspaceLevels.ts hyperspace's three levels (rules 31): what each level is (LEVEL_RULES), its splits (planLevelSplit) and the arches on their own spacing (planArches), what stands on a climb or a dive (standsAt), and the cloudy and clear stretches of the top's sky (planSkies)
   levelRamps.ts  where a climb or a dive between hyperspace's levels begins and how long it is; the drawing goes by it too
   rampLanes.ts   which lanes a ramp or an arch stands in (`inRampLanes`), asked by the rules and the drawing alike
   primes.ts      factorising, primality and counting primes, fast at any number up to the ceiling (2⁵³ − 1)

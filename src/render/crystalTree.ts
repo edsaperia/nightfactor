@@ -60,11 +60,18 @@ export interface TreeOptions {
   cluster?: number;
   /** ... and how many lanes that is */
   lanes?: number;
+  /**
+   * how it joins the ground (Ed, 2026-12-23, question 731: "Set in, dim at the foot. Also roots for trees."): its feet carried on
+   * this many metres under the surface, which hides them; and, for a tree, the flare: its trunk widening over its last metres
+   * into uneven toes, keeping within `half` metres either side across the road, once the tree is turned by `turn`
+   */
+  set?: number;
+  flare?: Flare;
   /** grown downwards, as roots: the same branching, mirrored under the ground */
   down?: boolean;
 }
 
-export const TREE_DEFAULTS: Required<Omit<TreeOptions, 'seed' | 'levels' | 'height' | 'cluster' | 'lanes'>> = {
+export const TREE_DEFAULTS: Required<Omit<TreeOptions, 'seed' | 'levels' | 'height' | 'cluster' | 'lanes' | 'set' | 'flare'>> = {
   // Ed's settings on the test page, 2026-12-12
   spread: 0.61,
   shrink: 0.67,
@@ -134,7 +141,17 @@ interface Piece {
   glow: number;
   sides: number;
   twist: number;
+  /** a trunk's flare: the surface this far along it, how quickly it widens below that, and how far across it may reach */
+  flare?: Flare & { at: number; over: number };
 }
+
+interface Flare { half: number; turn: number }
+
+/** the sides of a trunk with a flare, every other one a toe; and how far up it is ringed, in lengths of its widening */
+const FLARE_SIDES = 12;
+const FLARE_RINGS = [0, 0.35, 0.8, 1.4, 2.3, 4];
+/** triangles' corners in a piece */
+const corners = (p: Piece): number => p.sides * (p.flare ? 6 * (FLARE_RINGS.length + 1) + 3 : 9);
 
 const GOLDEN = Math.PI * (3 - Math.sqrt(5));
 
@@ -182,6 +199,21 @@ export function clusterHeights(grown: number, high = 7.5): [number, number] {
 
 /** The pieces of a tree and when each grows, in the tree's own time (normalised to 0..1 at the end). */
 function plan(o: TreeOptions): Piece[] {
+  const pieces = shape(o);
+  if (!o.set) return pieces;
+  // (a tree's trunk alone stands on the ground; every crystal of a cluster does)
+  for (const p of o.cluster ? pieces : pieces.slice(0, 1)) {
+    p.foot = add(p.foot, p.d, -o.set);
+    p.length += o.set;
+    if (o.flare && !o.cluster) {
+      p.flare = { at: -p.foot[1] / p.d[1], over: Math.max(0.8, p.r0 * 0.6), ...o.flare };
+      p.sides = FLARE_SIDES;
+    }
+  }
+  return pieces;
+}
+
+function shape(o: TreeOptions): Piece[] {
   if (o.cluster) return clusterPieces(o, o.cluster);
   const k = { ...TREE_DEFAULTS, ...o };
   const rng: Rng = makeRng((o.seed * 2654435761) ^ 0x9e3779b9);
@@ -272,17 +304,17 @@ export function buildGroveShape(o: TreeOptions): GroveShape {
   const counts = Array<number>(10).fill(0);
   let farStart = 0;
   for (const p of pieces) {
-    farStart += p.sides * 9;
+    farStart += corners(p);
     for (let i = Math.floor(p.t0 * counts.length); i < counts.length; i++) counts[i] = farStart;
   }
-  const shoots = pieces.filter(p => p.t0 <= 0.2).map(p => ({ ...p, sides: 3 }));
+  const shoots = pieces.filter(p => p.t0 <= 0.2).map(p => ({ ...p, sides: 3, flare: undefined }));
   return { ...emit(o, pieces.concat(shoots)), farStart, counts };
 }
 
 function emit(o: TreeOptions, pieces: Piece[]): TreeShape {
   // Each piece: sides quads (two triangles each) and sides triangles to its point.
   let verts = 0;
-  for (const p of pieces) verts += p.sides * 9;
+  for (const p of pieces) verts += corners(p);
   const position = new Float32Array(verts * 3);
   const base = new Float32Array(verts * 3);
   const dir = new Float32Array(verts * 4);
@@ -313,6 +345,34 @@ function emit(o: TreeOptions, pieces: Piece[]): TreeShape {
         const a = p.twist + (i / p.sides) * Math.PI * 2;
         return add(add(add(p.foot, p.d, w), u, Math.cos(a) * r), v, Math.sin(a) * r);
       });
+    // The flare: rings down to the surface, each wider and its toes further out, and straight on down under it.
+    if (p.flare) {
+      const f = p.flare, cos = Math.cos(f.turn), sin = Math.sin(f.turn), along = [0, ...FLARE_RINGS.map((x) => Math.min(p.length * 0.9, f.at + x * f.over)), p.length];
+      const toe = Array.from({ length: p.sides }, (_, i) => (i % 2 ? 0.3 : 0.85 + 0.75 * (((Math.imul(o.seed + i * 7, 2654435761) >>> 0) % 1000) / 1000)));
+      const rings = along.map((w, k) => {
+        const above = Math.max(0, w - f.at), r = p.r0 + (p.r1 - p.r0) * (above / Math.max(1e-6, p.length - f.at)), wide = Math.exp(-above / f.over) * (k <= FLARE_RINGS.length ? 1 : 0);
+        return ring(1, w).map((q, i): V3 => {
+          const c = add(p.foot, p.d, w), out: V3 = [q[0] - c[0], q[1] - c[1], q[2] - c[2]];
+          const plain = add(c, out, r), at = add(c, out, r * (1 + toe[i] * wide));
+          // (how far across the road it is, the tree turned: no toe reaches out of the lanes the tree shuts)
+          const across = at[0] * cos + at[2] * sin, most = Math.max(f.half, Math.abs(plain[0] * cos + plain[2] * sin)), back = Math.max(-most, Math.min(most, across)) - across;
+          // (its rings level at the ground, however the trunk leans, so no toe lifts off it)
+          return [at[0] + back * cos, c[1] + (at[1] - c[1]) * (1 - wide), at[2] + back * sin];
+        });
+      });
+      for (let i = 0; i < p.sides; i++) {
+        const j = (i + 1) % p.sides, fs = rand(rng);
+        // (only the edges that run up it are drawn, not those round it)
+        for (let k = 0; k < rings.length - 1; k++) {
+          const [A, B] = [rings[k], rings[k + 1]], [a, b] = [along[k], along[k + 1]];
+          put(p, A[i], a, 0, [1, 2, 3], fs); put(p, A[j], a, 0, [0, 2, 3], fs); put(p, B[j], b, 0, [0, 3, 2], fs);
+          put(p, A[i], a, 0, [0, 2, 3], fs); put(p, B[j], b, 0, [1, 3, 2], fs); put(p, B[i], b, 0, [0, 3, 2], fs);
+        }
+        const top2 = rings[rings.length - 1], tipW = p.length + p.r1 * p.point, fp = rand(rng);
+        put(p, top2[i], p.length, 0, [1, 0, 0], fp); put(p, top2[j], p.length, 0, [0, 1, 0], fp); put(p, add(p.foot, p.d, tipW), tipW, 0, [0, 0, 1], fp);
+      }
+      continue;
+    }
     const lo = ring(p.r0, 0);
     const hi = ring(p.r1, p.length);
     const apexW = p.length + p.r1 * p.point;

@@ -16,6 +16,7 @@
  * patch like every other (bend.ts), so it stands on the strip however it turns. A worker builds their shapes ahead of the bikes.
  * Its knobs are `groveKnobs` and `groveGlass`, on the ?crystals panel (main.ts).
  */
+import { groundColour } from './levelGround';
 import { standOn } from './bend';
 import * as THREE from 'three';
 import TreeWorker from './grove.worker?worker&inline';
@@ -27,6 +28,9 @@ import { CrystalTree, GLASS_DEFAULTS, makeCrystalMaterial, ringColours, setColou
 import { FOREST } from './levelLook';
 import type { Palette } from './palettes';
 import type { Planting } from '../sim/sim';
+
+/** which way round a tree stands, radians */
+const turnOf = (id: number): number => ((id * 2654435761) % 6283) / 1000;
 
 export const groveKnobs = {
   /** metres ahead a tree is planted (the rules': POLE_AHEAD) and fully grown */
@@ -67,6 +71,11 @@ export const groveKnobs = {
   /** a cluster of crystals (the ground level): how high, metres, three times a bike with its rider (about 2.5 m), at every number; and how much of its lanes it fills across */
   clusterHigh: 7.5,
   clusterFill: 0.96,
+  /** on hyperspace's levels, how they join the ground (Ed, 2026-12-23, question 731: "Set in, dim at the foot. Also roots for trees."): how far under it a crystal's feet and a trunk's go on, metres, and how far up they are dimmed towards its colour */
+  setIn: [1.4, 2.5],
+  footDim: [3.4, 5],
+  /** and how far under the surface they are drawn: the ground hides a tree's foot; under the bottom road there is no floor yet, so the crystals stop at the surface until the caves (#632) bring one (then as much as the trees) */
+  sunk: [0, 100],
   /** the trees fade out from here to `fogFar` metres from the camera */
   fogNear: 800,
   fogFar: 1400,
@@ -215,6 +224,8 @@ export class Grove {
     (this.material.uniforms.uHazardCol.value as THREE.Color).copy(p.hazard);
     const g = groveGlass;
     this.material.uniforms.uHazardBloom.value = g.hazardBloom;
+    // (what the levels' feet are dimmed towards)
+    groundColour(this.material.uniforms.uGround.value as THREE.Color);
     // The transition (Ed, 2026-12-13: "Make this a transition moment when you go from mountains to starfield where the
     // trees flash"): crossing into the starfield, every tree in view flashes, the flash running out from the road, and its
     // glass turns to the starfield's in it; already past it on entering hyperspace, the starfield's glass and no flash.
@@ -269,6 +280,9 @@ export class Grove {
       const off = !pl.poles?.length && groveDim.offRoad < 1;
       s.dim = pl.id < 0 ? FOREST.light : off ? Math.max(0, groveDim.offRoad) : 1;
       s.tips = off ? 0 : 1;
+      const kind = pl.form === 'tree' ? 1 : 0;
+      s.foot = levels ? k.footDim[kind] : 0;
+      s.sunk = levels ? k.sunk[kind] : 100;
       const lit = pl.poles?.some((id) => p.threats.has(id)) ? 1 : 0;
       s.hazard += (lit - s.hazard) * Math.min(1, dt * 10);
       // (the flash reaches a tree as it runs out from the road: up in 0.06 s, then dying away over the rest)
@@ -308,7 +322,7 @@ export class Grove {
     // (the ground's crystals: a cluster as many lanes wide as the rules made it, of the trees' own glass)
     const lanes = pl.lanes ?? 1;
     const own = 0.92 + 0.16 * (((pl.id * 2654435761) >>> 0) / 4294967296);
-    const options = pl.form === 'crystals' ? { ...o, height: k.clusterHigh * own, cluster: (k.clusterFill * lanes * lane) / 2, lanes } : o;
+    const options = pl.form === 'crystals' ? { ...o, height: k.clusterHigh * own, cluster: (k.clusterFill * lanes * lane) / 2, lanes, set: k.setIn[0] } : pl.form === 'tree' ? { ...o, set: k.setIn[1], flare: { half: (lanes * lane) / 2 - 0.05, turn: turnOf(pl.id) } } : o;
     const job = { ticket: ++this.serial, options };
     this.pending.set(pl.id, { ...job, film: pick.film });
     if (this.worker) this.worker.postMessage(job);
@@ -351,7 +365,7 @@ export class Grove {
       tree.upload(shape);
       tree.filmShift = job.film - this.material.uniforms.uFilm.value;
       // (a cluster stands square to its lane: turned, its far crystals would reach over the lines)
-      tree.mesh.rotation.y = job.options.cluster ? 0 : ((id * 2654435761) % 6283) / 1000;
+      tree.mesh.rotation.y = job.options.cluster ? 0 : turnOf(id);
       this.shown.set(id, tree);
       this.group.add(tree.mesh);
       this.lastBuildMs = ms;

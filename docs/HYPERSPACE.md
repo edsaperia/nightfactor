@@ -173,7 +173,7 @@ The road runs on three levels, as the city's does. What each is to the rules is 
 | --- | --- | --- | --- |
 | ground | crystals | bowed up at its edges, a shallow half-pipe (`cup`) | cyan |
 | middle | crystal trees | curving left and right (`sweep`) | magenta |
-| top | lightning | rolling left and right (`bank`) | gold |
+| top | lightning, where there is cloud | rolling left and right (`bank`) | gold |
 
 **How high they are.** The top is 140 m above the middle (Ed, 2026-12-22: "When I go to the top level I should see trees below.") and the ground as far below it (Ed, the same day, "The bottom level should be deeper"; `STOREY` in `src/sim/levelRamps.ts`). A climb or a dive starts 45 m past its divide, once the halves are a metre and a half apart, and takes 560 m, either way. Hyperspace begins at whatever height the city's road is on, and leaves the city there: nothing climbs to meet it.
 
@@ -236,9 +236,21 @@ To the rules everything is a pole. The wave that plants the trees plants whateve
 
 **In the outer two lanes until the starfield** (Ed, 2026-12-22: "Obstacles should stay in the outer two lanes before starfield"): the band no longer widens as the number climbs; from the starfield on, anywhere, as before, at once. On a half of four lanes or fewer the outer two each side are the whole of it. Ed on the clear middle of a wide road: "basically ok - note that splits interrupt this".
 
-**Crystals** (Ed, 2026-12-22: "they're just fat, short, hexagonal crystals with points sticking out of the ground at slight angles."; then, after riding ones that grew as the trees do, "Crystals should be about 3x higher than a bike, and 2-4 lanes wide."): a cluster about 7.5 m tall, three times a bike with its rider, and two to four lanes wide, at every number (`LEVEL_RULES`' `wide`, `groveKnobs.clusterHigh`). Each lane it covers has a crystal as wide as the lane and is a pole, so what is drawn is what hits (`clusterPieces` in `src/render/crystalTree.ts`). Before the starfield it covers at most the outer two lanes and the rest of it overhangs the edge. They grow as you approach, over the same distance as the trees (Ed, 2026-12-22: "I think the crystals should grow as you approach in the same way that the trees do"; `groveKnobs.grownAt` is both's), not all at once, each as wide as it will be from the moment it breaks the ground: about 4.7 m tall at 300 m, 6 m at 200 m and 7.4 m at 100 m. The trees' own glass, lit in the hazard colour the same way; no shader of their own. Those beside the road are the same size.
+**Crystals** (Ed, 2026-12-22: "they're just fat, short, hexagonal crystals with points sticking out of the ground at slight angles."; then, after riding ones that grew as the trees do, "Crystals should be about 3x higher than a bike, and 2-4 lanes wide."): a cluster about 7.5 m tall, three times a bike with its rider, and two to four lanes wide, at every number (`LEVEL_RULES`' `wide`, `groveKnobs.clusterHigh`). Each lane it covers has a crystal as wide as the lane and is a pole, so what is drawn is what hits (`clusterPieces` in `src/render/crystalTree.ts`). Before the starfield it covers at most the outer two lanes and the rest of it overhangs the edge. They grow as you approach, over the same distance as the trees (Ed, 2026-12-22: "I think the crystals should grow as you approach in the same way that the trees do"; `groveKnobs.grownAt` is both's), not all at once, each as wide as it will be from the moment it breaks the ground: about 4.2 m tall at 300 m, 5.7 m at 200 m and 7.4 m at 100 m. The trees' own glass, lit in the hazard colour the same way; no shader of their own. Those beside the road are the same size.
+
+**How they join the ground** (Ed, 2026-12-23, question 731, choosing from a sketch: "Set in, dim at the foot. Also roots for trees."; drawing only, `groveKnobs` in `src/render/grove.ts`, on the levels alone):
+- *Set in.* A crystal's foot goes on 1.4 m under the surface and a trunk's 2.5 m (`setIn`), enough that a leaning one never lifts a corner. The road and the ground hide what is below. Under the bottom road there is no floor yet, so there the crystals are cut at the surface (`sunk`); the caves (#632), which bring one, set `sunk` for the crystals to the trees' value.
+- *Dim at the foot.* The glass goes towards the ground's own colour over its lowest 3.4 m (crystals) or 5 m (trees), in five flat steps (`footDim`). The hazard's red is laid over that, so it reads all the way down.
+- *The flare*, trees only: the trunk widens over its last metres into uneven toes, part of its own mesh. Across the road no toe leaves the lanes the tree shuts; along it they run further. (The mirrored tree under the ground on the crystal test page is what the code calls *roots*.)
 
 **Lightning** (`src/render/bolts.ts`): its lane glows from the moment it is planted, 650 m ahead, and half to three quarters of a second later the bolt comes down and stands there, steady, 150 m tall. It creeps rather than flickers, brightens once as it strikes, and lights nothing but itself. None stands beside the road.
+
+**No clouds, no lightning** (Ed, 2026-12-22: "We can just not have lightning when there are no clouds around."). The sky over hyperspace is laid by the rules in stretches, cloudy or clear, from the seed and at least 3,000 m ahead, and never changed (`planSkies` in `src/sim/hyperspaceLevels.ts`, `SimState.skies`). Under cloud, lightning stands in the top level's lanes. Under a clear sky nothing does, nor for 3 s of riding either side of it (`stormy`); arches, splits and merges go on. A stretch is 8 to 15 s of riding at the speed it is laid at. After a cloudy one the next is clear one time in three, and never two clear running, so about a quarter is clear. The stretches go by distance, whichever level you are on. The clouds as drawn (#633) read them (`skyAt`) and never decide them. How much it eases the top, obstacles a minute over 40 rides of five minutes:
+
+| | Ground | Middle | Top before | Top now |
+| --- | --- | --- | --- | --- |
+| Before the starfield | 3.6 | 3.6 | 4.8 | 2.9 |
+| At the starfield | 7.2 | 8.3 | 10.0 | 6.1 |
 
 **The starfield** is only the backdrop so far, the levels carrying on in front of it (Ed: "Maybe it's just the skybox").
 
