@@ -132,6 +132,9 @@ export const live = {
   edgeRight: new Live((p) => p.edge[1]),
   /** the edges of hyperspace's roads, one colour at every level (palettes.ts roadEdge) */
   roadEdge: new Live(roadEdge),
+  /** the sky's fourth and last tones, which the trees' glass reflects (grove.ts) */
+  skyHigh: new Live((p) => p.sky[3]),
+  skyLow: new Live((p) => p.sky[5]),
   windows: [0, 1, 2, 3, 4].map((i) => new Live((p) => p.windows[i])),
   neon: [0, 1, 2, 3, 4].map((i) => new Live((p) => p.neon[i])),
   /** the jump ramps' colour: the palette's accent if it has one, otherwise its second neon */
@@ -142,7 +145,7 @@ export const live = {
 };
 const allLive: Live[] = [
   live.night, live.haze, live.ground, live.steel, live.roof, live.road, live.sodium, live.hazard, live.enemyPaint,
-  live.hemiSky, live.hemiGround, live.edgeLeft, live.edgeRight, live.roadEdge, ...live.windows, ...live.neon, live.ramp, live.accent,
+  live.hemiSky, live.hemiGround, live.edgeLeft, live.edgeRight, live.roadEdge, live.skyHigh, live.skyLow, ...live.windows, ...live.neon, live.ramp, live.accent,
 ];
 /** the ones textures are baked in, whose remaps the shaders use */
 const remapped: Live[] = [...live.windows, ...live.neon, live.ramp, live.hazard];
@@ -277,6 +280,13 @@ export function paletteMoved(): boolean {
 /** Bumped whenever the live colours change, so anything that copies them can tell. */
 export function liveColorVersion(): number {
   return liveVersion;
+}
+
+/** The live colours worked out again though the palette has not moved: how one is read from it has changed (src/choices.ts). */
+export function refreshColors(): void {
+  if (!started) return;
+  started = false;
+  apply(from, to, weight);
 }
 
 function apply(a: Palette, b: Palette, w: number): void {

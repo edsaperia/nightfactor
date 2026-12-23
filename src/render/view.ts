@@ -1587,7 +1587,7 @@ export class View {
     }
     this.levelSky.update({
       roads: this.levelRoads, seed: state.seed, dist, lane: this.lane, dt, speed: state.speed, skies: state.skies, amount: this.hyperspace.horizon, on: this.onLevels(state),
-      drift: { seconds: drift.seconds, step: look.paletteStep }, highest: state.peak, starfieldAt: this.t.starfieldAt, bolts: this.boltsNow, ending: this.endingOn, quality: look.quality,
+      drift: { seconds: drift.seconds, step: look.paletteStep }, score: state.score, highest: state.peak, starfieldAt: this.t.starfieldAt, bolts: this.boltsNow, ending: this.endingOn, quality: look.quality,
     });
     // (the transition: below tuning.starfieldAt the mountains alone, from it the Dirichlet dots, eased over a couple of
     // seconds: Ed, 2026-12-12, "Before the transition there's no starfield at all. When the transition happens, the

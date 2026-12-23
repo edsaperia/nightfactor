@@ -160,6 +160,8 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   levelDeck.ts   the levels' roads: every road a deck with lit edges, solid on the ground and the middle, glass on the top (two draws)
   caveRock.ts    the caves of the ground level as one solid: what is rock, from the roads near; the one table of kinds (CAVES). Pure
   caveMesh.ts    ...its mesh, in tiles on a grid fixed in the world. Pure
+  offRed.ts      a palette's colour kept off the hazard's red and brought to a set brightness: the one place for all the scenery that needs it. Pure
+  levelLight.ts  the night's light on the levels' land and rock, and the haze far off (Ed's choice 741): one set of uniforms for the ground and the rock
   caveColours.ts ...its colours from the live palette, as dark in every one and never near the hazard red. Pure
   caveRoads.ts   ...roads laid in space with the game's own shapes (a split's Y, a climb, a merge), hollows without a road, and a ravine leapt, for the test page and tests (the game: levelCaves.ts)
   caves.ts       ...drawn: tiles from two workers (caves.worker.ts) in one mesh, and the dark beyond them and the mist from openings (three draws, two programs)

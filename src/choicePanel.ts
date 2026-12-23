@@ -13,6 +13,8 @@ export interface PanelGame {
   choose(id: number, n: number): void;
   /** begin the ride again: from a place, or as it began */
   again(place?: Place): void;
+  /** the number falls below the starfield, as if a minute ago, and crosses again a moment later */
+  cross(): void;
 }
 
 const CSS = `
@@ -91,6 +93,7 @@ export function choicePanel(game: PanelGame): void {
     }
     const places = el('div', '', { className: 'places' });
     for (const p of PLACES) places.append(el('button', p.name, { type: 'button', onclick: () => close(p) }));
+    places.append(el('button', 'Here: fall below ten trillion and cross again', { type: 'button', onclick: () => { close(); game.cross(); } }));
     box.append(el('h2', 'Go to'), places, el('h2', 'What you chose, to paste back'));
     const copy = el('div', '', { className: 'copy' }), line = el('input', '', { readOnly: true, value: choiceLine() || 'nothing chosen yet' });
     line.setAttribute('aria-label', 'What you chose');

@@ -25,11 +25,15 @@
  */
 import * as THREE from 'three';
 import { perfEnd, perfNote, perfStart } from '../perf';
-import { live, livePrime, quietly } from './colors';
+import { live, liveColorVersion, livePrime, quietly } from './colors';
 import { bend, BEND_START } from './bend';
 import { NO_REFLECT } from './world';
 import { skyLight } from './skyLight';
+import { AMBER, luminance, PLUM, tame, type RGB } from './offRed';
 import { HEIGHT_MAX, HEIGHT_MIN, METRES_PER_SPIRE, RAMP_STOPS, SIGMA_MAX, SIGMA_MIN, T_START, tAtDistance, termsAt, zeroCount, zetaRow } from './zeta';
+
+/** Ed's choice 744: the mountains' colours as the palette has them (0), or where they near the hazard's red turned to amber (1) or plum (2), as bright as they were */
+export const RANGE: { offRed: 0 | 1 | 2 } = { offRed: 0 };
 
 /** how much of the strip is in view at once (units of t): the first eleven zeros, at the start (Ed, from the tuner) */
 export const RANGE_WINDOW = 47;
@@ -377,11 +381,25 @@ export class ZetaRange {
   private readonly pinI = new THREE.Quaternion();
   private readonly pinDir = new THREE.Vector3();
 
+  /** its four colours turned off red, where they are (RANGE), and the live colours they were made from */
+  private readonly turned = RAMP_STOPS.slice(1).map(() => new THREE.Color());
+  private turnedAt = '';
+  private recolour(): void {
+    const key = RANGE.offRed ? `${RANGE.offRed} ${liveColorVersion()}` : '';
+    if (key === this.turnedAt) return;
+    this.turnedAt = key;
+    RAMP_STOPS.slice(1).forEach((s, i) => {
+      const own = livePrime(s.prime!).color, rgb: RGB = [own.r, own.g, own.b];
+      this.uniforms[`uC${i + 1}`].value = key ? this.turned[i].setRGB(...tame(rgb, luminance(rgb), RANGE.offRed === 1 ? AMBER : PLUM)) : own;
+    });
+  }
+
   update(dist: number, amount: number): void {
     if (!(amount > 0)) {
       this.mesh.visible = false;
       return;
     }
+    this.recolour();
     this.uniforms.uAmount.value = Math.min(1, amount);
     const t = tAtDistance(dist + this.lift);
     const k0 = Math.floor(t * MESH_PER_T);

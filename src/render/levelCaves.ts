@@ -10,6 +10,7 @@
  * of every road known; the ravines are the rules' (src/sim/rifts.ts).
  */
 import * as THREE from 'three';
+import { levelLight } from './levelLight';
 import { CAVE_REACH, CAVE_CLEAR, caveHash, CaveRock, CAVES, kindAt, smooth, STATION, type CaveRoad, type CaveSettings } from './caveRock';
 import { hollowAlong } from './caveRoads';
 import { yPart } from './curveAway';
@@ -299,6 +300,8 @@ export class LevelCaves {
 
   constructor(land: THREE.ShaderMaterial) {
     this.caves = new Caves(land);
+    // (the land near the camera, drawn with the rock, has the night's light as the rest of it does)
+    Object.assign(this.caves.material.uniforms, levelLight);
     this.moved.matrixAutoUpdate = false;
     this.moved.add(this.caves.group, this.roof.mesh);
     this.group.add(this.moved, this.caves.curtain);

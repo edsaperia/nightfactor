@@ -142,3 +142,58 @@ export class Nights {
     return out;
   }
 }
+
+/**
+ * The Spiral opening again when the number crosses into the starfield again (Ed's choice 747; off, the stars open once a run and after
+ * that come as any night does). Only after REOPEN_AFTER seconds of play below it, for a number may go up and down past the line many times
+ * a minute. What was up goes in a second as the stars come, just as at the first; the nights are then dealt afresh from there.
+ */
+export const REOPEN = { on: false };
+export const REOPEN_AFTER = 60;
+export class Reopening {
+  /** seconds of play below the starfield, since the number was last in it */
+  below = 0;
+  private times = 0;
+  private open = 0;
+  private from = 0;
+  private nights: Nights | null = null;
+  private was: NightAt | null = null;
+  private readonly next: NightAt = { id: 'spiral', phase: 0, aside: 0, n: 0, up: 0, fade: 1, stars: 0 };
+
+  reset(): void { this.below = this.times = 0; this.nights = this.was = null; }
+
+  /** Each frame, once `out` is the run's own night: made the night dealt since the stars last opened again, if they have. `opened`: they have opened before. */
+  at(dt: number, inStars: boolean, t: number, step: number, seed: number, opened: boolean, out: NightAt): void {
+    if (this.nights) this.write(dt, t, step, out);
+    const long = opened && this.below >= REOPEN_AFTER;
+    if (!inStars) { if (opened) this.below += dt; return; }
+    this.below = 0;
+    // (with the Spiral up already there is nothing to open)
+    if (!long || !REOPEN.on || out.id === 'spiral' || out.stars > 0) return;
+    this.was = { ...out };
+    this.nights = new Nights((seed ^ Math.imul(++this.times, 0x9e3779b9)) >>> 0);
+    this.open = 0;
+    this.from = t;
+    this.write(0, t, step, out);
+  }
+
+  /** For the choices panel alone: the starfield long open and some other night than the Spiral up, at once, and the number long below. */
+  pretend(t: number, step: number, seed: number): void {
+    const long = NIGHT_PALETTES * Math.max(1, step);
+    this.was = null;
+    this.nights = new Nights((seed ^ Math.imul(++this.times, 0x9e3779b9)) >>> 0);
+    this.from = t - long;
+    this.open = long;
+    this.below = REOPEN_AFTER;
+  }
+
+  private write(dt: number, t: number, step: number, out: NightAt): void {
+    this.open += dt;
+    const way = this.was && this.open < MAKE_WAY;
+    if (way) { Object.assign(out, this.was, { fade: this.was!.fade * (1 - smooth(this.open / MAKE_WAY)), stars: 1 }); return; }
+    // (all of the pack from its first night, the Spiral: `joined` the same for all three)
+    this.nights!.at(t, step, [this.from, this.from, this.from], this.next, this.open, this.open - MAKE_WAY);
+    // (numbered apart from the run's own nights, for what stands in the sky is watched by its night's number)
+    Object.assign(out, this.next, { n: this.times * 1000 + this.next.n });
+  }
+}

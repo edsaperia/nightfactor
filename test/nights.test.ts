@@ -1,7 +1,7 @@
 /** The nights' dealing (src/render/nights.ts; Ed, question 736): as a shuffled pack, the newest first, changing in the fade between two palettes, never two at once. */
 import { describe, expect, it } from 'vitest';
 import { DriftSchedule } from '../src/render/drift';
-import { joining, MAKE_WAY, NIGHT_PALETTES, nightRow, NIGHTS, Nights, SECOND_FROM, type Joined, type NightId } from '../src/render/nights';
+import { joining, MAKE_WAY, NIGHT_PALETTES, nightRow, NIGHTS, Nights, REOPEN, REOPEN_AFTER, Reopening, SECOND_FROM, type Joined, type NightAt, type NightId } from '../src/render/nights';
 import { nightNow, setNight, skyUniforms } from '../src/render/cloudLight';
 import { tuning } from '../src/sim/tuning';
 
@@ -160,5 +160,47 @@ describe('what happens as hyperspace and the starfield open takes seconds of pla
     expect(then(0.5).id).toBe(s.at(at - 0.01, 180, joined, undefined, 30, -Infinity).id);
     expect([then(0.5).stars, then(1).id, then(1).up]).toEqual([1, 'spiral', 0]);
     expect(then(3).up).toBe(1);
+  });
+});
+
+describe('the Spiral opening again (choice 747)', () => {
+  const DT = 1 / 20;
+  /** a ride from the starfield's second night on: in it, `below` seconds under it, in it again; every frame's night */
+  const again = (on: boolean, below: number) => {
+    REOPEN.on = on;
+    const nights = new Nights(5), re = new Reopening(), joined: Joined = [0, 0, 0], seen: NightAt[] = [], first = NIGHT * 1.2;
+    for (let s = 0; s < 40 + below; s += DT) {
+      const t = first + s, out = { ...nights.at(t, STEP, joined, undefined, t, t) }, plain = { ...out };
+      re.at(DT, s < 10 || s >= 10 + below, t, STEP, 5, true, out);
+      if (!on) expect(out).toEqual(plain);
+      seen.push(out);
+    }
+    REOPEN.on = false;
+    return seen;
+  };
+  it('changes nothing while it is off, nor after less than a minute below', () => {
+    expect(again(false, REOPEN_AFTER + 5).some((n) => n.id === 'spiral')).toBe(false);
+    expect(again(true, REOPEN_AFTER - 5).some((n) => n.id === 'spiral')).toBe(false);
+  });
+  it('comes after a minute or more: the stars at once, what was up gone in a second with no step in it', () => {
+    const seen = again(true, REOPEN_AFTER + 5), i = seen.findIndex((n) => n.stars > 0);
+    expect(i * DT).toBeCloseTo(10 + REOPEN_AFTER + 5, 0);
+    expect(seen[i].id).toBe(seen[i - 1].id);
+    expect(seen[i].n).toBe(seen[i - 1].n);
+    for (let k = i; k < seen.length; k++) {
+      expect(seen[k].stars).toBe(1);
+      if (seen[k].id !== 'spiral') { expect((k - i) * DT).toBeLessThan(MAKE_WAY + DT); expect(seen[k - 1].fade - seen[k].fade).toBeLessThan(0.1); }
+      else if (seen[k - 1].id !== 'spiral') expect([seen[k - 1].fade < 0.02, seen[k].up < 0.02]).toEqual([true, true]);
+      else expect(Math.abs(seen[k].up - seen[k - 1].up)).toBeLessThan(0.05);
+    }
+    expect(seen.at(-1)).toMatchObject({ id: 'spiral', up: 1 });
+  });
+  it('leaves the Spiral as it is if it is still up', () => {
+    REOPEN.on = true;
+    const re = new Reopening(), n: NightAt = { id: 'spiral', phase: 0, aside: 0, n: 3, up: 1, fade: 1, stars: 1 };
+    re.below = 100;
+    re.at(DT, true, 500, STEP, 5, true, n);
+    REOPEN.on = false;
+    expect(n.n).toBe(3);
   });
 });

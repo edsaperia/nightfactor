@@ -1,7 +1,16 @@
 /** Ed's choices by riding (src/choices.ts): off is the game as it is, and what each does when it is on. */
 import { afterEach, describe, expect, it } from 'vitest';
 import { choiceLine, CHOICES, choose, chosen, PLACES, readChoices, ruleKeys } from '../src/choices';
+import { STORM } from '../src/render/cloudLight';
+import { GLASS_COLOUR } from '../src/render/grove';
 import { LEVELS } from '../src/render/levelLook';
+import { LEVEL_LIGHT } from '../src/render/levelLight';
+import { nightRow, REOPEN } from '../src/render/nights';
+import { AMBER, luminance, PLUM, redness, tame, type RGB } from '../src/render/offRed';
+import { paletteById, PALETTES, primeHex, ROAD_EDGE, roadEdge } from '../src/render/palettes';
+import { CHEVRONS } from '../src/render/rowLanes';
+import { RAMP_STOPS } from '../src/render/zeta';
+import { RANGE } from '../src/render/zetaRange';
 import { LevelRoads } from '../src/render/levelRoads';
 import { factorise } from '../src/sim/primes';
 import { CROWD_GAP, climbAt, createState, hyperspaceSoon, inHyperspace, roadAt, step, type SimState } from '../src/sim/sim';
@@ -169,5 +178,41 @@ describe('746: climbs and dives', () => {
     expect(ups[1].list).toEqual(ups[0].list);
     expect(ups[0].on).toBe(0);
     expect(ups[1].on).toBeGreaterThan(0);
+  });
+});
+
+describe('the looks', () => {
+  const knobs = () => structuredClone({ CHEVRONS, LEVEL_LIGHT, RANGE, ROAD_EDGE, REOPEN, GLASS_COLOUR, STORM });
+  it('are all as the game is until chosen, and again when put back', () => {
+    const asNow = { CHEVRONS: { calm: 0 }, LEVEL_LIGHT: { night: 0, haze: 0 }, RANGE: { offRed: 0 }, ROAD_EDGE: { violet: false }, REOPEN: { on: false }, GLASS_COLOUR: { live: false }, STORM: { light: 0 } };
+    expect(knobs()).toEqual(asNow);
+    const t = structuredClone(base);
+    for (const c of CHOICES) for (let n = 1; n < c.options.length; n++) {
+      const before = JSON.stringify([knobs(), LEVELS, t]);
+      choose(c.id, n, t);
+      expect(JSON.stringify([knobs(), LEVELS, t])).not.toBe(before);
+    }
+    for (const c of CHOICES) choose(c.id, 0, t);
+    expect(knobs()).toEqual(asNow);
+  });
+  it('745 changes the one palette, and to a colour well off its trails', () => {
+    const was = PALETTES.map(roadEdge);
+    ROAD_EDGE.violet = true;
+    const now = PALETTES.map(roadEdge);
+    ROAD_EDGE.violet = false;
+    expect(PALETTES.filter((_, i) => was[i] !== now[i]).map((p) => p.id)).toEqual(['violet']);
+  });
+  it('744 leaves no mountain near the hazard in any palette, as bright as it was', () => {
+    const linear = (hex: string) => [1, 3, 5].map((i) => { const u = parseInt(hex.slice(i, i + 2), 16) / 255; return u <= 0.04045 ? u / 12.92 : ((u + 0.055) / 1.055) ** 2.4; }) as RGB;
+    let red = 0;
+    for (const p of PALETTES) for (const s of RAMP_STOPS.slice(1)) {
+      const c = linear(primeHex(p, s.prime!)), l = luminance(c);
+      red = Math.max(red, redness(c));
+      for (const [aside, most] of [[AMBER, 0.4], [PLUM, 0.16]] as const) { const to = tame(c, l, aside); expect(redness(to)).toBeLessThan(most); expect(luminance(to)).toBeCloseTo(l, 6); }
+    }
+    expect(red).toBeGreaterThan(0.6);
+  });
+  it('the places name palettes and nights there are', () => {
+    for (const p of PLACES) { if (p.palette) expect(paletteById(p.palette)).toBeDefined(); if (p.night) expect(nightRow(p.night).id).toBe(p.night); }
   });
 });
