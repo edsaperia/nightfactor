@@ -21,7 +21,7 @@
  * Built as the other mechs (mechs.ts): the kit's merged meshes and slots, the mechs' motion codes (motion.ts), the
  * factions' liveries, builds 0 as found, 1 another pose, 2 burning; front toward -z, `toward` turns it to face you.
  * Below 2.0 model units (2.5 m drawn) nothing leaves the lanes its hit-boxes block, and each closes those lanes at ride
- * height (test/mechs.test.ts).
+ * height (test/mechConcepts.test.ts).
  */
 import { pick, range, type Rng } from '../sim/rng';
 import { C, cylGeo, dim, Kit, L, SPHERE, type Colour, type V3 } from './obstacleModels';
