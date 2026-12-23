@@ -285,6 +285,44 @@ describe('the end placed in time (Ed, 2026-12-07, question 480)', () => {
   });
 });
 
+describe('a crash just before hyperspace starts', () => {
+  const crashBefore = (over: Partial<typeof tuning>) => {
+    const t = { ...tuning, startScore: 10000000019, ...over };
+    const s = createState(3, t);
+    for (let i = 0; i < 60 * 60 && !(s.hyperspace[0] && s.hyperspace[0].from - s.dist < 300); i++) step(s, [], t);
+    const from = s.hyperspace[0].from;
+    expect(from).toBeGreaterThan(s.dist);
+    for (let lane = s.roadLeft; lane <= s.roadRight; lane++) s.obstacles.push({
+      id: s.nextId++, kind: 'pole', row: s.rows, lane, d: s.dist + 8, level: POLE_LEVEL, size: 1, passed: false, v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0,
+    });
+    let crashed = false;
+    for (let i = 0; i < 120 && !crashed; i++) crashed = step(s, [], t).some((e) => e.type === 'crash');
+    expect(crashed).toBe(true);
+    return { s, t, from };
+  };
+
+  it('on the levels calls the stretch off, kept a few seconds for its fade and holding nothing, and hyperspace can come again', () => {
+    const { s, t, from } = crashBefore({});
+    expect(s.hyperspace).toHaveLength(1);
+    expect(s.hyperspace[0]).toMatchObject({ from, wipe: true });
+    for (let d = s.dist; d < from + 2000; d += 10) expect(inHyperspace(s, d)).toBe(false);
+    const at = s.time;
+    while (s.hyperspace.length && s.time < at + 10) step(s, [], t);
+    expect(s.time - at).toBeGreaterThan(1.5);
+    expect(s.time - at).toBeLessThan(5);
+    expect(s.alive).toBe(true);
+    s.score = 10000000019;
+    s.factors = [{ p: s.score, e: 1 }];
+    step(s, [], t);
+    expect(s.hyperspace).toHaveLength(1);
+    expect(s.hyperspace[0].to).toBe(Infinity);
+  });
+
+  it('without them forgets it at once, as older codes have it', () => {
+    expect(crashBefore({ hyperLevels: false }).s.hyperspace).toHaveLength(0);
+  });
+});
+
 describe('the road and the city\'s corridor', () => {
   it('goes back within the city corridor at a wipeout, a split still ahead and all', () => {
     let checked = 0;

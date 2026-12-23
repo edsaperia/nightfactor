@@ -1141,7 +1141,7 @@ function takeFork(s: SimState, t: Tuning, events: SimEvent[]): void {
   s.fork = null;
   // (a stretch of hyperspace placed while this fork was still ahead already has its road, widening over its entry: it goes after
   // this fork's, worked out again from there. Pushed on the end, as codes from before the levels have it, the fork's lay over it)
-  const entry = t.hyperLevels ? s.hyperspace.find((x) => x.from > f.joinD && x.from > s.dist) : undefined;
+  const entry = t.hyperLevels ? s.hyperspace.find((x) => !x.calledOff && x.from > f.joinD && x.from > s.dist) : undefined;
   if (entry) s.road = s.road.filter((r) => r.d < entry.from);
   s.road.push(b.road, b.joined);
   if (entry) widenAtEntry(s, t, entry);
@@ -2981,7 +2981,7 @@ function rampAllowedFrom(s: SimState, t: Tuning, d: number, runup: number): numb
   const entry = s.hyperspace.find((x) => x.quietTo !== undefined && d >= x.from && d < x.to);
   if (entry && d - RAMP_RUNUPS_CLEAR * runup < entry.quietTo!) return entry.quietTo! + RAMP_RUNUPS_CLEAR * runup + 1;
   // No city ramp before a strip whose start is placed (question 568: planHyperspace).
-  for (const x of s.hyperspace) if (d < x.from && x.from > s.dist) return x.from;
+  for (const x of s.hyperspace) if (!x.calledOff && d < x.from && x.from > s.dist) return x.from;
   if (s.fork) return d < s.fork.d - t.rampForkClear ? d : Infinity;
   // (no city fork can come near hyperspace: a ramp there need not wait for one)
   const strip = s.hyperspace.find((x) => d >= x.from - HYPERSPACE_VOID && d < x.to + HYPERSPACE_VOID);

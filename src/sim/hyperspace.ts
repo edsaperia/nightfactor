@@ -22,6 +22,8 @@ export interface Stretch {
   from: number;
   to: number;
   wipe?: boolean;
+  /** on the levels: a crash called it off before its start (which stays past its end, so it holds nothing); kept until this time, for the drawing to fade what was in sight of it */
+  calledOff?: number;
   /** its entry is calm up to here: no split and no pole, the road growing at its edges (tuning.hyperspaceQuietSeconds) */
   quietTo?: number;
   /** from here to the end its exit is calm: no split, merge, arch or pole (tuning.archExitCalmSeconds) */
@@ -96,6 +98,7 @@ const ARCH_MERGE_SOON = 300;
  */
 export function planHyperspace(s: SimState, t: Tuning): void {
   if (s.hyperspace.length && s.hyperspace[0].to < s.dist - 1500) s.hyperspace.shift();
+  if (s.hyperspace.some((x) => x.calledOff! < s.time)) s.hyperspace = s.hyperspace.filter((x) => !(x.calledOff! < s.time));
   if (!s.alive) return;
   const last = s.hyperspace[s.hyperspace.length - 1];
   if (last && last.to === Infinity) {
@@ -276,6 +279,7 @@ export function widenAtEntry(s: SimState, t: Tuning, x: Stretch): void {
 export function calmZoneEnd(s: SimState, d0: number, d1: number): number | null {
   let end: number | null = null;
   for (const x of s.hyperspace) {
+    if (x.calledOff) continue;
     const zones: [number, number][] = [[x.from - 300, (x.quietTo ?? x.from) + 100]];
     if (x.to !== Infinity) zones.push([x.calmFrom ?? x.to, x.to + 300]);
     for (const [a, b] of zones) if (d1 > a && d0 < b) end = Math.max(end ?? -Infinity, b);
@@ -436,10 +440,14 @@ export function narrowToCity(s: SimState, d: number): void {
   }
 }
 
+/** seconds a stretch called off by a crash is kept: as long as its fade can take (src/render/hyperspaceParts.ts WIPE_FADE, and the wait for the road to settle) */
+const CALLED_OFF = 4;
+
 /** A wipeout ends hyperspace where the bikes crashed (and any planned beyond is forgotten): the new 2 rides in the city. */
 export function endAtWipeout(s: SimState, t: Tuning): void {
   if (!s.hyperspace.length) return;
-  s.hyperspace = s.hyperspace.filter((x) => x.from <= s.dist);
+  if (t.hyperLevels) for (const x of s.hyperspace) if (x.from > s.dist) x.calledOff = s.time + CALLED_OFF;
+  s.hyperspace = s.hyperspace.filter((x) => x.from <= s.dist || x.calledOff);
   for (const x of s.hyperspace) if (x.to > s.dist) { x.to = s.dist; x.wipe = true; }
   // (a free split still ahead is a city fork now: each merge from the side with more room in the corridor, and no wider)
   if (s.fork?.free) {
