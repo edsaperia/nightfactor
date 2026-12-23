@@ -104,7 +104,7 @@ async function ride(r) {
         const s = await h.open('phone');
         await s.load({ scene: 'custom', query: `seed=${r.seed}&score=1000000000039&autopilot&hyperspace=near&quality=2&palette=ink&jumps&level=${r.level}` });
         const o = await s.page.evaluate(`(${ride.toString()})(${JSON.stringify(r)})`);
-        const ok = o.off < 8e-3 && o.late < 0.08 && o.flat < 3e-3 && o.foot < 1e-3 && o.under === 0 && o.through === 0 && o.frames > 0;
+        const ok = o.off < 8e-3 && o.late < 0.08 && o.flat < 3e-3 && o.foot < 1e-3 && o.under === 0 && o.through === 0 && o.frames > 0 && o.looks > 0;
         if (!ok) bad++;
         console.log(`${ok ? 'ok  ' : 'FAIL'} from level ${r.level}, seed ${r.seed}: ${o.frames} frames on levels ${o.levels.join(', ')}; rolled at most ${(o.roll * 57.3).toFixed(1)} degrees, ${(o.late * 57.3).toFixed(1)} from the road's, ${(o.off * 57.3).toFixed(2)} from what it was set, ${(o.flat * 57.3).toFixed(2)} at most below the middle; mountains off the level line at most ${o.foot.toFixed(5)}, camera tilted ${(o.tilt[0] * 57.3).toFixed(1)} to ${(o.tilt[1] * 57.3).toFixed(1)} degrees; ${o.looks} pictures, ${o.seen} mountain pixels, ${o.under} below the horizon, ${o.through} through a solid road`);
       }
