@@ -11,9 +11,10 @@ import * as THREE from 'three';
 import CaveWorker from './caves.worker?worker&inline';
 import { caveUndo, caveWork, type CaveJob, type CaveOpen } from './caves.worker';
 import { TILE, type CaveTile } from './caveMesh';
-import { CAVE_PRIMES, caveColours, tame, type RGB } from './caveColours';
+import { rockIn } from './caveColours';
+import { levelLight } from './levelLight';
 import { keepUntwisted } from './bend';
-import { liveColorVersion, primeColor, quietly } from './colors';
+import { liveColorVersion, PaletteColours, quietly } from './colors';
 import { GROUND_GLSL } from './levelGround';
 import type { CaveRoad, CaveSettings } from './caveRock';
 import { TileStore, type Wanted } from './tileStore';
@@ -123,6 +124,15 @@ void main() {
     // (the land: near black, a little of the palette, its slopes just told apart)
     float tilt = clamp(n.x * 2.0 + n.z * 1.2, -0.3, 0.8);
     if (ground) col = uCool * (0.24 + 0.5 * tilt);
+    if (!ground && (uNightUp > 0.0 || uAirK > 0.0)) {
+      // the night's light in at the openings (levelLight.ts): on what faces a moon, in a few flat steps, or on all that is open where it fills the sky
+      float faces = floor(max(0.0, dot(n, uNightDir)) * 4.0 + 0.5) / 4.0;
+      col += (uNight * 0.24 + col * 1.2 * uNightUp) * uNightK.x * open * open * mix(faces * 18.0, 5.0 * (0.4 + 0.6 * h), uNightK.z);
+      // and the air between, where a cave is open to the sky; a closed one still goes to black
+      float air = uAirK * smoothstep(0.25, 0.8, open);
+      col = mix(col, uAir, air * 0.8 * (1.0 - exp(-max(0.0, vFar - 180.0) / 520.0)));
+      fog = mix(fog, 1.0, air * 0.85);
+    }
     col = mix(dark, col, fog * side * uLit * smoothstep(-0.02, 0.10, vBed.z + (ground ? 1.0 : 0.0)));
     // (in the game the same land as runs on to the horizon: levelGround.ts)
     if (ground && uLand > 0.5) col = landColour(vAt.x, -vAt.z, vFar) * (1.0 + 1.6 * tilt * (1.0 - smoothstep(350.0, 850.0, vFar)));
@@ -214,7 +224,7 @@ export class Caves {
       uniforms: {
         uFill: { value: 2 }, uLines: { value: 0 }, uLayer: { value: 9 }, uLine: { value: 0 }, uRim: { value: 0 }, uCrest: { value: 0 }, uRock: { value: 0 }, uPx: { value: 900 }, uDepth: { value: 140 },
         uCool: { value: new THREE.Color() }, uMid: { value: new THREE.Color() }, uWarm: { value: new THREE.Color() }, uEdge: { value: new THREE.Color() },
-        uLand: { value: land ? 1 : 0 }, uLit: { value: 1 }, ...shared,
+        uLand: { value: land ? 1 : 0 }, uLit: { value: 1 }, ...levelLight, ...shared,
       },
     }));
     keepUntwisted(this.material);
@@ -326,18 +336,12 @@ export class Caves {
     this.store.update(x, z, () => this.wanted(x, z, hx, hz));
   }
 
+  private readonly palette = new PaletteColours(rockIn);
   /** The rock's colours from the live palette, each time it moves on. */
   private recolour(): void {
     this.colours = liveColorVersion();
-    const [low, middle, high] = CAVE_PRIMES.map((p) => { const c = primeColor(p); return [c.r, c.g, c.b] as RGB; });
-    const { cool, mid, warm } = caveColours(low, middle, high);
     const u = this.material.uniforms;
-    u.uCool.value.setRGB(...cool);
-    u.uMid.value.setRGB(...mid);
-    u.uWarm.value.setRGB(...warm);
-    // (the rims: the warm, most of the way to white)
-    const e = tame(warm, 1);
-    u.uEdge.value.setRGB(0.42 + 0.3 * e[0], 0.42 + 0.3 * e[1], 0.42 + 0.3 * e[2]);
+    [u.uCool, u.uMid, u.uWarm, u.uEdge].forEach((c, k) => c.value.setRGB(...this.palette.get()[k]));
   }
 
   private wanted(x: number, z: number, hx: number, hz: number): Wanted {

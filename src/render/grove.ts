@@ -22,11 +22,12 @@ import * as THREE from 'three';
 import TreeWorker from './grove.worker?worker&inline';
 import type { BuiltTree, RequestTree } from './grove.worker';
 import { GroveMesh } from './groveMesh';
-import { aside } from './colors';
+import { aside, liveColorVersion, PaletteColours, paletteRgb } from './colors';
 import { buildGroveShape, pickTree, TREE_RANGES } from './crystalTree';
-import { CrystalTree, GLASS_DEFAULTS, makeCrystalMaterial, ringColours, setColours, setGlass, type ColourRing } from './crystals';
+import { CrystalTree, GLASS_DEFAULTS, makeCrystalMaterial, ringColours, setColours, setGlass, setLiveColours, type ColourRing } from './crystals';
 import { FOREST } from './levelLook';
-import type { Palette } from './palettes';
+import { luminance, tame, type RGB } from './offRed';
+import { primeHex, type Palette } from './palettes';
 import type { Planting } from '../sim/sim';
 
 /** which way round a tree stands, radians */
@@ -97,6 +98,20 @@ export const groveGlass = {
   flashRipple: 300,
 };
 groveGlass.ring = 'spectral';
+/** Ed's choice 748: the glass in the live palette's colours, drifting with it, none near the hazard's red; false: groveGlass.ring's, the same in every palette */
+export const GLASS_COLOUR = { live: false };
+/** the primes its four colours are taken from, and how far each goes towards white, as glass does */
+const GLASS_PRIMES = [3, 11, 23, 37], PALE = 0.12;
+/** the glass's own four and the sky it reflects, in one palette: kept off red, no brighter than 0.3, for brighter ones go to white in the bloom */
+export function glassIn(p: Palette): RGB[] {
+  const off = (hex: string): RGB => { const c = paletteRgb(hex); return tame(c, Math.min(0.3, luminance(c))); };
+  return [
+    // (each at full strength, its brightest channel 1, then a little towards white)
+    ...GLASS_PRIMES.map((q) => { const c = off(primeHex(p, q)), top = Math.max(1e-3, ...c); return c.map((v) => v / top + (1 - v / top) * PALE) as RGB; }),
+    off(p.sky[3]), off(p.sky[5]),
+  ];
+}
+const glass = new PaletteColours(glassIn);
 
 export interface GroveScene {
   dist: number;
@@ -188,6 +203,7 @@ export class Grove {
 
   /** The glass knobs onto the material (a knob moved on the panel). */
   applyGlass(): void {
+    this.coloured = -2;
     setGlass(this.material, groveGlass);
     this.setPalette(this.palette);
   }
@@ -214,8 +230,20 @@ export class Grove {
     this.spare.length = 0;
   }
 
+  /** the live colours the glass was last given (-1: its own, the same in every palette) */
+  private coloured = -1;
+  /** The glass's colours, where they follow the live palette. */
+  private recolour(): void {
+    const now = GLASS_COLOUR.live ? liveColorVersion() : -1;
+    if (now === this.coloured) return;
+    this.coloured = now;
+    if (now < 0) { this.setPalette(this.palette); return; }
+    setLiveColours(this.material, glass.get());
+  }
+
   update(p: GroveScene, dt: number): void {
     this.time += dt;
+    this.recolour();
     if (p.here <= 0) {
       this.wasStar = null;
       if (this.worker || this.shown.size || this.pending.size || this.spare.length) this.clear();

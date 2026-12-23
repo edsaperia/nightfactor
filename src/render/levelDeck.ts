@@ -1,5 +1,5 @@
 /**
- * The roads of hyperspace's levels (rules 31): with the floor off, each road is a deck with lit edges, dark and solid on the ground and the middle, glass on the top, yours
+ * The roads of hyperspace's levels (rules 31): with the floor off, each road is a deck with a soft light in from its edges, dark and solid on the ground and the middle, glass on the top, yours
  * and the side roads alike, over which the lane dots lie (rowLanes.ts), so it shows where a road goes and how high it is; which roads, and where, is levelRoads.ts's.
  * (From the `floor-road` branch's glass deck.) One colour at every level, the palette's (levelLook.ts ROAD_BODY). Drawing only.
  *
@@ -45,6 +45,7 @@ varying vec3 vRow; // how solid, how much it covers, how much of it there is
 varying vec3 vView;
 uniform float uDist, uGround, uGlass;
 uniform vec3 uBody, uEdge;
+uniform vec2 uLit; // how much of the edge's line, and of the glow in from it (levelLook.ts ROAD_BODY)
 void main() {
   if (vRow.z < 0.004) discard;
   // What is seen through it: on the ground and the middle nothing. The top is glass, but only down to what truly lies under
@@ -59,9 +60,9 @@ void main() {
   // out the whole frame through the bloom)
   float e = max(0.0, (1.0 - abs(vSide)) * vHalf);
   float px = max(fwidth(e), 1e-4);
-  // a line 0.18 m wide, never under a pixel and a half, and a soft glow in from it
-  float line = 1.0 - smoothstep(0.0, 1.0, (e - max(0.18, 1.5 * px)) / px);
-  float glow = exp(-e * 0.9) * 0.22;
+  // a line 0.18 m wide, never under a pixel and a half (off: ROAD_BODY.line), and a soft glow in from the edge
+  float line = (1.0 - smoothstep(0.0, 1.0, (e - max(0.18, 1.5 * px)) / px)) * uLit.x;
+  float glow = exp(-e * 0.9) * 0.22 * uLit.y;
   // a faint rib across every 24 m, so the deck is seen to move; gone before it could shimmer
   float a = vAhead + uDist;
   float fa = max(fwidth(a), 1e-4);
@@ -109,7 +110,7 @@ export class LevelDeck {
         if (i < rows - 1 && k < ACROSS - 1) idx.push(a, a + 1, b, a + 1, b + 1, b);
       }
     }
-    const shared = { uDist: { value: 0 }, uGround: { value: 0 }, uBody: { value: new THREE.Color() }, uEdge: { value: new THREE.Color() } };
+    const shared = { uDist: { value: 0 }, uGround: { value: 0 }, uBody: { value: new THREE.Color() }, uEdge: { value: new THREE.Color() }, uLit: { value: new THREE.Vector2(ROAD_BODY.line, ROAD_BODY.glow) } };
     // (one program for both; the solid set back a hair, so what lies on it is never lost in it far off)
     this.mats = quietly(() => [0, 1].map((glass) => new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: DECK_FRAG, uniforms: { ...shared, uGlass: { value: glass } }, transparent: true, depthWrite: !glass, side: THREE.DoubleSide,

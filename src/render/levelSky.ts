@@ -13,6 +13,7 @@ import type { Sky } from '../sim/hyperspaceLevels';
 import type { CaveRoad } from './caveRock';
 import { CloudSky } from './cloudSky';
 import { CLOUD_LOOK, nightNow, setNight, updateSky } from './cloudLight';
+import { updateLevelLight } from './levelLight';
 import { CLOUDS, type CloudSettings, type Front } from './cloudSolid';
 import { Clouds } from './clouds';
 import { cloudAside, CLOUD_BEHIND, CLOUD_BUILT_AT } from './cloudView';
@@ -22,7 +23,7 @@ import { LAID, type LevelRoads, type Road } from './levelRoads';
 import { Lightning, type LaneArc } from './lightning';
 import { stormSeed } from './lightningPlan';
 import { NightBodies } from './nightBodies';
-import { joining, MAKE_WAY, Nights, type Joined, type NightAt, type NightId } from './nights';
+import { joining, MAKE_WAY, Nights, Reopening, type Joined, type NightAt, type NightId } from './nights';
 
 /** the clouds as the game has them: a kind lasts longer than on the test page, for the bikes are faster */
 export const GAME_CLOUDS: CloudSettings = { ...CLOUDS, spread: 2600 };
@@ -119,6 +120,8 @@ export class LevelSky {
   /** seconds of play in all, and at each of the pack's joinings (nights.ts `at`) */
   private played = 0;
   private readonly joinedAt: [number, number, number] = [Infinity, Infinity, Infinity];
+  /** the Spiral come again where the number has crossed again (Ed's choice 747) */
+  readonly reopening = new Reopening();
   private azimuth = 0;
   private shownN = -1;
   private heading = 0;
@@ -155,6 +158,7 @@ export class LevelSky {
     this.joined = null;
     this.shownN = -1;
     this.ended = this.played = 0;
+    this.reopening.reset();
     this.drop();
     this.back.visible = false;
   }
@@ -174,7 +178,7 @@ export class LevelSky {
    * Each frame, once the roads are laid (levelRoads.ts update). `amount`: how much of the horizon is hyperspace's (Hyperspace.horizon);
    * `drift`: the palettes' clock, and seconds a palette; `highest`: the highest number of the run; `ending`: whether the ending runs.
    */
-  update(p: { roads: LevelRoads; seed: number; dist: number; lane: number; dt: number; speed: number; skies: readonly Sky[] | undefined; amount: number; drift: { seconds: number; step: number }; highest: number; starfieldAt: number; bolts: readonly BoltAt[]; ending: boolean; quality: number; on: boolean }): void {
+  update(p: { roads: LevelRoads; seed: number; dist: number; lane: number; dt: number; speed: number; skies: readonly Sky[] | undefined; amount: number; drift: { seconds: number; step: number }; score: number; highest: number; starfieldAt: number; bolts: readonly BoltAt[]; ending: boolean; quality: number; on: boolean }): void {
     // (no faster than in a third of a second, for the horizon's own share may step as a stretch is laid anew half way in or out)
     const most = p.dt * 3, was = this.amount;
     this.amount = !p.on ? 0 : was > 0 ? Math.max(was - most, Math.min(was + most, p.amount)) : p.amount;
@@ -202,13 +206,14 @@ export class LevelSky {
   /** Which night it is, and how much of it. */
   private night_(p: Parameters<LevelSky['update']>[0]): void {
     const n = this.night, { seconds, step } = p.drift;
-    if (this.nights?.seed !== p.seed) { this.nights = new Nights(p.seed); this.joined = null; this.shownN = -1; this.joinedAt.fill(Infinity); }
+    if (this.nights?.seed !== p.seed) { this.nights = new Nights(p.seed); this.joined = null; this.shownN = -1; this.joinedAt.fill(Infinity); this.reopening.reset(); }
     if (this.amount <= 0) { if (!this.joined) return; } else this.joined ??= [seconds, Infinity, Infinity];
     // (what joins the pack later than hyperspace began joins after it, though the drift's clock stands still: nothing already up is dealt again)
     this.joined = joining(this.joined!, p.highest, p.starfieldAt, this.played > this.joinedAt[0] ? Math.max(seconds, this.joined![0] + 1e-3) : seconds);
     this.played += p.dt;
     for (let i = 0; i < 3; i++) this.joinedAt[i] = this.joined[i] === Infinity ? Infinity : Math.min(this.joinedAt[i], this.played);
     this.nights.at(seconds, step, this.joined, n, this.played - this.joinedAt[0], this.played - this.joinedAt[2]);
+    this.reopening.at(p.dt, p.score >= p.starfieldAt, seconds, step, p.seed, this.joined[2] < Infinity, n);
     if (this.held) Object.assign(n, { id: this.held, up: 1, fade: 1, stars: this.held === 'spiral' ? 1 : 0, phase: n.phase || 0.32, aside: 0.14, n: -2 });
     // The ending has the Spiral, whatever night it was (Ed, question 737): it comes as it does when the starfield opens.
     this.ended = p.ending ? Math.min(2, this.ended + p.dt / MAKE_WAY) : 0;
@@ -219,6 +224,14 @@ export class LevelSky {
     } else if (this.ended) n.stars = Math.max(n.stars, Math.min(1, this.ended));
     // (where it stands is settled as it comes up, by the way ridden then, and is the world's from there on)
     if (n.n !== this.shownN) { this.shownN = n.n; this.azimuth = this.heading + n.aside; }
+  }
+
+  /** For the choices panel alone (Ed's choice 747): as it is long after the starfield first opened, another night up, and the number long below. */
+  longAfter(drift: { seconds: number; step: number }): void {
+    if (!this.joined) return;
+    this.held = null;
+    if (this.joined[2] === Infinity) { this.joined = [this.joined[0], Math.min(this.joined[1], drift.seconds), drift.seconds]; this.joinedAt[2] = this.played - 60; }
+    this.reopening.pretend(drift.seconds, drift.step, this.nights!.seed);
   }
 
   /** The bolts in the lanes: each worked out once, when it is first there, and faded out if the rules take it away. */
@@ -260,6 +273,7 @@ export class LevelSky {
     setNight(n.id, n.up, n.phase, this.azimuth, n.fade, n.stars);
     this.bodies.update();
     updateSky(dt);
+    updateLevelLight(this.heading, this.amount);
     this.sky.amount = this.bodies.amount = this.amount;
     this.back.position.copy(cam.position);
     this.back.rotation.y = this.heading;

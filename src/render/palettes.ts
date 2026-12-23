@@ -56,12 +56,16 @@ export interface Palette {
  * it against the rest, in linear light. A palette's own, so while one drifts into the next the colour goes straight from the one to the other.
  */
 export function roadEdge(p: Palette): string {
+  if (ROAD_EDGE.violet && p.id === 'violet') return p.edge[1];
   const red = (hex: string): number => {
     const [r, g, b] = [1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2), 16) / 255) ** 2.2);
     return r / Math.max(1e-6, g + b);
   };
   return red(p.edge[0]) <= red(p.edge[1]) ? p.edge[0] : p.edge[1];
 }
+
+/** Ed's choice 745: in Violet and aurora the road's edges the palette's violet, where its teal is that of its middle primes' trails */
+export const ROAD_EDGE = { violet: false };
 
 export const PALETTES: readonly Palette[] = [
   {

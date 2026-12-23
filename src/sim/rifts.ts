@@ -17,9 +17,16 @@ import { LEVEL_RAMP_START, levelRamp } from './levelRamps';
  */
 export const RIFT_LEAP = { slow: 120, fast: 270, airSlow: 2, airFast: 1.5, lip: 1.6, clearBefore: 40, clearAfter: 80 };
 /** how often: the share of the middle's stretches long enough for one that have it */
-export const RIFT_SHARE = 0.4;
-/** metres kept between a rift's clear stretch and the merge before it, the end of a climb or a dive, and the split after it */
-const OFF = { merge: 60, ramp: 120, split: 180 };
+export const RIFT_SHARE = 0.47;
+/** metres kept between a rift's clear stretch and the split after it */
+const OFF = { split: 180 };
+/**
+ * The road is straight through the jump, from the run-up you can see to where you have landed and settled (Ed, 2026-12-23: "The road
+ * should be straight during ravine jumps on the middle level"): this many seconds before the gap and after it, no less than the
+ * metres. Nothing else falls in it: no merge, and no end of a climb or a dive, before it; no split after it.
+ */
+export const RIFT_STRAIGHT = { before: 1, after: 0.8, least: 150 };
+export const riftStraight = (r: Rift): [number, number] => [r.from - Math.max(RIFT_STRAIGHT.least, RIFT_STRAIGHT.before * r.speed), r.to + Math.max(RIFT_STRAIGHT.least, RIFT_STRAIGHT.after * r.speed)];
 /** the bikes come to it at this share of the speed it was made for or more, however the number falls, so the flight is never a slow one */
 export const RIFT_SPEED = 0.8;
 /** ... from this many metres before it */
@@ -57,9 +64,10 @@ export const inRift = (r: Rift | undefined, d: number, pad = 0): boolean => !!r 
  */
 export function planRift(d: number, joinD: number, next: number, from: number, level: number, speed: number, roll: number, at: number): Rift | undefined {
   if (level !== 1 || roll >= RIFT_SHARE) return undefined;
-  const { gap } = riftLeap(speed), whole = gap + RIFT_LEAP.clearBefore + RIFT_LEAP.clearAfter;
-  const first = Math.max(joinD + OFF.merge, from === level ? 0 : d + LEVEL_RAMP_START + levelRamp(from, level) + OFF.ramp), last = next - OFF.split - whole;
+  const { gap } = riftLeap(speed), [before, after] = riftStraight({ from: 0, to: 0, speed });
+  const first = Math.max(joinD, from === level ? 0 : d + LEVEL_RAMP_START + levelRamp(from, level)) - before;
+  const last = next - Math.max(after, RIFT_LEAP.clearAfter + OFF.split) - gap;
   if (last < first) return undefined;
-  const a = first + at * (last - first) + RIFT_LEAP.clearBefore;
+  const a = first + at * (last - first);
   return { from: a, to: a + gap, speed };
 }

@@ -69,7 +69,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   bikeLadder.ts  bikes in two dimensions: each prime's size family and size (tier, grade), the era from the number (with hysteresis), plain numbers
   bikeFuture.ts  the eras from the exo-bike up: their bodywork and wheels, and each size family drawn in them
   lightFigure.ts the riders in hyperspace: figures of light: human bodies filled with glow in the ski-jump pose, leaning by the number, the dark number straight on the back, glitter at the top speeds
-  colors.ts      the live palette: every palette colour, one per prime shared by bikes and obstacles, updated as it drifts
+  colors.ts      the live palette: every palette colour, one per prime shared by bikes and obstacles, updated as it drifts; and PaletteColours, what is worked out from a whole palette, mixed between two so that it never steps
   hugeColours.ts the colours of primes from 61 up: 31 per palette from its own scale, picked by the prime
   palettes.ts    the palettes: each one's prime scale and city light, and the choice of palette for each run
   drift.ts       the palette drift: the blend in OKLab, the schedule, the colour remap, the pairs it avoids
@@ -157,12 +157,15 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   levelGround.ts the ground of hyperspace's levels: one dark level plane out to the horizon, past where the rock is drawn (caves.ts)
   levelLook.ts   hyperspace's three levels as drawn: one table of each level's shape (LEVEL_LOOK), eased by height; what the roads' one colour is mixed from (ROAD_BODY)
   levelRoads.ts  the levels' roads, each laid once at real places in space, 1,540 m ahead, and never changed; the one function that says where a point on a road is (place); and where the trees below the top road stand
-  levelDeck.ts   the levels' roads: every road a deck with lit edges, solid on the ground and the middle, glass on the top (two draws)
+  levelRoll.ts   how the top's road rolls, and the camera with it: in seconds of riding, never quicker than a set rate, flat to the second derivative at both ends of every move
+  levelDeck.ts   the levels' roads: every road a deck with a soft light in from its edges, solid on the ground and the middle, glass on the top (two draws)
   caveRock.ts    the caves of the ground level as one solid: what is rock, from the roads near; the one table of kinds (CAVES). Pure
   cubes.ts       marching cubes' tables, for the rock and the clouds. Pure
   tileStore.ts   the tiles of either: asked of workers (or built on the page if one fails), kept in one mesh that grows when full, dropped, and moved every 16 km
   caveMesh.ts    ...its mesh, in tiles on a grid fixed in the world. Pure
-  caveColours.ts ...its colours from the live palette, as dark in every one and never near the hazard red. Pure
+  offRed.ts      a palette's colour kept off the hazard's red and brought to a set brightness: the one place for all the scenery that needs it. Only ever given a palette's own colours, for it steps; colors.ts PaletteColours mixes two palettes' through the drift. Pure
+  levelLight.ts  the night's light on the levels' land and rock, and the haze far off (Ed's choice 741): one set of uniforms for the ground and the rock
+  caveColours.ts ...its colours from the live palette, as dark in every one and never near the hazard red
   caveRoads.ts   ...roads laid in space with the game's own shapes (a split's Y, a climb, a merge), hollows without a road, and a ravine leapt, for the test page and tests (the game: levelCaves.ts)
   caves.ts       ...drawn: tiles from two workers (caves.worker.ts) in one mesh, and the dark beyond them and the mist from openings (three draws, two programs)
   levelCaves.ts  ...in the game: the levels' roads given to the rock as they are laid, the land's hollows, where things stand on it (stand), and its place in the camera's view
@@ -175,7 +178,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   nights.ts      hyperspace's nights dealt: which it is, how far in or out, its phase, from the seed, the drift's clock and when the number got far enough. Pure
   cloudLight.ts  ...the one light of the whole sky, the night's own: how each lights the clouds (LAMPS); the uniforms all of it shares, and how it looks (CLOUD_LOOK)
   nightBodies.ts ...its moons, black hole and nebula drawn, a patch of sky for the one that is up (one draw, one program)
-  cloudColours.ts ...its colours from the live palette, as dark in every one and never near the hazard red. Pure
+  cloudColours.ts ...its colours from the live palette, as dark in every one and never near the hazard red
   cloudSky.ts    ...the sky behind: stars, a body's glow, the sunset, storm's cloud and aurora, the far banks of cloud (one draw, one program)
   laneStrikes.ts when lightning strikes a spot in a lane, again and again, on the beat, and never too often for photosensitive players. Pure
   lightningPlan.ts distant lightning: when it strikes, how it flickers (never more than three flashes a second), and where. Pure

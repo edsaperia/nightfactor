@@ -62,7 +62,7 @@ Every switch the code reads from the address, by page: what it does, where it is
 | `?river=near` | a river crossing just ahead (*run*) | `main.ts` | [below](#useful-addresses) |
 | `?bridge=` | the kind of bridge every crossing is | `main.ts` | [GLOSSARY](GLOSSARY.md) |
 | `?level=0` | the road starts on the ground; 1 the middle, 2 the top: with `hyperspace=near`, to ride that level (*run*) | `main.ts` | [HYPERSPACE](HYPERSPACE.md#three-levels) |
-| `?choices` | Ed's choices by riding: a *Choices* button over the game (the ride page has it); `?choices=742:1,743:2` begins with some chosen, with `?replay=` too | `main.ts` | [below](#eds-choices-by-riding) |
+| `?choices` | Ed's choices by riding: a *Choices* button over the game (the ride page has it); `?choices=742:1,743:1` begins with some chosen, with `?replay=` too | `main.ts` | [below](#eds-choices-by-riding) |
 | `?jumps` | the jump watcher: what jumps ahead in hyperspace, listed in the debug text | `main.ts` | [below](#what-jumps-ahead-in-hyperspace) |
 | `?levels=0` | hyperspace as it was before its three levels, rules 23 to 30 (*run*) | `main.ts` | [HYPERSPACE](HYPERSPACE.md#three-levels) |
 | `?hyperspace=near` | hyperspace 450 m ahead; `=soon` 400 m, with a short calm entry, waiting for the loading screen; `=below` starts just below where it begins (*run*) | `main.ts` | [GLOSSARY](GLOSSARY.md), [HYPERSPACE](HYPERSPACE.md) |
@@ -626,20 +626,29 @@ Ed, 2026-12-23, of the review's nine questions: "These all need a play to judge.
 
 - A **look** changes at once. The sheet shrinks to a strip with that question alone, so its options can be flicked between with the road in view.
 - One of the **rules** begins the ride again, on the same road, when the sheet is closed: a ride is one set of rules from its start. The debug text names the choices beside the replay code and says how to replay it with them.
-- *Go to* begins a ride to judge them from (`PLACES`), and the last line copies what was chosen.
+- *Go to* begins a ride to judge them from (`PLACES`), some of them in a palette and under a night that hold until another place is gone to. *Here: fall below ten trillion and cross again* does that to the ride as it is, for 747: at once another night than the Spiral is up, the number drops as if a minute ago, and two and a half seconds later it crosses. The ride's replay code is spoilt by it. And the last line copies what was chosen.
 
 To add one: a line in `CHOICES` with the question's number, a few words, its options (the first the game as it is) and what sets the knob; `rule` with the tuning's name if it changes the rules. A test holds each to being off as built (`test/choices.test.ts`).
 
 | Question | Choice | What it does |
 | --- | --- | --- |
+| 740 | 1 | Each of an arch's chevrons fades out between 34 and 14 m from the camera, so none passes under you (`CHEVRONS.calm`, `rowLanes.ts`; #636 is the same for the live game) |
+| 740 | 2 | They pass all the way, held to no brighter than white |
+| 741 | 1 | The night's light falls on the land and the rock, and land far off goes over to the palette's haze (`LEVEL_LIGHT`, `src/render/levelLight.ts`) |
+| 741 | 2 | The haze far off alone |
 | 742 | 1 | With six bikes or more, an obstacle may stand where it leaves room for all but one of them, never two such within 6 s (`tuning.crowdObstacles`) |
-| 743 | 1 | The top's road rolls in the rhythm it has at 120 m/s, hyperspace's entry, at every speed (`LEVELS.roll`) |
-| 743 | 2 | It leans less the faster you go, half as far at 270 m/s |
+| 743 | 1 | The top's road rolls slower still, at about two thirds of the rate (`LEVELS.roll`; [how it rolls](HYPERSPACE.md#how-the-top-rolls)) |
+| 744 | 1 | The mountains' colours, where they near the hazard's red, turned to amber, as bright as they were (`RANGE.offRed`, `zetaRange.ts`); the city's mountains too |
+| 744 | 2 | ... to plum |
+| 745 | 1 | The road's edges in Violet and aurora are its violet, not the teal of its middle primes' trails (`ROAD_EDGE.violet`, `palettes.ts`) |
 | 746 | 1 | A climb or a dive with no arch on it is given one where one is seen in time (`tuning.climbArches`) |
+| 747 | 1 | The Spiral opens again when the number crosses into the starfield after a minute or more of play below it, unless it is still up (`REOPEN`, `nights.ts`) |
+| 748 | 1 | The trees' and crystals' glass in the live palette's colours, kept off red and drifting with it (`GLASS_COLOUR.live`, `grove.ts`) |
+| 749 | 1 | A Storm night lights the clouds somewhat more (`STORM.light`, `cloudLight.ts`) |
 
 ### What jumps ahead in hyperspace
 
-`npm run jumps` (`scripts/jumps.cjs`; Ed, 2026-12-22: "I still see some paths/scenery jump") rides hyperspace's three levels for about twelve minutes, undrawn, with the **jump watcher** on (`src/render/jumpWatch.ts`), and lists what of the roads' edges, trees, crystals, bolts, arches, camera and horizon moved, came, went or changed colour in one frame by more than its own smooth motion; it fails if anything did. All of it gone at once, hyperspace forgotten while in sight, counts as well; the *before* rides crash 300, 150 and 30 m short of hyperspace for that, the *tilted* ride crashes on the top with the road rolled well over, and the *drift* rides have the palette drifting as in play (the others hold it). It watches the colours of every material hyperspace is drawn with too: they drift with the palette, so one that changes at once was set from the wrong one (listed as `material NAME`). What is over, under or beside the picture is watched for nothing. `-- --only levels --minutes 6 --jobs 3 --show 20` picks rides, `--dist` another build. In play it is off; `?jumps` turns it on, and the last ten seconds' are in the pause screen's debug text (a frame over a tenth of a second is listed as a hitch).
+`npm run jumps` (`scripts/jumps.cjs`; Ed, 2026-12-22: "I still see some paths/scenery jump") rides hyperspace's three levels for about twelve minutes, undrawn, with the **jump watcher** on (`src/render/jumpWatch.ts`), and lists what of the roads' edges, trees, crystals, bolts, arches, camera and horizon moved, came, went or changed colour in one frame by more than its own smooth motion; it fails if anything did. All of it gone at once, hyperspace forgotten while in sight, counts as well; the *before* rides crash 300, 150 and 30 m short of hyperspace for that, the *tilted* ride crashes on the top with the road rolled well over, and the *drift* rides have the palette drifting as in play (the others hold it). It watches the colours of every material hyperspace is drawn with too: they drift with the palette, so one that changes at once was set from the wrong one (listed as `material NAME`). What is over, under or beside the picture is watched for nothing. `-- --only levels --minutes 6 --jobs 3 --show 20` picks rides, `--dist` another build, `--choices 740:1,741:1` some of [Ed's choices](#eds-choices-by-riding). In play it is off; `?jumps` turns it on, and the last ten seconds' are in the pause screen's debug text (a frame over a tenth of a second is listed as a hitch).
 
 **Hyperspace's sky in the game** (`src/render/levelSky.ts`): `?night=storm` holds one night (its ids in `src/render/nights.ts`). `node scripts/level-sky-frames.cjs --shots 'NAME=level:2,at:1500,night:layers,palette:ink;...'` rides the levels to a place and shoots it (`want:climb`, `clear` or `storm`; `seq:9,by:6` for a run of pictures). **Flashes**: `npm run flashes` (`scripts/flash-wcag.cjs`, after a build) rides hyperspace with every frame drawn and counts them by the published rule, WCAG 2.2's 2.3.1: a quarter of some ten degree field changing by a tenth of full light or more *at once*, there and back; and the same for a saturated red. Over three in any second fails. Five rides of ten seconds, about two and a half minutes each here; one ride with `--level 2 --seed 6 --night storm --palette pastel --size 480x270 --secs 6`, and `--hide arch_chevrons` leaves something out, to find the cause. A ride that passes proves little by itself: the worst is an arch its riders fill. Not a certified test. `node scripts/cloud-forms-sheet.cjs --out FILE.png` draws each ready-made cloud from the side, the end, below and slanted below. `node scripts/level-sky-cost.cjs --a DIST --b DIST` compares a frame's cost in two builds.
 

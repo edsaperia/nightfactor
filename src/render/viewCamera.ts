@@ -186,6 +186,7 @@ export function twistCamera(v: View, dt: number): boolean {
   twistOn.value = strip.twisting && strip.group.visible ? 1 : 0;
   if (!twistOn.value) {
     v.camRoll = 0;
+    v.carried = NaN;
     strip.far.rotation.z = 0;
     const aim0 = v.roadAim(false);
     strip.pinVortex(v.camera, 0, v.renderer.domElement.width, v.renderer.domElement.height, aim0);
@@ -231,6 +232,8 @@ export function twistCamera(v: View, dt: number): boolean {
 
 const ALONG_ROAD = new THREE.Vector3(0, 0, 1);
 const rollTurn = new THREE.Quaternion();
+/** seconds the place the camera is carried by takes to follow the camera (levelsCamera) */
+const CARRY = 0.4;
 
 /**
  * The same on hyperspace's levels: the roads lie where they were laid (levelRoads.ts), and the camera travels. Each road's
@@ -245,14 +248,16 @@ const rollTurn = new THREE.Quaternion();
 function levelsCamera(v: View, dt: number): boolean {
   const cam = v.camera, strip = v.hyperspace, roads = v.levelRoads, way = roads.way!, dist = v.bendDist;
   twistOn.value = 2;
-  // (after a crash the roll, road and camera, eases away while the city fades in, which stands upright)
-  const gone = strip.current?.wipe ? THREE.MathUtils.smoothstep(strip.fade, 0.3, 1) : 1;
-  v.camRoll = followRoll(v.camRoll, way.at(dist, 3) * gone * strip.rollShare, dt);
-  const carry = dist + cam.position.z * 0.5, h = roads.heading(dist);
+  v.camRoll = followRoll(v.camRoll, roads.lean(dist) * strip.rollShare, dt);
+  // (half way from the bikes to the camera, going over to a new shot's in its own time: a swipe cuts the camera nearer, and the road
+  // hopped aside with it where it was turning)
+  const half = cam.position.z * 0.5;
+  v.carried = Number.isNaN(v.carried) ? half : v.carried + (half - v.carried) * (1 - Math.exp(-dt / CARRY));
+  const carry = dist + v.carried, h = roads.heading(dist);
   const axisX = v.laneToX(way.at(carry, 5)), y0 = way.at(dist, 1), cy = way.at(carry, 1) - y0;
   // (from the camera to the bikes, half way: twistCamera)
   const x0 = way.at(carry, 0) - h * (carry - dist), ry = way.at(carry, 2);
-  const lift = way.at(carry, 4) * bowRise(cam.position.x - axisX) + Math.tan(way.at(carry, 3) * gone - v.camRoll) * (cam.position.x - axisX);
+  const lift = way.at(carry, 4) * bowRise(cam.position.x - axisX) + Math.tan(roads.lean(carry) - v.camRoll) * (cam.position.x - axisX);
   // The camera turned by the roll and carried round the road's middle under it; and what it is lifted by (the world moved down
   // for it, along its own upright).
   const cr = Math.cos(v.camRoll), sr = Math.sin(v.camRoll), liftX = -sr * lift, liftY = cr * lift;
@@ -269,9 +274,9 @@ function levelsCamera(v: View, dt: number): boolean {
   const row = (r: Road, n: number) => {
     const end = Math.min(last, Math.ceil(r.to / GRID) + 1);
     for (let i = 0; i < TWIST_SAMPLES; i++) {
-      const k = Math.min(end, first + i), [x, y, ripple, angle, bow, axis] = r.sample(k), ax = v.laneToX(axis);
+      const k = Math.min(end, first + i), [x, y, ripple, , bow, axis] = r.sample(k), ax = v.laneToX(axis);
       const vx = x - x0 - h * (k * GRID - dist) + ax - axisX, vy = y - y0 - cy + ripple - ry;
-      setRoadEntry(n, i, angle * gone, axisX + vx - liftX, cy + vy - liftY, bow, ax);
+      setRoadEntry(n, i, roads.angleNow(r, k), axisX + vx - liftX, cy + vy - liftY, bow, ax);
     }
   };
   row(way, 0);

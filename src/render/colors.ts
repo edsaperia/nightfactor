@@ -16,6 +16,7 @@ import { primeIndex } from '../sim/primes';
 import { tierOf } from './bikeLadder';
 import { DriftSchedule, hexToOklab, mixOklabToLinear, remapMatrix, type DriftAt } from './drift';
 import type { Oklab, RGB } from './colorMath';
+import { easeOffRed } from './offRed';
 import { HUGE_FROM, hugeSlot } from './hugeColours';
 import { roadEdge, FIRST_PALETTE, paletteById, primeHex, type Palette } from './palettes';
 
@@ -253,6 +254,42 @@ export function primeColor(p: number): THREE.Color {
   return livePrime(p).color.clone();
 }
 
+/** One of a palette's colours, linear, just as the live ones have it. */
+export function paletteRgb(hex: string): RGB {
+  const c = hexTmp.setHex(hexNum(hex));
+  return [c.r, c.g, c.b];
+}
+const hexTmp = new THREE.Color();
+
+/**
+ * Colours worked out from a whole palette (`make`), and through the drift mixed from the two palettes' own, `w` of the way. What is
+ * worked out may go by limits and cases (offRed.ts `tame`): worked out of the half-way colours it would step as they cross one; mixed so
+ * it goes as evenly as the drift, and is exactly a palette's own while one holds. Where the mix of two would itself come near red it is
+ * eased off it (easeOffRed), which does not step. The mix is in linear light, so two of one luminance keep it.
+ */
+export class PaletteColours {
+  private readonly made = new Map<string, RGB[]>();
+  private at = -1;
+  private now: RGB[] = [];
+  constructor(private readonly make: (p: Palette) => RGB[]) {}
+  /** Work them all out again: something else `make` goes by has changed. */
+  forget(): void { this.made.clear(); this.at = -1; }
+  private of(p: Palette): RGB[] {
+    let c = this.made.get(p.id);
+    if (!c) this.made.set(p.id, (c = this.make(p)));
+    return c;
+  }
+  /** The colours now; the same array until the palette moves on. */
+  get(): readonly RGB[] {
+    if (this.at === liveVersion) return this.now;
+    this.at = liveVersion;
+    const a = this.of(from);
+    if (weight <= 0 || from === to) return (this.now = a);
+    const b = this.of(to), w = Math.min(1, weight);
+    return (this.now = a.map((c, i) => easeOffRed(c.map((v, k) => v + (b[i][k] - v) * w) as RGB)));
+  }
+}
+
 /** The palette a run started in, or the drift last held (for things that need a whole palette, such as the garage). */
 export function currentPalette(): Palette {
   return weight >= 0.5 ? to : from;
@@ -277,6 +314,13 @@ export function paletteMoved(): boolean {
 /** Bumped whenever the live colours change, so anything that copies them can tell. */
 export function liveColorVersion(): number {
   return liveVersion;
+}
+
+/** The live colours worked out again though the palette has not moved: how one is read from it has changed (src/choices.ts). */
+export function refreshColors(): void {
+  if (!started) return;
+  started = false;
+  apply(from, to, weight);
 }
 
 function apply(a: Palette, b: Palette, w: number): void {

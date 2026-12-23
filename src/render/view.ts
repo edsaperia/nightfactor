@@ -1587,7 +1587,7 @@ export class View {
     }
     this.levelSky.update({
       roads: this.levelRoads, seed: state.seed, dist, lane: this.lane, dt, speed: state.speed, skies: state.skies, amount: this.hyperspace.horizon, on: this.onLevels(state),
-      drift: { seconds: drift.seconds, step: look.paletteStep }, highest: state.peak, starfieldAt: this.t.starfieldAt, bolts: this.boltsNow, ending: this.endingOn, quality: look.quality,
+      drift: { seconds: drift.seconds, step: look.paletteStep }, score: state.score, highest: state.peak, starfieldAt: this.t.starfieldAt, bolts: this.boltsNow, ending: this.endingOn, quality: look.quality,
     });
     // (the transition: below tuning.starfieldAt the mountains alone, from it the Dirichlet dots, eased over a couple of
     // seconds: Ed, 2026-12-12, "Before the transition there's no starfield at all. When the transition happens, the
@@ -2415,6 +2415,8 @@ export class View {
   private drawStrip(state: SimState, roads: ReturnType<typeof roadView>, dist: number, dt: number): void { return roadParts.drawStrip(this, state, roads, dist, dt); }
 
   camRoll = 0;
+  /** on hyperspace's levels: how far ahead of the bikes the road is what the camera goes by, metres (viewCamera.ts levelsCamera) */
+  carried = NaN;
   /** on hyperspace's levels, while a frame is drawn: the camera's place and turn before it rolled with the road (viewCamera.ts levelsCamera), put back after */
   unrolled: { at: THREE.Vector3; turn: THREE.Quaternion } | null = null;
   /** the meshes left out of this frame's scene pass, sunk wholly into the void (voidCull.ts) */

@@ -5,9 +5,8 @@
  * sky between, so no two ever light them at once. The same on every level.
  */
 import * as THREE from 'three';
-import type { RGB } from './caveColours';
-import { CLOUD_PRIMES, cloudColours } from './cloudColours';
-import { liveColorVersion, primeColor } from './colors';
+import { skyIn } from './cloudColours';
+import { liveColorVersion, PaletteColours } from './colors';
 import { nightRow, type NightId } from './nights';
 
 /** how a night's thing stands in the sky and lights the clouds */
@@ -43,6 +42,9 @@ export const LAMPS: Record<NightId, Lamp> = {
   // (a tunnel of stars round the road: a little along every edge, whichever way it faces)
   spiral: { high: 40 * deg, size: 0, dark: 0.028, open: 0.14, up: 0.03, openUp: 0, thin: 0.03, thinTo: 0, edge: 0.13, edgeTo: 0, near: 0, faced: 0, most: 0.82, halo: 0, haloTone: 0 },
 };
+/** A Storm night's own light on the clouds (Ed's choice 749): 0 as it is, 1 lighter, so that more of the sky is told apart. */
+export const STORM: { light: 0 | 1 } = { light: 0 };
+const LIGHTER_STORM: Lamp = { ...LAMPS.storm, dark: 0.0275, open: 0.1975, up: 0.015, openUp: 0.1675, edge: 0.15, most: 0.83 };
 /** cloud with no light but the night's own, between one thing and the next */
 const DARK: Partial<Lamp> = { dark: 0.022, open: 0.13, up: 0.05, edge: 0.03, most: 0.8 };
 
@@ -95,7 +97,7 @@ float band(float q, float n) {
 `;
 
 let coloured = -1, green = -1;
-const from: RGB[] = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
+const palette = new PaletteColours((p) => skyIn(p, green));
 /** Each frame: the palette's colours, if it has moved on, and the settings. `beat` is 0 to 1, strongest on the beat. */
 export function updateSky(dt: number, beat = 0): void {
   const u = skyUniforms;
@@ -107,12 +109,8 @@ export function updateSky(dt: number, beat = 0): void {
   u.uBeat.value = CLOUD_LOOK.beat * beat;
   if (coloured === liveColorVersion() && green === CLOUD_LOOK.green) return;
   coloured = liveColorVersion();
-  green = CLOUD_LOOK.green;
-  CLOUD_PRIMES.forEach((p, i) => { const c = primeColor(p); from[i][0] = c.r; from[i][1] = c.g; from[i][2] = c.b; });
-  const { tones, aurora, auroraTop } = cloudColours(from, green);
-  [u.uC0, u.uC1, u.uC2, u.uC3].forEach((c, i) => c.value.setRGB(...tones[i]));
-  u.uAurora.value.setRGB(...aurora);
-  u.uAuroraTop.value.setRGB(...auroraTop);
+  if (green !== CLOUD_LOOK.green) { green = CLOUD_LOOK.green; palette.forget(); }
+  [u.uC0, u.uC1, u.uC2, u.uC3, u.uAurora, u.uAuroraTop].forEach((c, i) => c.value.setRGB(...palette.get()[i]));
 }
 /** what is up: for nightBodies.ts, and whoever asks (a storm's lightning, a readout) */
 export const nightNow = { id: 'sunset' as NightId, up: 1, phase: 0, azimuth: 0, fade: 1, /** its middle's height now, radians */ high: 0, size: 0 };
@@ -123,7 +121,7 @@ const mix = (k: keyof Lamp, l: Lamp, up: number) => { const d = DARK[k] ?? 0; re
  * where it stands, and `stars` is how much of the Spiral there is (both nights.ts's).
  */
 export function setNight(id: NightId, up = 1, phase = 0, azimuth = 0, fade = 1, stars = id === 'spiral' ? up : 0): void {
-  const l = LAMPS[id], u = skyUniforms, body = nightRow(id).body;
+  const l = id === 'storm' && STORM.light ? LIGHTER_STORM : LAMPS[id], u = skyUniforms, body = nightRow(id).body;
   const size = l.size * (id === 'hole' ? CLOUD_LOOK.hole : CLOUD_LOOK.body);
   const high = l.high - (body ? (1 - up) * (l.high + size * (id === 'hole' ? 1.3 : 1.1)) : 0);
   Object.assign(nightNow, { id, up, phase, azimuth, fade, high, size });

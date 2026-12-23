@@ -23,12 +23,12 @@ import { Clouds } from '../render/clouds';
 import { CLOUD_LAY } from '../render/cloudView';
 import { CloudSky } from '../render/cloudSky';
 import { CLOUDS, type CloudSettings, type Weather } from '../render/cloudSolid';
-import { redness } from '../render/caveColours';
+import { redness } from '../render/offRed';
 import { currentPalette, drift, forceBlend, live, liveColorVersion, setPalette } from '../render/colors';
 import { buildTree } from '../render/crystalTree';
 import { CrystalMesh, GLASS_DEFAULTS, makeCrystalMaterial, ringColours, setColours, setGlass, treeGeometry } from '../render/crystals';
 import { DECK_FRAG, roadColours } from '../render/levelDeck';
-import { LEVEL_LOOK, LEVELS } from '../render/levelLook';
+import { LEVEL_LOOK, LEVELS, ROAD_BODY } from '../render/levelLook';
 import { followRoll } from '../render/hyperspaceRibbon';
 import { Lightning, type LaneArc } from '../render/lightning';
 import type { StrokeKind } from '../render/lightningPlan';
@@ -110,7 +110,7 @@ const deck = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial
     .replace('gl_FragColor = vec4(min', 'if (cover < 0.02) discard;\n  gl_FragColor = vec4(min'),
   // (it hides what is under and behind it: drawn after the ground, the trees and the clouds, which show through the top level's glass
   // alone; and its own nearer parts first, so that no road further on shows through a crest)
-  uniforms: { uDist: { value: 0 }, uGround: { value: 0 }, uGlass: { value: 0 }, uBody: { value: new THREE.Color() }, uEdge: { value: new THREE.Color() } }, transparent: true, depthWrite: true, side: THREE.DoubleSide,
+  uniforms: { uDist: { value: 0 }, uGround: { value: 0 }, uGlass: { value: 0 }, uBody: { value: new THREE.Color() }, uEdge: { value: new THREE.Color() }, uLit: { value: new THREE.Vector2(ROAD_BODY.line, ROAD_BODY.glow) } }, transparent: true, depthWrite: true, side: THREE.DoubleSide,
 }));
 deck.frustumCulled = false;
 deck.renderOrder = 2.5;
