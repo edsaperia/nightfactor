@@ -62,7 +62,7 @@ function go([w, n]) {
         let ok = false;
         for (let seed = seed0; seed < seed0 + 12 && !ok; seed++) {
           const s = await h.open(size, { final: scale > 1 });
-          await s.load({ scene: 'custom', query: `seed=${seed}&score=${score}&hyperspace=near&quality=3&palette=${palette}&noHits&level=${w === 'leap' || w === 'dive' || w === 'top' ? 1 : 0}` });
+          await s.load({ scene: 'custom', query: `seed=${seed}&score=${score}&hyperspace=near&quality=3&palette=${palette}&autopilot&level=${w === 'leap' || w === 'dive' || w === 'top' ? 1 : 0}` });
           let got = null;
           for (let k = 0; k < 60 && !got; k++) { got = await s.page.evaluate(`(${go.toString()})(${JSON.stringify([w, 60])})`); await s.page.evaluate(() => window.__bench.waitForGrove()); }
           if (got && !got.dead) {

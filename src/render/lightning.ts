@@ -188,7 +188,7 @@ export class Lightning {
   /** how often it strikes (1 every four or five seconds), and how bright the far ones are; 0 none */
   often = 1;
   strength = 1;
-  constructor(readonly seed = 5) {
+  constructor(public seed = 5) {
     const material = (wide: number) => { const m = new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG, uniforms: { ...this.uniforms, uWide: { value: wide } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       // (the brighter of the two, not their sum: a ribbon that folds over itself does not bead)

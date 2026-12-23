@@ -20,6 +20,7 @@ import { quietly } from './colors';
 import { GROUND_UNDER, roadSight, sections } from './levelCaves';
 import { LAID, type LevelRoads, type Road } from './levelRoads';
 import { Lightning, type LaneArc } from './lightning';
+import { stormSeed } from './lightningPlan';
 import { NightBodies } from './nightBodies';
 import { joining, MAKE_WAY, Nights, type Joined, type NightAt, type NightId } from './nights';
 
@@ -115,6 +116,9 @@ export class LevelSky {
   readonly bolts: (LaneArc & { d: number; seen: number })[] = [];
   private nights: Nights | null = null;
   private joined: Joined | null = null;
+  /** seconds of play in all, and at each of the pack's joinings (nights.ts `at`) */
+  private played = 0;
+  private readonly joinedAt: [number, number, number] = [Infinity, Infinity, Infinity];
   private azimuth = 0;
   private shownN = -1;
   private heading = 0;
@@ -146,7 +150,7 @@ export class LevelSky {
     this.nights = null;
     this.joined = null;
     this.shownN = -1;
-    this.ended = 0;
+    this.ended = this.played = 0;
     this.drop();
     this.back.visible = false;
   }
@@ -177,6 +181,8 @@ export class LevelSky {
     // (hyperspace come again before the last of it is out of sight: the same sky goes on)
     if (fresh && !(this.plan && p.seed === this.seed && roads.again)) {
       this.clouds.start(GAME_CLOUDS, p.seed, true);
+      // (each run's storms its own, and each stretch's)
+      this.lightning.seed = stormSeed(p.seed, roads.strip);
       this.lightning.clear();
       this.bolts.length = this.lit = 0;
       this.plan = new CloudPlan(roads, p.lane, this.clouds);
@@ -190,10 +196,12 @@ export class LevelSky {
   /** Which night it is, and how much of it. */
   private night_(p: Parameters<LevelSky['update']>[0]): void {
     const n = this.night, { seconds, step } = p.drift;
-    if (this.nights?.seed !== p.seed) { this.nights = new Nights(p.seed); this.joined = null; this.shownN = -1; }
+    if (this.nights?.seed !== p.seed) { this.nights = new Nights(p.seed); this.joined = null; this.shownN = -1; this.joinedAt.fill(Infinity); }
     if (this.amount <= 0) { if (!this.joined) return; } else this.joined ??= [seconds, Infinity, Infinity];
     this.joined = joining(this.joined!, p.highest, p.starfieldAt, seconds);
-    this.nights.at(seconds, step, this.joined, n);
+    this.played += p.dt;
+    for (let i = 0; i < 3; i++) this.joinedAt[i] = this.joined[i] === Infinity ? Infinity : Math.min(this.joinedAt[i], this.played);
+    this.nights.at(seconds, step, this.joined, n, this.played - this.joinedAt[0], this.played - this.joinedAt[2]);
     if (this.held) Object.assign(n, { id: this.held, up: 1, fade: 1, stars: this.held === 'spiral' ? 1 : 0, phase: n.phase || 0.32, aside: 0.14, n: -2 });
     // The ending has the Spiral, whatever night it was (Ed, question 737): it comes as it does when the starfield opens.
     this.ended = p.ending ? Math.min(2, this.ended + p.dt / MAKE_WAY) : 0;

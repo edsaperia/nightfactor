@@ -144,3 +144,22 @@ describe('each night is the light', () => {
     }
   });
 });
+
+// (REVIEW 3 of PR #633, 1.4: they ran at the palettes' drift, three times too fast in hyperspace, and never with a palette pinned)
+describe('what happens as hyperspace and the starfield open takes seconds of play, whatever the drift\'s clock does', () => {
+  // (the game's clock runs three times as fast in hyperspace, and stands with a palette pinned)
+  for (const rate of [1, 3, 0]) it(`the first night is up in eight seconds, and what was up goes in one, at ${rate} times the clock`, () => {
+    const s = new Nights(3), joined: Joined = [100, Infinity, Infinity];
+    const up = (play: number) => s.at(100 + play * rate, 180, joined, undefined, play, -Infinity).up;
+    expect([up(0), up(8), up(12)]).toEqual([0, 1, 1]);
+    expect(up(4)).toBeCloseTo(0.5, 5);
+    // the starfield opens thirty seconds in
+    const at = 100 + 30 * rate, open: Joined = [100, at, at], then = (play: number) => s.at(at + play * rate, 180, open, undefined, 30 + play, play);
+    if (rate) {
+      expect(then(0.5).fade).toBeCloseTo(0.5, 5);
+      expect(then(0.5).id).toBe(s.at(at - 0.01, 180, joined, undefined, 30, -Infinity).id);
+      expect([then(0.5).stars, then(1).id, then(1).up]).toEqual([1, 'spiral', 0]);
+      expect(then(3).up).toBe(1);
+    }
+  });
+});

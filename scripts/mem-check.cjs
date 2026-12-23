@@ -5,9 +5,10 @@
  * starts at 1.5x), taps Play once the loading screen has gone, and watches the first `--secs` seconds:
  * the graphics memory (every texture, render target and buffer the game allocates, tallied by wrapping
  * WebGL's allocation calls: scripts/glmem.js), the JavaScript heap, 2D canvases, WebGL contexts and
- * shader programs. Fails (exit 1) if any goes past its budget, so growth cannot slip in silently.
+ * shader programs. Twice: the city, and then hyperspace on its levels, by itself (`?hyperspace=near`, with trees, caves, clouds and
+ * their workers). Fails (exit 1) if any goes past its budget, so growth cannot slip in silently.
  *
- *   npm run build && node scripts/mem-check.cjs [--dist dist] [--secs 60] [--query '?nowarm'] [--desktop]
+ *   npm run build && node scripts/mem-check.cjs [--dist dist] [--secs 60] [--query '?nowarm' (that alone)] [--only city|hyperspace] [--desktop]
  *
  *   --desktop   as a desktop instead (1280x720 at 1x, Chromium's own user agent, no touch): the same budgets
  *
@@ -34,7 +35,9 @@ const NEAR = 0.85;
 const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
 const dir = path.resolve(arg('dist', 'dist'));
 const secs = +arg('secs', '60');
-const query = arg('query', '');
+const RIDES = { city: '', hyperspace: '?hyperspace=near&score=2100000006300063&autopilot&seed=6' };
+const only = arg('only', '');
+const rides = process.argv.includes('--query') ? { asked: arg('query', '') } : only ? { [only]: RIDES[only] } : RIDES;
 const desktop = process.argv.includes('--desktop');
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
 
@@ -49,7 +52,8 @@ const srv = http.createServer((req, res) => {
   });
 });
 
-srv.listen(0, async () => {
+/** One ride, from the page's load on: false if anything went past its budget. */
+async function measure(name, query) {
   const browser = await chromium.launch({ args: ['--enable-precise-memory-info', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const ctx = await browser.newContext(desktop ? { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 } : {
     viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true,
@@ -78,10 +82,9 @@ srv.listen(0, async () => {
   }
   const g = await page.evaluate(() => { const G = window.__glmem; const n = G.now(); return { peakGL: G.peak, peakHeap: G.peakHeap, peakC2: G.peakC2 || n.c2, programs: G.peakPrograms || 0, contexts: G.contexts, shaderKB: Math.round((G.srcBytes || 0) / 1024) }; });
   await browser.close();
-  srv.close();
   const MB = (x) => Math.round(x / 1048576);
   const got = { gpuMB: MB(g.peakGL), heapMB: MB(Math.max(heap, g.peakHeap)), canvas2dMB: MB(g.peakC2), programs: g.programs, contexts: g.contexts };
-  console.log(`loaded at ${loadedAt.toFixed(1)} s; shader source compiled ${g.shaderKB} KB`);
+  console.log(`${name}${query ? ` (${query})` : ''}: loaded at ${loadedAt.toFixed(1)} s; shader source compiled ${g.shaderKB} KB`);
   let fail = false;
   for (const k of Object.keys(BUDGET)) {
     const over = got[k] > BUDGET[k];
@@ -91,5 +94,12 @@ srv.listen(0, async () => {
   }
   if (loadedAt < 0) { fail = true; console.log('FAIL the loading screen never went'); }
   if (errors.length) { fail = true; console.log('FAIL page errors:', errors.slice(0, 3).join(' | ')); }
-  process.exit(fail ? 1 : 0);
+  return !fail;
+}
+
+srv.listen(0, async () => {
+  let ok = true;
+  for (const [name, query] of Object.entries(rides)) ok = (await measure(name, query)) && ok;
+  srv.close();
+  process.exit(ok ? 0 : 1);
 });

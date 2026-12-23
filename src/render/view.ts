@@ -787,6 +787,7 @@ export class View {
     this.mirrorY = 0;
     this.sky?.reset();
     this.levelSky?.reset();
+    this.rings?.reset();
   }
 
   /**
@@ -2402,6 +2403,8 @@ export class View {
     if (draw) this.renderRiderMask();
     // (what has sunk wholly into hyperspace's void, drawing nothing, left out of the scene pass: voidCull.ts)
     if (draw) hideSunk(this.scene, voidZone.value, voidFade.value, this.sunk);
+    // (nor the city's painted sky, once the levels' own covers the whole of it)
+    if (draw && this.levelSky.shown >= 1) for (const o of this.world.group.children) if (o.name === 'sky' && o.visible) { o.visible = false; this.sunk.push(o); }
     if (draw) this.composer.render(dt);
     unhide(this.sunk);
     if (twisted) this.untwistCamera();

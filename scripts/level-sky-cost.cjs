@@ -18,7 +18,7 @@ const frames = Number(arg('frames', 24)), mid = (a) => [...a].sort((x, y) => x -
     const at = [];
     for (const o of open) {
       const s = await o.h.open(arg('size', '390x844'));
-      await s.load({ scene: 'custom', query: `seed=5&score=${210 * 10000000019}&hyperspace=near&quality=${quality}&palette=ink&noHits&level=${level}&night=${arg('night', 'layers')}` });
+      await s.load({ scene: 'custom', query: `seed=5&score=${210 * 10000000019}&hyperspace=near&quality=${quality}&palette=ink&autopilot&level=${level}&night=${arg('night', 'layers')}` });
       for (let k = 0; k < 9; k++) { await s.step(60, { draw: 'none' }); await s.page.evaluate(() => window.__bench.waitForGrove()); }
       await s.step(30, { draw: 'last' });
       at.push({ o, s, recs: [] });

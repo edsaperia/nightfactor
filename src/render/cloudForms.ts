@@ -129,35 +129,41 @@ class Disc implements CloudForm {
   }
 }
 
-/** Lobes heaped as a cloud's are: a head, its shoulders, less and less to the ends; `more` puts small ones over them, before and behind. */
+/**
+ * Lobes heaped as a cloud's are, a cloud from every side: from below and from its ends as well as from its face (Ed's reviewers,
+ * 2026-12-23: one seen from an end was "a bunch of balls"; scripts/cloud-forms-sheet.cjs shows each from all four). An oval of low lobes,
+ * each well into the next, is its base; on it a head, and shoulders all round it, less and less to the ends; `more` puts small ones over them.
+ */
 function heaped(seed: number, tall: number, lean: number, more: number, wisps: readonly (readonly [number, number])[]): Lobe[] {
   const h = (n: number) => caveHash(seed, n), off = (n: number, by: number) => (h(n) - 0.5) * 2 * by, out: Lobe[] = [];
   const add = (x: number, y: number, z: number, r: number) => { const q = Math.min(r, 1 - Math.abs(x)); if (q > 0.05) out.push({ x, y, z, r: q }); };
-  const head = tall * (0.5 + 0.06 * h(1));
-  add(lean, tall - head, off(2, 0.08), head);
-  add(lean, tall * 0.08, 0, head * 0.8);
-  for (const s of [-1, 1]) {
-    // the shoulder, one side's higher than the other's
-    const r = tall * (s * lean > 0 ? 0.33 : 0.4) * (0.9 + 0.25 * h(5 + s)), x = lean + s * (head * 0.72 + r * 0.5);
-    add(x, r * (0.4 + 0.32 * h(8 + s)), off(11 + s, 0.16), r);
-    // (low down between the two, so the base runs on flat)
-    add(lean + s * head * 0.8, tall * 0.02, 0, tall * 0.27);
-    // the end, small and low
-    const e = tall * (0.2 + 0.08 * h(14 + s)), end = s * (1 - e);
-    add(end, e * 0.42, off(17 + s, 0.12), e);
-    // and one between, where there is a gap
-    const gap = Math.abs(end - x) - r * 0.85 - e * 0.65;
-    if (gap > 0) { const b = Math.max(tall * (0.25 + 0.07 * h(20 + s)), gap * 0.5 + 0.09); add(x + s * (r * 0.85 + gap / 2), b * 0.35, off(26 + s, 0.08), b); }
+  const head = tall * (0.47 + 0.05 * h(1)), deep = 0.33 + 0.07 * h(3);
+  add(lean, tall - head, off(2, 0.05), head);
+  // the base: the middle, and round it an oval, its lobes of many sizes and each more than half into its neighbours
+  for (const s of [-1, 1]) add(s * 0.3, tall * 0.05, 0, 0.42);
+  const round = 9, turn = h(4);
+  for (let i = 0; i < round; i++) {
+    const a = ((i + turn + off(5 + i, 0.16)) / round) * Math.PI * 2, c = Math.cos(a), r = 0.25 + 0.1 * h(15 + i);
+    // (the smaller towards the ends)
+    const q = r * (1 - 0.18 * Math.abs(c)) * (0.85 + 0.2 * tall);
+    add(c * (0.63 + 0.03 * h(25 + i)), q * (0.12 + 0.3 * h(35 + i)), Math.sin(a) * deep, q);
   }
-  // before and behind, so it has a body and not a face only
-  add(lean + off(30, 0.25), head * 0.45, 0.42 + off(31, 0.08), head * 0.66);
-  add(lean + off(32, 0.25), head * 0.4, -0.42 + off(33, 0.08), head * 0.62);
+  // the shoulders: one to each side, one higher than the other, and one before and one behind
+  for (const s of [-1, 1]) {
+    const r = tall * (s * lean > 0 ? 0.35 : 0.41) * (0.94 + 0.2 * h(50 + s)), x = lean + s * (head * 0.66 + r * 0.46);
+    add(x, r * (0.55 + 0.35 * h(53 + s)), off(56 + s, 0.1), r);
+    const b = Math.min(0.4, tall * (0.37 + 0.06 * h(59 + s)));
+    add(lean * 0.8 + off(62 + s, 0.2), tall * (0.2 + 0.16 * h(65 + s)), s * (head * 0.5 + b * 0.42), b);
+    // the end, small and low
+    const e = 0.15 + 0.06 * h(68 + s);
+    add(s * (1 - e), e * 0.4, off(71 + s, 0.09), e);
+  }
   const big = out.slice();
   for (let i = 0; i < more; i++) {
-    const b = big[i % big.length], a = h(40 + i) * Math.PI * 2, up = 0.25 + 0.65 * h(60 + i), c = Math.sqrt(1 - up * up), r = b.r * (0.34 + 0.2 * h(80 + i));
+    const b = big[i % big.length], a = h(80 + i) * Math.PI * 2, up = 0.25 + 0.65 * h(100 + i), c = Math.sqrt(1 - up * up), r = b.r * (0.34 + 0.2 * h(120 + i));
     add(b.x + Math.cos(a) * c * b.r * 0.8, b.y + up * b.r * 0.8, b.z + Math.sin(a) * c * b.r * 0.8, r);
   }
-  wisps.forEach(([x, r], i) => { for (const [k, q] of [[-0.9, 0.7], [0, 1], [1, 0.62]]) out.push({ x: x + k * r, y: r * 0.35, z: off(100 + i, 0.2), r: r * q }); });
+  wisps.forEach(([x, r], i) => { for (const [k, q] of [[-0.9, 0.7], [0, 1], [1, 0.62]]) out.push({ x: x + k * r, y: r * 0.35, z: off(140 + i, 0.2), r: r * q }); });
   return out;
 }
 /** the clouds' own shapes: how tall for half its width, how far its head is off its middle, and its wisps (where, how large) */
