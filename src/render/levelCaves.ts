@@ -35,6 +35,8 @@ const BEHIND = 170 + CAVE_REACH;
 const SIGHT_LINE = 560;
 /** ... from how far over the road, to how far over it: the top of a wide arch */
 const EYE_TO: readonly [number, number] = [5.6, 11];
+/** how much of the picture's height shows to its sides when the camera leans as far as it does, 22 degrees */
+const LEAN = 0.38;
 /** a stretch of road this high or higher all along is no part of the ground */
 const HIGH = 40;
 
@@ -381,14 +383,14 @@ export class LevelCaves {
 
   /**
    * Put the rock where the camera sees it: the world slid along by `dist`, across by the way the camera heads (`head`, metres a
-   * metre) and `across`, and up by `up`, the ground's height as the camera sees it; `dt` for its light coming up.
+   * metre) and `across`, and up by `up`, the ground's height as the camera sees it; `dt` for its light coming up; `leans` where the camera may roll with the top's road, and so see further to the sides.
    */
-  frame(cam: THREE.PerspectiveCamera, g: { up: number; head: number; across: number; dist: number; fade: number; tall: number }, dt: number): void {
+  frame(cam: THREE.PerspectiveCamera, g: { up: number; head: number; across: number; dist: number; fade: number; tall: number }, dt: number, leans = false): void {
     if (!this.plan) return;
     this.moved.matrix.set(1, 0, g.head, g.head * g.dist - g.across, 0, 1, 0, g.up, 0, 0, 1, g.dist, 0, 0, 0, 1);
     this.moved.matrixWorldNeedsUpdate = true;
     const p = cam.position, z = p.z - g.dist;
-    this.caves.update(p.x - g.head * p.z + g.across, p.y - g.up, z, 0, -1, g.tall / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2))), dt, g.head, Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * Math.max(cam.aspect, 1 / 3));
+    this.caves.update(p.x - g.head * p.z + g.across, p.y - g.up, z, 0, -1, g.tall / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2))), dt, g.head, Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * (Math.max(cam.aspect, 1 / 3) + (leans ? LEAN : 0)));
     this.caves.curtain.position.set(p.x, g.up, p.z);
     this.roof.frame(dt, g.fade);
     this.group.visible = this.up;

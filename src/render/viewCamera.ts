@@ -227,22 +227,41 @@ export function twistCamera(v: View, dt: number): boolean {
   return true;
 }
 
+const ALONG_ROAD = new THREE.Vector3(0, 0, 1);
+const rollTurn = new THREE.Quaternion();
+
 /**
  * The same on hyperspace's levels: the roads lie where they were laid (levelRoads.ts), and the camera travels. Each road's
  * places near the bikes go into its own row of the shaders' table (bend.ts setRoadEntry) as the camera sees them: from where
- * the bikes are, the way they head and the camera's roll, the same for every road, so nothing moves against anything else.
+ * the bikes are and the way they head, the same for every road, so nothing moves against anything else.
+ *
+ * The camera rolls with the road under the bikes (Ed, 2026-12-23: "When you're on the top level and the road rolls, the horizon
+ * should move as well - the camera rolls with the road."; only the top's rolls, levelLook.ts LEVELS.follow): it is truly turned,
+ * carried round the road's middle, for as long as the frame is drawn (untwistCamera puts it back). So all that stands in the one
+ * space, horizon and all, tilts on the screen by being where it is; nothing is turned for it.
  */
 function levelsCamera(v: View, dt: number): boolean {
   const cam = v.camera, strip = v.hyperspace, roads = v.levelRoads, way = roads.way!, dist = v.bendDist;
   twistOn.value = 2;
-  // (the camera rolls only part of the way with the road, so the top's roll is seen)
-  v.camRoll = followRoll(v.camRoll, way.at(dist, 3) * strip.rollShare, dt);
+  // (after a crash the roll, road and camera, eases away while the city fades in, which stands upright)
+  const gone = strip.current?.wipe ? THREE.MathUtils.smoothstep(strip.fade, 0.3, 1) : 1;
+  v.camRoll = followRoll(v.camRoll, way.at(dist, 3) * gone * strip.rollShare, dt);
   const carry = dist + cam.position.z * 0.5, h = roads.heading(dist);
   const axisX = v.laneToX(way.at(carry, 5)), y0 = way.at(dist, 1), cy = way.at(carry, 1) - y0;
   // (from the camera to the bikes, half way: twistCamera)
   const x0 = way.at(carry, 0) - h * (carry - dist), ry = way.at(carry, 2);
-  const lift = way.at(carry, 4) * bowRise(cam.position.x - axisX) + Math.tan(way.at(carry, 3) - v.camRoll) * (cam.position.x - axisX);
-  const cr = Math.cos(-v.camRoll), sr = Math.sin(-v.camRoll);
+  const lift = way.at(carry, 4) * bowRise(cam.position.x - axisX) + Math.tan(way.at(carry, 3) * gone - v.camRoll) * (cam.position.x - axisX);
+  // The camera turned by the roll and carried round the road's middle under it; and what it is lifted by (the world moved down
+  // for it, along its own upright).
+  const cr = Math.cos(v.camRoll), sr = Math.sin(v.camRoll), liftX = -sr * lift, liftY = cr * lift;
+  v.unrolled = (v.unrolled ?? { at: new THREE.Vector3(), turn: new THREE.Quaternion() });
+  v.unrolled.at.copy(cam.position);
+  v.unrolled.turn.copy(cam.quaternion);
+  const offX = cam.position.x - axisX, offY = cam.position.y - cy;
+  cam.position.x = axisX + cr * offX - sr * offY;
+  cam.position.y = cy + sr * offX + cr * offY;
+  cam.quaternion.premultiply(rollTurn.setFromAxisAngle(ALONG_ROAD, v.camRoll));
+  cam.updateMatrixWorld();
   const first = Math.floor((dist + TWIST_FROM) / GRID), last = Math.floor((dist + SPAN) / GRID);
   twistFrom.value = first * GRID - dist;
   const row = (r: Road, n: number) => {
@@ -250,22 +269,22 @@ function levelsCamera(v: View, dt: number): boolean {
     for (let i = 0; i < TWIST_SAMPLES; i++) {
       const k = Math.min(end, first + i), [x, y, ripple, angle, bow, axis] = r.sample(k), ax = v.laneToX(axis);
       const vx = x - x0 - h * (k * GRID - dist) + ax - axisX, vy = y - y0 - cy + ripple - ry;
-      setRoadEntry(n, i, angle - v.camRoll, axisX + cr * vx - sr * vy, cy + sr * vx + cr * vy - lift, bow, ax);
+      setRoadEntry(n, i, angle * gone, axisX + vx - liftX, cy + vy - liftY, bow, ax);
     }
   };
   row(way, 0);
   for (const r of roads.roads) if (r.row) row(r, r.row);
   roadTexture.needsUpdate = true;
-  strip.far.rotation.z = -v.camRoll;
+  strip.far.rotation.z = 0;
+  v.sky.aim(cam);
   // The ground lies level at its own height, and what is far beyond everything stands at the horizon: straight out from the
   // camera's own height, turned by the way it heads and by nothing else.
-  cam.updateMatrixWorld();
   const from = v.stateNow?.hyperspace.find((x) => x === strip.current)?.from ?? 0;
-  const under = roads.ground - y0 - ry - lift - GROUND_UNDER;
+  const under = roads.ground - y0 - ry - liftY - GROUND_UNDER;
   strip.deck.ground = under;
   // (across: what of the world is at the middle of the view, so that its colours stay where they are as the lanes slide under it)
-  const across = x0 - v.laneToX(0);
-  strip.caves.frame(cam, { up: under, head: h, across, dist, fade: strip.fade, tall: v.renderer.domElement.height }, dt);
+  const across = x0 - v.laneToX(0) + liftX;
+  strip.caves.frame(cam, { up: under, head: h, across, dist, fade: strip.fade, tall: v.renderer.domElement.height }, dt, roads.roads.some((r) => !r.own && r.from < dist + 900 && Math.max(...r.levels) > 1));
   strip.ground.update(cam, { height: under, from: from - dist, to: strip.zone.y, fade: strip.fade, head: h, across, dist, near: strip.caves.near });
   const aim = v.aimV.set(cam.position.x - h * 1e5, cam.position.y, -1e5).applyMatrix4(cam.matrixWorldInverse).normalize();
   if (v.jumps) v.horizonAim = (v.horizonAim ?? new THREE.Vector3()).copy(aim);
@@ -297,7 +316,13 @@ export function roadAim(view: View, twisting: boolean): THREE.Vector3 | null {
   return v.normalize();
 }
 
-export function untwistCamera(_v: View): void {
+export function untwistCamera(v: View): void {
+  if (v.unrolled) {
+    v.camera.position.copy(v.unrolled.at);
+    v.camera.quaternion.copy(v.unrolled.turn);
+    v.camera.updateMatrixWorld();
+    v.unrolled = null;
+  }
   // Nothing drawn after this frame (the pause screen's riders, a reflection) is twisted.
   twistOn.value = 0;
 }

@@ -411,6 +411,12 @@ const TWIST = `
 
 function applyTwist(shader: Shader): void {
   if (!shader.vertexShader.includes('gl_Position = projectionMatrix * mvPosition;') || shader.vertexShader.includes('uTwistOn')) return;
+  // (a sprite faces the camera, and is turned with its road by the twist below: so on the levels, whose camera is itself rolled,
+  // it is set upright first, or it would be turned twice)
+  shader.vertexShader = shader.vertexShader.replace('mvPosition.xy += rotatedPosition;', `{
+    vec2 twUp = uTwistOn > 1.5 ? normalize(vec2(uTwistCam[1].y, uTwistCam[0].y)) : vec2(1.0, 0.0);
+    mvPosition.xy += vec2(twUp.x * rotatedPosition.x + twUp.y * rotatedPosition.y, twUp.x * rotatedPosition.y - twUp.y * rotatedPosition.x);
+  }`);
   // Before the bend (and the void's sink), on the straight road.
   shader.vertexShader = TWIST_DECL + shader.vertexShader.replace(/\n\s*\{\s*\n\s*float bendDepth|gl_Position = projectionMatrix \* mvPosition;/, (hit) => `${TWIST}${hit}`);
   Object.assign(shader.uniforms, { uTwist: twistTable, uTwistBow: twistBow, uTwistOn: twistOn, uRoads: roadTex, uTwistFrom: twistFrom, uTwistCam: twistCam });

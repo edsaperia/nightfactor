@@ -4,11 +4,12 @@
  * trees, crystals, bolts, arches and the horizon moved, came, went or changed in one frame. Nothing is drawn, so it is
  * quick; it exits 1 if anything jumped.
  *
- *   npm run build && node scripts/jumps.cjs [--dist dist] [--minutes 6] [--jobs 3] [--only levels,entry,exit,starfield,hits,again,before] [--show 12]
+ *   npm run build && node scripts/jumps.cjs [--dist dist] [--minutes 6] [--jobs 3] [--only levels,entry,exit,starfield,hits,again,before,tilted] [--show 12]
  *
  * levels: a ride on each level, changing lanes often (most of all before a split) and swiping now and then; entry: into
  * hyperspace, on each level; exit: a big fall, on each level; starfield: crossing to it; hits: with real hits;
- * again: a crash, and hyperspace once more; before: a crash just before hyperspace starts (300, 150 and 30 m), its road in sight.
+ * again: a crash, and hyperspace once more; before: a crash just before hyperspace starts (300, 150 and 30 m), its road in sight; tilted: a
+ * crash on the top with the road and the camera rolled well over.
  */
 'use strict';
 const path = require('path');
@@ -17,7 +18,7 @@ const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ?
 const dist = path.resolve(arg('dist', 'dist'));
 const minutes = Number(arg('minutes', 6));
 const show = Number(arg('show', 12));
-const only = arg('only', 'levels,entry,exit,starfield,hits,again,before').split(',');
+const only = arg('only', 'levels,entry,exit,starfield,hits,again,before,tilted').split(',');
 const seed0 = Number(arg('seed', 100));
 
 const EARLY = 1000000000039, LATE = 9999999999971;
@@ -32,6 +33,7 @@ if (only.includes('hits')) for (const level of [0, 1, 2]) rides.push({ kind: 'hi
 
 if (only.includes('again')) for (const level of [0, 1, 2]) rides.push({ kind: 'again', level, seed: seed0 + 90 + level, score: EARLY, seconds: 60 });
 if (only.includes('before')) for (const level of [0, 1, 2]) rides.push({ kind: 'before', level, seed: seed0 + 50 + level, score: EARLY, seconds: 14, how: 'soon', short: [300, 150, 30][level] });
+if (only.includes('tilted')) rides.push({ kind: 'tilted', level: 2, seed: seed0 + 4, score: EARLY, seconds: 40 });
 
 /** in the page: one ride, a step at a time, the trees' worker waited for */
 async function ride(r) {
@@ -45,22 +47,23 @@ async function ride(r) {
   let fork = null, taken = 0, start = null, since = 0, swiped = 0;
   const act = (a) => window.nfScene.act(a);
   let dead = 0;
+  const planned = r.kind === 'before' || r.kind === 'tilted';
   for (let i = 0; i < r.seconds * 60; i++) {
     const s = b.state;
     // (a wipeout is watched for its fade back to the city, and ends the ride)
-    if (r.kind !== 'again' && r.kind !== 'before' && !s.alive && ++dead > 90) break;
+    if (r.kind !== 'again' && !planned && !s.alive && ++dead > 90) break;
     // (this one on past the new 2 riding in, to where the stretch called off is forgotten)
-    if (r.kind === 'before' && (dead || !s.alive)) { if (++dead > 420) break; s.obstacles = s.obstacles.filter((o) => o.id >= 0); }
+    if (planned && (dead || !s.alive)) { if (++dead > 420) break; s.obstacles = s.obstacles.filter((o) => o.id >= 0); }
     if (r.kind === 'again' && s.alive && s.score < 5) { s.score = 1000000000039; s.factors = [{ p: s.score, e: 1 }]; notes.push([s.dist, 'back into hyperspace']); }
     if (dead === 1) notes.push([s.dist, 'wipeout']);
     const f = s.fork;
     if (fork && f?.d !== fork.d && s.dist >= fork.d) { taken++; notes.push([s.dist, 'split taken']); }
     fork = f;
     // (a pole across the road just ahead, with a number, for the city to draw it by in the frame of the crash)
-    if (r.kind === 'before' && !dead && s.alive && i > 30 && !s.obstacles.some((o) => o.id < 0) && s.hyperspace.some((x) => x.from > s.dist && x.from - s.dist < r.short)) {
+    if (planned && !dead && s.alive && i > 30 && !s.obstacles.some((o) => o.id < 0) && (r.kind === 'tilted' ? Math.abs(b.view.levelRoads.way?.at(s.dist, 3) ?? 0) > 0.28 : s.hyperspace.some((x) => x.from > s.dist && x.from - s.dist < r.short))) {
       for (let lane = s.roadLeft; lane <= s.roadRight; lane++) s.obstacles.push({ id: -1 - lane, kind: 'pole', row: s.rows, lane, d: s.dist + 6, level: 9007199254740881, size: 'huge', passed: false, v: 0, targetV: 0, targetLane: lane, signal: 0, think: 0 });
     }
-    if (r.kind !== 'entry' && r.kind !== 'before' && s.alive) {
+    if (r.kind !== 'entry' && !planned && s.alive) {
       const near = f && f.d - s.dist < 400;
       if (rnd() < (near ? 0.06 : 0.02)) act(rnd() < 0.5 ? 'left' : 'right');
       if (swiped && i === swiped + 40) { act('down'); swiped = 0; notes.push([s.dist, 'swipe back']); }
@@ -104,7 +107,7 @@ async function ride(r) {
       while (queue.length) {
         const r = queue.shift();
         const s = await h.open('phone');
-        await s.load({ scene: 'custom', query: `seed=${r.seed}&score=${r.score}&jumps&hyperspace=${r.how || 'near'}&quality=2&palette=ink&level=${r.level}${r.kind === 'hits' || r.kind === 'again' || r.kind === 'before' ? '' : '&noHits'}` });
+        await s.load({ scene: 'custom', query: `seed=${r.seed}&score=${r.score}&jumps&hyperspace=${r.how || 'near'}&quality=2&palette=ink&level=${r.level}${r.kind === 'hits' || r.kind === 'again' || r.kind === 'before' || r.kind === 'tilted' ? '' : '&noHits'}` });
         const out = await s.page.evaluate(`(${ride.toString()})(${JSON.stringify(r)})`);
         most = Math.max(most, out.most);
         frames += out.frames; ms += out.ms; taken += out.taken;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { chroma, deltaE2000, deltaEHex, deuteranopiaHex, hexToLab, hueGap, warmth } from '../src/render/colorMath';
-import { cityLights, FIRST_PALETTE, PaletteChooser, PALETTES, paletteById, primeHex } from '../src/render/palettes';
+import { roadEdge, cityLights, FIRST_PALETTE, PaletteChooser, PALETTES, paletteById, primeHex } from '../src/render/palettes';
 
 /** A small seeded generator, so the chooser's draws repeat. */
 function seeded(seed: number): () => number {
@@ -32,6 +32,20 @@ describe('colour science', () => {
   it('deuteranopia leaves greys alone and makes red and green alike', () => {
     expect(deuteranopiaHex('#808080')).toBe('#808080');
     expect(deltaEHex(deuteranopiaHex('#d04040'), deuteranopiaHex('#709020'))).toBeLessThan(deltaEHex('#d04040', '#709020') / 3);
+  });
+});
+
+describe('the edges of hyperspace\'s roads (Ed, 2026-12-23: "The same colour at all levels. Drawn from the palette.")', () => {
+  it('are one of the palette\'s own edge colours, plain against its dark, and never to be taken for the hazard\'s red', () => {
+    for (const p of PALETTES) {
+      const c = roadEdge(p);
+      expect(p.edge, p.id).toContain(c);
+      expect(deltaEHex(c, p.hazard), `${p.id} against the hazard`).toBeGreaterThan(35);
+      expect(deltaEHex(c, p.night), `${p.id} against the night`).toBeGreaterThan(35);
+      expect(deltaEHex(c, p.haze), `${p.id} against the haze`).toBeGreaterThan(30);
+    }
+    expect(roadEdge(PALETTES.find((p) => p.id === 'ink')!)).toBe('#e8b04a');
+    expect(roadEdge(PALETTES.find((p) => p.id === 'signal')!)).toBe('#aebabc');
   });
 });
 

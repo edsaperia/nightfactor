@@ -21,7 +21,7 @@ import { PALETTES } from '../render/palettes';
 import { buildTree } from '../render/crystalTree';
 import { CrystalMesh, GLASS_DEFAULTS, makeCrystalMaterial, ringColours, setColours, setGlass, treeGeometry } from '../render/crystals';
 import { groveKnobs } from '../render/grove';
-import { DECK_FRAG } from '../render/levelDeck';
+import { DECK_FRAG, roadColours } from '../render/levelDeck';
 import { LEVEL_LOOK } from '../render/levelLook';
 import { NO_REFLECT } from '../render/world';
 import { ZetaRange } from '../render/zetaRange';
@@ -83,9 +83,9 @@ scene.add(far, caves.group);
 // --- The roads: the game's deck, laid along the map ---------------------------------------------------------------------
 
 const deckMaterial = new THREE.ShaderMaterial({
-  vertexShader: `attribute float aSide, aHalf, aAlong; attribute vec4 aBody, aEdge;
-    varying float vSide, vHalf, vAhead, vAlong, vSolid; varying vec4 vBody, vEdge; varying vec3 vView;
-    void main() { vSolid = 1.0; vSide = aSide; vHalf = aHalf; vBody = aBody; vEdge = aEdge; vAlong = aAlong;
+  vertexShader: `attribute float aSide, aHalf, aAlong; attribute vec2 aRow;
+    varying float vSide, vHalf, vAhead, vAlong; varying vec3 vRow, vView;
+    void main() { vRow = vec3(1.0, aRow); vSide = aSide; vHalf = aHalf; vAlong = aAlong;
       vec4 mv = modelViewMatrix * vec4(position, 1.0); vAhead = -mv.z; vView = mv.xyz;
       // (its depth a little nearer than it is, five hundredths of a metre in 25, so that it lies over the rock's flat facets)
       gl_Position = projectionMatrix * vec4(mv.xyz * 0.998, 1.0); }`,
@@ -93,9 +93,9 @@ const deckMaterial = new THREE.ShaderMaterial({
   fragmentShader: DECK_FRAG.replace('void main() {', 'varying float vAlong;\nvoid main() {').replace('float a = vAhead + uDist;', 'float a = vAlong + uDist;')
     .replace('float far =', `vec2 dot2 = vec2((fract((vSide * vHalf + vHalf) / ${LANE.toFixed(1)} + 0.5) - 0.5) * ${LANE.toFixed(1)}, (fract(vAlong / 6.0) - 0.5) * 6.0);
   float dots = (1.0 - smoothstep(0.1, 0.1 + 1.5 * px, abs(dot2.x))) * (1.0 - smoothstep(0.5, 0.5 + fa, abs(dot2.y))) * step(1.0, e) * (1.0 - smoothstep(1.5, 5.0, fa));
-  col += vEdge.rgb * dots * 0.9;
+  col += uEdge * dots * 0.9;
   float far =`),
-  uniforms: { uDist: { value: 0 }, uGround: { value: 0 }, uGlass: { value: 0 } }, transparent: true, depthWrite: true, side: THREE.DoubleSide,
+  uniforms: { uDist: { value: 0 }, uGround: { value: 0 }, uGlass: { value: 0 }, uBody: { value: new THREE.Color() }, uEdge: { value: new THREE.Color() } }, transparent: true, depthWrite: true, side: THREE.DoubleSide,
 });
 const deck = new THREE.Mesh(new THREE.BufferGeometry(), deckMaterial);
 deck.frustumCulled = false;
@@ -121,13 +121,13 @@ function rowsOf(r: CaveRoad): [number, boolean][] {
 
 function layDeck(m: CaveMap): void {
   const N = 9; // points across: the half-pipe's curve
-  const pos: number[] = [], side: number[] = [], half: number[] = [], along: number[] = [], body: number[] = [], edge: number[] = [], idx: number[] = [];
+  const pos: number[] = [], side: number[] = [], half: number[] = [], along: number[] = [], row: number[] = [], idx: number[] = [];
   const v = new THREE.Vector3();
-  const [g, mid, top] = LEVEL_LOOK;
+  const top = LEVEL_LOOK[2];
   // (a row at each lip of a gap, so that the road ends just there, and none between)
   for (const r of m.roads) if (!r.bare) for (const [s, end] of rowsOf(r)) {
     const i = Math.min(r.x.length - 1, Math.round(s / STATION));
-    const up = smooth(-settings.depth, MIDDLE_UP, r.y[i]), high = smooth(20, 130, r.y[i]);
+    const high = smooth(20, 130, r.y[i]);
     const last = end;
     for (let k = 0; k < N; k++) {
       const q = (k / (N - 1)) * 2 - 1, w = (r.right[i] - r.left[i]) / 2;
@@ -137,19 +137,15 @@ function layDeck(m: CaveMap): void {
       side.push(q);
       half.push(w);
       along.push(r.d + s);
-      const mix3 = (k: 'body' | 'edge', c: number) => { const low = g[k][c] + (mid[k][c] - g[k][c]) * up; return low + (top[k][c] - low) * high; };
-      for (let c = 0; c < 3; c++) body.push(mix3('body', c));
-      body.push(1 + (top.cover - 1) * high);
-      for (let c = 0; c < 3; c++) edge.push(mix3('edge', c));
       // (a branch not taken on the surface fades out at its end; the ends below are behind rock)
       const left = (r.x.length - 1 - i) * STATION;
-      edge.push(m.route.includes(r) || r.into || r.y[r.y.length - 1] < 0 ? 1 : Math.min(1, left / 200));
+      row.push(1 + (top.cover - 1) * high, m.route.includes(r) || r.into || r.y[r.y.length - 1] < 0 ? 1 : Math.min(1, left / 200));
       if (k < N - 1 && !last) idx.push(n, n + 1, n + N, n + 1, n + N + 1, n + N);
     }
   }
   const b = new THREE.BufferGeometry();
   const set = (name: string, a: number[], size: number) => b.setAttribute(name, new THREE.Float32BufferAttribute(a, size));
-  set('position', pos, 3); set('aSide', side, 1); set('aHalf', half, 1); set('aAlong', along, 1); set('aBody', body, 4); set('aEdge', edge, 4);
+  set('position', pos, 3); set('aSide', side, 1); set('aHalf', half, 1); set('aAlong', along, 1); set('aRow', row, 2);
   b.setIndex(idx);
   deck.geometry.dispose();
   deck.geometry = b;
@@ -171,6 +167,7 @@ let coloured = -1;
 function recolour(): void {
   if (coloured === liveColorVersion()) return;
   coloured = liveColorVersion();
+  roadColours(deckMaterial.uniforms.uBody.value, deckMaterial.uniforms.uEdge.value);
   setColours(glass, ringColours(currentPalette(), 'spectral'), currentPalette().sky[3], currentPalette().sky[5]);
   setColours(roofGlass, ringColours(currentPalette(), 'palette').map(unred), unred(currentPalette().sky[3]), unred(currentPalette().sky[4]));
 }

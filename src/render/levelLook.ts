@@ -8,33 +8,31 @@ export interface LevelLook {
   name: string;
   /** the road's shape there, each part a share of its full strength (hyperspaceUpdate.ts shape); 0 turns a part off */
   shape: { cup: number; sweep: number; bank: number };
-  /** the road's deck: its body (linear RGB), its lit edges, and how much of what is behind it covers */
-  body: [number, number, number];
-  edge: [number, number, number];
+  /** how much of what is behind the road's deck it covers */
   cover: number;
 }
 
 export const LEVEL_LOOK: LevelLook[] = [
   // the ground: bowed up at its edges, a shallow half-pipe
-  { name: 'ground', shape: { cup: 0.4, sweep: 0.3, bank: 0 }, body: [0.012, 0.03, 0.05], edge: [0.1, 0.75, 1.0], cover: 0.8 },
+  { name: 'ground', shape: { cup: 0.4, sweep: 0.3, bank: 0 }, cover: 0.8 },
   // the middle: curving left and right
-  { name: 'middle', shape: { cup: 0, sweep: 1.5, bank: 0 }, body: [0.035, 0.012, 0.06], edge: [0.85, 0.25, 1.0], cover: 0.7 },
+  { name: 'middle', shape: { cup: 0, sweep: 1.5, bank: 0 }, cover: 0.7 },
   // the top: rolling left and right
-  { name: 'top', shape: { cup: 0, sweep: 0.3, bank: 1 }, body: [0.02, 0.025, 0.04], edge: [1.0, 0.85, 0.5], cover: 0.66 },
+  { name: 'top', shape: { cup: 0, sweep: 0.3, bank: 1 }, cover: 0.66 },
 ];
 
 /** (the middle's trees, about 105 m tall, stand well under the top road) */
 export { STOREY } from '../sim/levelRamps';
 
-/** hyperspace's levels, drawn: `floor` 1 brings the purple floor back under them (Ed, 2026-12-22: off "for now"); `follow` how much of the top's roll the camera follows, and `tilt` how much of a climb's or a dive's slope it looks up or down (Ed, 2026-12-22, on the horizon: "It doesn't stay level how I expect": the road tips under you, the horizon does not) */
-export const LEVELS = { floor: 0, follow: 0, tilt: 0.5 };
+/** hyperspace's levels, drawn: `floor` 1 brings the purple floor back under them (Ed, 2026-12-22: off "for now"); `follow` how much of the top's roll the camera follows, the horizon and all else tilting on the screen (Ed, 2026-12-23: "the camera rolls with the road"; 0 the day before, the road tipping under you and the horizon level), and `tilt` how much of a climb's or a dive's slope it looks up or down (Ed, 2026-12-22, on the horizon: "It doesn't stay level how I expect") */
+export const LEVELS = { floor: 0, follow: 1, tilt: 0.5 };
 
 /**
- * A split ahead where one half climbs or dives (Ed, 2026-12-22: the player must see early which half goes where): `from`
- * metres before the divide the edge on that half's side goes over to the colour of the level it leads to. That, and
- * the road itself climbing or diving, is all that tells the halves apart (Ed, the same day: "Remove the up and down arrows from splits").
+ * The colours of every road, at every level (Ed, 2026-12-23: "The same colour at all levels. Drawn from the palette."): its lit
+ * edges in the palette's `roadEdge` (palettes.ts); its surface very dark, `haze` of the palette's haze and `edge` of its edges'
+ * colour; an edge no brighter than `most` (luminance), or the palest palettes' glow over their road drowned the trails. So the road is darker than the riders' trails and the lane dots on it. Which half of a split climbs or dives is told by the road alone.
  */
-export const SPLIT_SIGN = { from: 500 };
+export const ROAD_BODY = { haze: 0.75, edge: 0.012, most: 0.5 };
 
 /**
  * The middle's trees below the top road, drawn only (the rules plant nothing there): one stand of them every `every`
@@ -48,13 +46,4 @@ export function levelAt(level: number): [LevelLook, LevelLook, number] {
   const h = Math.max(0, Math.min(LEVEL_LOOK.length - 1, level));
   const i = Math.min(LEVEL_LOOK.length - 2, Math.floor(h));
   return [LEVEL_LOOK[i], LEVEL_LOOK[i + 1], h - i];
-}
-
-/** The colour of a road's edge at d (levelRoads.ts Strand): its level's, or the level's a half leads to; before a split where a half changes level, that side's going over to it (SPLIT_SIGN). */
-export function roadEdgeColour(s: { level(d: number): number; tint?: number; sign?: { d: number; side: 'left' | 'right'; to: number } }, d: number, side: 'left' | 'right'): [number, number, number] {
-  const [a, b, u] = levelAt(s.level(d));
-  const near = s.sign && s.sign.side === side ? Math.max(0, Math.min(1, (d - (s.sign.d - SPLIT_SIGN.from)) / 160)) : 0;
-  const go = LEVEL_LOOK[s.sign?.to ?? 0].edge;
-  const col = (j: 0 | 1 | 2) => { const own = s.tint !== undefined ? LEVEL_LOOK[s.tint].edge[j] : a.edge[j] + (b.edge[j] - a.edge[j]) * u; return own + (go[j] - own) * near; };
-  return [col(0), col(1), col(2)];
 }

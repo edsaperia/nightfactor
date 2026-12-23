@@ -169,11 +169,11 @@ Ed, 2026-12-12: "a more defined transition between mountains and starfield, like
 
 The road runs on three levels, as the city's does. What each is to the rules is one table (`LEVEL_RULES` in `src/sim/hyperspaceLevels.ts`), how it is drawn another (`LEVEL_LOOK` in `src/render/levelLook.ts`), a row a level in each:
 
-| Level | In its lanes | Its road's shape | Its colour |
-| --- | --- | --- | --- |
-| ground | crystals | bowed up at its edges, a shallow half-pipe (`cup`) | cyan |
-| middle | crystal trees | curving left and right (`sweep`) | magenta |
-| top | lightning, where there is cloud | rolling left and right (`bank`) | gold |
+| Level | In its lanes | Its road's shape |
+| --- | --- | --- |
+| ground | crystals | bowed up at its edges, a shallow half-pipe (`cup`) |
+| middle | crystal trees | curving left and right (`sweep`) |
+| top | lightning, where there is cloud | rolling left and right (`bank`) |
 
 **How high they are.** The top is 140 m above the middle (Ed, 2026-12-22: "When I go to the top level I should see trees below.") and the ground as far below it (Ed, the same day, "The bottom level should be deeper"; `STOREY` in `src/sim/levelRamps.ts`). A climb or a dive starts 45 m past its divide, once the halves are a metre and a half apart, and takes 560 m, either way. Hyperspace begins at whatever height the city's road is on, and leaves the city there: nothing climbs to meet it.
 
@@ -193,7 +193,9 @@ Ed, 2026-12-22: "We can throw away what's behind the camera. We don't need conti
 
 Ed, 2026-12-22, after riding: "Can you think about the horizon and how it relates to the road? It doesn't stay level how I expect, and I can see "through the floor" to see it and road ahead", and "This may also affect upcoming road, obstacles, mountains, etc." Everything stands in real places in one space, seen by one camera.
 
-- **The horizon is level**, straight out from the camera's own height. It moves on the screen only as the camera looks up or down. The camera never rolls: the road tips under you. On a climb or a dive it looks half of the way up or down the slope (`LEVELS.tilt` in `levelLook.ts`), at most about 10 degrees.
+- **The camera rolls with the road** (Ed, 2026-12-23: "When you're on the top level and the road rolls, the horizon should move as well - the camera rolls with the road."; the day before it never rolled, and the road tipped under you). All of the road's own roll where the bikes are, 0.07 s late (`LEVELS.follow`; less of it with a lower number). Only the top's road rolls, so nothing tilts on the other two; a half-pipe or a lane change tilts nothing. It eases in on a climb, away before a split's halves part, and away as the city fades in after a crash.
+- **It is the camera that turns**, carried round the road's middle, for as long as a frame is drawn (`levelsCamera`; `untwistCamera` puts it back). Everything stands where it is in the one space and tilts on the screen by itself. So what needs the camera or *up* reads `view.camera`, or `cameraPosition` and `viewMatrix` in a shader, while the frame is drawn, never before `twistCamera`; the angle alone is `view.camRoll`.
+- **The horizon** is the level line straight out from the camera's own height, tilted on the screen only by that roll, and moved only as the camera looks up or down. On a climb or a dive it looks half of the way up or down the slope (`LEVELS.tilt` in `levelLook.ts`), at most about 10 degrees.
 - **The mountains stand far off on the ground**, their feet at the horizon. They turn with the way the camera heads, and do not go by or come nearer.
 - **The ground** (`src/render/levelGround.ts`) is one level plane, dark and solid, that the middle's roads and trees stand on. Under it nothing above shows, the mountains included. Within 905 m of the camera the rock itself stands in its place, in the same colours, with the caves and the land's hollows cut into it ([below](#caves-on-the-ground-level)); a road goes down through it by its own ravine or tunnel.
 - **The roads are solid** on the ground and the middle. The top's is glass, but only down to what truly lies under it: looked along rather than down through, it is solid too, so neither the horizon nor the road past a crest shows in it.
@@ -203,7 +205,9 @@ Ed, 2026-12-22, after riding: "Can you think about the horizon and how it relate
 
 ### The road, and the floor
 
-**The floor and the road are two things**: the *floor* is the purple surface, the *road* the lanes. The floor is off "for now" (`LEVELS.floor`, 1 brings it back); the zeta mountains and the starfield stay. Every road, yours and the side roads, is a dark deck with lit edges in its level's colour (`src/render/levelDeck.ts`, from the `floor-road` branch), the lane dots on it as ever. Which roads there are, and where, is one module, `src/render/levelRoads.ts`; the decks, the dots, the arches, the trees and the lightning are all placed by it.
+**One colour at every level, from the palette** (Ed, 2026-12-23: "The same colour at all levels. Drawn from the palette."; until then cyan, magenta and gold). Every road's edges are lit in one of the palette's two `edge` colours, the one with less red in it against the rest, so it is never taken for the hazard (`roadEdge` in `src/render/palettes.ts`; gold in Ink and vermilion, grey in Signal and slate). It is chosen a palette, and the live colour goes from one palette's to the next's as they drift. No edge is brighter than a luminance of 0.5, or the palest palettes' glow drowns the riders' trails. The surface is three quarters of the palette's haze and a trace of the edge (`ROAD_BODY` in `levelLook.ts`).
+
+**The floor and the road are two things**: the *floor* is the purple surface, the *road* the lanes. The floor is off "for now" (`LEVELS.floor`, 1 brings it back); the zeta mountains and the starfield stay. Every road, yours and the side roads, is a dark deck with lit edges (`src/render/levelDeck.ts`, from the `floor-road` branch), the lane dots on it as ever. Which roads there are, and where, is one module, `src/render/levelRoads.ts`; the decks, the dots, the arches, the trees and the lightning are all placed by it.
 
 **The mountains are not seen from the ground** (Ed, 2026-12-22: "When I go to the bottom level I should stop seeing the mountains"): the ground is over you, and hides them. Past the transition the starfield is still there.
 
@@ -215,7 +219,7 @@ A true Y as before. At three splits in four (`tuning.splitChange`; Ed: at most s
 
 **Nothing ahead depends on your lanes** (Ed, the same day: "The things ahead changed as I swapped lanes between two sides of a split"). Both halves are laid alike, with all that is past them. Only the lights that answer to your own lanes change: the hazard colour on what you would hit, and an arch's sides as you fill it.
 
-**Which half goes where is told early.** A split is known long before it is seen. From 500 m before the divide that side's edge of the road goes over to the colour of the level it leads to (`SPLIT_SIGN`); that, and the road itself climbing or diving, tells the halves apart. (There were arrows over them for a day: Ed, 2026-12-22, "Remove the up and down arrows from splits.")
+**Which half goes where is told by the road itself**, climbing or diving; a split is known long before it is seen. (There were arrows over the halves for a day: Ed, 2026-12-22, "Remove the up and down arrows from splits."; and an edge in the colour of the level it led to, until the roads became one colour.)
 
 ### Arches, apart from the splits
 
