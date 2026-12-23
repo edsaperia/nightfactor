@@ -8,6 +8,7 @@
  * each small tile of a slice (most of the box is empty air or deep inside), and yields whenever its clock
  * says the step has run long enough, so a whole body is built in steps of a couple of milliseconds.
  */
+import { letGo } from '../letGo';
 import * as THREE from 'three';
 
 /** A primitive of the field. Distances are in the field's own space (the rider's rig, at rest). */
@@ -374,6 +375,7 @@ export function* surfaceNets(field: Field, cell: number, clock: Clock, mirrorZ =
     if (had) {
       F.set(had);
       saved.delete(k);
+      letGo(had);
       return;
     }
     const L = Math.floor(k / T) * T;
@@ -479,6 +481,7 @@ export function* surfaceNets(field: Field, cell: number, clock: Clock, mirrorZ =
       clock.reset();
     }
   }
+  letGo(Fprev, Fcur, Cprev, Ccur, blockFill, blockN, blockList);
   if (!mirrorZ) return { pos, quads };
   // each vertex's image: the cell at the same place on the other side
   const n = pos.length / 3;
