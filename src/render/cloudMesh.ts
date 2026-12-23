@@ -24,6 +24,9 @@ export const CLOUD_TILE_REACH = Math.max(CLOUD_TILE * Math.SQRT2 + FINE, 160);
 export interface CloudTile {
   ix: number;
   iz: number;
+  /** what its points are measured from, metres, so that they stay exact however far the ride goes */
+  ox: number;
+  oz: number;
   position: Float32Array;
   /** the way it faces, -127 to 127 (and a spare) */
   normal: Int8Array;
@@ -83,17 +86,17 @@ function fans(next: Map<number, number>): number[] {
 const U = CLOUD_CELLS[0];
 const HIGH = (CLOUD_LID - CLOUD_LOW) / U;
 const SPAN = CLOUD_TILE / U;
-const none = (ix: number, iz: number): CloudTile => ({ ix, iz, position: new Float32Array(0), normal: new Int8Array(0), open: new Uint8Array(0), index: new Uint32Array(0) });
+const none = (ix: number, iz: number, ox: number, oz: number): CloudTile => ({ ix, iz, ox, oz, position: new Float32Array(0), normal: new Int8Array(0), open: new Uint8Array(0), index: new Uint32Array(0) });
 const f = new Float64Array((SPAN + 1) * (SPAN + 1) * (HIGH + 1));
 const col = newColumn();
 /** how far off the openness is felt for, metres */
 const FEEL = [15, 40] as const;
 
-export function buildCloudTile(solid: CloudSolid, ix: number, iz: number): CloudTile {
+export function buildCloudTile(solid: CloudSolid, ix: number, iz: number, ox = 0, oz = 0): CloudTile {
   // (clear sky: nothing to do. Weather changes over hundreds of metres, so a tile's corners and middle tell)
   let some = false;
   for (let i = 0; i <= 2 && !some; i++) for (let k = 0; k <= 2 && !some; k++) some = solid.column((ix + i / 2) * CLOUD_TILE, (iz + k / 2) * CLOUD_TILE, col).some;
-  if (!some) return none(ix, iz);
+  if (!some) return none(ix, iz, ox, oz);
   const fine = cloudFine(solid.roads, ix, iz);
   /** cube's side, in units of the fine grid: every point is numbered on that */
   const step = fine ? 1 : 2;
@@ -185,5 +188,6 @@ export function buildCloudTile(solid: CloudSolid, ix: number, iz: number): Cloud
     }
     for (const v of m.index) idx.push(first + v);
   }
-  return { ix, iz, position: Float32Array.from(pos), normal: Int8Array.from(nor), open: Uint8Array.from(ope), index: Uint32Array.from(idx) };
+  const position = Float32Array.from(pos, (v, i) => (i % 3 === 0 ? v - ox : i % 3 === 2 ? v - oz : v));
+  return { ix, iz, ox, oz, position, normal: Int8Array.from(nor), open: Uint8Array.from(ope), index: Uint32Array.from(idx) };
 }

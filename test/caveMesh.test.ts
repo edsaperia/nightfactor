@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { buildCaveTile, CELL, TILE } from '../src/render/caveMesh';
 import { CAVE_CLEAR, CaveRock, STATION } from '../src/render/caveRock';
-import { CAVE_BUILT, Room } from '../src/render/caves';
+import { CAVE_BUILT } from '../src/render/caves';
+import { Room } from '../src/render/tileStore';
 import { CAVE_REACH, CAVES, type CaveRoad } from '../src/render/caveRock';
 import { get, on, SEED, same, tilesAlong } from './cavesKit';
 
