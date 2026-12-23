@@ -1151,7 +1151,7 @@ export class View {
     for (let k = 0; k < 20; k++) if (on(d - 2 * k) && on(d + 2 * k)) n++; else break;
     return { row: at.road.row, y: 0, fade: n / 20 };
   };
-  /** Where a planting stands (grove.ts, bolts.ts): on or beside the road it was first seen by, ever after; or null, its road behind and forgotten. */
+  /** Where a planting stands (grove.ts): on or beside the road it was first seen by, ever after; or null, its road behind and forgotten. */
   private plantAt = (pl: Planting): { x: number; row: number; hidden?: boolean } | null => {
     const at = this.levelRoads.standsOn(pl.id, pl.d, pl.half, pl.away, pl.x, !pl.poles?.length);
     return at?.road.row ? { x: this.laneToX(pl.x), row: at.road.row, hidden: at.hidden } : null;

@@ -90,7 +90,7 @@ A barrel roll is **seen coming** (Ed, 2026-12-07: "barrel rolls need to be drawn
 **Nothing jumps going into a roll** (Ed, 2026-12-07: "I see the ribbon up ahead curl and then the screen jumps and I'm on it"): a dive's drop is added up along the dive in the strip's frame where it falls, so once behind it is the same drop everywhere; it used to be turned by the strip's angle at every point ahead, so after a dive the road ahead swung round in loops through a roll and snapped back when the dive was forgotten (`test/hyperspaceShape.test.ts` samples the strip's roll, the camera's and where the road lies ahead every frame). (Round a fork the twist used to hold still and the bow ease away so the branches parted cleanly; with no forks in hyperspace that is now only a safeguard.) None of it within 150 m of the strip's ends, so never through the transition; on the way out the twist eases to the nearest whole turn, so it never unwinds.
 ### The vortex
 
-(To become one of [the nights](#the-nights), the Spiral, once those are in the game: Ed, 2026-12-23.)
+(On the levels it is one of [the nights](#the-nights), the Spiral: Ed, 2026-12-23.)
 
 **The vortex** (Ed, 2026-12-07: a field of glowing dots on curved arms that "goes all the way off the edge of the screen and grows and glows in a bright colour"; "I think it might have to do with polar coordinates"): the prime spiral of Dirichlet's theorem, as 3Blue1Brown draws it. Every prime p is a dot at polar coordinates (r, θ) = (p, p), θ in radians.
 
@@ -249,7 +249,7 @@ To the rules everything is a pole. The wave that plants the trees plants whateve
 - *Dim at the foot.* The glass goes towards the ground's own colour over its lowest 3.4 m (crystals) or 5 m (trees), in five flat steps (`footDim`). The hazard's red is laid over that, so it reads all the way down.
 - *The flare*, trees only: the trunk widens over its last metres into uneven toes, part of its own mesh. Across the road no toe leaves the lanes the tree shuts; along it they run further. (The mirrored tree under the ground on the crystal test page is what the code calls *roots*.)
 
-**Lightning** (`src/render/bolts.ts`): its lane glows from the moment it is planted, 650 m ahead, and half to three quarters of a second later the bolt comes down and stands there, steady, 150 m tall. It creeps rather than flickers, brightens once as it strikes, and lights nothing but itself. None stands beside the road.
+**Lightning** strikes the same spot in its lane again and again, on the beat, the last time as you ride through it; between strikes the lane stays marked: [below](#clouds-and-lightning). None stands beside the road. (The first, a bolt that came down and stood there as steady as a pole: [HYPERSPACE-IDEAS](HYPERSPACE-IDEAS.md#lightning-that-stood).)
 
 **No clouds, no lightning** (Ed, 2026-12-22: "We can just not have lightning when there are no clouds around."). The sky over hyperspace is laid by the rules in stretches, cloudy or clear, from the seed and at least 3,000 m ahead, and never changed (`planSkies` in `src/sim/hyperspaceLevels.ts`, `SimState.skies`). Under cloud, lightning stands in the top level's lanes. Under a clear sky nothing does, nor for 3 s of riding either side of it (`stormy`); arches, splits and merges go on. A stretch is 8 to 15 s of riding at the speed it is laid at. After a cloudy one the next is clear one time in three, and never two clear running, so about a quarter is clear. The stretches go by distance, whichever level you are on. The clouds as drawn (#633) read them (`skyAt`) and never decide them. How much it eases the top, obstacles a minute over 40 rides of five minutes:
 
@@ -342,7 +342,7 @@ The ground surface is the middle level's land, dark and solid, and the horizon i
 
 ## Clouds and lightning
 
-**Not in the game yet**: a model, its drawing and a test page (`clouds.html`), stacked on the caves. Ed, 2026-12-22, of the caves' layers and the top level:
+The sky of the three levels, and a test page of its own (`clouds.html`). Ed, 2026-12-22, of the caves' layers and the top level:
 
 > it would be cool to have clouds in the upper level that have the same kind of vibe, can you sketch some variations of what those might look like? You fly under, between, above, below, through them. Sometimes there's lightning, sometimes it looks like the clouds are glowing (orange in the first palette) from a sunset behind them, maybe you can think of some other cool effects. There won't always be clouds, sometimes there will be aurora. different types of clouds, close and far.
 
@@ -357,7 +357,7 @@ Of the coordinator's sketches: "These look good! I don't like the way that the c
 
 **The clouds that stand by themselves are ready made** (`cloudForms.ts`; Ed, 2026-12-22, having ridden the first ones, each one squashed ball: "I think the scattered clouds don't look cloud-shaped enough"). These are `scattered`, the small high clouds over most kinds, and the discs. A heap has a flat base, all at one height across the sky, and round lobes heaped on it, the biggest near the middle; wider than tall; some with a wisp beside them. There are seven, each turned and sized its own way. The solid still decides where one stands and answers for what is in it, and the mesh is that solid's own face, lobe by lobe, copied into its tile: no more draws. A road never cuts one: where any of it would come into a road's clear way it does not stand at all. Within 135 m of a top road's line one is the finer sort. The small high ones thin out where no road is near.
 
-**Nothing changes once it can be seen.** Tiles of 128 m, on a grid fixed in the world, are built in a worker 1,300 m ahead, faded into the sky until they are nearer, never changed, and dropped behind. A tile is fine (8 m) beside a road up among the clouds and coarse (16 m) elsewhere: that goes by the roads and never by the camera, so nothing is swapped for a finer thing as it nears. **Roads must be laid 1,669 m ahead** (`CLOUD_LAY`; the caves need 1,540).
+**Nothing changes once it can be seen.** Tiles of 128 m, on a grid fixed in the world, are built in a worker 1,120 m ahead, faded into the sky until they are nearer, never changed, and dropped behind. A tile is fine (8 m) beside a road up among the clouds and coarse (16 m) elsewhere: that goes by the roads and never by the camera, so nothing is swapped for a finer thing as it nears. Roads must be laid 1,489 m ahead for it (`CLOUD_LAY`), and the game lays them at 1,540.
 
 **The light is the whole sky's** (`cloudLight.ts`), and it is whatever the night has in the sky: [The nights](#the-nights). About nine flat tones, deep and cool in the folds, warm where light comes through a thin edge: for each point the mesh carries how open the sky is in six directions, so any light can be asked how thin the cloud is towards it. All colours are the live palette's, brought to the same four brightnesses in every one. From below, the clouds are drawn at about half their brightness, so trees and mountains stand out.
 
@@ -370,15 +370,27 @@ Of the coordinator's sketches: "These look good! I don't like the way that the c
   - **When**: every third beat of the rules' own (`tuning.archTreeBpm`), counted back from the moment you ride through it, so the last one falls just then ("by design; the lightning strikes as you go through the spot"). Three strikes on the way to you at 270 m/s, four or more at 120. The rules have each bolt reached on a beat, so all of it is on the beat, and spots next to each other strike in turn.
   - **What**: a leader for a tenth of a second, the stroke, one flicker, gone: a third of a second in all. Each time another bolt, out of the same cloud (the nearest over the road or up beside it, `CloudSolid.source`) to the same foot. From 30 m up it stands straight in its lane: forks, kinks and glow together cannot reach out of a 3 m lane there (`arcReach`).
   - **Between strikes** the spot stays marked: its lane's glow, and the foot on the glass, dimming until the next. In the hazard colour while a bike of yours is in that lane, struck or not.
-  - Under a clear sky there is none of either sort. It could take the place of `bolts.ts`.
+  - Under a clear sky there is none of either sort.
 
-**For photosensitive players, always**: no two flashes begin within 0.36 s of each other, whichever strokes they are of, so never more than three in any second; only cloud near the stroke is lit; no distant stroke is red. A lane's strike lights the cloud over it and its mark only when that is 0.34 s from every other such light, or together with it; otherwise its thin line is all there is, and its flicker is in the line alone. As drawn, at up to 270 m/s with eight spots ahead, a ten degree square of the view flashes at most three times in a second (`strikesCheck` on the test page).
+**For photosensitive players, always**: a stroke, near or far, lights the cloud over it once, and no two such lights begin within 0.52 s of each other, unless together, so there are never more than two in a second; a strike that would come sooner is its thin line alone, and flickers are in the line alone. Only cloud near a stroke is lit; no distant stroke is red. `npm run flashes` measures it on the game as drawn, the lightning by itself and the whole picture.
 
 **Offered, off until Ed chooses** (sliders on the page): rain far off, the storm's glow on the beat. The ring of colour round your shadow (a glory) is not made: it stands opposite the light, and the lights are ahead of you.
 
+### In the game
+
+`src/render/levelSky.ts`; Ed, 2026-12-22 and 23, through the coordinator, on #633. On the levels alone (rules 31): `?levels=0` has the hyperspace it had, and the city its own skies.
+
+- **The clouds have the levels' own roads**, from the rock's own cross-sections (`sections` in `levelCaves.ts`), and the rules' own stretches of cloudy and clear (`SimState.skies`), each laid before any cloud near it is built and never changed. They are seen 1,024 m off, where the test page first had 1,200: the roads are laid 1,540 m ahead, and the clouds need theirs before anything is built.
+- **No cloud hides what is coming.** Past the way each road keeps clear, cloud also keeps off the lines of sight along it, on to both halves of the next split, for as long as the rules have everything in the way seen (`roadSight`, the caves' own; `test/levelSky.test.ts`).
+- **The way in**: the first night comes up over eight seconds from the moment the number crosses, as the city's own sky goes and the towers sink; the clouds come up with it, from nothing, 60 to 460 m past hyperspace's start. **The way out**: they thin towards its end and are gone before the city stands; the night goes as the city's sky comes back. After a crash all of it fades with the void.
+- **A long ride**: which night it is goes on by the drift's clock while the city is ridden, so hyperspace come to again has the night it would have had.
+- **The Spiral** is the game's vortex, set as far off as the stars on the levels, and the mountains give way to it in two seconds on its nights alone. **The ending has it whatever the night was** (Ed, question 737): the night goes in a second and the stars wink in, and the rest of the ending is as it was.
+- **A machine that cannot keep up** (`look.quality`) sees less of it first: at quality 1 and below no distant strikes, and cloud built 860 m ahead; at 0, 640 m and no small folds. What is no longer to be seen fades out before it is dropped.
+- **The jump watcher** (`jumpWatch.ts`) watches the clouds a tile at a time, a bolt by the mark on its lane, and what the night has in the sky by the night's own number: so strikes and changes of night, which are meant, are never taken for jumps, and a cloud or a moon that moved would be.
+
 ## The nights
 
-**Not in the game yet**: on the clouds' test page. Ed, 2026-12-23, of the first moon, two hoops round a disc: "We can do better than this moon." Then, of the coordinator's sketch of eleven, question 736: **each night has one thing in the sky, and that thing is the light.** It colours the clouds' edges. A twelfth the same day, of [the vortex](#the-vortex): "The spiral is another sky."
+Ed, 2026-12-23, of the first moon, two hoops round a disc: "We can do better than this moon." Then, of the coordinator's sketch of eleven, question 736: **each night has one thing in the sky, and that thing is the light.** It colours the clouds' edges. A twelfth the same day, of [the vortex](#the-vortex): "The spiral is another sky."
 
 | In the pack | Nights |
 | --- | --- |

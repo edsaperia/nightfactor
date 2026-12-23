@@ -7,7 +7,6 @@
  *   flickers once or twice and fades. Cool and pale, dimmer than anything on the road, and behind whatever is in front of it.
  * - **in a lane**, the obstacle: the same spot struck again and again (laneStrikes.ts says when), each time by another bolt, never
  *   leaving its lane (LANE_ARC); and between them a mark on the lane, dimming until the next. The hazard colour when it is in your way.
- *   It could take the place of bolts.ts.
  *
  * One program and two draw calls (the far ones behind the glass roads, the lanes' in front of them): every bolt is an instance of
  * its sort's tree, turned, kinked and bent into its own shape in the vertex shader by its seed.
@@ -183,7 +182,7 @@ export class Lightning {
   beat = 60 / 167.5;
   private readonly struck: Struck = { line: 0, reach: 0, mark: 0, glow: 0, n: 0 };
   private readonly flashes: number[] = [];
-  /** its colours: far off; and in a lane out of danger (bolts.ts `calm`) */
+  /** its colours: far off; and in a lane out of danger */
   readonly far = new THREE.Color(0.5, 0.56, 0.95);
   readonly calm = new THREE.Color(0.55, 0.6, 1.0);
   /** how often it strikes (1 every four or five seconds), and how bright the far ones are; 0 none */

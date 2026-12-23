@@ -165,21 +165,21 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   caves.ts       ...drawn: tiles from two workers (caves.worker.ts) in one mesh, and the dark beyond them and the mist from openings (three draws, two programs)
   levelCaves.ts  ...in the game: the levels' roads given to the rock as they are laid, the land's hollows, where things stand on it (stand), and its place in the camera's view
   roofCrystals.ts ...the crystals hanging from their roofs (one instanced draw)
-  cloudSolid.ts  the clouds of hyperspace's sky as one solid (not in the game yet): what is cloud, by the place in the world and the roads near; its settings (CLOUDS). Pure
+  cloudSolid.ts  the clouds of hyperspace's sky as one solid: what is cloud, by the place in the world and the roads near; its settings (CLOUDS). Pure
   cloudForms.ts  ...the clouds that stand by themselves, ready made: heaps of round lobes on a flat base, and discs, each a solid with its own mesh, in a finer and a lighter sort. Pure
   cloudMesh.ts   ...its mesh, in tiles of two grains, fine beside a road among the clouds, that meet without a crack. Pure
   cloudView.ts   ...how far off cloud is built and seen, and how far ahead roads must be laid
   clouds.ts      ...drawn in flat tones: tiles from the worker (clouds.worker.ts) in one mesh (two draws, one program)
-  nights.ts      hyperspace's nights dealt (not in the game yet): which it is, how far in or out, its phase, from the seed, the drift's clock and when the number got far enough. Pure
+  nights.ts      hyperspace's nights dealt: which it is, how far in or out, its phase, from the seed, the drift's clock and when the number got far enough. Pure
   cloudLight.ts  ...the one light of the whole sky, the night's own: how each lights the clouds (LAMPS); the uniforms all of it shares, and how it looks (CLOUD_LOOK)
   nightBodies.ts ...its moons, black hole and nebula drawn, a patch of sky for the one that is up (one draw, one program)
   cloudColours.ts ...its colours from the live palette, as dark in every one and never near the hazard red. Pure
   cloudSky.ts    ...the sky behind: stars, a body's glow, the sunset, storm's cloud and aurora, the far banks of cloud (one draw, one program)
-  laneStrikes.ts when lightning strikes a spot in a lane, again and again, on the beat, and never too often for photosensitive players (not in the game yet). Pure
+  laneStrikes.ts when lightning strikes a spot in a lane, again and again, on the beat, and never too often for photosensitive players. Pure
   lightningPlan.ts distant lightning: when it strikes, how it flickers (never more than three flashes a second), and where. Pure
   lightningShape.ts ...a bolt's shape: a crystal tree (crystalTree.ts `plan`) upside down; the far sort and the lanes' two rows of one table (BOLTS). Pure
   lightning.ts   ...both sorts drawn (two draws, one program)
-  bolts.ts       the top level's lightning and its lanes' glows (one instanced draw)
+  levelSky.ts    the levels' sky in the game: their roads and the rules' skies given to the clouds, the run's nights, the bolts in the lanes, all put where the camera sees it
   rowLanes.ts    the lane dots on hyperspace's floor, your road's and the side roads', and an arch's chevrons (two instanced draws)
   hyperspace.ts  hyperspace drawn: the critical strip as one flat floor, where the side roads are, the vortex and its stars ([HYPERSPACE](HYPERSPACE.md))
   hyperspaceShaders.ts hyperspace's shaders: the floor, the surface beyond it, the vortex's stars

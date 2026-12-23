@@ -248,7 +248,7 @@ export class Grove {
     // (on the levels one the rules have taken away stays until it has faded)
     const gone = levels ? [...this.vis].filter(([id, v]) => !listed!.has(id) && v.k > 0 && v.pl.d > p.dist).map(([, v]) => v.pl) : [];
     for (const pl of gone.length ? [...p.plantings, ...gone] : p.plantings) {
-      // (lightning is bolts.ts's)
+      // (lightning is levelSky.ts's)
       if (pl.form === 'bolt') continue;
       const ahead = pl.d - p.dist;
       if (ahead > k.plantAt + 5 || ahead < -80) continue;

@@ -6,7 +6,8 @@
  *     --shots 'NAME=level:2,at:1200,night:layers,palette:ink,seed:3;...'
  *
  * Each shot's parts: level 0 to 2; at, metres past hyperspace's start (below 0 before it); night, one of nights.ts's (none: the run's own); palette;
- * seed; score; q, the quality; want, `climb`, `clear`, `storm`: on from there until it is met; more:N, N more steps at the end; seq:N,by:M, N pictures M steps apart.
+ * (`run`: the run's own, drifting); step, seconds a palette lasts; seed; score; q, the quality; want, `climb`, `clear`, `storm` (bolts ahead), `change` (of night), `opens`
+ * (the starfield; with no night given), `out` (a big fall, and hyperspace's end in sight): on from there until it is met; more:N, N more steps at the end; seq:N,by:M, N pictures M steps apart.
  */
 'use strict';
 const path = require('path');
@@ -19,14 +20,16 @@ const shots = arg('shots', 'top=level:2,at:1200').split(';').map((s) => s.trim()
 /** in the page: up to n steps undrawn, until the place is met */
 function go([o, n]) {
   const b = window.battlebike, v = b.view;
+  if (o.step) b.look.paletteStep = o.step;
   for (let i = 0; i < n; i++) {
     const s = b.state, x = s.hyperspace[0];
     if (!s.alive) return { dead: true };
     if (x && s.dist >= x.from + o.at) {
       const r = v.levelRoads.on, l = r ? r.level(s.dist) : 1, k = (s.skies || []).find((q) => s.dist >= q.from && s.dist < q.to);
-      const ok = (o.want || !r || Math.abs(l - o.level) < 0.02) && (!o.want || (o.want === 'climb' ? l > (o.up || 1.3) && l < 1.95 && r.levels[1] === 2 : o.want === 'clear' ? k && k.clear && s.dist > k.from + 420 : v.levelSky.bolts.length > 1 && v.levelSky.bolts.some((a) => a.ahead > 300 && a.ahead < 600)));
+      const ok = ((o.want && o.want !== 'clear' && o.want !== 'storm') || !r || Math.abs(l - o.level) < 0.02) && (!o.want || (o.want === 'climb' ? l > (o.up || 1.3) && l < 1.95 && r.levels[1] === 2 : o.want === 'clear' ? k && k.clear && s.dist > k.from + 420 : o.want === 'change' ? v.levelSky.night.up < 0.85 && v.levelSky.night.n > 0 && s.dist > x.from + o.at + 300 : o.want === 'opens' ? v.levelSky.night.stars > 0 : o.want === 'out' ? x.to < s.dist + (o.before ?? 500) : v.levelSky.bolts.length > 1 && v.levelSky.bolts.some((a) => a.ahead > 300 && a.ahead < 600)));
       if (ok) return { dist: Math.round(s.dist - x.from), level: +l.toFixed(2), speed: Math.round(s.speed) };
     }
+    if (o.want === 'out' && x && s.dist > x.from + o.at && x.to === Infinity) { s.score = 5000011; s.factors = [{ p: 5000011, e: 1 }]; }
     const f = s.fork;
     // (steering for the climb, or to stay on the level asked for, on the half with more of the bikes' room)
     if (f?.free && f.d - s.dist < 500 && f.d - s.dist > 60 && i % 12 === 0 && v.levelRoads.on?.halves) {
@@ -47,7 +50,7 @@ function go([o, n]) {
       while (queue.length) {
         const o = { at: 1200, level: 2, palette: 'ink', seed: 3, q: 3, ...queue.shift() };
         const s = await h.open(o.size, { final: scale > 1 });
-        await s.load({ scene: 'custom', query: `seed=${o.seed}&score=${o.score || 210 * 10000000019}&hyperspace=near&quality=${o.q}&palette=${o.palette}&noHits&level=${o.level}${o.night ? `&night=${o.night}` : ''}` });
+        await s.load({ scene: 'custom', query: `seed=${o.seed}&score=${o.score || 210 * 10000000019}&hyperspace=near&quality=${o.q}${o.palette === 'run' ? '' : `&palette=${o.palette}`}&noHits&level=${o.level}${o.night ? `&night=${o.night}` : ''}` });
         let got = null;
         for (let k = 0; k < 90 && !got; k++) { got = await s.page.evaluate(`(${go.toString()})(${JSON.stringify([o, 60])})`); await s.page.evaluate(() => window.__bench.waitForGrove()); }
         // (its clouds, a tile a frame; the bikes hardly move meanwhile)

@@ -17,6 +17,7 @@ The text of each is the docs' own from when it was live, so "now" in it means th
 | [The wave of poles](#the-wave-of-poles) | never on for everyone (2026-12-12) | `snakePoles`, `tuning.archTrees` off, `archSnakePoles`, `archSnakeHz` |
 | [The ribbon as it was drawn](#the-ribbon-as-it-was-drawn): critical line, edge studs and curtains, zero gates | 2026-12-07 to 13 | `CRIT_GLSL`, `DOTS_GLSL`, `CURTAIN_FRAG`, `GATE_VERT`, `placeGates`, `src/render/glitch.ts`, `src/render/lightDots.ts` |
 | [Glowing poles and their skirts](#glowing-poles-and-their-skirts) | 2026-12-07 to 13 | `POLE_FRAG`, `planRises`, `skirtShape.ts`, `rideFoot` |
+| [Lightning that stood](#lightning-that-stood) | on #630 only (2026-12-22 to 23) | at `e1b333f`: `src/render/bolts.ts`, `Bolts` |
 
 ## Poles in rows
 
@@ -157,3 +158,9 @@ Within 12 m of the camera it fades, gone at 4 m.
 They grew flat out of the ribbon, each at its own pace and never two starting together (Ed, 2026-12-09: "They should be flat and then stretch up rather than rigid and rise up"; `planRises`, `look.poleRise`).
 
 **Why it went**: the crystal trees took their place (2026-12-12; a tree in a lane is still a pole to the rules).
+
+## Lightning that stood
+
+The top level's first obstacle on the three levels (2026-12-22): the lane glowed from the moment the bolt was planted, 650 m ahead, and half to three quarters of a second later a jagged line of light 150 m tall came down and stood there, as steady as a pole, creeping rather than flickering, until it was past. One draw call; its code is `git show e1b333f:src/render/bolts.ts`.
+
+**Why it went**: Ed, 2026-12-23: "The lightning doesn't stay once it strikes, or just strikes the same spots on loop so you see it up ahead." The lane is shut the whole time, as before.

@@ -63,7 +63,7 @@ const FRAG = /* glsl */ `
 uniform vec4 uLampA, uLampB, uLampC;
 uniform vec3 uLamp, uAurora;
 uniform vec4 uFill;
-uniform float uFolds, uBright, uBelow, uBeat, uFar;
+uniform float uFolds, uBright, uBelow, uBeat, uFar, uDepthOnly;
 uniform vec3 uEnds; // hyperspace's start and end, metres along from uOrigin, and how much of it there is
 varying vec3 vPos, vRay, vFace;
 varying vec3 vOpen;
@@ -83,6 +83,8 @@ void main() {
   there *= uEnds.z * smoothstep(60.0, 460.0, vAlong - uEnds.x) * smoothstep(-40.0, 260.0, uEnds.y - vAlong);
   // (gone before it could be seen to come: neither depth nor colour)
   if (there < 0.004) discard;
+  // (the first of its two passes is for its depth alone)
+  if (uDepthOnly > 0.5) { gl_FragColor = vec4(0.0); return; }
   vec3 r = normalize(vRay);
   vec3 n = normalize(vFace);
   float near = 1.0 - smoothstep(120.0, 520.0, vFar), d1, d2;
@@ -148,14 +150,14 @@ export class Clouds {
     const make = (depthOnly: boolean) => {
       const m = new THREE.ShaderMaterial({
         vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: depthOnly, colorWrite: !depthOnly,
-        uniforms: { uC0, uC1, uC2, uC3, uAurora, uFill, uLamp, uLampA, uLampB, uLampC, uTones, uSoft, uBeat, uGlow, uFolds: { value: 0 }, uBright: { value: 1 }, uBelow: { value: 1 }, uFar: { value: CLOUD_FAR }, uOrigin: { value: new THREE.Vector3() }, uEye: { value: new THREE.Vector3() }, uEnds: { value: new THREE.Vector3(-1e7, 1e7, 1) } },
+        uniforms: { uC0, uC1, uC2, uC3, uAurora, uFill, uLamp, uLampA, uLampB, uLampC, uTones, uSoft, uBeat, uGlow, uFolds: { value: 0 }, uBright: { value: 1 }, uBelow: { value: 1 }, uFar: { value: CLOUD_FAR }, uDepthOnly: { value: 0 }, uOrigin: { value: new THREE.Vector3() }, uEye: { value: new THREE.Vector3() }, uEnds: { value: new THREE.Vector3(-1e7, 1e7, 1) } },
       });
       keepUntwisted(m);
       return m;
     };
     this.material = make(false);
     const depth = make(true);
-    depth.uniforms = this.material.uniforms;
+    depth.uniforms = { ...this.material.uniforms, uDepthOnly: { value: 1 } };
     const g = this.geometry;
     const own = <T extends THREE.BufferAttribute>(a: T): T => a.setUsage(THREE.DynamicDrawUsage) as T;
     this.at = {
