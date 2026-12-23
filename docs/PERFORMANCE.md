@@ -412,7 +412,9 @@ None of that was a leak: each is a fixed set that stops growing. It was simply n
 - **The city's signs and screens** (about 12 MB of canvases), each freed at its first upload.
 - **Rider jackets** (256x320 each) were freed too, and are kept again (2026-12-14): the pause screen draws the same textures in a graphics context of its own, which uploads them again from the canvas, so the posed riders' jackets came out blank (`WebGL: INVALID_VALUE: texSubImage2D: no canvas`). At most 20 are cached, about 6 MB.
 
-Not freed: the road's texture (4 MB; the drawbridges clone it with other settings, which needs the canvas again), the facades (2 MB), the dial's three layers and its liquid-crystal tiles (drawn from every frame), and the small caches.
+- **The road's texture** (4 MB) and **the facades** (2 MB), since 2026-12-23. The drawbridges' copy of the road's differs only in where it lies, so three.js draws it from the one on the card.
+
+Not freed: the dial's three layers and its liquid-crystal tiles (drawn from every frame), and the small caches.
 
 | `npm run mem` | 2D canvases before | after | graphics memory before | after |
 | --- | --- | --- | --- | --- |
@@ -859,7 +861,9 @@ The sound effects rendered ahead of time and held for the whole visit: the smash
 
 **A leak, fixed 2026-12-23.** Every road of hyperspace's levels ever laid was kept: 802 after 12 minutes on the top, where about 23 are near. Each road's shape is functions, and those shared a scope with the road it came from, so each kept the one before (`levelRoads.ts` `half`). What stood along a road kept it too, until 600 things had stood. `test/levelRoadsKept.test.ts` counts the roads alive after a clean-up. On one large prime the heap rose by 2.7 MB (top) and 3.3 MB (ground) from minute 2 to minute 12, and now by 0.3 and 1.2.
 
-**What steps up and stops:** the pause screen's riders, built during play for each new formation, up to 18 kept (`pauseScene.ts` `KEEP`), about 2.5 MB each. After a ride with splits and losses they were 45 MB, the largest single thing. `npm run mem`'s heap figure is a peak with garbage in it: a ride that peaked at 166 MB there held 99 MB after a clean-up.
+**What steps up and stops:** the pause screen's riders, built during play for each new formation, about 2.5 MB each. Up to 18 were kept, 45 MB after a ride with splits and losses, the largest single thing; since 2026-12-23 no more than 9 (`pauseScene.ts` `KEEP`), or the formation if it has more. At a steady number a pause has its riders as soon as before (1.3 s here); just after a change they took 5% longer over eight changes.
+
+**`npm run mem`'s heap figure is a peak with garbage in it**, and in hyperspace most of what rose was arrays: 232 MB at the peak where 101 were held. The browser is in no hurry to collect an array's memory, which lies outside its heap. Arrays that are done with the moment they are read are now freed there and then (`src/letGo.ts`): the caves' and clouds' tiles once in the store, the trees' once on the card, and the scratch of a rider's sculpting. The same ride peaks at about 181, and stands at 96 MB of arrays where it climbed from 126 to 152.
 
 ### The number caches and the obstacle models after a fall from a huge peak
 

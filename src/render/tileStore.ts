@@ -6,6 +6,7 @@
  * Every point is measured from somewhere near (`ox`, `oz`), which moves on as the ride goes, so that it stays exact however far that is.
  */
 import * as THREE from 'three';
+import { letGo } from '../letGo';
 
 /** Free room in a buffer, first fit; what is given back joins its neighbours. */
 export class Room {
@@ -199,6 +200,7 @@ export class TileStore<J extends { do: string }, T extends Tile> {
     this.corners = new Room(this.corners.size);
     this.tiles.clear();
     this.asked.clear();
+    for (const t of this.ready) this.done(t);
     this.ready.length = this.want.length = 0;
     this.x = NaN;
     this.listed = false;
@@ -268,7 +270,7 @@ export class TileStore<J extends { do: string }, T extends Tile> {
   }
 
   private receive(b: Built<T>): void {
-    if (b.turn !== this.turn) return;
+    if (b.turn !== this.turn) { this.done(b.tile); return; }
     this.asked.delete(keyOf(b.tile.ix, b.tile.iz));
     this.ready.push(b.tile);
     this.stats.built++;
@@ -316,10 +318,13 @@ export class TileStore<J extends { do: string }, T extends Tile> {
       put(this.index, t.index, corners);
       this.tiles.set(keyOf(t.ix, t.iz), { points, pointCount: n, corners, cornerCount: m });
     }
+    this.done(t);
     this.stats.tiles = this.tiles.size;
     this.stats.triangles += m / 3;
     this.geometry.setDrawRange(0, this.corners.used);
   }
+  /** A tile's own arrays are not read again: it is in the store's, or not wanted. */
+  private done(t: T): void { letGo(t.index, ...this.kind.parts.map((p) => t[p.of as keyof T] as unknown as ArrayBufferView)); }
 
   private drop(key: number, p: Placed): void {
     this.tiles.delete(key);

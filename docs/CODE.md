@@ -325,6 +325,7 @@ src/glTiming.ts  With ?perf&gltime: the time a frame spends inside WebGL calls, 
 src/titleExit.ts The title card's grow as it fades at Play, set by the page each frame so the browser draws nothing again (tested).
 src/loadProfile.ts  The load profile: each phase of the load timed (performance.mark/measure), the shader compiles charged to their
                programs, the summary line for the debug text. Summary and breakdown pure, tested in test/loadProfile.test.ts.
+src/letGo.ts     Large arrays freed at once, not when the browser next clears up: tiles, trees and sculpting scratch
 src/wallClock.ts The wall clock, for time-boxing work that is never drawn in play (the pause screen's riders built in the
                background): the bench's real clock where the bench holds performance.now() still; tested in
                test/wallClock.test.ts.

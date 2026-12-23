@@ -21,6 +21,7 @@
  * lights are added.
  */
 import * as THREE from 'three';
+import { freeCanvasOnceUploaded } from './freeCanvas';
 import { makeRng, pick, rand, range, chance, int, type Rng } from '../sim/rng';
 import { applyBend, withBend } from './bend';
 import { skyLight } from './skyLight';
@@ -842,6 +843,7 @@ function makeFacadeTexture(style: Style, seed: number, cells: Uint8Array): THREE
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.magFilter = THREE.NearestFilter;
   tex.anisotropy = 4;
+  freeCanvasOnceUploaded(tex);
   return tex;
 }
 

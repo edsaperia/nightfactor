@@ -142,8 +142,11 @@ interface Posed {
   phase: number;
 }
 
-/** how many detailed riders are kept (a formation shows at most 12) */
-const KEEP = 18;
+/**
+ * how many detailed riders are held, at about 2.5 MB each, unless a formation has more (at most 12): those of numbers before, kept as the next number's
+ * may be among them (its small primes often are)
+ */
+const KEEP = 9;
 /** the peak must hold this long before the background starts on its formation (seconds): idle moments */
 const SETTLED = 0.6;
 /** the building a paused frame may do while the riders are still coming (ms) */
@@ -497,13 +500,18 @@ export class PauseScene {
     return true;
   }
 
-  /** Let go of the riders not in the formation shown or wanted, beyond `KEEP`. */
+  /** Let go of the riders wanted longest ago, so that with `peak`'s formation, built or still to build, no more than `KEEP` are held. */
   private trim(peak: number): void {
-    if (this.cache.size <= KEEP) return;
-    const keep = new Set([...wanted(peak), ...(this.peak > 0 ? wanted(this.peak) : [])].map((w) => w.key));
-    const old = [...this.cache.values()].filter((e) => !keep.has(e.key)).sort((a, b) => a.used - b.used);
-    while (this.cache.size > KEEP && old.length) {
+    const want = new Set(wanted(peak).map((w) => w.key));
+    const old = [...this.cache.values()].filter((e) => !want.has(e.key)).sort((a, b) => a.used - b.used);
+    for (let over = old.length + want.size - KEEP; over > 0 && old.length; over--) {
       const e = old.shift()!;
+      // (one posed at the last pause: that formation is made up afresh at the next)
+      if (this.posed.some((p) => p.entry === e)) {
+        for (const p of this.posed) p.bike?.group.removeFromParent();
+        this.posed = [];
+        this.peak = -1;
+      }
       this.cache.delete(e.key);
       e.bike?.group.removeFromParent();
       e.bike?.dispose();
@@ -523,6 +531,8 @@ export class PauseScene {
     }
     this.settled += dt;
     if (this.settled < SETTLED) return;
+    // (room is made before the new formation is built)
+    if (this.settled - dt < SETTLED) this.trim(peak);
     // In the browser's idle time, between frames, where it holds nothing up: small steps while the idle
     // stretch lasts, a long one (a whole bike, the generator's work in one piece; merging a batch) only when
     // it has a good stretch. Where there is no idle callback (Safari), in the frame, within what is left of

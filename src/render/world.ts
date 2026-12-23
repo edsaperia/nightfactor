@@ -3,6 +3,7 @@
  * affects the rules. The bike stays at z = 0 and the world slides past it.
  */
 import * as THREE from 'three';
+import { freeCanvasOnceUploaded } from './freeCanvas';
 import { makeRng, pick, range, chance } from '../sim/rng';
 import { type AuxRoad, type Fork, type RoadSegment } from '../sim/sim';
 import type { Tuning } from '../sim/tuning';
@@ -550,6 +551,8 @@ export class World {
 
     const roadZ = -(this.roadLength / 2 - ROAD_BEHIND);
     this.roadTex = makeRoadTexture();
+    // (the drawbridges' copy of it, river.ts, only holds it still: three.js draws both from the one on the card)
+    freeCanvasOnceUploaded(this.roadTex);
     this.roadTex.repeat.set(fullWidth / ROAD_TILE, this.roadLength / ROAD_TILE);
 
     // Ground beyond the barriers.
