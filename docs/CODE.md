@@ -128,6 +128,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   billboardBrands.ts the billboards' made-up brands from "The Riemann Hypothesis for humans" and three more warnings, each a painter for its face
   signPaint.ts    painting helpers for the signs' atlas (neon tubes, printed text, peeling paper, hazard stripes, text fitted to a width)
   obstacleCatalogue.ts  every variant of every size class, one-lane, two-lane and three-lane, and the running cars (`RUNNING_CARS`); which one an obstacle wears (from its id),
+  catalogueTable.ts the catalogue itself (`CATALOGUE`): every variant of every size class, one-, two- and three-lane, with the long diagonals, tanks and big machines from their own files
   catalogueBase.ts the catalogue's groundwork: a class's box (`boxOf`), a variant and what it builds, ladders, cars' specs, a big machine as a variant (`machine`)
   catalogueMachines.ts the catalogue's big machines and tanks: the machines table (`MACHINES`), the colossi's boxes, the tanks (`TANKS`) with their specs and names
   catalogueVehicles.ts the catalogue's vehicles lying down or across lanes: on wheels, side or roof, fitted on their side, laid on a diagonal over two to four lanes (`layDiagonal`, `diagonalBoxes`), the long diagonals, laid across a lane (`layAcross`)
