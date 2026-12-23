@@ -39,7 +39,7 @@ const chooser = `
 #nf-levels button{width:min(400px,100%);padding:15px 18px;border:0;border-left:5px solid var(--c);border-radius:4px;background:#17112e;color:inherit;font:inherit;text-align:left;cursor:pointer}
 #nf-levels button:hover,#nf-levels button:focus-visible{background:#261c4b;outline:2px solid var(--c)}#nf-levels b{display:block;font-size:20px}#nf-levels small{font-size:14px;color:#b9aede}
 </style>
-<div id="nf-levels"><h1>Hyperspace on three levels</h1><p>A first rough version. The ride starts in the city just before hyperspace; its first three seconds are calm.</p>
+<div id="nf-levels"><h1>Hyperspace on three levels</h1><p>With the caves, the clouds, the nights and the lightning. The ride starts in the city just before hyperspace; its first three seconds are calm.</p>
 ${LEVELS.map(([n, w, c], k) => `<button data-l="${k}" style="--c:${c}"><b>${n}</b><small>${w}</small></button>`).reverse().join('\n')}
 <p>Swipe or use the arrow keys, as in the game. If something jumps or looks wrong, pause and tap <b style="display:inline;font-size:inherit">debug</b>, then paste the text to the coordinator. To begin again on another level, reload the page.</p></div>
 <script>

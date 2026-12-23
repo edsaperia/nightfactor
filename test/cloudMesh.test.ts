@@ -60,11 +60,11 @@ describe('nothing changes once it can be seen', () => {
       const some = new CloudSolid({ ...CLOUDS, plan: map.plan }, SEED, map.roads.filter((r) => r.d < d + CLOUD_LAY && ends(r) > d - 900));
       expect(some.roads.length).toBeLessThan(map.roads.length);
       const r = map.route.find((q) => ends(q) > d)!, i = Math.round((d - r.d) / STATION), hx = Math.sin(r.heading[i]), hz = -Math.cos(r.heading[i]);
-      // every sixth tile that is built from there
+      // every fifth tile that is built from there
       const n = Math.ceil(CLOUD_BUILT / CLOUD_TILE), cx = Math.floor(r.x[i] / CLOUD_TILE), cz = Math.floor(r.z[i] / CLOUD_TILE);
       for (let ix = cx - n; ix <= cx + n; ix++) for (let iz = cz - n; iz <= cz + n; iz++) {
         const dx = (ix + 0.5) * CLOUD_TILE - r.x[i], dz = (iz + 0.5) * CLOUD_TILE - r.z[i];
-        if (!cloudWanted(dx, dz, hx, hz) || (ix * 5 + iz) % 6) continue;
+        if (!cloudWanted(dx, dz, hx, hz) || (ix * 3 + iz) % 5) continue;
         same(buildCloudTile(some, ix, iz), buildCloudTile(solid, ix, iz));
         built++;
       }

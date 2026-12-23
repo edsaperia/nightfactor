@@ -37,6 +37,9 @@ function go([o, n]) {
       if (on !== best) window.nfScene.act(best);
       else if (s.factors.length > 1 && (best === 'left' ? s.lead + s.factors.length - 1 > f.boundary : s.lead <= f.boundary)) window.nfScene.act(best);
     }
+    // (nothing met on the way: what is drawn of it stays)
+    for (const q of s.obstacles) if (q.d - s.dist < 40) q.ghost = true;
+    s.obstacles = s.obstacles.filter((q) => q.d - s.dist > 8);
     window.nfScene.step(1, { draw: 'none' });
   }
   return null;
