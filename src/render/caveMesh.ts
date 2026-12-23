@@ -2,8 +2,7 @@
  * The mesh of the caves' rock (caveRock.ts), in square tiles on one grid fixed in the world. Pure: a tile is a function of the
  * roads near it alone, so it is the same whenever, and from whichever side, it is built.
  *
- * Marching cubes, its table made here from one rule for a cube's face (where rock lies at two opposite corners they are
- * kept apart). Both cubes that share a face read it alike, so the surface has no holes. The grid's top layer is the ground surface itself (y = 0), where the same edges cut
+ * Marching cubes (cubes.ts). The grid's top layer is the ground surface itself (y = 0), where the same edges cut
  * the ground: the rim of an opening is one line of points shared by the wall below and the ground above. Every point
  * is worked out from the two grid points of its edge, taken in the same order in whichever tile, so tiles meet to the last bit.
  *
@@ -12,6 +11,7 @@
  * ground share them, so no other square nor tile has to know.
  */
 import { CAVE_REACH, CaveRock, type Column } from './caveRock';
+import { CUBE_FACES, CUBES, cubeEdge, runs } from './cubes';
 
 /** metres between grid points, and cubes along a tile's side */
 export const CELL = 5;
@@ -35,59 +35,11 @@ export interface CaveTile {
   index: Uint32Array;
 }
 
-/** a cube's corners are numbered by their bits: x 1, y 2, z 4. Its twelve edges, each its low corner and the axis it goes along */
-const CUTS: { lo: number; axis: number }[] = [];
-for (let axis = 0; axis < 3; axis++) for (let c = 0; c < 8; c++) if (!(c & (1 << axis))) CUTS.push({ lo: c, axis });
-const cutOf = (a: number, b: number): number => CUTS.findIndex((e) => e.lo === Math.min(a, b) && (1 << e.axis) === (a ^ b));
-/** its six faces, corners in turn round each */
-const SIDES = [0, 1, 2].flatMap((axis) => [0, 1].map((far) => {
-  const p = 1 << ((axis + 1) % 3), q = 1 << ((axis + 2) % 3), base = far << axis;
-  return [base, base | p, base | p | q, base | q];
-}));
-/** For each way a cube's corners can be rock (a bit each): the edges its surface crosses, in triangles facing the air. */
-const CUBES: number[][] = Array.from({ length: 256 }, (_, mask) => {
-  const rock = (c: number) => (mask >> c) & 1;
-  const next = new Map<number, number[]>();
-  const link = (a: number, b: number) => { next.set(a, [...(next.get(a) ?? []), b]); next.set(b, [...(next.get(b) ?? []), a]); };
-  for (const f of SIDES) {
-    const cut = [0, 1, 2, 3].filter((i) => rock(f[i]) !== rock(f[(i + 1) % 4]));
-    if (cut.length === 2) link(cutOf(f[cut[0]], f[(cut[0] + 1) % 4]), cutOf(f[cut[1]], f[(cut[1] + 1) % 4]));
-    // (two rock corners across from each other: each cut off by itself)
-    if (cut.length === 4) for (let i = 0; i < 4; i++) if (rock(f[i])) link(cutOf(f[i], f[(i + 3) % 4]), cutOf(f[i], f[(i + 1) % 4]));
-  }
-  const at = (e: number) => [0, 1, 2].map((k) => ((CUTS[e].lo >> k) & 1) + (CUTS[e].axis === k ? 0.5 : 0));
-  const out: number[] = [], done = new Set<number>();
-  for (const start of next.keys()) {
-    if (done.has(start)) continue;
-    const loop = [start];
-    done.add(start);
-    for (let e = start; ;) {
-      const n = next.get(e)!.find((x) => !done.has(x));
-      if (n === undefined) break;
-      done.add(n);
-      loop.push(n);
-      e = n;
-    }
-    // turned to face the way its edges go from rock to air
-    let face = 0;
-    const o = at(loop[0]), sum = [0, 0, 0];
-    for (const e of loop) sum[CUTS[e].axis] += rock(CUTS[e].lo) ? 1 : -1;
-    for (let i = 2; i < loop.length; i++) {
-      const u = at(loop[i - 1]).map((v, k) => v - o[k]), w = at(loop[i]).map((v, k) => v - o[k]);
-      face += (u[1] * w[2] - u[2] * w[1]) * sum[0] + (u[2] * w[0] - u[0] * w[2]) * sum[1] + (u[0] * w[1] - u[1] * w[0]) * sum[2];
-    }
-    if (face < 0) loop.reverse();
-    for (let i = 2; i < loop.length; i++) out.push(loop[0], loop[i - 1], loop[i]);
-  }
-  return out;
-});
-
-/** For each way a cube's corners can be rock: the pairs of edges its top is crossed between, where it is the rim (as CUBES links them). */
+/** For each way a cube's corners can be rock: the pairs of edges its top is crossed between, where it is the rim, as CUBES has them (lower * 24 + higher). */
+const pairOf = (a: number, b: number): number => Math.min(a, b) * 24 + Math.max(a, b);
 const TOPS: Set<number>[] = Array.from({ length: 256 }, (_, mask) => {
-  const out = new Set<number>(), f = SIDES[3], rock = (i: number) => (mask >> f[(i + 4) % 4]) & 1;
-  const cut = [0, 1, 2, 3].filter((i) => rock(i) !== rock(i + 1)), pair = (a: number, b: number) => out.add(Math.min(a, b) * 12 + Math.max(a, b)), edge = (i: number) => cutOf(f[(i + 4) % 4], f[(i + 5) % 4]);
-  if (cut.length === 2) pair(edge(cut[0]), edge(cut[1]));
-  if (cut.length === 4) for (let i = 0; i < 4; i++) if (rock(i)) pair(edge(i - 1), edge(i));
+  const out = new Set<number>(), f = CUBE_FACES[3], edge = (i: number) => cubeEdge(f[i], f[(i + 1) % 4]);
+  runs(4, (i) => ((mask >> f[i]) & 1) === 1, (a, b) => out.add(pairOf(edge(a), edge(b))));
   return out;
 });
 /** points put between each two of the rim's; and how far from the straight line between those the rock's edge is looked for, metres */
@@ -268,10 +220,10 @@ export function buildCaveTile(rock: CaveRock, ix: number, iz: number, ox = 0, oz
     for (let c = 0; c < 8; c++) if (f[at(i + (c & 1), j + ((c >> 1) & 1), k + (c >> 2))] > 0) mask |= 1 << c;
     // (most cubes are all rock or all air)
     if (mask === 0 || mask === 255) continue;
-    const cut = CUBES[mask], point = (e: number) => { const { lo, axis } = CUTS[e]; return cross(i + (lo & 1), j + ((lo >> 1) & 1), k + (lo >> 2), axis); };
+    const cut = CUBES[mask], point = (e: number) => { const lo = Math.floor(e / 3); return cross(i + (lo & 1), j + ((lo >> 1) & 1), k + (lo >> 2), e % 3); };
     for (let t = 0; t < cut.length; t += 3) {
       const e = [cut[t], cut[t + 1], cut[t + 2]], p = e.map(point);
-      const rim = j === down ? [0, 1, 2].find((n) => { const [a, b] = [e[n], e[(n + 1) % 3]]; return TOPS[mask].has(Math.min(a, b) * 12 + Math.max(a, b)); }) : undefined;
+      const rim = j === down ? [0, 1, 2].find((n) => TOPS[mask].has(pairOf(e[n], e[(n + 1) % 3]))) : undefined;
       if (rim === undefined) { idx.push(p[0], p[1], p[2]); continue; }
       // (a side of it is the rim: a fan from the corner across from that)
       const a = p[rim], b = p[(rim + 1) % 3], c = p[(rim + 2) % 3], run = [a, ...arc(a, b), b];
