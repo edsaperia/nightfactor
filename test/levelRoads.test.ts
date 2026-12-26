@@ -11,7 +11,7 @@ import { groveKnobs } from '../src/render/grove';
 import { ROWS } from '../src/render/bend';
 import { FOREST, STOREY } from '../src/render/levelLook';
 import { LAID, LevelRoads, SIGHT, type Road } from '../src/render/levelRoads';
-import { CLIMB_SIGHT, climbAt, createState, headingFor, LEVEL_RAMP_START, levelRamp, step, targetSpeed, type SimState } from '../src/sim/sim';
+import { CLIMB_SIGHT, climbAt, createState, headingFor, hyperspaceSoon, LEVEL_RAMP_START, levelRamp, step, targetSpeed, type SimState } from '../src/sim/sim';
 import { tuning as defaults, type Tuning } from './onLevels';
 
 const LANE = 3;
@@ -243,5 +243,41 @@ describe('trees on the levels', () => {
       }
     });
     expect(forest).toBeGreaterThan(200);
+  });
+});
+
+describe('hyperspace come back to while the last road out is still coming upright', () => {
+  it('goes on from it: its lean, its rise and its heading are carried over, and none steps where the new stretch begins', { timeout: 60000 }, () => {
+    let again = 0, leaning = 0, raised = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const t: Tuning = { ...structuredClone(defaults), startScore: 1000000000039, noHits: true }, s = createState(seed, t), roads = new LevelRoads();
+      hyperspaceSoon(s, t, 400, 3);
+      for (const r of s.road) r.level = 2;
+      const set = (n: number) => { s.score = n; s.factors = [{ p: n, e: 1 }]; s.facing = 1; s.lead = Math.max(s.roadLeft, Math.min(s.roadRight, s.lead)); };
+      const fall = 12 + ((seed * 1.37) % 12);
+      let went = 0, was = '';
+      for (let i = 0; i < 60 * (fall + 16); i++) {
+        if (!went && s.time > fall) { went = 1; set(4900000001); }
+        if (went === 1 && s.time > fall + 0.6) { went = 2; set(1000000000039); }
+        step(s, [], t);
+        roads.update(s, s.dist, DT, true, LANE);
+        const w = roads.way;
+        if (!w || !roads.again || w.key === was || !w.key.startsWith('in:')) continue;
+        was = w.key;
+        again++;
+        const lean = Math.abs(w.at(w.from, 3)), high = Math.abs(w.at(w.from, 2));
+        if (lean > 0.05) leaning++;
+        if (high > 1) raised++;
+        // (a 25 m sample to the next, at 158 m/s: 15 degrees a second is 0.041; the rise and the bend no more than the levels' own shapes have, the middle's swings 2.4 at the most: LEVEL_LOOK, SWEEP_TIGHT)
+        for (let d = w.from - 200; d < w.from + 600; d += 25) {
+          expect(Math.abs(w.at(d + 25, 3) - w.at(d, 3)), `seed ${seed}, the lean at ${(d - w.from).toFixed(0)} m`).toBeLessThan(0.045);
+          expect(Math.abs(w.at(d + 25, 2) - w.at(d, 2)), `seed ${seed}, the rise at ${(d - w.from).toFixed(0)} m`).toBeLessThan(0.9);
+          expect(Math.abs(w.at(d + 50, 0) - 2 * w.at(d + 25, 0) + w.at(d, 0)), `seed ${seed}, the way at ${(d - w.from).toFixed(0)} m`).toBeLessThan(2.4);
+        }
+      }
+    }
+    expect(again).toBeGreaterThan(20);
+    expect(leaning).toBeGreaterThan(4);
+    expect(raised).toBeGreaterThan(4);
   });
 });
