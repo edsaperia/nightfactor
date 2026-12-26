@@ -486,7 +486,8 @@ export class LevelCaves {
     this.caves.update(p.x - g.head * p.z + g.across, p.y - g.up, z, 0, -1, g.tall / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2))), dt, g.head, Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * (Math.max(cam.aspect, 1 / 3) + (leans ? LEAN : 0)));
     this.caves.curtain.position.set(p.x, g.up, p.z);
     this.roof.frame(dt, g.fade);
-    this.group.visible = this.up;
+    this.roof.mesh.visible = this.up;
+    this.group.visible = true;
   }
   /** A point of the rock's world, as it stands in the view (jumpWatch.ts). */
   toView(p: THREE.Vector3): THREE.Vector3 { return p.applyMatrix4(this.moved.matrix); }
