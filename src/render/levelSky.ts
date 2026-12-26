@@ -321,7 +321,8 @@ export class LevelSky {
     const px = tall / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)));
     // (no far strikes on a machine that cannot keep up)
     const storm = nightNow.id === 'storm' && this.quality >= 2 ? nightNow.up * nightNow.fade * this.amount * fade : 0;
-    for (const a of this.bolts) a.fade = a.seen * fade;
+    // (a bolt's top goes with the cloud it comes down from, where that is too far off to be drawn, as on a slow machine it soon is)
+    for (const a of this.bolts) { a.fade = a.seen * fade; if (a.from) a.cloud = Math.min(1, 2 * this.clouds.seenAt(-a.from[2], Math.hypot(a.from[0] - x, a.from[1] - y, a.from[2] - z))); }
     this.lightning.update(dt, storm, this.clouds.solid, [x, y, z], hx, hz, g.level, 1 / px, this.bolts, hazard, this.speed, g.dist);
   }
   /** A point of the clouds' world, as it stands in the view (jumpWatch.ts). */
