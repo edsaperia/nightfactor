@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { THIN_OUT, voidAt } from '../src/render/hyperspaceParts';
+import { FULL_SHAPE, Hyperspace } from '../src/render/hyperspace';
 import { LevelRoads } from '../src/render/levelRoads';
 import { factorise } from '../src/sim/primes';
 import { CITY_BACK, CREST_SIGHT, createState, roadAt, step, type SimState } from '../src/sim/sim';
@@ -83,5 +84,24 @@ describe('the road out of hyperspace and back into it', () => {
     }
     expect(past).toBeGreaterThan(2000);
     expect(before).toBeGreaterThan(2000);
+  });
+});
+
+describe('the way out of hyperspace, once the last of the void has gone', () => {
+  it('goes on being drawn as it was laid until it is straight and upright: the city on it never comes upright all at once', () => {
+    const h = new Hyperspace(), from = 0, to = 600;
+    const at = (dist: number, bent: boolean) => h.update({
+      dist, dt: 1 / 60, hyperspace: [{ from, to }], road: [{ d: -1e9, left: 0, right: 8, level: 2 }], aux: [], laneToX: (l: number) => (l - 4) * 3,
+      lift: () => 0, auxAt: () => null, score: 1009, speed: 45, field: [-0.5, 8.5], floorToX: (l: number) => (l - 4) * 3, vortexShare: 1, starStage: 0,
+      fork: null, upright: true, twistRate: 0, rollTime: 1, shape: FULL_SHAPE, levels: { bent } as unknown as LevelRoads,
+    });
+    // (the void's last goes 260 m past the end, and the stretch is forgotten a little after; a roll of 20 degrees at 94 m/s takes 500 m or so to come back)
+    for (const past of [THIN_OUT + 61, THIN_OUT + 200]) {
+      at(to + past, true);
+      expect(h.group.visible).toBe(false);
+      expect(h.twisting, `${past} m past the end`).toBe(true);
+    }
+    at(to + 700, false);
+    expect(h.twisting).toBe(false);
   });
 });

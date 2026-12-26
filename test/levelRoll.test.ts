@@ -114,6 +114,16 @@ describe('a roll laid out', () => {
       expect(at(seconds)).toBeCloseTo(0, 9);
     }
   });
+  it('comes back without swinging right over, though the bikes ride it faster than it was laid for (the number having grown)', () => {
+    // (as it is laid, a tenth faster and a quarter: until 2026-12-26 it swung out to 46 and 58 degrees)
+    for (const [k, most] of [[1, 22.5], [1.1, 25.5], [1.25, 29]] as const) for (let S = 2; S < 26; S += 0.37) {
+      const o = rollOver(S, 1), h = 0.05;
+      for (let t = 0.1; t < S; t += 0.17) {
+        const b = rollBack(o.at(t), ((o.at(t + h) - o.at(t - h)) / (2 * h)) * k, ((o.at(t + h) - 2 * o.at(t) + o.at(t - h)) / h ** 2) * k * k);
+        for (let i = 0; i <= 40; i++) expect(Math.abs(b.at((b.seconds * i) / 40)), `${S.toFixed(1)} s, at ${t.toFixed(1)}, ${k} as fast`).toBeLessThan(most * DEG);
+      }
+    }
+  });
   it('comes back to flat from wherever it was, going on as it was', () => {
     const { at, seconds } = rollBack(0.3, 0.2, -0.1), h = 1e-3;
     expect(at(0)).toBeCloseTo(0.3, 9);
