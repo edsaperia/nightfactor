@@ -234,17 +234,12 @@ export class TileStore<J extends { do: string }, T extends Tile> {
     this.ox = ox;
     this.oz = oz;
     if (dx || dz) {
-      const at = this.buffers[0], a = at.array as Float32Array;
-      for (let i = 0; i < a.length; i += 3) { a[i] += dx; a[i + 2] += dz; }
-      this.all(at);
+      // (as far as any are in use)
+      const at = this.buffers[0], a = at.array as Float32Array, n = this.points.used * 3;
+      for (let i = 0; i < n; i += 3) { a[i] += dx; a[i + 2] += dz; }
+      if (n) { at.addUpdateRange(0, n); at.needsUpdate = true; }
     }
     this.kind.moved?.(ox, oz);
-  }
-
-  /** All of a buffer to the card, whatever else is put in it this frame. */
-  private all(a: Store): void {
-    a.addUpdateRange(0, a.array.length);
-    a.needsUpdate = true;
   }
 
   private look(x: number, z: number, w: Wanted): void {

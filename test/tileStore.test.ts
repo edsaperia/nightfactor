@@ -80,6 +80,16 @@ describe('the store of tiles', () => {
     }
   });
 
+  it('sends what is in use alone when it measures from somewhere nearer', async () => {
+    const s = make(30000, 30000), at = s.geometry.attributes.position as THREE.BufferAttribute;
+    s.start();
+    await settle(s, 0, 0, 250);
+    at.clearUpdateRanges();
+    s.near(0, -16400);
+    expect(at.updateRanges).toEqual([{ start: 0, count: s.points.used * 3 }]);
+    expect(s.points.used).toBeLessThan(100);
+  });
+
   it('sends a buffer once, not again after it was sent whole', async () => {
     const s = make();
     s.start();
