@@ -484,6 +484,8 @@ Two seconds of game time after the crash (about 2.6 to 2.9 s on screen) a **new 
 
 The camera stays at the side through all of it and only eases back behind the bike, over 0.8 s, once it has landed; at `cinematic` 0 there is no side shot and no letterbox, and the plain camera's own swing towards the wreck holds until the landing. Enemy riders behind the bikes are gone at the wipeout, so nothing rides up past the wreck during the wait.
 
+**The shake at a crash swings, and does not jump** (2026-12-26; `src/render/crashShake.ts`, `CRASH_SHAKE`; drawing only): as wide as it was, 1.6 m at first, 2.2 swings a second. When it jumped to a new place every frame, the blast's glare jumped with it and flashed much of the screen up to 17 times in a second, where three is the most that is safe for photosensitive players ([the flash check](DEVELOPING.md#what-jumps-ahead-in-hyperspace)). For the same reason wreckage within 6 m of the camera shrinks away, for one piece there fills the screen.
+
 Your number is 2 again, so your speed comes back to 28 m/s, but **your score (the peak) is kept**: the whole session is one long run, and reloading the page is the only reset.
 
 The new 2 is in the air, out of reach of everything, for the 0.9 s of the leap, and the road ahead is cleared from just behind it to 4 s of riding at 28 m/s past the landing.

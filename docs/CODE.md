@@ -210,6 +210,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   times.ts       the times signs: the glowing "×" between neighbouring riders (one instanced draw)
   headlights.ts  the headlights: the front bike of each lane lights the road ahead of itself (in every lit material's shader) and a soft beam in the air (one instanced draw)
   bursts.ts      flashes, shockwave rings, debris
+  crashShake.ts  the camera's shake at a crash: as wide as ever, but smooth, so that the blast does not flash; and wreckage shrinking at the lens
   burnHoles.ts   burning through (phase bike on): the holes' shader code in every obstacle material, a burnt model's own copies with its holes, the rim's cooling, and who burns
   trail.ts       tail-light streaks
   titleVeil.ts   the title card's veil blurred by the game itself, ?veil=gl|once (options for Ed, REPORT 16; tested)

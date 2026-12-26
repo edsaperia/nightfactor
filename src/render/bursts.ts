@@ -4,6 +4,7 @@
  * behind as you ride on; some follow the bikes instead.
  */
 import * as THREE from 'three';
+import { nearLens } from './crashShake';
 import { NO_REFLECT } from './world';
 import type { Floor } from './sparkFloor';
 
@@ -107,6 +108,8 @@ export class Bursts {
   private base = 0;
   private dist = 0;
   private nextShard = 0;
+  /** at a crash, where the camera is: what comes right up to it shrinks away (crashShake.ts) */
+  lens: THREE.Vector3 | null = null;
   private dummy = new THREE.Object3D();
   private shardColor = new THREE.Color();
 
@@ -392,6 +395,7 @@ export class Bursts {
       s.fresh = false;
       s.px = s.x;
       this.dummy.position.y = s.h - base;
+      if (this.lens) this.dummy.scale.multiplyScalar(nearLens(this.dummy.position.distanceTo(this.lens)));
       this.dummy.updateMatrix();
       this.shards.setMatrixAt(i, this.dummy.matrix);
     }
