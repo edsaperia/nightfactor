@@ -56,7 +56,7 @@ void main() {
 }
 `;
 const FRAG = /* glsl */ `
-uniform float uFill, uLines, uLayer, uLine, uRim, uCrest, uRock, uPx, uDepth, uLip;
+uniform float uFill, uLines, uLayer, uLine, uRim, uCrest, uRock, uPx, uDepth, uLip, uAbove;
 uniform vec3 uCool, uMid, uWarm, uEdge;
 varying vec4 vLine;
 varying vec4 vFace;
@@ -89,7 +89,9 @@ void main() {
   // pixel, 170,000 times white, bloomed into a sun over the whole frame)
   float open = clamp(vFace.w, 0.0, 1.0);
   float round_ = clamp(vLine.x, 0.0, 1.0);
-  float side = clamp(1.0 - vBed.y, 0.0, 1.0);
+  // (dark for being far off to a side of its own road, so that from inside a hall has no walls; but not the top of one open to the sky, seen
+  // from up there: it stood beside a climbing road as a black hole in the land)
+  float side = 1.0 - clamp(vBed.y, 0.0, 1.0) * (1.0 - uAbove * open * smoothstep(0.3, 0.7, vBed.z));
   float near = uPx / max(vFar, 1.0);
   vec3 dark = uCool * 0.05 + vec3(0.0006, 0.0006, 0.0012);
   vec3 col;
@@ -208,6 +210,9 @@ void main() {
 }
 `;
 
+/** the camera's height, metres (0 the land), over which it comes to see open rock by the light up there, on its way out of the ground */
+const ABOVE = [-80, -20] as const;
+
 export class Caves {
   readonly group = new THREE.Group();
   readonly material: THREE.ShaderMaterial;
@@ -229,7 +234,7 @@ export class Caves {
     this.material = quietly(() => new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG,
       uniforms: {
-        uFill: { value: 2 }, uLines: { value: 0 }, uLayer: { value: 9 }, uLine: { value: 0 }, uRim: { value: 0 }, uCrest: { value: 0 }, uRock: { value: 0 }, uPx: { value: 900 }, uDepth: { value: 140 }, uLip: { value: 0 },
+        uFill: { value: 2 }, uLines: { value: 0 }, uLayer: { value: 9 }, uLine: { value: 0 }, uRim: { value: 0 }, uCrest: { value: 0 }, uRock: { value: 0 }, uPx: { value: 900 }, uDepth: { value: 140 }, uLip: { value: 0 }, uAbove: { value: 0 },
         uCool: { value: new THREE.Color() }, uMid: { value: new THREE.Color() }, uWarm: { value: new THREE.Color() }, uEdge: { value: new THREE.Color() },
         uLand: { value: land ? 1 : 0 }, uLit: { value: 1 }, ...levelLight, ...shared,
       },
@@ -333,6 +338,7 @@ export class Caves {
     u.uCrest.value = CAVE_LOOK.crest;
     u.uRock.value = CAVE_LOOK.rock;
     u.uPx.value = px;
+    u.uAbove.value = THREE.MathUtils.smoothstep(y, ...ABOVE);
     const mist = (this.mist.material as THREE.ShaderMaterial).uniforms;
     // (from the land or over it only: under it, openings are seen from inside)
     mist.uBright.value = CAVE_MIST.bright * Math.max(0, Math.min(1, (y + 6) / 8));

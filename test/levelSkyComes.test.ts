@@ -49,4 +49,14 @@ describe("the levels' sky", () => {
     for (let i = 0; i < 60; i++) on(0.5, 0, 2e12, 8);
     expect(aside()).toBeCloseTo(sky.night.aside, 5);
   });
+  it('begins afresh in a new run, though the last was left in the middle of hyperspace', () => {
+    const sky = new LevelSky(), on = ride(sky);
+    for (let i = 0; i < 60; i++) on(1, 0.05);
+    for (let i = 0; i < 60; i++) on(1, 0.4);
+    sky.reset();
+    on(0.01, 0, 2e12, 8);
+    expect(sky.shown, 'no more of it than the new run has').toBe(0.01);
+    for (let i = 0; i < 60; i++) on(0.5, 0, 2e12, 8);
+    expect(nightNow.azimuth - sky.back.rotation.y).toBeCloseTo(sky.night.aside, 5);
+  });
 });
