@@ -21,7 +21,7 @@
  */
 import { LEVEL_RAMP, LEVEL_RAMP_START, levelRamp } from '../sim/levelRamps';
 import { riftRise, riftStraight, type Rift } from '../sim/rifts';
-import { forkBranches, type AuxRoad, type Fork, type RoadSegment, type SimState } from '../sim/sim';
+import { forkBranches, targetSpeed, type AuxRoad, type Fork, type RoadSegment, type SimState } from '../sim/sim';
 import { bowRise, GRID, ROWS } from './bend';
 import { yPart, ySlope } from './curveAway';
 import { JOIN_FADE, JOIN_FAR, JOIN_GAP, JOIN_SHOW, JOIN_SLIDE, SWEEP_TIGHT } from './hyperspaceParts';
@@ -209,6 +209,20 @@ function swingsOf(swing: (d: number) => number, from: number, straights: readonl
   return { straights, off, at: (d) => swing(d) + off(d) };
 }
 
+/**
+ * The way out past an end of hyperspace at `d`, ridden at `v` and heading `h`: each thing about the road there, given as what it is and how steep,
+ * carried on as it was going, its slope and then what is left of it easing to nothing; the roll coming back by `tip` (null: flat at once, a crash's),
+ * and the road bending with it. Of numbers alone: the next stretch goes on from it (begin), and would keep whatever it kept.
+ */
+function wayOut(d: number, v: number, h: number, [x0, sx]: Going, [y0, sy]: Going, [q0, sq]: Going, [b0, sb]: Going, axis: number, tip: ((t: number) => number) | null): { making: Making; line: { x(d: number): number; slope(d: number): number } } {
+  const run = (s: number) => (x: number) => s * (x - d - smoothSum(d, d + STRAIGHTEN, x));
+  const away = (x: number) => 1 - smooth(d, d + STRAIGHTEN, x);
+  const angle = (x: number) => (!tip || x < d ? 0 : tip((x - d) / v)), bend = bendOf(angle, d, v);
+  const line = { x: (x: number) => x0 + h * (x - d) + run(sx)(x) + bend.x(x), slope: (x: number) => h + bend.slope(x) };
+  return { line, making: { x: line.x, y: (x) => y0 + run(sy)(x), ripple: (x) => q0 + run(sq)(x), angle, bow: (x) => Math.max(0, b0 + run(sb)(x)) * away(x), axis: () => axis } };
+}
+type Going = readonly [now: number, slope: number];
+
 export class LevelRoads {
   /** every road known, ahead and not yet behind the camera */
   roads: Road[] = [];
@@ -223,6 +237,8 @@ export class LevelRoads {
   private time = 0;
   private dist = 0;
   private speed = 0;
+  /** ... and the one they are to have, if it is more: a road is laid well before it is ridden, and on the way in the bikes are still getting up to it */
+  private aim = 0;
   /** ... and the frame before, for a crash stops the bikes */
   private rode = 0;
   /** a crash's: how the roll there was, road and camera, comes back upright in its own time, for the bikes may be stopped (tipped) */
@@ -252,6 +268,7 @@ export class LevelRoads {
     this.lane = laneWidth;
     this.rode = this.speed;
     this.speed = s.speed;
+    this.aim = Math.max(s.speed, targetSpeed(s.score));
     // (the stretch begun last, or, once its end is known, the next; not before it can be seen, for a city fork may lie before it)
     let x = s.hyperspace.find((z) => z.from === this.strip) ?? null;
     const next = s.hyperspace.find((z) => !z.wipe && z.to > dist && z.from < dist + SPAN && (Number.isNaN(this.strip) || (z.from > this.strip && this.ended !== null)));
@@ -359,20 +376,28 @@ export class LevelRoads {
     this.upright = upright;
     const seg = s.road.reduce((a, r) => (r.d <= from ? r : a));
     const level = seg.level;
-    const x0 = before ? before.at(from, 0) : 0, h0 = before ? this.headingOf(before, from) : 0, y0 = before ? before.at(from, 1) : 0;
+    const y0 = before ? before.at(from, 1) : 0;
     // (the ground stays where it was if any of the last stretch is still about: the road eases to its own height over it, were it
     // left part of the way up or down a climb)
     if (!before) this.ground = y0 - STOREY * (level - 1);
     const off = this.ground + STOREY * (level - 1) - y0;
     this.again = !!before;
-    const part = s.road.filter((r) => r.d >= seg.d).map((r) => ({ ...r }));
+    const part = s.road.filter((r) => r.d >= seg.d).map((r) => ({ ...r, d: before ? Math.max(from, r.d) : r.d }));
     // (no split before the calm entry's end; past that the first is not known in time, so it is flat from there)
-    const roll = this.rolling(level > 1 ? from + ROLLS.past : null, s.hyperspace.find((z) => z.from === from)?.quietTo ?? from, -1), bend = roll.bend;
-    const line = { x: (d: number) => x0 + h0 * (d - from) + (bend?.x(d) ?? 0), slope: (d: number) => h0 + (bend?.slope(d) ?? 0) };
+    // (the last one's way out goes on under it: where it heads, what is left of its lean, and its rise, which eases away)
+    const still = before ? before.from + before.straight : -Infinity, out = before?.making, was = before ? this.lines.get(before) : undefined;
+    const roll = this.rolling(level > 1 ? Math.max(from + ROLLS.past, still) : null, s.hyperspace.find((z) => z.from === from)?.quietTo ?? from, -1), bend = roll.bend;
+    const line = { x: (d: number) => (was?.x(d) ?? 0) + (bend?.x(d) ?? 0), slope: (d: number) => (was?.slope(d) ?? 0) + (bend?.slope(d) ?? 0) };
     const root: Road = new Road(`in:${from}`, before, before ? from : -Infinity, Infinity, part, [level, level], this.shaped(
       from, upright, line.x, (d) => y0 + STOREY * (root.level(d) - level) + off * smooth(from, from + LEVEL_RAMP[0], d), () => root, null, roll,
     ));
     root.whole = true;
+    if (before && out) {
+      const { ripple, angle } = root.making;
+      root.making.ripple = (d) => ripple(d) + out.ripple(d) * (1 - smooth(from, from + STRAIGHTEN, d));
+      root.making.angle = (d) => angle(d) + out.angle(d);
+      root.centre = before.at(from, 5);
+    }
     this.lines.set(root, line);
     this.on = this.add(root);
     this.way = root;
@@ -386,9 +411,9 @@ export class LevelRoads {
   /** How a road rolls from `from` to `to`, or not at all, the last having leant to `leant`; and how it bends for it. */
   private rolling(from: number | null, to: number, leant: -1 | 1): Rolled {
     if (from === null || !(to > from)) return { at: () => 0, last: leant, bend: null };
-    const pace = FASTER * Math.max(1, this.speed), roll = rollOver((to - from) / pace, leant === -1 ? 1 : -1);
+    const pace = FASTER * Math.max(1, this.aim), roll = rollOver((to - from) / pace, leant === -1 ? 1 : -1);
     const at = (d: number) => (d <= from || d >= to ? 0 : roll.at((d - from) / pace));
-    return { at, last: roll.last, bend: bendOf(at, from, this.speed) };
+    return { at, last: roll.last, bend: bendOf(at, from, this.aim) };
   }
 
   /** A road along `line`, with its level's shape on it: its swings, its rise and fall, its roll and its half-pipe, by its level at each place. */
@@ -505,21 +530,13 @@ export class LevelRoads {
     this.ended = d;
     const g = GRID / 2;
     const at = (i: 0 | 1 | 2 | 3 | 4 | 5) => r.at(d, i), v = Math.max(20, this.rode), slope = (i: 0 | 1 | 2 | 3 | 4 | 5) => (r.at(d + g, i) - r.at(d - g, i)) / GRID;
-    const h = this.headingOf(r, d), x0 = at(0), y0 = at(1), q0 = at(2), a0 = at(3), b0 = at(4), c0 = at(5);
-    const sx = slope(0) - h, sy = slope(1), sq = slope(2), sb = slope(4);
+    const h = this.headingOf(r, d), a0 = at(3), c0 = at(5);
     // (the roll's own way back: in time, for it must be no quicker than it ever is, and longer than the rest)
     const tip = rollBack(a0, slope(3) * v, ((r.at(d + GRID, 3) - 2 * a0 + r.at(d - GRID, 3)) / GRID ** 2) * v * v);
-    // (each carried on as it was going, its slope and then what is left of it easing to nothing)
-    const run = (s: number) => (x: number) => s * (x - d - smoothSum(d, d + STRAIGHTEN, x));
-    const away = (x: number) => 1 - smooth(d, d + STRAIGHTEN, x);
-    // (and the bend with the roll, as it goes back)
-    const angle = (x: number) => (crash || x < d ? 0 : tip.at((x - d) / v)), bend = bendOf(angle, d, v);
-    const line = { x: (x: number) => x0 + h * (x - d) + run(sx)(x) + bend.x(x), slope: (x: number) => h + bend.slope(x) };
+    const { making, line } = wayOut(d, v, h, [at(0), slope(0) - h], [at(1), slope(1)], [at(2), slope(2)], [at(4), slope(4)], c0, crash ? null : tip.at);
     // (its lanes the rules' own from there, closing to the city's)
     const part = [{ ...s.road.reduce((a, p) => (p.d <= d ? p : a)), d }, ...s.road.filter((p) => p.d > d).map((p) => ({ ...p }))];
-    const last = new Road(`out:${d}`, r, d, Infinity, crash ? [{ ...r.part[r.part.length - 1], d }] : part, [r.level(d), r.level(d)], {
-      x: line.x, y: (x) => y0 + run(sy)(x), ripple: (x) => q0 + run(sq)(x), angle, bow: (x) => Math.max(0, b0 + run(sb)(x)) * away(x), axis: () => c0,
-    });
+    const last = new Road(`out:${d}`, r, d, Infinity, crash ? [{ ...r.part[r.part.length - 1], d }] : part, [r.level(d), r.level(d)], making);
     if (!crash) { last.whole = true; last.after = r; last.straight = Math.max(STRAIGHTEN, Math.abs(a0) + Math.abs(slope(3)) > 1e-6 ? tip.seconds * v : 0); }
     this.tip = crash ? { at: this.time, here: a0, seconds: tip.seconds, angle: tip.at } : null;
     this.lines.set(last, line);

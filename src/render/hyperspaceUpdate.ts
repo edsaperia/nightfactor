@@ -63,13 +63,12 @@ export function update(v: Hyperspace, p: HyperspaceScene): void {
   v.drawVortex(p);
   const ahead = voidAt(only, dist + AHEAD_MAX, wipe);
   v.group.visible = !!cur && v.fade > 0 && (v.here > 0 || ahead > 0 || cur.from - dist < AHEAD_MAX + THIN_IN);
+  // (on the levels the road out of hyperspace, and the city on it, may still be coming back upright once the last of the void has gone)
+  if (!v.group.visible) v.twisting = !!p.levels?.bent;
   if (!cur) return;
   // ζ is worked out from the strip's start as soon as the stretch is known (720 m ahead: well before it shows).
   v.fillRows(cur, dist);
-  if (!v.group.visible) {
-    v.twisting = false;
-    return;
-  }
+  if (!v.group.visible) return;
 
   const u = v.mat.uniforms;
   const tNow = v.tAt(dist);
