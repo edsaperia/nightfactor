@@ -59,11 +59,6 @@ export interface Fork {
    */
   joinsFromBranch?: boolean;
   /**
-   * On the levels (rules 31): the road already kept past it, a stretch of hyperspace's placed while it is still ahead (or left of one
-   * a crash called off), is not drawn before its branch, which would then show only once taken, as wide as the road before it.
-   */
-  inOrder?: boolean;
-  /**
    * On hyperspace's levels: metres from its merges to the next split, whichever half is taken, and that split as it will be
    * on each half, planned while this one is still ahead (planNextSplits), so the road past both merges is known before it
    * comes into sight and never changes there (Ed, 2026-12-22: "we just don't want things to change while we can see them").
@@ -193,9 +188,19 @@ export function forkSideRoads(f: Fork, heading: 'left' | 'right'): AuxRoad[] {
  * fork, are lined up for), plus the side roads in view.
  */
 export function roadView(s: SimState): { road: RoadSegment[]; aux: AuxRoad[]; fork: Fork | null } {
-  if (!s.fork) return { road: s.road, aux: s.aux, fork: null };
+  if (!s.fork) return { road: inOrder(s.road), aux: s.aux, fork: null };
   const heading = headingFor(s);
   const b = forkBranches(s.fork)[heading];
-  const d = s.fork.d, before = s.fork.inOrder ? s.road.filter((r) => r.d < d) : s.road;
-  return { road: [...before, b.road, b.joined], aux: [...s.aux, ...forkSideRoads(s.fork, heading)], fork: s.fork };
+  return { road: inOrder([...s.road, b.road, b.joined]), aux: [...s.aux, ...forkSideRoads(s.fork, heading)], fork: s.fork };
+}
+
+/**
+ * The stretches the bikes will ride, nearest first: without any that one added later lies before. Hyperspace's widening road is
+ * kept as it is planned, and a fork of the city's still ahead then adds its branch after it. The rules go by the last added
+ * (roadAt); drawn as they came, the branch was as wide as the road before the fork, all the way to its merge.
+ */
+function inOrder(road: RoadSegment[]): RoadSegment[] {
+  let least = Infinity, over = false;
+  for (let i = road.length - 1; i >= 0; i--) { if (road[i].d > least) over = true; least = Math.min(least, road[i].d); }
+  return over ? road.filter((r, i) => !road.some((q, k) => k > i && q.d < r.d)) : road;
 }

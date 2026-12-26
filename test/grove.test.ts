@@ -101,3 +101,30 @@ it('turns to the starfield glass in a flash at the transition, and blooms a lit 
   g.clear();
   g2.clear();
 });
+
+it('has every tree on buffers of the new graphics, once the old were lost and it was cleared (view.ts)', () => {
+  // (as WebGL has it: a buffer made before the loss is no buffer after it, and what is sent to it goes nowhere)
+  let context = 0;
+  const bound: number[] = [];
+  const gl = {
+    ARRAY_BUFFER: 1, createBuffer: () => ({ context }), bindBuffer: (_: number, b: { context: number } | null) => { if (b) bound.push(b.context); }, bufferData: vi.fn(), bufferSubData: vi.fn(),
+    isBuffer: (b: { context: number }) => b.context === context, deleteBuffer: vi.fn(),
+  };
+  const g = new Grove(PALETTES[0], gl as unknown as WebGLRenderingContext);
+  const trees = [1, 2, 3].map((id) => ({ id, p: 0, d: 300 + id * 40, x: 0 }));
+  const scene: GroveScene = { dist: 0, here: 1, plantings: trees, toX: () => 0, lane: 4, hazard: new Color(), threats: new Set(), starfield: false };
+  const ride = () => { g.update(scene, 1 / 60); while (replies.length) replies.shift()!(); g.update(scene, 1 / 60); };
+  ride();
+  // (one gone by, kept to be used again)
+  scene.plantings = trees.slice(1);
+  ride();
+  expect(g.planted).toBe(2);
+  context++;
+  g.clear();
+  bound.length = 0;
+  scene.plantings = [...trees.slice(1), { id: 4, p: 0, d: 500, x: 0 }];
+  ride();
+  expect(g.planted).toBe(3);
+  expect(bound.length).toBeGreaterThan(0);
+  expect(new Set(bound)).toEqual(new Set([1]));
+});
