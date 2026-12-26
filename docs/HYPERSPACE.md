@@ -401,7 +401,7 @@ Of the coordinator's sketches: "These look good! I don't like the way that the c
 - **The city's sky** is not drawn once the levels' own covers all of it (`view.ts`): the picture is the same to the pixel.
 - **A long ride**: which night it is goes on by the drift's clock while the city is ridden, so hyperspace come to again has the night it would have had.
 - **The Spiral** is the game's vortex, set as far off as the stars on the levels, and the mountains give way to it in two seconds on its nights alone. **The ending has it whatever the night was** (Ed, question 737): the night goes in a second and the stars wink in, and the rest of the ending is as it was.
-- **A machine that cannot keep up** (`look.quality`) sees less of it first: at quality 1 and below no distant strikes, and cloud built 860 m ahead; at 0, 640 m and no small folds. What is no longer to be seen fades out before it is dropped.
+- **A machine that cannot keep up** (`look.quality`) sees less of it first: at quality 1 and below no distant strikes, and cloud built 860 m ahead; at 0, 640 m and no small folds. Where the cloud a lane's bolt comes from is too far off to be drawn, the bolt fades out upwards from 30 m over the lane, and does not stop short in the sky. What is no longer to be seen fades out before it is dropped.
 - **The jump watcher** (`jumpWatch.ts`) watches the clouds a tile at a time, a bolt by the mark on its lane, and what the night has in the sky by the night's own number: so strikes and changes of night, which are meant, are never taken for jumps, and a cloud or a moon that moved would be.
 
 ## The nights
