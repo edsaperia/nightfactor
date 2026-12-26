@@ -211,6 +211,12 @@ export class TileStore<J extends { do: string }, T extends Tile> {
   get owed(): number { return this.asked.size + this.want.length; }
   /** Whether all that is wanted here is in. */
   get whole(): boolean { return this.listed && !this.want.length && !this.asked.size && !this.ready.length; }
+  /** Whether all that is wanted here and is `near` is in: a whole row of tiles comes into reach far off every third of a second at the top speed, so there may never be a moment when everything is. */
+  has(near: (ix: number, iz: number) => boolean): boolean {
+    if (!this.listed || this.want.some((w) => near(w.ix, w.iz)) || this.ready.some((t) => near(t.ix, t.iz))) return false;
+    for (const key of this.asked) if (near(...placeOf(key))) return false;
+    return true;
+  }
   /** the tiles up now, but the empty ones, by their middles (jumpWatch.ts) */
   *drawn(): Iterable<[number, number, number]> {
     for (const [key, p] of this.tiles) if (p.cornerCount) { const [ix, iz] = placeOf(key), T = this.kind.tile; yield [key, (ix + 0.5) * T, (iz + 0.5) * T]; }

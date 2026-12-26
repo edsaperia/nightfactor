@@ -339,9 +339,16 @@ export class Caves {
     mist.uHigh.value = CAVE_MIST.high;
     this.mist.visible = mist.uBright.value > 0;
     if (!this.game) this.beyond.position.set(x, 0, z);
-    if (this.up > 0 || this.whole) this.up += dt;
+    // (all of it that is seen: past CAVE_FAR it is dark, and the ground beyond stands there)
+    const seen = CAVE_FAR + 5 + TILE * Math.SQRT1_2;
+    if (this.up > 0 || this.store.has((ix, iz) => { const dz = (iz + 0.5) * TILE - z; return Math.hypot((ix + 0.5) * TILE - x + shear * dz, dz) < seen; })) this.up += dt;
     if (this.game) u.uLit.value = Math.min(1, this.up / 1.2);
     this.store.update(x, z, () => this.wanted(x, z, hx, hz));
+    if (!this.game) return;
+    // (until it is shown it is there with nothing of it drawn, so that its tiles go to the card as they come and not all of them in the frame it shows)
+    this.store.geometry.setDrawRange(0, this.shown ? this.store.corners.used : 0);
+    this.beyond.visible = this.shown;
+    if (!this.shown) this.mist.visible = false;
   }
 
   private readonly palette = new PaletteColours(rockIn);

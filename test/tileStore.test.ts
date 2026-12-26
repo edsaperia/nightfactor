@@ -32,6 +32,35 @@ const corners = (s: TileStore<Job, Tile>): string[] => {
 };
 
 describe('the store of tiles', () => {
+  it('has all it wants near by, though what comes into reach far off is never all in', () => {
+    // (a worker's tile comes three frames after it is asked for, the camera at the top speed: a row of tiles every 22 frames, one put in a frame)
+    const later: (() => void)[][] = [], sent: { data: unknown }[] = [];
+    const s = new TileStore<Job, Tile>({
+      tile: T, points: 6000, corners: 6000, hand: 4, parts: [{ of: 'position', make: Float32Array, size: 3, as: [['position', 3, 0]] }], undo: () => false, work: () => () => {},
+      workers: () => {
+        const w = { onmessage: null as null | ((e: { data: unknown }) => void), terminate() {}, postMessage(job: Job | BuildJob) {
+          if (job.do !== 'build') return;
+          const { ix, iz, ox, oz, turn } = job as BuildJob, data = { turn, ms: 1, tile: { ix, iz, ox, oz, position: new Float32Array(9), index: Uint32Array.of(0, 1, 2) } };
+          (later[3] ??= []).push(() => { sent.push({ data }); w.onmessage!({ data }); });
+        } };
+        return [w as unknown as Worker];
+      },
+    });
+    s.start();
+    let all = 0, near = 0;
+    for (let i = 0; i < 400; i++) {
+      const z = -i * 4.5, r = 1500;
+      s.update(0, z, round(0, z, r));
+      if (i > 200) { if (s.whole) all++; if (s.has((ix, iz) => round(0, z, r)().far(ix, iz) < r - 350)) near++; }
+      for (const go of later[1] ?? []) go();
+      later.splice(1, 1);
+      later[3] ??= [];
+    }
+    expect(sent.length).toBeGreaterThan(700);
+    expect(all).toBe(0);
+    expect(near).toBeGreaterThan(150);
+  });
+
   it('has not all it wants before it has asked for any', async () => {
     const s = make();
     expect(s.whole).toBe(false);
