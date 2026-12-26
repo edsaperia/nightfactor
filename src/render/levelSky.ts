@@ -166,6 +166,9 @@ export class LevelSky {
     this.joined = null;
     this.shownN = -1;
     this.ended = this.played = 0;
+    // (none of the last run's sky is left to fade over the new one, nor its way to stand by)
+    this.amount = this.shownBefore = 0;
+    this.roadsBefore = false;
     this.reopening.reset();
     this.drop();
     this.back.visible = false;
