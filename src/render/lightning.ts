@@ -17,7 +17,7 @@ import { STRIKES, skyUniforms } from './cloudLight';
 import type { CloudSolid } from './cloudSolid';
 import { LaneStrikes, type Struck } from './laneStrikes';
 import { BOLTS, boltShape } from './lightningShape';
-import { AFTER, FLASH_GAP, LEADER, placeStroke, strokeAfter, strokeLight, type Stroke } from './lightningPlan';
+import { AFTER, FLASH_GAP, LEADER, placeStroke, seekStroke, strokeAfter, strokeLight, type Place, type Stroke } from './lightningPlan';
 
 /** the arc in a lane, metres: how far out its forks go, how far its kinks move it, half its width at its thickest and its glow's; and the lane it keeps to */
 export const LANE_ARC = { wide: 0.4, kink: 0.6, half: 0.12, glow: 0.2, lane: 3 };
@@ -26,6 +26,8 @@ export const arcReach = (a = LANE_ARC): number => a.wide + Math.SQRT2 * a.kink +
 /** metres over the glass within which it keeps to its lane whatever its cloud's place: far over any rider or arch */
 export const ARC_CLEAR = 30;
 const MOST = 40;
+/** a distant stroke's place is looked for this long before its leader comes, seconds, and this many tries a frame: ten frames at the most */
+const SEEK = { before: 0.4, tries: 3 };
 /** half the length of lane a spot marks, metres */
 const MARK = 23;
 
@@ -222,7 +224,7 @@ export class Lightning {
   }
 
   /** Forget the strokes alight (a jump along the ride). */
-  clear(): void { this.strikes.clear(); this.alight.fill(null); this.last = this.next = null; this.time = 0; this.n = 0; for (const g of skyUniforms.uGlow.value) g.w = 0; }
+  clear(): void { this.strikes.clear(); this.alight.fill(null); this.last = this.next = this.look = null; this.time = 0; this.n = 0; for (const g of skyUniforms.uGlow.value) g.w = 0; }
   /** The next stroke at once, but never sooner than the flashes' gap allows. */
   hurry(): void { const n = this.next; if (n) n.at = Math.max(this.time + LEADER, (this.last ? this.last.at + this.last.flashes[this.last.flashes.length - 1][0] : 0) + FLASH_GAP); }
   /** For a frame script: one stroke of a kind, held t seconds after it strikes, if there is somewhere near for it. */
@@ -251,12 +253,20 @@ export class Lightning {
     this.group.position.z = oz;
     this.uniforms.uPixel.value = pixel;
     const next = this.next ?? (this.next = strokeAfter(this.seed, this.n, this.last, this.often));
-    if (dt > 0 && this.time >= next.at - LEADER) {
+    const wanted = dt > 0 && storm > 0.4 && this.strength > 0;
+    // (from where the riders will be as it strikes: at the top speed its leader takes two hundred metres of road)
+    if (wanted && !this.look && this.time >= next.at - LEADER - SEEK.before) {
+      const on = speed * (next.at - this.time);
+      this.look = seekStroke(solid, this.seed, this.n, [eye[0] + hx * on, eye[1], eye[2] + hz * on], hx, hz, level);
+      this.place = undefined;
+    }
+    const due = this.time >= next.at - LEADER;
+    if (dt > 0 && this.look && this.place === undefined) for (let i = due ? Infinity : SEEK.tries; i > 0 && this.place === undefined; i--) { const got = this.look.next(); if (got.done) this.place = got.value; }
+    if (dt > 0 && due) {
       const slot = this.alight.findIndex((s) => !s || this.time > s.at + AFTER);
-      if (storm > 0.4 && this.strength > 0 && slot >= 0) {
-        const where = placeStroke(solid, this.seed, this.n, eye, hx, hz, level);
-        if (where) this.alight[slot] = { at: next.at, flashes: next.flashes, seed: next.seed, ...where };
-      }
+      if (wanted && slot >= 0 && this.place) this.alight[slot] = { at: next.at, flashes: next.flashes, seed: next.seed, ...this.place };
+      this.look = null;
+      this.place = undefined;
       this.last = { ...next, kind: 'ground', a: [], m: [], b: [] };
       this.n++;
       this.next = null;
@@ -319,4 +329,7 @@ export class Lightning {
     if (n) { const o = s.at; o.iA.needsUpdate = o.iM.needsUpdate = o.iB.needsUpdate = o.iWhat.needsUpdate = o.iTint.needsUpdate = o.iLane.needsUpdate = true; }
   }
   private next: ReturnType<typeof strokeAfter> | null = null;
+  /** the next one's place, being looked for; and once that is done, what it came to (null: nowhere for one) */
+  private look: ReturnType<typeof seekStroke> | null = null;
+  private place: Place | null | undefined = undefined;
 }

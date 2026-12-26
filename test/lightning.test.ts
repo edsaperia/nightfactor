@@ -1,10 +1,11 @@
 /** Lightning (src/render/lightningPlan.ts, lightning.ts): safe for photosensitive players, far from the roads, its ends in cloud; and a lane's arc in its lane. */
 import '../src/levelsPage'; // (hyperspace's levels, asked for)
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { PALETTES } from '../src/render/palettes';
 import { redness, type RGB } from '../src/render/offRed';
 import { CLOUD_PRIMES, CLOUD_TONES, cloudColours } from '../src/render/cloudColours';
-import { arcReach, LANE_ARC } from '../src/render/lightning';
+import { arcReach, LANE_ARC, Lightning } from '../src/render/lightning';
 import { BOLTS, boltShape } from '../src/render/lightningShape';
 import { AFTER, FLASH_GAP, LEADER, placeStroke, stormSeed, STRIKE_FAR, STRIKE_OFF_ROAD, strokeAfter, strokeLight, type Stroke } from '../src/render/lightningPlan';
 import { primeHex } from '../src/render/palettes';
@@ -55,6 +56,37 @@ describe('where it strikes', () => {
       }
     }
     expect(kinds.size).toBeGreaterThan(0);
+  });
+  it('no nearer than that as it strikes, however fast the riders come on while its leader feels its way', () => {
+    for (const speed of [120, 270]) {
+      const { solid, map } = sky('straight', 'decks'), up = map.route[0].y[0] + 6, L = new Lightning(4), struck = new Set<number>();
+      L.often = 3;
+      for (let t = 0; t < 14; t += 1 / 60) {
+        const eye = [0, up, -200 - speed * t];
+        L.update(1 / 60, 1, solid, eye, 0, -1, 2, 0.001, [], new THREE.Color(1, 0, 0), speed, -eye[2]);
+        const { alight, time } = L as unknown as { alight: (Stroke | null)[]; time: number };
+        for (const s of alight) if (s && time >= s.at && !struck.has(s.seed)) {
+          struck.add(s.seed);
+          for (const p of [s.a, s.m, s.b]) expect(Math.hypot(p[0] - eye[0], p[2] - eye[2]), `at ${speed} m/s`).toBeGreaterThan(STRIKE_FAR[0] * 0.84);
+        }
+      }
+      expect(struck.size).toBeGreaterThan(4);
+    }
+  });
+  it('has its place looked for a few tries a frame, before its leader comes, not all in one', () => {
+    const { solid, map } = sky('straight', 'towers'), L = new Lightning(4), looked = L as unknown as { look: { next(): unknown } | null };
+    let tries = 0, most = 0, all = 0, look: unknown = null;
+    for (let t = 0; t < 40; t += 1 / 60) {
+      tries = 0;
+      L.update(1 / 60, 1, solid, [0, map.route[0].y[0] + 6, -200 - 60 * t], 0, -1, 2, 0.001, [], new THREE.Color(1, 0, 0), 60, 200 + 60 * t);
+      const now = looked.look;
+      // (counted from its second frame on: it is made and first asked in the same one)
+      if (now && now !== look) { look = now; const next = now.next.bind(now); now.next = () => { tries++; return next(); }; }
+      most = Math.max(most, tries);
+      all += tries;
+    }
+    expect(all).toBeGreaterThan(50);
+    expect(most).toBeLessThanOrEqual(3);
   });
   it('the same storm from the same seed', () => {
     const { solid } = sky('straight', 'towers');

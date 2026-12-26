@@ -98,6 +98,8 @@ const placeOf = (key: number): [number, number] => [Math.floor(key / KEY) - KEY 
 
 interface Placed { points: number; pointCount: number; corners: number; cornerCount: number }
 type Store = THREE.BufferAttribute | THREE.InterleavedBuffer;
+/** The first time a buffer goes to the card it goes whole: the ranges noted before then are done with, or three.js sends them all a second time at the next change. */
+function fresh<S extends Store>(a: S): S { a.onUpload(() => a.clearUpdateRanges()); return a; }
 
 export class TileStore<J extends { do: string }, T extends Tile> {
   readonly geometry = new THREE.BufferGeometry();
@@ -170,15 +172,15 @@ export class TileStore<J extends { do: string }, T extends Tile> {
     if (p.as.length === 1) {
       const a = new THREE.BufferAttribute(array, p.size, p.normalised).setUsage(THREE.DynamicDrawUsage) as THREE.BufferAttribute;
       this.geometry.setAttribute(p.as[0][0], a);
-      return a;
+      return fresh(a);
     }
     const b = new THREE.InterleavedBuffer(array, p.size).setUsage(THREE.DynamicDrawUsage);
     for (const [name, size, from] of p.as) this.geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(b, size, from, p.normalised));
-    return b;
+    return fresh(b);
   }
   private setIndex(array: Uint32Array): void {
     this.index = new THREE.BufferAttribute(array, 1).setUsage(THREE.DynamicDrawUsage) as THREE.BufferAttribute;
-    this.geometry.setIndex(this.index);
+    this.geometry.setIndex(fresh(this.index));
   }
 
   /** Tell the workers something that shapes what they build. */
@@ -193,8 +195,7 @@ export class TileStore<J extends { do: string }, T extends Tile> {
   start(): void {
     this.turn++;
     this.ox = this.oz = NaN;
-    this.index.array.fill(0);
-    this.all(this.index);
+    // (what is left in the buffers is never drawn: below `used` all has been put in since or emptied by `drop`; so none of it is sent again)
     this.geometry.setDrawRange(0, 0);
     this.points = new Room(this.points.size);
     this.corners = new Room(this.corners.size);
@@ -211,6 +212,12 @@ export class TileStore<J extends { do: string }, T extends Tile> {
   get owed(): number { return this.asked.size + this.want.length; }
   /** Whether all that is wanted here is in. */
   get whole(): boolean { return this.listed && !this.want.length && !this.asked.size && !this.ready.length; }
+  /** Whether all that is wanted here and is `near` is in: a whole row of tiles comes into reach far off every third of a second at the top speed, so there may never be a moment when everything is. */
+  has(near: (ix: number, iz: number) => boolean): boolean {
+    if (!this.listed || this.want.some((w) => near(w.ix, w.iz)) || this.ready.some((t) => near(t.ix, t.iz))) return false;
+    for (const key of this.asked) if (near(...placeOf(key))) return false;
+    return true;
+  }
   /** the tiles up now, but the empty ones, by their middles (jumpWatch.ts) */
   *drawn(): Iterable<[number, number, number]> {
     for (const [key, p] of this.tiles) if (p.cornerCount) { const [ix, iz] = placeOf(key), T = this.kind.tile; yield [key, (ix + 0.5) * T, (iz + 0.5) * T]; }
@@ -233,17 +240,12 @@ export class TileStore<J extends { do: string }, T extends Tile> {
     this.ox = ox;
     this.oz = oz;
     if (dx || dz) {
-      const at = this.buffers[0], a = at.array as Float32Array;
-      for (let i = 0; i < a.length; i += 3) { a[i] += dx; a[i + 2] += dz; }
-      this.all(at);
+      // (as far as any are in use)
+      const at = this.buffers[0], a = at.array as Float32Array, n = this.points.used * 3;
+      for (let i = 0; i < n; i += 3) { a[i] += dx; a[i + 2] += dz; }
+      if (n) { at.addUpdateRange(0, n); at.needsUpdate = true; }
     }
     this.kind.moved?.(ox, oz);
-  }
-
-  /** All of a buffer to the card, whatever else is put in it this frame. */
-  private all(a: Store): void {
-    a.addUpdateRange(0, a.array.length);
-    a.needsUpdate = true;
   }
 
   private look(x: number, z: number, w: Wanted): void {

@@ -13,6 +13,8 @@ import { GLASS_DEFAULTS, makeCrystalMaterial, setGlass, treeGeometry } from './c
 const MOST = 72;
 /** metres long the shape is, its points down, at size 1 */
 export const ROOF_CRYSTAL = 9.4;
+/** metres from its middle to the feet furthest out, across it and through it, at size 1 */
+export const ROOF_FEET: readonly [number, number] = [3.3, 1.8];
 
 export interface RoofCrystal { x: number; y: number; z: number; turn: number; size: number }
 

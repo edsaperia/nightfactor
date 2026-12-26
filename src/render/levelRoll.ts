@@ -44,18 +44,22 @@ export function rollOver(seconds: number, side: -1 | 1): { at(t: number): number
   return { at, last: n % 2 ? (side === 1 ? -1 : 1) : side };
 }
 
+/** no further over than this on the way back, a tenth more than it is ever laid to, if it can be helped */
+const LEANT = 1.1 * ROLL.most;
 /** From an angle turning at `rate` and that changing at `change` to flat and still, no quicker than the roll itself: how long it takes, and the angle at each time. */
 export function rollBack(angle: number, rate: number, change: number): { seconds: number; at(t: number): number } {
   const slow = LEVELS.roll === 1 ? SLOWER : 1, most = Math.max(ROLL.rate / slow, Math.abs(rate) * 1.02), quick = Math.max(ROLL.change / slow ** 2, Math.abs(change) * 1.02);
-  let seconds = 1;
-  for (; seconds < 12; seconds += 0.25) {
-    const v = rate * seconds, a = change * seconds * seconds, [c2, c3, c4, c5] = back(angle, v, a);
-    let ok = true;
-    for (let i = 0; i <= 40 && ok; i++) {
+  // (where no time will do, it going out quicker than it would ever be laid, the bikes faster than when it was: the gentlest)
+  let seconds = 1, gentlest = Infinity;
+  for (let time = 1; time <= 12; time += 0.25) {
+    const v = rate * time, a = change * time * time, [c2, c3, c4, c5] = back(angle, v, a);
+    let over = 0;
+    for (let i = 0; i <= 40; i++) {
       const u = i / 40;
-      ok = Math.abs(v + u * (2 * c2 + u * (3 * c3 + u * (4 * c4 + u * 5 * c5)))) <= most * seconds && Math.abs(2 * c2 + u * (6 * c3 + u * (12 * c4 + u * 20 * c5))) <= quick * seconds * seconds;
+      over = Math.max(over, Math.abs(angle + u * (v + u * (c2 + u * (c3 + u * (c4 + u * c5))))) / LEANT, Math.abs(v + u * (2 * c2 + u * (3 * c3 + u * (4 * c4 + u * 5 * c5)))) / (most * time), Math.abs(2 * c2 + u * (6 * c3 + u * (12 * c4 + u * 20 * c5))) / (quick * time * time));
     }
-    if (ok) break;
+    if (over < gentlest) { gentlest = over; seconds = time; }
+    if (over <= 1) break;
   }
   const v = rate * seconds, [c2, c3, c4, c5] = back(angle, v, change * seconds * seconds), end = seconds;
   return { seconds, at: (t) => { const u = Math.max(0, t / end); return u >= 1 ? 0 : angle + u * (v + u * (c2 + u * (c3 + u * (c4 + u * c5)))); } };

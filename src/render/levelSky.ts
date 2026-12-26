@@ -97,6 +97,12 @@ export class CloudPlan {
   }
 }
 
+/** a bolt's cloud is looked for this many places a frame, and in this many frames at the most (there is one straight over it, or after about thirty places, nearly always) */
+const SEEK = { places: 3, frames: 16 };
+
+/** The sky's black after dt seconds, on its way to `stars`: all the way in MAKE_WAY at the quickest, for the stars open at once and the sky may not (a step of all of it is a flash). */
+export const blackening = (black: number, stars: number, dt: number): number => black + Math.max(-dt / MAKE_WAY, Math.min(dt / MAKE_WAY, stars - black));
+
 /** a bolt in a lane, as the rules have it: its planting's id, its road and lane there, whether a bike of yours is in its lane */
 export interface BoltAt { id: number; d: number; road: Road; lane: number; lit: boolean }
 
@@ -114,7 +120,7 @@ export class LevelSky {
   /** a night to show whatever the run's is, for pictures (?night=) */
   held: NightId | null = null;
   /** the bolts in the lanes, as drawn (jumpWatch.ts) */
-  readonly bolts: (LaneArc & { d: number; seen: number })[] = [];
+  readonly bolts: (LaneArc & { d: number; seen: number; look: ReturnType<Clouds['solid']['seek']> | null; looked: number })[] = [];
   private nights: Nights | null = null;
   private joined: Joined | null = null;
   /** seconds of play in all, and at each of the pack's joinings (nights.ts `at`) */
@@ -135,6 +141,8 @@ export class LevelSky {
   private speed = 0;
   /** how far the ending has gone over to the Spiral */
   private ended = 0;
+  /** how much of the sky is the Spiral's black: its stars wink in from the first moment (NightAt.stars), but the sky behind them goes over as the last night goes */
+  private black = 0;
   /** how much of the sky is hyperspace's, 0 to 1 */
   private amount = 0;
   private quality = 3;
@@ -184,8 +192,10 @@ export class LevelSky {
     this.amount = !p.on ? 0 : was > 0 ? Math.max(was - most, Math.min(was + most, p.amount)) : p.amount;
     this.speed = p.speed;
     this.quality = p.quality;
-    this.night_(p);
     const { roads, dist } = p;
+    // (come up out of nothing, it faces the way ridden now, and what stands in it is placed by that: the last way was another stretch's, or another run's)
+    if (was <= 0 && this.amount > 0) { this.heading = Math.atan(roads.heading(dist)); this.turn = 0; this.shownN = -1; }
+    this.night_(p);
     if (!p.on || !roads.way) { if (this.plan) this.drop(); return; }
     const fresh = roads.strip !== this.strip || p.seed !== this.seed;
     // (hyperspace come again before the last of it is out of sight: the same sky goes on)
@@ -241,16 +251,26 @@ export class LevelSky {
       if (this.bolts.some((a) => a.id === b.id)) continue;
       const at = (lane: number, d: number): THREE.Vector3 => { const q = roads.place(b.road, lane, d); return new THREE.Vector3(q.x, q.y - roads.ground + GROUND_UNDER, -d); };
       const p = at(b.lane, b.d), along = at(b.lane, b.d + 8).sub(at(b.lane, b.d - 8)).normalize(), across = at(b.lane + 0.45, b.d).sub(at(b.lane - 0.45, b.d)).normalize();
-      this.bolts.push({ x: p.x, y: p.y, z: p.z, from: null, id: b.id, ahead: b.d - dist, along: along.toArray(), across: across.toArray(), lit: b.lit ? 1 : 0, fade: 0, seen: 0, d: b.d });
+      this.bolts.push({ x: p.x, y: p.y, z: p.z, from: null, id: b.id, ahead: b.d - dist, along: along.toArray(), across: across.toArray(), lit: b.lit ? 1 : 0, fade: 0, seen: 0, d: b.d, look: null, looked: 0 });
     }
+    this.seek(dist);
     for (let i = this.bolts.length - 1; i >= 0; i--) {
       const a = this.bolts[i], b = there.get(a.id);
       a.ahead = a.d - dist;
       a.lit += ((b?.lit ? 1 : 0) - a.lit) * Math.min(1, dt * 10);
-      a.seen = Math.max(0, Math.min(1, a.seen + (b ? dt / 0.3 : -dt / 0.4)));
+      a.seen = Math.max(0, Math.min(1, a.seen + (!b ? -dt / 0.4 : a.from ? dt / 0.3 : 0)));
       if (a.ahead < -14 || (!b && a.seen <= 0)) { this.bolts.splice(i, 1); continue; }
-      // (its cloud: known by now for as far off as bolts are planted; straight up out of the dark if ever there were none)
-      a.from ??= a.ahead < 1000 ? this.clouds.solid.source(a.x, a.z) ?? [a.x, a.y + 150, a.z] : null;
+    }
+  }
+  /** The nearest bolt's cloud looked for a little further, if one is still wanted: none is drawn, nor begins to come up, before it has one. Known by now for as far off as bolts are planted; straight up out of the dark if ever there were none. */
+  private seek(dist: number): void {
+    let a: (typeof this.bolts)[number] | null = null;
+    for (const q of this.bolts) if (!q.from && q.d - dist < 1000 && (!a || q.d < a.d)) a = q;
+    if (!a) return;
+    a.look ??= this.clouds.solid.seek(a.x, a.z);
+    for (let n = ++a.looked < SEEK.frames ? SEEK.places : Infinity; n > 0; n--) {
+      const got = a.look.next();
+      if (got.done) { a.from = got.value ?? [a.x, a.y + 150, a.z]; a.look = null; return; }
     }
   }
 
@@ -261,7 +281,7 @@ export class LevelSky {
   frame(cam: THREE.PerspectiveCamera, dt: number, tall: number, hazard: THREE.Color, world: { up: number; head: number; across: number; dist: number; fade: number; from: number; to: number; level: number } | null): void {
     this.back.visible = this.amount > 0.001;
     this.moved.visible = !!world && !!this.plan;
-    if (!this.back.visible && !this.moved.visible) return;
+    if (!this.back.visible && !this.moved.visible) { this.shownBefore = 0; this.roadsBefore = false; return; }
     // (which way the road heads turns the sky; with the roads gone while some of it is still seen it stays as it was, and come again it is
     // turned to them over a second or two, not at once)
     const seen = this.shownBefore > 0.001;
@@ -270,7 +290,8 @@ export class LevelSky {
     this.shownBefore = this.amount;
     this.roadsBefore = !!world;
     const n = this.night;
-    setNight(n.id, n.up, n.phase, this.azimuth, n.fade, n.stars);
+    this.black = seen ? blackening(this.black, n.stars, dt) : n.stars;
+    setNight(n.id, n.up, n.phase, this.azimuth, n.fade, this.black);
     this.bodies.update();
     updateSky(dt);
     updateLevelLight(this.heading, this.amount);

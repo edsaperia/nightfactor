@@ -10,11 +10,12 @@
  * and RIM_MORE others are put between each two, on that same edge (`arc`). Those lie inside one square of the grid, whose wall and
  * ground share them, so no other square nor tile has to know.
  */
+import { bedrock, CELL, pieceAdrift } from './caveAdrift';
 import { CAVE_REACH, CaveRock, type Column } from './caveRock';
 import { CUBE_FACES, CUBES, cubeEdge, runs } from './cubes';
 
-/** metres between grid points, and cubes along a tile's side */
-export const CELL = 5;
+/** metres between grid points; and cubes along a tile's side */
+export { CELL };
 export const TILE_CELLS = 16;
 export const TILE = CELL * TILE_CELLS;
 
@@ -118,13 +119,43 @@ const W = TILE_CELLS + 3; // grid points across, one spare each side for the slo
 let f = new Float64Array(0);
 let ids = new Int32Array(0);
 
+/** what is joined to the rock below within the tile (1), and what was found to be so by asking further (2) */
+let held = new Uint8Array(0);
+/** The pieces of rock that float (caveAdrift.ts) made air, on a tile's grid just filled. */
+function dropAdrift(rock: CaveRock, ix: number, iz: number, down: number, H: number): void {
+  const size = W * W * H, top = down + 1, todo: number[] = [];
+  if (held.length < size) held = new Uint8Array(size);
+  held.fill(0, 0, size);
+  /** all of the piece that q is in, as far as the tile goes */
+  const flood = (q: number, as: number) => {
+    todo.push(q);
+    held[q] = as;
+    while (todo.length) {
+      const p = todo.pop()!, j = p % H, c = (p - j) / H, i = c % W, k = (c - i) / W;
+      const go = (n: number) => { if (!held[n] && f[n] > 0) { held[n] = as; todo.push(n); } };
+      if (j > 1) go(p - 1);
+      if (j < top) go(p + 1);
+      if (i > 0) go(p - H);
+      if (i < W - 1) go(p + H);
+      if (k > 0) go(p - H * W);
+      if (k < W - 1) go(p + H * W);
+    }
+  };
+  for (let c = 0; c < W * W; c++) if (!held[c * H + 1] && f[c * H + 1] > 0) flood(c * H + 1, 1);
+  const i0 = ix * TILE_CELLS - 1, k0 = iz * TILE_CELLS - 1;
+  for (let c = 0; c < W * W; c++) for (let j = 2; j <= top; j++) {
+    const q = c * H + j;
+    if (held[q] || !(f[q] > 0)) continue;
+    const i = c % W, k = (c - i) / W, piece = pieceAdrift(rock, [i0 + i, top - j, k0 + k], down);
+    if (!piece) { flood(q, 2); continue; }
+    for (const [a, b, e] of piece) if (a >= i0 && a < i0 + W && e >= k0 && e < k0 + W) f[((e - k0) * W + a - i0) * H + top - b] = -1;
+  }
+}
+
 export function buildCaveTile(rock: CaveRock, ix: number, iz: number, ox = 0, oz = 0): CaveTile {
   if (!caveNear(rock, ix, iz)) return plain(rock, ix, iz, ox, oz);
   // deep enough for every floor within reach
-  let low = 0;
-  const cx = (ix + 0.5) * TILE, cz = (iz + 0.5) * TILE, far = CAVE_REACH + TILE;
-  for (const r of rock.roads) for (let i = 0; i < r.x.length; i++) if (Math.abs(r.x[i] - cx) < far && Math.abs(r.z[i] - cz) < far) low = Math.min(low, r.y[i]);
-  const down = Math.ceil((8 - low) / CELL);
+  const down = bedrock(rock, (ix + 0.5) * TILE, (iz + 0.5) * TILE, CAVE_REACH + TILE);
   // grid y: 0 lowest .. down the surface, one more above for the slopes and one below
   const H = down + 3;
   const size = W * W * H;
@@ -138,6 +169,7 @@ export function buildCaveTile(rock: CaveRock, ix: number, iz: number, ox = 0, oz
     rock.column(x, z, col);
     rock.fill(col, x, Y(0), CELL, z, H, f, at(i, 0, k));
   }
+  dropAdrift(rock, ix, iz, down, H);
 
   const pos: number[] = [], nor: number[] = [], lin: number[] = [], bed: number[] = [], idx: number[] = [];
   const got = new Float64Array(7), one: Column = [];
