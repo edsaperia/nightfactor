@@ -758,7 +758,12 @@ export class CaveRock {
   roofAt(x: number, z: number, from: number): number {
     const c = this.column(x, z);
     if (this.field(c, x, from, z) > 0) return NaN;
-    for (let y = from; y < -14; y += 0.5) if (this.field(c, x, y, z) > 0) return y;
+    for (let y = from; y < -14; y += 2) {
+      if (!(this.field(c, x, y + 2, z) > 0)) continue;
+      let hi = y + 2;
+      for (let i = 0; i < 4; i++) { const m = (y + hi) / 2; if (this.field(c, x, m, z) > 0) hi = m; else y = m; }
+      return hi;
+    }
     return NaN;
   }
 
