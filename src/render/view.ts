@@ -533,6 +533,8 @@ export class View {
     canvas.addEventListener('webglcontextrestored', () => {
       noteGraphics('context restored');
       repaintFreed();
+      // (the trees' buffers are made by hand, groveMesh.ts, so three.js does not make them again: every tree is let go and built anew)
+      this.grove?.clear();
       graphicsEvent(true);
       window.dispatchEvent(new CustomEvent('battlebike-graphics', { detail: 'restored' }));
     });
