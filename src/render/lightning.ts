@@ -254,7 +254,9 @@ export class Lightning {
     if (dt > 0 && this.time >= next.at - LEADER) {
       const slot = this.alight.findIndex((s) => !s || this.time > s.at + AFTER);
       if (storm > 0.4 && this.strength > 0 && slot >= 0) {
-        const where = placeStroke(solid, this.seed, this.n, eye, hx, hz, level);
+        // (from where the riders will be as it strikes: at the top speed its leader takes two hundred metres of road)
+        const on = speed * (next.at - this.time);
+        const where = placeStroke(solid, this.seed, this.n, [eye[0] + hx * on, eye[1], eye[2] + hz * on], hx, hz, level);
         if (where) this.alight[slot] = { at: next.at, flashes: next.flashes, seed: next.seed, ...where };
       }
       this.last = { ...next, kind: 'ground', a: [], m: [], b: [] };

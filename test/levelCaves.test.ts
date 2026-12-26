@@ -88,6 +88,36 @@ describe('the caves in the game', () => {
     expect(gaps).toBeGreaterThan(30);
   });
 
+  it('hold the ground right up to a ravine\'s edges, whatever else is open there', { timeout: 60000 }, () => {
+    const bad: string[] = [];
+    let edges = 0, near = 0;
+    // (each with another ravine or cave open at one of its edges: the road's end hung up to 4 m out over it)
+    for (const [seed, score, at, beside] of [[1094, 30000000000011, 9954, true], [1161, 1000000000039, 6772, false], [1205, 8900000000000159, 8709, false], [1742, 30000000000011, 3928, false], [1812, 30000000000011, 6402, true]] as const) {
+      const seen = new Set<number>();
+      ride(seed, score, 50, ({ s, roads, rock }, i) => {
+        if (i % 20) return;
+        for (const r of roads.roads) for (const q of r.part.flatMap((p) => p.rifts ?? [])) {
+          if (r.left || seen.has(q.from) || q.from - s.dist > 600 || q.from - s.dist < 300) continue;
+          seen.add(q.from);
+          const e = r.lanes(q.from);
+          for (const [edge, back] of [[q.from, -1], [q.to, 1]]) {
+            edges++;
+            if (Math.round(q.from) === at) near++;
+            for (let lane = e.left - 0.5; lane <= e.right + 0.5; lane += 0.5) for (let off = 0.5; off < 9; off += 0.5) {
+              const d = edge + back * off;
+              if (!rock.solid(roads.place(r, lane, d).x, -0.3, -d)) bad.push(`seed ${seed}: no ground ${off} m short of the edge at ${Math.round(edge)}`);
+            }
+            // (nor does the road end on a block of ground standing in the ravine that the split's other half leaps)
+            if (beside && !rock.solid(roads.place(r, (e.left + e.right) / 2, edge + back * 45).x, -40, -(edge + back * 45))) bad.push(`seed ${seed}: the edge at ${Math.round(edge)} stands in another ravine`);
+          }
+        }
+      });
+    }
+    expect(bad.slice(0, 6)).toEqual([]);
+    expect(near).toBe(10);
+    expect(edges).toBeGreaterThanOrEqual(10);
+  });
+
   it('are the same rock whenever a tile is built', { timeout: 60000 }, () => {
     let seen = 0;
     const kept: { ix: number; iz: number; was: Float32Array }[] = [];
