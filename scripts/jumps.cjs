@@ -4,7 +4,7 @@
  * trees, crystals, bolts, arches and the horizon moved, came, went or changed in one frame. Nothing is drawn, so it is
  * quick; it exits 1 if anything jumped.
  *
- *   npm run build && node scripts/jumps.cjs [--dist dist] [--minutes 6] [--jobs 3] [--only levels,entry,exit,starfield,hits,again,before,tilted,drift] [--show 12] [--choices 740:1,741:1 (Ed's choices, src/choices.ts)]
+ *   npm run build && node scripts/jumps.cjs [--dist dist] [--minutes 6] [--jobs 3] [--only levels,entry,exit,starfield,hits,again,before,tilted,drift] [--show 12] [--choices 741:1,743:1 (Ed's choices, src/choices.ts)]
  *
  * levels: a ride on each level, changing lanes often (most of all before a split) and swiping now and then; entry: into
  * hyperspace, on each level; exit: a big fall, on each level; starfield: crossing to it; hits: with real hits;

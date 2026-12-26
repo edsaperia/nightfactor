@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { archChevronLook, LANE_BEAD_GAP } from '../src/render/rowLanes';
+import { archChevronLook, CHEVRON_GAP, CHEVRON_NEAR, LANE_BEAD_GAP } from '../src/render/rowLanes';
 
 // An arch's outer-lane chevrons (Ed, 2026-12-15, question 666: "each side, then flare"), read from the arch's own state
 // (rings.ts: 3, plus 1 its left half lit, plus 2 its right; plus 4 and 8 for a side the formation overlaps).
@@ -23,6 +23,13 @@ describe('archChevronLook', () => {
       expect(archChevronLook(fill, 'left').state).toBe('dim');
       expect(archChevronLook(fill, 'right').state).toBe('dim');
     }
+  });
+});
+
+describe('chevrons by the riders', () => {
+  it('fade out over more than a whole gap, and are gone before the foot of the screen, where they flashed it', () => {
+    expect(CHEVRON_NEAR[1] - CHEVRON_NEAR[0]).toBeGreaterThan(CHEVRON_GAP);
+    expect(CHEVRON_NEAR[0]).toBeGreaterThanOrEqual(14);
   });
 });
 

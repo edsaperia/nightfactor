@@ -8,7 +8,6 @@ import { LEVEL_LIGHT } from '../src/render/levelLight';
 import { nightRow, REOPEN } from '../src/render/nights';
 import { AMBER, luminance, PLUM, redness, tame, type RGB } from '../src/render/offRed';
 import { paletteById, PALETTES, primeHex, ROAD_EDGE, roadEdge } from '../src/render/palettes';
-import { CHEVRONS } from '../src/render/rowLanes';
 import { RAMP_STOPS } from '../src/render/zeta';
 import { RANGE } from '../src/render/zetaRange';
 import { LevelRoads } from '../src/render/levelRoads';
@@ -203,9 +202,9 @@ describe('746: climbs and dives', () => {
 });
 
 describe('the looks', () => {
-  const knobs = () => structuredClone({ CHEVRONS, LEVEL_LIGHT, RANGE, ROAD_EDGE, REOPEN, GLASS_COLOUR, STORM });
+  const knobs = () => structuredClone({ LEVEL_LIGHT, RANGE, ROAD_EDGE, REOPEN, GLASS_COLOUR, STORM });
   it('are all as the game is until chosen, and again when put back', () => {
-    const asNow = { CHEVRONS: { calm: 0 }, LEVEL_LIGHT: { night: 0, haze: 0 }, RANGE: { offRed: 0 }, ROAD_EDGE: { violet: false }, REOPEN: { on: false }, GLASS_COLOUR: { live: false }, STORM: { light: 0 } };
+    const asNow = { LEVEL_LIGHT: { night: 0, haze: 0 }, RANGE: { offRed: 0 }, ROAD_EDGE: { violet: false }, REOPEN: { on: false }, GLASS_COLOUR: { live: false }, STORM: { light: 0 } };
     expect(knobs()).toEqual(asNow);
     const t = structuredClone(base);
     for (const c of CHOICES) for (let n = 1; n < c.options.length; n++) {
