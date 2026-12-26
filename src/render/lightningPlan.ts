@@ -79,8 +79,14 @@ function inSight(solid: CloudSolid, eye: readonly number[], x: number, y: number
  * Somewhere for a stroke, ahead of a camera at `eye` looking (hx, hz) along the ground; null where the sky there has nowhere
  * for one. Its middle is in plain sight; its ends are in cloud, or on the ground. `level` 2 is up among the clouds.
  */
-export function placeStroke(solid: CloudSolid, seed: number, n: number, eye: readonly number[], hx: number, hz: number, level: number, only?: StrokeKind): Pick<Stroke, 'kind' | 'a' | 'm' | 'b'> | null {
+export function placeStroke(...what: Parameters<typeof seekStroke>): Place | null {
+  for (const look = seekStroke(...what); ;) { const got = look.next(); if (got.done) return got.value; }
+}
+export type Place = Pick<Stroke, 'kind' | 'a' | 'm' | 'b'>;
+/** The same, a try at a time: all thirty can take ten milliseconds, so the game makes a few a frame (lightning.ts). */
+export function* seekStroke(solid: CloudSolid, seed: number, n: number, eye: readonly number[], hx: number, hz: number, level: number, only?: StrokeKind): Generator<void, Place | null, void> {
   for (let i = 0; i < 30; i++) {
+    if (i) yield;
     const h = (k: number) => caveHash(seed + 300 + k * 7 + i * 131, n);
     const turn = (h(0) - 0.5) * 1.35, far = STRIKE_FAR[0] + (STRIKE_FAR[1] - STRIKE_FAR[0]) * h(1) ** 1.6;
     const c = Math.cos(turn), s = Math.sin(turn), x = eye[0] + (hx * c - hz * s) * far, z = eye[2] + (hz * c + hx * s) * far;

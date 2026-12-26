@@ -73,6 +73,21 @@ describe('where it strikes', () => {
       expect(struck.size).toBeGreaterThan(4);
     }
   });
+  it('has its place looked for a few tries a frame, before its leader comes, not all in one', () => {
+    const { solid, map } = sky('straight', 'towers'), L = new Lightning(4), looked = L as unknown as { look: { next(): unknown } | null };
+    let tries = 0, most = 0, all = 0, look: unknown = null;
+    for (let t = 0; t < 40; t += 1 / 60) {
+      tries = 0;
+      L.update(1 / 60, 1, solid, [0, map.route[0].y[0] + 6, -200 - 60 * t], 0, -1, 2, 0.001, [], new THREE.Color(1, 0, 0), 60, 200 + 60 * t);
+      const now = looked.look;
+      // (counted from its second frame on: it is made and first asked in the same one)
+      if (now && now !== look) { look = now; const next = now.next.bind(now); now.next = () => { tries++; return next(); }; }
+      most = Math.max(most, tries);
+      all += tries;
+    }
+    expect(all).toBeGreaterThan(50);
+    expect(most).toBeLessThanOrEqual(3);
+  });
   it('the same storm from the same seed', () => {
     const { solid } = sky('straight', 'towers');
     expect(placeStroke(solid, 4, 2, [0, 146, -500], 0, -1, 2)).toEqual(placeStroke(solid, 4, 2, [0, 146, -500], 0, -1, 2));
