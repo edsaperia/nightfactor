@@ -17,6 +17,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { CA_GLSL, FlarePass, makeLensPass } from './lens';
 import { OBSTACLE_SCALE, roadView, speedFeel, towardsStarfield, type AuxRoad, type Planting, type Obstacle, type RoadSegment, type SimEvent, type SimState } from '../sim/sim';
+import { crashShake } from './crashShake';
 import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
 import { ribbonLaneScale } from './ribbonWidth';
@@ -315,6 +316,7 @@ export class View {
   lampColor = new THREE.Color();
   private tailGlow = new THREE.PointLight(0xff1a2e, 3, 7, 1.6);
   shake = 0;
+  private readonly crashSwing = { x: 0, y: 0 };
   /** a heavy footfall's jolt: how hard (0 to 1) and how long ago (s); mostly vertical, a quarter of a second (`footfalls`) */
   jolt = 0;
   joltT = 1;
@@ -1666,6 +1668,7 @@ export class View {
     this.floor = roadFloor(this.lift, crossings, state.ramps, this.laneToX, { width: RAMP_WIDTH * this.lane, length: RAMP_LENGTH, height: RAMP_HEIGHT },
       (d) => this.world.barriersAt(d),
     );
+    this.bursts.lens = this.wipeShot ? this.camera.position : null;
     this.bursts.update(dist, dt, this.lift, this.floor, this.elevation);
     pt = perfSlow(pt, 'walls, ramps, wrecks update');
     // The era first, so bikes new to the formation come in it; then whoever still rides the old era changes.
@@ -2252,8 +2255,10 @@ export class View {
     this.camTurn += (sway * CAMERA_TURN + (this.camX - this.camRoad) * turnPan - this.camTurn) * ease;
     this.shake = Math.max(0, this.shake - dt * 1.8);
     const s = Math.min(1.6, this.shake * this.shake) * look.shake;
-    const sx = (Math.random() - 0.5) * s;
-    const sy = (Math.random() - 0.5) * s;
+    let sx = (Math.random() - 0.5) * s;
+    let sy = (Math.random() - 0.5) * s;
+    // (through a crash's shot it swings, and does not jump: crashShake.ts)
+    if (this.wipeShot) ({ x: sx, y: sy } = crashShake(performance.now() / 1000, s, this.crashSwing));
     // After a wipeout the camera drifts up and round to look at the wreckage, and stays there until the
     // new 2 has leapt over it and landed; then it eases back behind the bikes.
     if (this.wipeShot) this.swing += (1 - this.swing) * Math.min(1, dt * 1.6);
