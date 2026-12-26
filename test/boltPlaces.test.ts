@@ -3,6 +3,7 @@ import '../src/levelsPage'; // (hyperspace's levels, asked for)
 import { describe, expect, it } from 'vitest';
 import type { LevelRoads, Road } from '../src/render/levelRoads';
 import { type BoltAt, LevelSky } from '../src/render/levelSky';
+import { CLOUD_BUILT_AT, cloudFar } from '../src/render/cloudView';
 import { sky as over } from './cloudsKit';
 
 /** a sky whose bolts each need so many places looked at */
@@ -38,4 +39,17 @@ describe('a bolt\'s cloud', () => {
       expect(got.value).toEqual(solid.source(4, z));
     }
   });
+});
+
+it('its cloud is seen as far off as bolts are planted, but on the slowest machines, where the bolt\'s top goes with it', () => {
+  const { clouds } = new LevelSky(), set = clouds as unknown as { seen: number };
+  Object.assign(clouds.ends, { from: 0, to: 1e6 });
+  // (650 m along the road and up beside it: levelSky.ts takes twice this, and no more than 1)
+  set.seen = cloudFar(CLOUD_BUILT_AT[3]);
+  expect(clouds.seenAt(5000, 670)).toBeGreaterThan(0.5);
+  set.seen = cloudFar(CLOUD_BUILT_AT[0]);
+  expect(clouds.seenAt(5000, 550)).toBe(0);
+  expect(clouds.seenAt(5000, 285)).toBeGreaterThan(0.5);
+  // (and nowhere before hyperspace's first clouds)
+  expect(clouds.seenAt(60, 200)).toBe(0);
 });

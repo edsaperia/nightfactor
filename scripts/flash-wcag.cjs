@@ -15,6 +15,7 @@
  *   npm run build && npm run flashes                      the rides below: an arch the riders fill, the storm, each palette
  *   node scripts/flash-wcag.cjs --level 2 --seed 6        one ride [--dist dist] [--secs 10] [--skip 360 (frames ridden first, undrawn)] [--night layers] [--palette ink]
  *                                                         [--score N] [--size 220x476] [--query '&x=1'] [--hits (nothing steers round, crashes and all)] [--cross N (this number, a second in)]
+ *   --arches                                              ridden into every arch, by as many bikes as fill it (else nothing steers for one, and the worst goes unseen)
  *   --hide arch_chevrons                                  without what has a name that begins so (_ for a space, | between several)
  *   --look '{"grain":0}'                                  with these settings of the debug panel
  */
@@ -110,13 +111,35 @@ function meter({ css, cell: C, win }) {
   window.__meter = M;
 }
 
+/** in the page: before each step, as many bikes as the next arch is wide, steered into it */
+function fill(n) {
+  const s = window.battlebike.state;
+  const a = s.ramps.filter((r) => r.arch && !r.passed && r.away === undefined && r.d > s.dist && r.d - s.dist < 1100).sort((x, y) => x.d - y.d)[0];
+  if (!s.alive) return;
+  const span = a?.span ?? Math.max(4, s.factors.length);
+  // (nor may a hit on the way take the number down, and the ride out of hyperspace)
+  if ((a && s.factors.length !== span) || s.score < n / 2) {
+    // (the first primes, one a bike, the last a large one: a number of the same size however many ride)
+    const ps = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29].slice(0, span - 1), k = ps.reduce((x, y) => x * y, 1), prime = (x) => { for (let i = 2; i * i <= x; i++) if (x % i === 0) return false; return true; };
+    let p = Math.floor(n / k);
+    while (!prime(p)) p++;
+    s.factors = [...ps, p].map((q) => ({ p: q, e: 1 }));
+    s.score = k * p;
+    s.peak = Math.max(s.peak, s.score);
+  }
+  if (!a) return;
+  const to = s.facing > 0 ? a.lane : a.lane + a.span - 1;
+  if (s.lead !== to && window.__bench.frame % 6 === 0) window.nfScene.act(s.lead < to ? 'right' : 'left');
+}
+
 /** in the page: a quarter of a second, kept on its level and at its number, each frame drawn and measured */
-async function ride({ score, level, hide, cross, look, k }) {
-  const b = window.battlebike, v = b.view, K = (window.__ride ??= { first: b.state.factors.map((f) => ({ ...f })) });
+async function ride({ score, level, hide, cross, look, k, arches }) {
+  const b = window.battlebike, v = b.view, K = (window.__ride ??= { first: b.state.factors.map((f) => ({ ...f })), width: b.state.archScored, before: b.state.ramps.filter((r) => r.passed).map((r) => r.id) });
   if (cross && k === 4) { b.state.score = cross; b.state.peak = Math.max(b.state.peak, cross); }
   for (let i = 0; i < 15; i++) {
     const s = b.state, f = s.fork, h = v.levelRoads?.on?.halves;
-    if (s.alive && !(cross && k >= 4) && s.score !== score) { s.score = score; s.factors = K.first.map((x) => ({ ...x })); }
+    if (arches) window.__fill(cross && k >= 4 ? cross : score);
+    else if (s.alive && !(cross && k >= 4) && s.score !== score) { s.score = score; s.factors = K.first.map((x) => ({ ...x })); }
     if (f?.free && h && f.d - s.dist < 500 && f.d - s.dist > 60 && i % 12 === 0) {
       const off = (x) => Math.abs(h[x].levels[1] - level), best = off('left') < off('right') ? 'left' : 'right';
       if ((s.lead + s.factors.length / 2 > f.boundary + 1 ? 'right' : 'left') !== best) window.nfScene.act(best);
@@ -126,6 +149,8 @@ async function ride({ score, level, hide, cross, look, k }) {
     window.__bench.step(1);
     window.__meter.frame();
     K.here = Math.max(K.here ?? 0, v.hyperspace.here);
+    for (const r of s.ramps) if (r.arch && r.passed && !K.before.includes(r.id)) (K.arches ??= new Set()).add(r.id);
+    if (s.archScored !== K.width) { K.width = s.archScored; K.filled = (K.filled ?? 0) + 1; }
   }
   await window.__bench.waitForGrove();
 }
@@ -138,14 +163,16 @@ async function ride({ score, level, hide, cross, look, k }) {
     for (const r of rides) {
       const s = await h.open(r.size), [w, hh] = r.size.split('x').map(Number), t0 = Date.now();
       await s.load({ scene: 'custom', query: `seed=${r.seed}&score=${r.score}&quality=${arg('quality', 3)}&palette=${r.palette}${has('hits') ? '' : '&autopilot'}&levels=1&hyperspace=near&level=${r.level}&night=${r.night}${arg('query', '')}` });
-      for (let k = 0; k < r.skip; k += 20) { await s.step(20, { draw: 'none' }); await s.page.evaluate(() => window.__bench.waitForGrove()); }
+      await s.page.evaluate(`window.__fill = ${fill.toString()}`);
+      for (let k = 0; k < r.skip; k += 20) { await s.page.evaluate(([n, arches]) => { for (let i = 0; i < 20; i++) { if (arches) window.__fill(n); window.nfScene.step(1, { draw: 'none' }); } }, [r.score, has('arches')]); await s.page.evaluate(() => window.__bench.waitForGrove()); }
       await s.page.evaluate(`(${meter.toString()})(${JSON.stringify({ css: Number(arg('css', hh > w ? 390 : 1280)), cell: Number(arg('cell', 2)), win: Number(arg('window', 1)) })})`);
-      for (let k = 0; k < r.secs * 4; k++) await s.page.evaluate(`(${ride.toString()})(${JSON.stringify({ score: r.score, level: r.level, hide, cross: Number(arg('cross', 0)), look: JSON.parse(arg('look', 'null')), k })})`);
-      const got = await s.page.evaluate(() => ({ ...window.__meter.report(), frames: window.__meter.frames, here: window.__ride?.here ?? 0, on: window.battlebike.view.levelRoads?.on?.level(window.battlebike.state.dist), alive: window.battlebike.state.alive }));
-      const say = (t) => { const g = got[t]; if (g.most > 3) failed = true; return `${t} ${g.most}${g.most > 3 ? ` FAILS (at ${(g.when / 60).toFixed(1)} s; ${g.over} frames over)` : ''}, most of a field at once ${Math.round(100 * g.area)}%`; };
-      console.log(`level ${r.level} seed ${r.seed} ${r.night} ${r.palette} ${r.size}, ${r.secs} s: flashes in the worst second: ${say('general')}; ${say('red')}  [ended on level ${Number(got.on ?? -1).toFixed(1)}${got.alive ? '' : ', wiped out'}; ${Math.round((Date.now() - t0) / 1000)} s]`);
+      for (let k = 0; k < r.secs * 4; k++) await s.page.evaluate(`(${ride.toString()})(${JSON.stringify({ score: r.score, level: r.level, hide, cross: Number(arg('cross', 0)), look: JSON.parse(arg('look', 'null')), k, arches: has('arches') })})`);
+      const got = await s.page.evaluate(() => ({ ...window.__meter.report(), frames: window.__meter.frames, here: window.__ride?.here ?? 0, arches: window.__ride?.arches?.size ?? 0, filled: window.__ride?.filled ?? 0, on: window.battlebike.view.levelRoads?.on?.level(window.battlebike.state.dist), alive: window.battlebike.state.alive }));
+      const say = (t) => { const g = got[t]; if (g.most > 3) failed = true; return `${t} ${g.most}${g.most > 3 ? ` FAILS (${g.over} frames over)` : ''}${g.most > 1 ? ` (by ${(g.when / 60).toFixed(1)} s)` : ''}, most of a field at once ${Math.round(100 * g.area)}%`; };
+      console.log(`level ${r.level} seed ${r.seed} ${r.night} ${r.palette} ${r.size}, ${r.secs} s: flashes in the worst second: ${say('general')}; ${say('red')}  [ended on level ${Number(got.on ?? -1).toFixed(1)}${got.alive ? '' : ', wiped out'}; ${got.arches} arches passed${has('arches') ? `, ${got.filled} filled` : ''}; ${Math.round((Date.now() - t0) / 1000)} s]`);
       // (a ride with no frames, or none in hyperspace, says nothing of its flashes)
       if (!got.frames || !(got.here > 0)) { failed = true; console.log(`  FAIL: ${got.frames ? 'never came into hyperspace' : 'no frame measured'}`); }
+      if (has('arches') && !got.filled) { failed = true; console.log('  FAIL: no arch was filled, so nothing is said of one (another --seed, or more --secs)'); }
       if (s.errors.length) { failed = true; console.log('  page errors:', s.errors.slice(0, 3).join(' | ')); }
       await s.close?.();
     }
