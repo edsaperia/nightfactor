@@ -21,7 +21,7 @@
  */
 import { LEVEL_RAMP, LEVEL_RAMP_START, levelRamp } from '../sim/levelRamps';
 import { riftRise, riftStraight, type Rift } from '../sim/rifts';
-import { forkBranches, type AuxRoad, type Fork, type RoadSegment, type SimState } from '../sim/sim';
+import { forkBranches, targetSpeed, type AuxRoad, type Fork, type RoadSegment, type SimState } from '../sim/sim';
 import { bowRise, GRID, ROWS } from './bend';
 import { yPart, ySlope } from './curveAway';
 import { JOIN_FADE, JOIN_FAR, JOIN_GAP, JOIN_SHOW, JOIN_SLIDE, SWEEP_TIGHT } from './hyperspaceParts';
@@ -223,6 +223,8 @@ export class LevelRoads {
   private time = 0;
   private dist = 0;
   private speed = 0;
+  /** ... and the one they are to have, if it is more: a road is laid well before it is ridden, and on the way in the bikes are still getting up to it */
+  private aim = 0;
   /** ... and the frame before, for a crash stops the bikes */
   private rode = 0;
   /** a crash's: how the roll there was, road and camera, comes back upright in its own time, for the bikes may be stopped (tipped) */
@@ -252,6 +254,7 @@ export class LevelRoads {
     this.lane = laneWidth;
     this.rode = this.speed;
     this.speed = s.speed;
+    this.aim = Math.max(s.speed, targetSpeed(s.score));
     // (the stretch begun last, or, once its end is known, the next; not before it can be seen, for a city fork may lie before it)
     let x = s.hyperspace.find((z) => z.from === this.strip) ?? null;
     const next = s.hyperspace.find((z) => !z.wipe && z.to > dist && z.from < dist + SPAN && (Number.isNaN(this.strip) || (z.from > this.strip && this.ended !== null)));
@@ -386,9 +389,9 @@ export class LevelRoads {
   /** How a road rolls from `from` to `to`, or not at all, the last having leant to `leant`; and how it bends for it. */
   private rolling(from: number | null, to: number, leant: -1 | 1): Rolled {
     if (from === null || !(to > from)) return { at: () => 0, last: leant, bend: null };
-    const pace = FASTER * Math.max(1, this.speed), roll = rollOver((to - from) / pace, leant === -1 ? 1 : -1);
+    const pace = FASTER * Math.max(1, this.aim), roll = rollOver((to - from) / pace, leant === -1 ? 1 : -1);
     const at = (d: number) => (d <= from || d >= to ? 0 : roll.at((d - from) / pace));
-    return { at, last: roll.last, bend: bendOf(at, from, this.speed) };
+    return { at, last: roll.last, bend: bendOf(at, from, this.aim) };
   }
 
   /** A road along `line`, with its level's shape on it: its swings, its rise and fall, its roll and its half-pipe, by its level at each place. */
