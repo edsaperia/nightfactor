@@ -100,6 +100,9 @@ export class CloudPlan {
 /** a bolt's cloud is looked for this many places a frame, and in this many frames at the most (there is one straight over it, or after about thirty places, nearly always) */
 const SEEK = { places: 3, frames: 16 };
 
+/** The sky's black after dt seconds, on its way to `stars`: all the way in MAKE_WAY at the quickest, for the stars open at once and the sky may not (a step of all of it is a flash). */
+export const blackening = (black: number, stars: number, dt: number): number => black + Math.max(-dt / MAKE_WAY, Math.min(dt / MAKE_WAY, stars - black));
+
 /** a bolt in a lane, as the rules have it: its planting's id, its road and lane there, whether a bike of yours is in its lane */
 export interface BoltAt { id: number; d: number; road: Road; lane: number; lit: boolean }
 
@@ -138,6 +141,8 @@ export class LevelSky {
   private speed = 0;
   /** how far the ending has gone over to the Spiral */
   private ended = 0;
+  /** how much of the sky is the Spiral's black: its stars wink in from the first moment (NightAt.stars), but the sky behind them goes over as the last night goes */
+  private black = 0;
   /** how much of the sky is hyperspace's, 0 to 1 */
   private amount = 0;
   private quality = 3;
@@ -187,8 +192,10 @@ export class LevelSky {
     this.amount = !p.on ? 0 : was > 0 ? Math.max(was - most, Math.min(was + most, p.amount)) : p.amount;
     this.speed = p.speed;
     this.quality = p.quality;
-    this.night_(p);
     const { roads, dist } = p;
+    // (come up out of nothing, it faces the way ridden now, and what stands in it is placed by that: the last way was another stretch's, or another run's)
+    if (was <= 0 && this.amount > 0) { this.heading = Math.atan(roads.heading(dist)); this.turn = 0; this.shownN = -1; }
+    this.night_(p);
     if (!p.on || !roads.way) { if (this.plan) this.drop(); return; }
     const fresh = roads.strip !== this.strip || p.seed !== this.seed;
     // (hyperspace come again before the last of it is out of sight: the same sky goes on)
@@ -274,7 +281,7 @@ export class LevelSky {
   frame(cam: THREE.PerspectiveCamera, dt: number, tall: number, hazard: THREE.Color, world: { up: number; head: number; across: number; dist: number; fade: number; from: number; to: number; level: number } | null): void {
     this.back.visible = this.amount > 0.001;
     this.moved.visible = !!world && !!this.plan;
-    if (!this.back.visible && !this.moved.visible) return;
+    if (!this.back.visible && !this.moved.visible) { this.shownBefore = 0; this.roadsBefore = false; return; }
     // (which way the road heads turns the sky; with the roads gone while some of it is still seen it stays as it was, and come again it is
     // turned to them over a second or two, not at once)
     const seen = this.shownBefore > 0.001;
@@ -283,7 +290,8 @@ export class LevelSky {
     this.shownBefore = this.amount;
     this.roadsBefore = !!world;
     const n = this.night;
-    setNight(n.id, n.up, n.phase, this.azimuth, n.fade, n.stars);
+    this.black = seen ? blackening(this.black, n.stars, dt) : n.stars;
+    setNight(n.id, n.up, n.phase, this.azimuth, n.fade, this.black);
     this.bodies.update();
     updateSky(dt);
     updateLevelLight(this.heading, this.amount);
