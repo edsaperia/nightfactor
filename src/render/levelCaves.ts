@@ -129,6 +129,9 @@ export function roadSight(r: Road, m: number, from: number, to: number, lane: nu
   return out;
 }
 
+/** two ravines leapt side by side: each runs this share of the way to the other's road, so that they meet between; and the share of a side cut short over which its floor comes up */
+const RIFT_SHARE = 0.56, RIFT_UP = 0.4;
+
 /** The roads and hollows of one stretch of hyperspace, as the rock is to have them. No drawing: the tests ride on it too. */
 export class CavePlan {
   /** laid and not yet forgotten */
@@ -229,15 +232,34 @@ export class CavePlan {
     for (let i = 0; i < n; i++) c.swell[i] = Math.min(2, Math.max(0, c.y[i] + DECK_UNDER - GROUND_UNDER));
     const mid = (rift.from + rift.to) / 2, slope = (r.at(mid + 5, 0) - r.at(mid - 5, 0)) / 10, slant = 0.07, turn = caveHash(this.seed + 6, Math.round(mid)) < 0.5 ? -1 : 1;
     const i = Math.round((mid - from) / pace / STATION), cx = c.x[i] + (c.left[i] + c.right[i]) / 2, h = Math.atan(slope) + Math.PI / 2 - slant * turn;
-    const pts: [number, number][] = [], reach = 520;
+    // (short of a road beside that leaps one of its own near here, a split's other half: the two ran on under each other's road, and
+    // where they overlapped a road's end stood in the other's ravine on a square block of its own)
+    const pts: [number, number][] = [], reach = 520, out = this.reaches(r, mid, reach);
     for (let k = -1; k <= 1.0001; k += 0.01) {
-      const along = k * reach, aside = turn * 0.13 * reach * (Math.sin(k * 3.6) - 3.6 * k * Math.exp(-((k / 0.25) ** 2)) * 0.9);
+      const along = k * reach;
+      if (along < -out[0] || along > out[1]) continue;
+      const aside = turn * 0.13 * reach * (Math.sin(k * 3.6) - 3.6 * k * Math.exp(-((k / 0.25) ** 2)) * 0.9);
       pts.push([cx + Math.sin(h) * along + Math.cos(h) * aside, -mid - Math.cos(h) * along + Math.sin(h) * aside]);
     }
     // (half as wide as makes it open just so far along the road, a metre inside each edge of the deck: a wall is not quite upright, RIFT_OPEN)
     const wide = ((rift.to - rift.from - 2) * Math.cos(slant)) / (2 * RIFT_OPEN * Math.cos(Math.atan(slope)));
-    const ravine = hollowAlong(pts, (k) => wide * (0.35 + 0.65 * Math.sin(Math.PI * Math.min(1, Math.max(0, k))) ** 0.5), 140, { left: 0, right: 0, rough: 0.8 }, mid);
+    const long = out[0] + out[1], short = long < 2 * reach;
+    // (how far along it is of its own side, so that it is as wide as it should be where the road is)
+    const of = (k: number) => { if (!short) return k; const a = k * long - out[0]; return 0.5 + (0.5 * a) / (a < 0 ? out[0] : out[1]); };
+    const ravine = hollowAlong(pts, (k) => wide * (0.35 + 0.65 * Math.sin(Math.PI * Math.min(1, Math.max(0, of(k)))) ** 0.5), 140, { left: 0, right: 0, rough: 0.8 }, mid, short ? [(RIFT_UP * out[0]) / long, (RIFT_UP * out[1]) / long] : undefined);
     this.add(ravine, -Math.max(...ravine.z) - 30, -Math.min(...ravine.z) + 30);
+    c.gap.by = ravine.id;
+  }
+
+  /** How far to its left and right the ravine across `r` at `mid` runs, metres, `most` at the most. */
+  private reaches(r: Road, mid: number, most: number): [number, number] {
+    const out: [number, number] = [most, most];
+    for (const o of this.roads.roads) {
+      if (o === r || o.bare || o.from > mid || o.to < mid || !o.part.some((p) => p.rifts?.some((q) => Math.abs((q.from + q.to) / 2 - mid) < most))) continue;
+      const away = o.at(mid, 0) - r.at(mid, 0), k = away < 0 ? 0 : 1;
+      out[k] = Math.min(out[k], RIFT_SHARE * Math.abs(away));
+    }
+    return out;
   }
 
   /** The hollows beside a road where it is on the middle or over it, on both sides, each made up a while before it could be seen. */
