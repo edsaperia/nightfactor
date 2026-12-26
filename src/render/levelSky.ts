@@ -97,6 +97,9 @@ export class CloudPlan {
   }
 }
 
+/** a bolt's cloud is looked for this many places a frame, and in this many frames at the most (there is one straight over it, or after about thirty places, nearly always) */
+const SEEK = { places: 3, frames: 16 };
+
 /** a bolt in a lane, as the rules have it: its planting's id, its road and lane there, whether a bike of yours is in its lane */
 export interface BoltAt { id: number; d: number; road: Road; lane: number; lit: boolean }
 
@@ -114,7 +117,7 @@ export class LevelSky {
   /** a night to show whatever the run's is, for pictures (?night=) */
   held: NightId | null = null;
   /** the bolts in the lanes, as drawn (jumpWatch.ts) */
-  readonly bolts: (LaneArc & { d: number; seen: number })[] = [];
+  readonly bolts: (LaneArc & { d: number; seen: number; look: ReturnType<Clouds['solid']['seek']> | null; looked: number })[] = [];
   private nights: Nights | null = null;
   private joined: Joined | null = null;
   /** seconds of play in all, and at each of the pack's joinings (nights.ts `at`) */
@@ -241,16 +244,26 @@ export class LevelSky {
       if (this.bolts.some((a) => a.id === b.id)) continue;
       const at = (lane: number, d: number): THREE.Vector3 => { const q = roads.place(b.road, lane, d); return new THREE.Vector3(q.x, q.y - roads.ground + GROUND_UNDER, -d); };
       const p = at(b.lane, b.d), along = at(b.lane, b.d + 8).sub(at(b.lane, b.d - 8)).normalize(), across = at(b.lane + 0.45, b.d).sub(at(b.lane - 0.45, b.d)).normalize();
-      this.bolts.push({ x: p.x, y: p.y, z: p.z, from: null, id: b.id, ahead: b.d - dist, along: along.toArray(), across: across.toArray(), lit: b.lit ? 1 : 0, fade: 0, seen: 0, d: b.d });
+      this.bolts.push({ x: p.x, y: p.y, z: p.z, from: null, id: b.id, ahead: b.d - dist, along: along.toArray(), across: across.toArray(), lit: b.lit ? 1 : 0, fade: 0, seen: 0, d: b.d, look: null, looked: 0 });
     }
+    this.seek(dist);
     for (let i = this.bolts.length - 1; i >= 0; i--) {
       const a = this.bolts[i], b = there.get(a.id);
       a.ahead = a.d - dist;
       a.lit += ((b?.lit ? 1 : 0) - a.lit) * Math.min(1, dt * 10);
-      a.seen = Math.max(0, Math.min(1, a.seen + (b ? dt / 0.3 : -dt / 0.4)));
+      a.seen = Math.max(0, Math.min(1, a.seen + (!b ? -dt / 0.4 : a.from ? dt / 0.3 : 0)));
       if (a.ahead < -14 || (!b && a.seen <= 0)) { this.bolts.splice(i, 1); continue; }
-      // (its cloud: known by now for as far off as bolts are planted; straight up out of the dark if ever there were none)
-      a.from ??= a.ahead < 1000 ? this.clouds.solid.source(a.x, a.z) ?? [a.x, a.y + 150, a.z] : null;
+    }
+  }
+  /** The nearest bolt's cloud looked for a little further, if one is still wanted: none is drawn, nor begins to come up, before it has one. Known by now for as far off as bolts are planted; straight up out of the dark if ever there were none. */
+  private seek(dist: number): void {
+    let a: (typeof this.bolts)[number] | null = null;
+    for (const q of this.bolts) if (!q.from && q.d - dist < 1000 && (!a || q.d < a.d)) a = q;
+    if (!a) return;
+    a.look ??= this.clouds.solid.seek(a.x, a.z);
+    for (let n = ++a.looked < SEEK.frames ? SEEK.places : Infinity; n > 0; n--) {
+      const got = a.look.next();
+      if (got.done) { a.from = got.value ?? [a.x, a.y + 150, a.z]; a.look = null; return; }
     }
   }
 
