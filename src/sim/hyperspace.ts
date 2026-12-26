@@ -296,6 +296,8 @@ export function widenAtEntry(s: SimState, t: Tuning, x: Stretch): void {
   const later = s.road.filter((r) => r.d > from);
   const marks = [...new Set([...steps, ...later.map((r) => r.d)])].filter((d) => d > from).sort((p, q) => p - q);
   s.road = [...s.road.filter((r) => r.d < from), widen({ ...at, d: from }), ...marks.map((d) => widen({ ...roadAt(s, d), d }))];
+  // (on the levels: no ravine of the last stretch's, laid past where it ended, is on this one's road, which has none before its first split)
+  if (s.road.some((r) => r.rifts)) s.road = s.road.map((r) => (r.rifts?.some((q) => q.to > from) ? { ...r, rifts: r.rifts.filter((q) => q.to <= from) } : r));
 }
 
 /**

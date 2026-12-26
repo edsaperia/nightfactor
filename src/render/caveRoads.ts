@@ -123,8 +123,8 @@ export function layHollow(r: CaveRoad, s0: number, s1: number, off: (k: number) 
   return hollowAlong(pts, half, deep, bare, r.d + s0);
 }
 
-/** A hollow without a road along a line of points on the plan. */
-export function hollowAlong(pts: [number, number][], half: (k: number) => number, deep: number, bare: NonNullable<CaveRoad['bare']>, d = 0): CaveRoad {
+/** A hollow without a road along a line of points on the plan; `up`, if given, the share of it over which its floor comes up at each end. */
+export function hollowAlong(pts: [number, number][], half: (k: number) => number, deep: number, bare: NonNullable<CaveRoad['bare']>, d = 0, up?: readonly [number, number]): CaveRoad {
   const far = [0];
   for (let i = 1; i < pts.length; i++) far.push(far[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
   const L = far[far.length - 1], n = Math.max(6, Math.round(L / STATION) + 1);
@@ -142,7 +142,7 @@ export function hollowAlong(pts: [number, number][], half: (k: number) => number
     r.right[i] = w;
     // (its ends as steep as its sides: up over about its own half-width, and out through the ground)
     const run = Math.max(0.06, Math.min(0.3, (0.9 * half(0.5)) / L));
-    r.y[i] = 3 - (deep + 3) * smooth(0, run, k) * (1 - smooth(1 - run, 1, k));
+    r.y[i] = 3 - (deep + 3) * smooth(0, up?.[0] ?? run, k) * (1 - smooth(1 - (up?.[1] ?? run), 1, k));
   }
   for (let i = 0; i < n; i++) {
     const p = Math.max(0, i - 1), q = Math.min(n - 1, i + 1);
@@ -177,7 +177,7 @@ export function layLeap(r: CaveRoad, s: number, speed: number, settings: CaveSet
     open = new CaveRock(settings, seed, [r, ravine]).openAlong(r, s) ?? open;
     half += (gap - (open.to - open.from)) / 2;
   }
-  r.gap = open;
+  r.gap = { ...open, by: ravine.id };
   const { angle } = flightOver(speed, open.to - open.from), run = (2 * RIFT_LEAP.lip) / Math.tan(angle);
   // each lip curves up to the angle the bikes leave at, and down from the one they land at
   r.swell = new Float64Array(r.x.length);
