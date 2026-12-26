@@ -62,6 +62,12 @@ const CHEVRON_BAND = 0.8;
 /** the soft glow round each chevron: its strength at the band's edge, and metres over which it falls off */
 const CHEVRON_GLOW_A = '0.35';
 const CHEVRON_GLOW_M = '0.25';
+/**
+ * metres from the camera over which a chevron fades out as it comes to the riders: none is drawn passing under them and off the
+ * foot of the screen. One comes every CHEVRON_GAP metres, so there, lit up, they flashed the lower screen some ten times a second
+ * (the most allowed is three: WCAG 2.3.1; scripts/flash-wcag.cjs)
+ */
+export const CHEVRON_NEAR: readonly [number, number] = [14, 34];
 /** metres behind the lead bike the lines are drawn from (past the camera, which backs off up to about 85 m for a long pack) */
 const BEHIND = 100;
 /** seconds an arch's chevrons take to fade in if it appears nearer */
@@ -163,21 +169,8 @@ void main() {
 }
 `;
 
-/**
- * How an arch's chevrons go by the riders (Ed's choice 740; as they are they flash, #636): 0 all the way and as bright as ever; 1 each
- * faded out before it reaches them; 2 all the way, but never brighter than white.
- */
-export const CHEVRONS: { calm: 0 | 1 | 2 } = { calm: 0 };
-/** metres from the camera over which one comes in, by `calm` */
-const CHEVRON_NEAR = [[1, 4], [14, 34], [1, 4]] as const;
-
 const CHEVRON_FRAG = /* glsl */ `
-//@levels
-uniform float uWidth, uWhite;
-uniform vec2 uNear;
-//@else
 uniform float uWidth;
-//@end
 varying vec2 vP;
 varying vec4 vTint;
 varying float vFade, vDepth, vBefore, vGrow;
@@ -204,22 +197,15 @@ void main() {
   float seen = min(ldSeen(${CHEVRON_GAP.toFixed(1)}, fwA), ldSeen(half_ * 2.0, fwX));
   // (their colour as the arch's half is lit: archChevronLook)
   vec3 col = vTint.rgb;
-  //@levels
-  if (uWhite > 0.5) col /= max(1.0, max(col.r, max(col.g, col.b)));
-  //@end
   // the glow: falling off over CHEVRON_GLOW metres outside the band, along the road and across
   float outA = max(-e, e - ${CHEVRON_BAND.toFixed(2)}) / ${Math.hypot(1, CHEVRON_SWEEP).toFixed(3)};
   float outX = ax - half_;
   float out_ = max(max(outA, outX), 0.0);
   float glow = ${CHEVRON_GLOW_A} * exp(-out_ / ${CHEVRON_GLOW_M}) * step(0.001, out_) * seen;
   float cover = max(along * across * seen, glow);
-  // fading in at its far start, and ending sharply at the arch; nothing in the camera's face or beyond the arches' reach
+  // fading in at its far start, and ending sharply at the arch; gone before the riders (CHEVRON_NEAR), and none beyond the arches' reach
   float ends = smoothstep(-1.0, 1.0, vP.y) * (1.0 - smoothstep(vBefore - 80.0, vBefore, vP.y));
-  //@levels
-  cover *= ends * vFade * smoothstep(uNear.x, uNear.y, vDepth) * (1.0 - smoothstep(${(RING_SHOW - 140).toFixed(1)}, ${RING_SHOW.toFixed(1)}, vDepth));
-  //@else
-  cover *= ends * vFade * smoothstep(1.0, 4.0, vDepth) * (1.0 - smoothstep(${(RING_SHOW - 140).toFixed(1)}, ${RING_SHOW.toFixed(1)}, vDepth));
-  //@end
+  cover *= ends * vFade * smoothstep(${CHEVRON_NEAR[0].toFixed(1)}, ${CHEVRON_NEAR[1].toFixed(1)}, vDepth) * (1.0 - smoothstep(${(RING_SHOW - 140).toFixed(1)}, ${RING_SHOW.toFixed(1)}, vDepth));
   gl_FragColor = vec4(col, clamp(cover, 0.0, 1.0));
   if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0);
   gl_FragColor.rgb = clamp(gl_FragColor.rgb, 0.0, 8.0);
@@ -359,7 +345,7 @@ export class RowLanes {
   /** draw the lane dots as thick solid lines (?lanesolid=1, for checking) */
   set solid(on: boolean) { this.lanes.mat.uniforms.uSolid.value = on ? 1 : 0; }
   private readonly chevrons = stripMesh(MAX_CHEVRON_LANES, CHEVRON_FRAG, {
-    uWidth: { value: 3 }, uNear: { value: new THREE.Vector2(1, 4) }, uWhite: { value: 0 },
+    uWidth: { value: 3 },
   }, 'arch chevrons', THREE.NormalBlending);
   private readonly m4 = new THREE.Matrix4();
   private seen = new Map<number, number>();
@@ -495,8 +481,6 @@ export class RowLanes {
     laneToX: (lane: number) => number, lift: (d: number) => number): void {
     const st = this.chevrons;
     st.mat.uniforms.uWidth.value = laneWidth;
-    st.mat.uniforms.uNear.value.set(...CHEVRON_NEAR[CHEVRONS.calm]);
-    st.mat.uniforms.uWhite.value = CHEVRONS.calm === 2 ? 1 : 0;
     st.n = 0;
     this.chevEnds.length = 0;
     const seenNow = new Map<number, number>();

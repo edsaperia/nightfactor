@@ -1131,7 +1131,6 @@ function planFork(s: SimState, t: Tuning, road: RoadSegment, d: number): void {
     rampTo: road.level + (up ? 1 : -1),
     joins: { left: joinFor(road.left, boundary), right: joinFor(boundary + 1, road.right) },
   };
-  if (t.hyperLevels) s.fork.inOrder = true;
   // (rules 30: the branch not taken's inner joining road drawn as the branch you take)
   if (t.joinsFromBranch) s.fork.joinsFromBranch = true;
   if (!t.forkMajority) s.fork.byLead = true;

@@ -14,7 +14,6 @@ import { LEVELS, type RollChoice } from './render/levelLook';
 import { LEVEL_LIGHT } from './render/levelLight';
 import { REOPEN, type NightId } from './render/nights';
 import { ROAD_EDGE } from './render/palettes';
-import { CHEVRONS } from './render/rowLanes';
 import { RANGE } from './render/zetaRange';
 import type { Tuning } from './sim/tuning';
 
@@ -33,7 +32,6 @@ export interface Choice {
 export const beginsAgain = (c: Choice): boolean => !!c.rule || !!c.laid;
 
 export const CHOICES: readonly Choice[] = [
-  { id: 740, what: 'The chevrons before an arch', options: ['they stream by under you, very bright, and flash', 'each fades out before it reaches you', 'all the way, but no brighter than white'], set: (n) => { CHEVRONS.calm = n as 0 | 1 | 2; } },
   { id: 741, what: 'The night\'s light on the land and rock', options: ['none: only clouds and sky are lit', 'its light on them, and haze far off', 'only the haze far off'], set: (n) => { LEVEL_LIGHT.night = n === 1 ? 1 : 0; LEVEL_LIGHT.haze = n ? 1 : 0; } },
   { id: 743, what: 'The top road\'s roll', options: ['slow and smooth', 'slower still'], laid: true, set: (n) => { LEVELS.roll = n as RollChoice; } },
   { id: 744, what: 'Mountains near danger red', options: ['red-orange in some palettes', 'turned to amber', 'turned to plum'], set: (n) => { RANGE.offRed = n as 0 | 1 | 2; } },

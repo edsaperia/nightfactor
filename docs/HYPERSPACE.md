@@ -343,7 +343,7 @@ The ground surface is the middle level's land, dark and solid, and the horizon i
 | ravine | steep walls, open to the sky; the odd arch |
 | arches | wide, holes between arches at uneven distances, some close together, some left out |
 | cavern | closed; the odd hole |
-| hall, hallLeft, hallRight | a cavern too wide to see across: both walls out of sight, or only the left, or only the right. Crystals stand further and further off, until the light has gone. Now and then a pillar or hanging rock, one to three together and then none for some hundreds of metres |
+| hall, hallLeft, hallRight | a cavern too wide to see across: both walls out of sight, or only the left, or only the right. Crystals stand further and further off, until the light has gone. (Not the top of a wall open to the sky, once the camera is up near the surface: a hall's wall met there stood by the road as a black gap in the land, until 2026-12-26; `uAbove` in `caves.ts`.) Now and then a pillar or hanging rock, one to three together and then none for some hundreds of metres |
 | cut, tunnel | a road between levels |
 
 **How many pillars** is `pillars`, the share of the land's 105 m squares with one: 0.15 in the halls since Ed rode them (2026-12-22: "I think the vast cavern has too many pillars"; it was 0.55, whatever the setting said). The groups come first as it rises, the squares between them after (`pillarOf`).
@@ -401,7 +401,7 @@ Of the coordinator's sketches: "These look good! I don't like the way that the c
 - **The city's sky** is not drawn once the levels' own covers all of it (`view.ts`): the picture is the same to the pixel.
 - **A long ride**: which night it is goes on by the drift's clock while the city is ridden, so hyperspace come to again has the night it would have had.
 - **The Spiral** is the game's vortex, set as far off as the stars on the levels, and the mountains give way to it in two seconds on its nights alone. **The ending has it whatever the night was** (Ed, question 737): the night goes in a second and the stars wink in, and the rest of the ending is as it was.
-- **A machine that cannot keep up** (`look.quality`) sees less of it first: at quality 1 and below no distant strikes, and cloud built 860 m ahead; at 0, 640 m and no small folds. What is no longer to be seen fades out before it is dropped.
+- **A machine that cannot keep up** (`look.quality`) sees less of it first: at quality 1 and below no distant strikes, and cloud built 860 m ahead; at 0, 640 m and no small folds. Where the cloud a lane's bolt comes from is too far off to be drawn, the bolt fades out upwards from 30 m over the lane, and does not stop short in the sky. What is no longer to be seen fades out before it is dropped.
 - **The jump watcher** (`jumpWatch.ts`) watches the clouds a tile at a time, a bolt by the mark on its lane, and what the night has in the sky by the night's own number: so strikes and changes of night, which are meant, are never taken for jumps, and a cloud or a moon that moved would be.
 
 ## The nights
@@ -465,6 +465,7 @@ Ed, 2026-12-15, through the coordinator: "Let's make lane dots a bit clearer (ma
 - **Dim to start**: the +1's grey (`PLUS_GREY`) times `ARCHCHEV.dim` (0.45; the debug panel's Look folder).
 - **Each side lights with its half of the arch**, read from the arch's own state as the rings draw it (`archLights`: its fill code and each half's flash), never worked out again: lit, in the arch's colour a third of the way to white, as soon as that edge lane is held with nothing of yours beyond it, with the arch's own flash as it lights (about a quarter of a second, brighter). **Never red** (Ed, 2026-12-15: "I don't think the chevrons should go red if you're crossing the split"): on a side your formation overlaps across the split they stay dim, while the arch's half (and its polygons) glow the hazard colour.
 - **Then flare**: once both halves are lit (the arch will pay, the +1 white), both sides' chevrons white and brighter still.
+- **Gone before the riders**: each fades out between 34 m and 14 m from the camera (`CHEVRON_NEAR`), so none passes under the riders and off the foot of the screen. One comes every 18 m, and lit up they flashed the lower screen about ten times a second there; the published rule (WCAG 2.3.1) allows three. `node scripts/flash-wcag.cjs` counts it ([DEVELOPING](DEVELOPING.md)).
 - `?archchev=0` turns them off; `?polys=0` leaves them on (they are their own).
 
 ### The count-in before an arch
