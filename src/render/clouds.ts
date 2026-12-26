@@ -206,6 +206,11 @@ export class Clouds {
   /** the tiles up now, by their middles, and how far off cloud is seen (jumpWatch.ts) */
   drawn(): Iterable<[number, number, number]> { return this.store.drawn(); }
   get far(): number { return this.seen; }
+  /** How much of cloud `along` metres on and `off` from the camera is seen (the shader's `there`, without how much there is of hyperspace). */
+  seenAt(along: number, off: number): number {
+    const s = THREE.MathUtils.smoothstep, { from, to } = this.ends;
+    return (1 - s(off, this.seen * 0.5, this.seen)) * s(along - from, 60, 460) * s(to - along, -40, 260);
+  }
 
   private wanted(x: number, z: number, hx: number, hz: number): Wanted {
     // (what is still seen stays until it is not)

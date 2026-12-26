@@ -182,7 +182,7 @@ export function bridgeLeap(v: View, state: SimState, dist: number, crossings: re
  */
 export function twistCamera(v: View, dt: number): boolean {
   const strip = v.hyperspace;
-  twistOn.value = strip.twisting && strip.group.visible ? 1 : 0;
+  twistOn.value = strip.twisting && (strip.group.visible || !!v.levelRoads?.way) ? 1 : 0;
   if (!twistOn.value) {
     v.camRoll = 0;
     v.carried = NaN;
