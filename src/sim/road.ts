@@ -59,6 +59,11 @@ export interface Fork {
    */
   joinsFromBranch?: boolean;
   /**
+   * On the levels (rules 31): the road already kept past it, a stretch of hyperspace's placed while it is still ahead (or left of one
+   * a crash called off), is not drawn before its branch, which would then show only once taken, as wide as the road before it.
+   */
+  inOrder?: boolean;
+  /**
    * On hyperspace's levels: metres from its merges to the next split, whichever half is taken, and that split as it will be
    * on each half, planned while this one is still ahead (planNextSplits), so the road past both merges is known before it
    * comes into sight and never changes there (Ed, 2026-12-22: "we just don't want things to change while we can see them").
@@ -191,5 +196,6 @@ export function roadView(s: SimState): { road: RoadSegment[]; aux: AuxRoad[]; fo
   if (!s.fork) return { road: s.road, aux: s.aux, fork: null };
   const heading = headingFor(s);
   const b = forkBranches(s.fork)[heading];
-  return { road: [...s.road, b.road, b.joined], aux: [...s.aux, ...forkSideRoads(s.fork, heading)], fork: s.fork };
+  const d = s.fork.d, before = s.fork.inOrder ? s.road.filter((r) => r.d < d) : s.road;
+  return { road: [...before, b.road, b.joined], aux: [...s.aux, ...forkSideRoads(s.fork, heading)], fork: s.fork };
 }

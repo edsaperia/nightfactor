@@ -162,7 +162,7 @@ function levelSplit(s: SimState, t: Tuning, road: RoadSegment, d: number): Fork 
     ...(rifts.left.length || rifts.right.length ? { rifts } : {}),
     d, joinD, gap: d + gap - joinD, left: road.left, right: road.right, boundary, level: road.level, ramp,
     rampTo: change ? road.level + (up ? 1 : -1) : road.level,
-    joins: { left: joinFor(-1, boundary - road.left + 1), right: joinFor(1, road.right - boundary) }, free: true, byLarger: true,
+    joins: { left: joinFor(-1, boundary - road.left + 1), right: joinFor(1, road.right - boundary) }, free: true, byLarger: true, inOrder: true,
   };
 }
 
