@@ -431,13 +431,17 @@ export class CloudSolid {
 
   /** Where a bolt standing at (x, z) comes down from: the nearest cloud over the road or up beside it, a little way in; null where there is none (clear sky). */
   source(x: number, z: number): [number, number, number] | null {
+    for (const look = this.seek(x, z); ;) { const got = look.next(); if (got.done) return got.value; }
+  }
+  /** The same, a place on the plan at a time: with no cloud straight over it the whole of it can take ten milliseconds, so the game looks over a few frames. */
+  *seek(x: number, z: number): Generator<void, [number, number, number] | null, void> {
     if (this.cover(x, z) <= 0) return null;
     for (let far = 0; far <= SOURCE.far; far += 22) {
       const n = Math.max(1, Math.round((far * Math.PI * 2) / 40));
       for (let i = 0; i < n; i++) {
         const a = (i / n) * Math.PI * 2, px = x + far * Math.cos(a), pz = z + far * Math.sin(a), c = this.column(px, pz, this.own);
-        if (!c.some) continue;
-        for (let y = TOP_UP + Math.max(SOURCE.up, far * SOURCE.slope); y < CLOUD_LID - 30; y += 6) if (this.field(c, px, y, pz) > 0) return [px, y + 5, pz];
+        if (c.some) for (let y = TOP_UP + Math.max(SOURCE.up, far * SOURCE.slope); y < CLOUD_LID - 30; y += 6) if (this.field(c, px, y, pz) > 0) return [px, y + 5, pz];
+        yield;
       }
     }
     return null;

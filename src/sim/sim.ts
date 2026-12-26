@@ -1131,6 +1131,7 @@ function planFork(s: SimState, t: Tuning, road: RoadSegment, d: number): void {
     rampTo: road.level + (up ? 1 : -1),
     joins: { left: joinFor(road.left, boundary), right: joinFor(boundary + 1, road.right) },
   };
+  if (t.hyperLevels) s.fork.inOrder = true;
   // (rules 30: the branch not taken's inner joining road drawn as the branch you take)
   if (t.joinsFromBranch) s.fork.joinsFromBranch = true;
   if (!t.forkMajority) s.fork.byLead = true;
@@ -1146,7 +1147,8 @@ function takeFork(s: SimState, t: Tuning, events: SimEvent[]): void {
   // (a stretch of hyperspace placed while this fork was still ahead already has its road, widening over its entry: it goes after
   // this fork's, worked out again from there. Pushed on the end, as codes from before the levels have it, the fork's lay over it)
   const entry = t.hyperLevels ? s.hyperspace.find((x) => !x.calledOff && x.from > f.joinD && x.from > s.dist) : undefined;
-  if (entry) s.road = s.road.filter((r) => r.d < entry.from);
+  // (and what is left of the road of one a crash called off goes: lying before this fork's, it was drawn in its branch's place)
+  if (t.hyperLevels) s.road = s.road.filter((r) => r.d < f.d);
   s.road.push(b.road, b.joined);
   if (entry) widenAtEntry(s, t, entry);
   s.aux.push(...forkSideRoads(f, heading));

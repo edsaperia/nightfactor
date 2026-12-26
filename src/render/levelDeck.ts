@@ -22,16 +22,16 @@ const UNDER = 0.1;
 
 const VERT = /* glsl */ `
 #define TWIST_SURFACE
-attribute float aSide;
-attribute float aHalf;
+attribute float aIn; // metres in from its nearer edge, as its light sees it (edgeLight)
 attribute vec4 aRow; // its road's row of the shaders' table (bend.ts rowW); how solid it is there, 0 the top's glass to 1; how much it covers; and how much of it there is
 varying float vSide, vHalf, vAhead;
 varying vec3 vRow;
 varying vec3 vView;
 void main() {
   vRow = aRow.yzw;
-  vSide = aSide;
-  vHalf = aHalf;
+  // (the shader the test pages share takes a place across, -1 to 1, and half the width: here how far in it is, whole)
+  vSide = 0.0;
+  vHalf = aIn;
   vAhead = -position.z;
   vec4 mvPosition = modelViewMatrix * vec4(position, aRow.x);
   gl_Position = projectionMatrix * mvPosition;
@@ -83,13 +83,33 @@ export function roadColours(body: THREE.Color, edges: THREE.Color): void {
   body.copy(live.haze.color).multiplyScalar(ROAD_BODY.haze).add(edge.multiplyScalar(ROAD_BODY.edge));
 }
 
+/** metres past a divide over which the light in from the halves' facing edges comes up, and before a merge over which it goes: at once, it was a straight cut across the road */
+export const FACING = 40;
+/** metres further in than it is an unlit edge's light is put: next to none of it is left (the shader's e^-0.9 a metre) */
+const UNLIT = 7;
+/** How much of the light in from a stretch's left and right edge there is at d, 0 to 1: all of it but where that edge faces another road that parts from it or runs into it. */
+export function edgeLight(s: Pick<Strand, 'road' | 'own' | 'from'>, d: number): [number, number] {
+  const r = s.road, lit: [number, number] = [1, 1];
+  if (!/:(left|right)$/.test(r.key)) return lit;
+  const [side, inner] = r.key.endsWith(':left') ? [0, 1] as const : [1, 0] as const, up = (m: number) => THREE.MathUtils.smoothstep(m, 0, FACING);
+  // (a merging road comes in on its half's outer side, so it is its own inner edge that faces the half)
+  if (s.own) lit[inner] = up(r.to - d);
+  else {
+    lit[inner] = up(d - r.from);
+    const merge = r.part[1]?.d ?? Infinity;
+    // (by which stretch it is: at the merge itself one ends and the next begins)
+    if (s.from < merge) lit[side] = up(merge - d);
+  }
+  return lit;
+}
+
 export class LevelDeck {
   /** what is solid of it, which hides what is under and behind it; and what is glass, over that */
   readonly mesh: THREE.Mesh;
   readonly glass: THREE.Mesh;
   private readonly mats: THREE.ShaderMaterial[];
   private readonly rows: number;
-  private readonly at: Record<'position' | 'aHalf' | 'aRow', THREE.BufferAttribute>;
+  private readonly at: Record<'position' | 'aIn' | 'aRow', THREE.BufferAttribute>;
 
   constructor(private readonly aheads: Float32Array) {
     const rows = (this.rows = Math.ceil(aheads.length / STEP));
@@ -99,13 +119,11 @@ export class LevelDeck {
       a.setUsage(THREE.DynamicDrawUsage);
       return a;
     };
-    this.at = { position: attr(3), aHalf: attr(1), aRow: attr(4) };
-    const side = new Float32Array(n);
+    this.at = { position: attr(3), aIn: attr(1), aRow: attr(4) };
     const idx: number[] = [];
     for (let r = 0; r < ROADS; r++) for (let i = 0; i < rows; i++) {
       const v = (r * rows + i) * ACROSS;
       for (let k = 0; k < ACROSS; k++) {
-        side[v + k] = (2 * k) / (ACROSS - 1) - 1;
         const a = v + k, b = a + ACROSS;
         if (i < rows - 1 && k < ACROSS - 1) idx.push(a, a + 1, b, a + 1, b + 1, b);
       }
@@ -119,7 +137,6 @@ export class LevelDeck {
     const [solid, glass] = quietly(() => {
       const g = new THREE.BufferGeometry();
       for (const [k, a] of Object.entries(this.at)) g.setAttribute(k, a);
-      g.setAttribute('aSide', new THREE.BufferAttribute(side, 1));
       g.setIndex(idx);
       return this.mats.map((m) => new THREE.Mesh(g, m));
     });
@@ -143,7 +160,7 @@ export class LevelDeck {
     // (one colour for every road, the palette's now)
     const { uBody, uEdge } = this.mats[0].uniforms;
     roadColours(uBody.value, uEdge.value);
-    const { position, aRow, aHalf } = this.at;
+    const { position, aRow, aIn } = this.at;
     const n = Math.min(ROADS, roads.length);
     this.mesh.geometry.setDrawRange(0, n * (this.rows - 1) * (ACROSS - 1) * 6);
     for (let r = 0; r < n; r++) {
@@ -159,17 +176,17 @@ export class LevelDeck {
         const [a, b, u] = levelAt(s.level(d));
         const solid = 1 - THREE.MathUtils.smoothstep(s.level(d), 1.05, 1.6);
         const cover = a.cover + (b.cover - a.cover) * u;
-        const half = Math.max(0.01, (xR - xL) / 2);
+        const wide = Math.max(0.02, xR - xL), [litL, litR] = edgeLight(s, d);
         for (let k = 0; k < ACROSS; k++) {
           const c = v + k, w = k / (ACROSS - 1);
           position.setXYZ(c, xL + (xR - xL) * w, y, dist - d);
-          aHalf.setX(c, half);
+          aIn.setX(c, Math.min(wide * w + UNLIT * (1 - litL), wide * (1 - w) + UNLIT * (1 - litR)));
           aRow.setXYZW(c, rowW(s.row), solid, cover, alpha);
         }
       }
     }
     // (only the roads there are go to the graphics card, not room for the most there may be)
-    if (n) for (const a of [position, aRow, aHalf]) {
+    if (n) for (const a of [position, aRow, aIn]) {
       a.clearUpdateRanges();
       a.addUpdateRange(0, n * this.rows * ACROSS * a.itemSize);
       a.needsUpdate = true;
