@@ -165,6 +165,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   cubes.ts       marching cubes' tables, for the rock and the clouds. Pure
   tileStore.ts   the tiles of either: asked of workers (or built on the page if one fails), kept in one mesh that grows when full, dropped, and moved every 16 km
   caveMesh.ts    ...its mesh, in tiles on a grid fixed in the world. Pure
+  caveAdrift.ts  ...the pieces of rock joined to nothing, found and left out of it, so that none hangs in the air. Pure
   offRed.ts      a palette's colour kept off the hazard's red and brought to a set brightness: the one place for all the scenery that needs it. Only ever given a palette's own colours, for it steps; colors.ts PaletteColours mixes two palettes' through the drift. Pure
   levelLight.ts  the night's light on the levels' land and rock, and the haze far off (Ed's choice 741): one set of uniforms for the ground and the rock
   caveColours.ts ...its colours from the live palette, as dark in every one and never near the hazard red
