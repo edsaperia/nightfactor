@@ -65,7 +65,7 @@ export interface CaveRoad {
    */
   bare?: { left: number; right: number; rough: number; /** one of several that run on into each other: its line says where it comes up, not its ends */ runs?: boolean };
   /** where a ravine crosses it: no road from here to there, metres along; the bikes leap it (caveRoads.ts layLeap) */
-  gap?: { from: number; to: number };
+  gap?: { from: number; to: number; /** the id of the ravine that is leapt: any other hollow is kept from under the road right up to its edges (LIP) */ by?: number };
   /** metres past its left and right edges kept clear however narrow the cave, where a bend would hide the way ahead (levelCaves.ts); CAVE_CLEAR.side is the least */
   seen?: { left: Float64Array; right: Float64Array; /** ... and metres over it, for the way ahead up a climb */ up: Float64Array };
   /** metres the ground is raised with it (the lips of a gap) */
@@ -321,9 +321,14 @@ interface Section {
 export type Column = Section[] & {
   /** metres into the ground kept whole under a road on the surface, across: above 0 under one */
   keep?: number;
+  /** at the edge of a gap, on the road: metres back from where the ground must hold (LIP), and the ravine that may open it before that all the same */
+  lip?: number;
+  by?: number;
   /** how gently that ground runs into the hollows, metres: hardly at all where a hollow is only as deep as that itself, or none of it would open */
   soft?: number;
 };
+/** Beside a gap the ground is not kept whole for this many metres, so that the ravine leapt has its own edge there; what else is open near (another ravine, the one across a split's other half) is kept out until `past` metres into the gap, or the road's end would hang over nothing */
+const LIP = { free: 4, past: 1 };
 /** the land kept under a road that starts out of nothing reaches this far before it, metres */
 const LOOSE = 24;
 /** The ground is kept whole this far past the edges of a road on it, and this far down: a cave's roof never opens under one, and a ravine passes beneath as under a bridge of rock */
@@ -469,6 +474,7 @@ export class CaveRock {
   column(x: number, z: number, out: Column = []): Column {
     out.length = 0;
     let keep = -DEEP, lanes = DEEP, soft = BRIDGE.soft;
+    out.lip = undefined;
     /** The land kept under a road, `less` metres narrower each way: round where it narrows to nothing, and before where a loose road begins. */
     const held = (r: CaveRoad, s: number, u: number, l: number, e: number, less: number) => {
       const k = BRIDGE.side - less + smin(u - l, e - u, 16);
@@ -487,7 +493,11 @@ export class CaveRock {
         const y = mix(r.y[i], r.y[i + 1], t), l = mix(r.left[i], r.left[i + 1], t), e = mix(r.right[i], r.right[i + 1], t), out_ = Math.max(l - p.u, p.u - e);
         if (y > 0.25) {
           // (a road on the surface has no hollow: its verge is not a rim; and the ground under it stays, less and less as it climbs away)
-          if (y < 12 && !(r.gap && p.s > r.gap.from - 4 && p.s < r.gap.to + 4)) held(r, p.s, p.u, l, e, 60 * smooth(3, 12, y));
+          if (y < 12 && !(r.gap && p.s > r.gap.from - LIP.free && p.s < r.gap.to + LIP.free)) held(r, p.s, p.u, l, e, 60 * smooth(3, 12, y));
+          else if (r.gap?.by !== undefined) {
+            const lip = Math.min(BRIDGE.side - out_, LIP.past + Math.max(r.gap.from - p.s, p.s - r.gap.to));
+            if (lip > 0) { out.lip = lip; out.by = r.gap.by; }
+          }
           continue;
         }
         if (y > -BRIDGE.deep - CAVE_CLEAR.up) {
@@ -653,7 +663,13 @@ export class CaveRock {
     k = Math.max(k, 0.01);
     let sum = 0;
     for (let i = 0; i < c.length; i++) if (c[i].h < DEEP) sum += c[i].share * Math.exp((least - c[i].h) / k);
-    const f = Math.min(DEEP, least - k * Math.log(sum));
+    let f = Math.min(DEEP, least - k * Math.log(sum));
+    if (c.lip !== undefined && f < c.lip) {
+      // (as much rock as if the ravine leapt were the only hollow here)
+      let own = DEEP;
+      for (let i = 0; i < c.length; i++) if (c[i].road === c.by) own = c[i].h;
+      f = Math.max(f, Math.min(c.lip, own, y + BRIDGE.deep));
+    }
     const keep = c.keep ?? -DEEP;
     return keep > -DEEP / 2 ? -smin(-f, -smin(keep, y + BRIDGE.deep, 6), c.soft ?? BRIDGE.soft) : f;
   }
@@ -758,7 +774,12 @@ export class CaveRock {
   roofAt(x: number, z: number, from: number): number {
     const c = this.column(x, z);
     if (this.field(c, x, from, z) > 0) return NaN;
-    for (let y = from; y < -14; y += 0.5) if (this.field(c, x, y, z) > 0) return y;
+    for (let y = from; y < -14; y += 2) {
+      if (!(this.field(c, x, y + 2, z) > 0)) continue;
+      let hi = y + 2;
+      for (let i = 0; i < 4; i++) { const m = (y + hi) / 2; if (this.field(c, x, m, z) > 0) hi = m; else y = m; }
+      return hi;
+    }
     return NaN;
   }
 

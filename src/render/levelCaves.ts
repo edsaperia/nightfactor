@@ -11,11 +11,12 @@
  */
 import * as THREE from 'three';
 import { CAVE_REACH, CAVE_CLEAR, caveHash, CaveRock, CAVES, kindAt, PART, smooth, STATION, type CaveRoad, type CaveSettings } from './caveRock';
+import { bedrock, CELL, pieceAdrift } from './caveAdrift';
 import { hollowAlong } from './caveRoads';
 import { yPart } from './curveAway';
 import { CAVE_FAR, Caves } from './caves';
 import { LAID, OVERHANG, type LevelRoads, type Road } from './levelRoads';
-import { type RoofCrystal, ROOF_CRYSTAL, RoofCrystals } from './roofCrystals';
+import { type RoofCrystal, ROOF_CRYSTAL, ROOF_FEET, RoofCrystals } from './roofCrystals';
 import { riftStraight, type Rift } from '../sim/rifts';
 
 /** metres the ground lies under the roads on it */
@@ -60,6 +61,28 @@ interface Piece { id: number; from: number; to: number }
 export interface Stand { up: number; hidden: boolean }
 
 const textHash = (s: string): number => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h; };
+
+/** places looked at for each crystal that hangs, across from the first, metres; and how much the roof may rise from one side of it to the other */
+const HANG_TRIES = [0, 17, -17, 34], HANG_LEVEL = 2.5;
+/** ... and how far ahead they are looked for: further than they are seen (roofCrystals.ts), and near enough that no road still to be laid reaches there */
+const HANG_FROM = 1150;
+/** Where a crystal of this size hangs from a cave's roof at (x, z), as high as the highest of the roof across it, so that none of it hangs clear; NaN where there is no such roof, or it slopes too much, or is itself joined to nothing. */
+export function hangsAt(rock: CaveRock, x: number, z: number, from: number, turn: number, size: number): number {
+  const [w, t] = ROOF_FEET, c = Math.cos(turn) * size, s = Math.sin(turn) * size;
+  let low = Infinity, high = -Infinity;
+  for (const [a, b] of [[0, 0], [-w, 0], [w, 0], [0, -t], [0, t]]) {
+    const y = rock.roofAt(x + a * c + b * s, z - a * s + b * c, from);
+    if (Number.isNaN(y)) return NaN;
+    low = Math.min(low, y);
+    high = Math.max(high, y);
+    if (high - low > HANG_LEVEL) return NaN;
+  }
+  if (low - ROOF_CRYSTAL * size <= from) return NaN;
+  // (the first of the grid's points in the rock over it)
+  const i = Math.round(x / CELL), k = Math.round(z / CELL), floor = bedrock(rock, x, z, CAVE_REACH);
+  const j = Math.floor(-high / CELL), up = [j, j - 1].find((q) => q >= 0 && rock.field(rock.column(i * CELL, k * CELL), i * CELL, -q * CELL, k * CELL) > 0);
+  return up === undefined || pieceAdrift(rock, [i, up, k], floor) ? NaN : high;
+}
 
 /** a half is given this much at a time at the most, metres, or about: it may be 7 km to the next split */
 const LONG = 1300;
@@ -128,6 +151,9 @@ export function roadSight(r: Road, m: number, from: number, to: number, lane: nu
   }
   return out;
 }
+
+/** two ravines leapt side by side: each runs this share of the way to the other's road, so that they meet between; and the share of a side cut short over which its floor comes up */
+const RIFT_SHARE = 0.56, RIFT_UP = 0.4;
 
 /** The roads and hollows of one stretch of hyperspace, as the rock is to have them. No drawing: the tests ride on it too. */
 export class CavePlan {
@@ -229,15 +255,34 @@ export class CavePlan {
     for (let i = 0; i < n; i++) c.swell[i] = Math.min(2, Math.max(0, c.y[i] + DECK_UNDER - GROUND_UNDER));
     const mid = (rift.from + rift.to) / 2, slope = (r.at(mid + 5, 0) - r.at(mid - 5, 0)) / 10, slant = 0.07, turn = caveHash(this.seed + 6, Math.round(mid)) < 0.5 ? -1 : 1;
     const i = Math.round((mid - from) / pace / STATION), cx = c.x[i] + (c.left[i] + c.right[i]) / 2, h = Math.atan(slope) + Math.PI / 2 - slant * turn;
-    const pts: [number, number][] = [], reach = 520;
+    // (short of a road beside that leaps one of its own near here, a split's other half: the two ran on under each other's road, and
+    // where they overlapped a road's end stood in the other's ravine on a square block of its own)
+    const pts: [number, number][] = [], reach = 520, out = this.reaches(r, mid, reach);
     for (let k = -1; k <= 1.0001; k += 0.01) {
-      const along = k * reach, aside = turn * 0.13 * reach * (Math.sin(k * 3.6) - 3.6 * k * Math.exp(-((k / 0.25) ** 2)) * 0.9);
+      const along = k * reach;
+      if (along < -out[0] || along > out[1]) continue;
+      const aside = turn * 0.13 * reach * (Math.sin(k * 3.6) - 3.6 * k * Math.exp(-((k / 0.25) ** 2)) * 0.9);
       pts.push([cx + Math.sin(h) * along + Math.cos(h) * aside, -mid - Math.cos(h) * along + Math.sin(h) * aside]);
     }
     // (half as wide as makes it open just so far along the road, a metre inside each edge of the deck: a wall is not quite upright, RIFT_OPEN)
     const wide = ((rift.to - rift.from - 2) * Math.cos(slant)) / (2 * RIFT_OPEN * Math.cos(Math.atan(slope)));
-    const ravine = hollowAlong(pts, (k) => wide * (0.35 + 0.65 * Math.sin(Math.PI * Math.min(1, Math.max(0, k))) ** 0.5), 140, { left: 0, right: 0, rough: 0.8 }, mid);
+    const long = out[0] + out[1], short = long < 2 * reach;
+    // (how far along it is of its own side, so that it is as wide as it should be where the road is)
+    const of = (k: number) => { if (!short) return k; const a = k * long - out[0]; return 0.5 + (0.5 * a) / (a < 0 ? out[0] : out[1]); };
+    const ravine = hollowAlong(pts, (k) => wide * (0.35 + 0.65 * Math.sin(Math.PI * Math.min(1, Math.max(0, of(k)))) ** 0.5), 140, { left: 0, right: 0, rough: 0.8 }, mid, short ? [(RIFT_UP * out[0]) / long, (RIFT_UP * out[1]) / long] : undefined);
     this.add(ravine, -Math.max(...ravine.z) - 30, -Math.min(...ravine.z) + 30);
+    c.gap.by = ravine.id;
+  }
+
+  /** How far to its left and right the ravine across `r` at `mid` runs, metres, `most` at the most. */
+  private reaches(r: Road, mid: number, most: number): [number, number] {
+    const out: [number, number] = [most, most];
+    for (const o of this.roads.roads) {
+      if (o === r || o.bare || o.from > mid || o.to < mid || !o.part.some((p) => p.rifts?.some((q) => Math.abs((q.from + q.to) / 2 - mid) < most))) continue;
+      const away = o.at(mid, 0) - r.at(mid, 0), k = away < 0 ? 0 : 1;
+      out[k] = Math.min(out[k], RIFT_SHARE * Math.abs(away));
+    }
+    return out;
   }
 
   /** The hollows beside a road where it is on the middle or over it, on both sides, each made up a while before it could be seen. */
@@ -383,11 +428,18 @@ export class LevelCaves {
   }
 
   private hanging(dist: number): void {
-    const p = this.hang.shift();
+    // (once all the roads near it are laid: one laid after it may open the roof it would hang from)
+    const n = this.hang.findIndex((q) => -q.z < dist + HANG_FROM), [p] = n < 0 ? [] : this.hang.splice(n, 1);
     let more = false;
     if (p) {
-      const y = this.rock.roofAt(p.x, p.z, p.from), size = 0.75 + 0.75 * ((p.h * 71) % 1);
-      if (!Number.isNaN(y) && y - ROOF_CRYSTAL * size > p.from) { this.hung.push({ x: p.x, y: y + 0.8, z: p.z, turn: p.h * 9, size }); more = true; }
+      const size = 0.75 + 0.75 * ((p.h * 71) % 1), turn = p.h * 9;
+      for (const off of HANG_TRIES) {
+        const y = hangsAt(this.rock, p.x + off, p.z, p.from, turn, size);
+        if (Number.isNaN(y)) continue;
+        this.hung.push({ x: p.x + off, y: y + 0.8, z: p.z, turn, size });
+        more = true;
+        break;
+      }
     }
     if (!more && Math.abs(dist - this.shownAt) < 40) return;
     this.shownAt = dist;
@@ -409,6 +461,8 @@ export class LevelCaves {
     if (under) {
       floor = rock.land(at.x, z);
       ok = [[0, 0], [wide, 0], [-wide, 0], [0, wide], [0, -wide]].every(([a, b]) => rock.field(rock.column(at.x + a, z + b), at.x + a, 0, z + b) > 9);
+      // (nor on a piece of rock that hangs in the air, and is not drawn)
+      if (ok) ok = !pieceAdrift(rock, [Math.round(at.x / CELL), 0, Math.round(z / CELL)], bedrock(rock, at.x, z, CAVE_REACH));
     } else {
       floor = rock.floorAt(at.x, z, y + 7);
       ok = !Number.isNaN(floor) && [-wide, wide].every((a) => { const f = rock.floorAt(at.x + a, z, floor + 5); return Math.abs(f - floor) < 3; });
@@ -432,7 +486,8 @@ export class LevelCaves {
     this.caves.update(p.x - g.head * p.z + g.across, p.y - g.up, z, 0, -1, g.tall / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2))), dt, g.head, Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * (Math.max(cam.aspect, 1 / 3) + (leans ? LEAN : 0)));
     this.caves.curtain.position.set(p.x, g.up, p.z);
     this.roof.frame(dt, g.fade);
-    this.group.visible = this.up;
+    this.roof.mesh.visible = this.up;
+    this.group.visible = true;
   }
   /** A point of the rock's world, as it stands in the view (jumpWatch.ts). */
   toView(p: THREE.Vector3): THREE.Vector3 { return p.applyMatrix4(this.moved.matrix); }
