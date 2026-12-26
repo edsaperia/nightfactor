@@ -11,11 +11,12 @@
  */
 import * as THREE from 'three';
 import { CAVE_REACH, CAVE_CLEAR, caveHash, CaveRock, CAVES, kindAt, PART, smooth, STATION, type CaveRoad, type CaveSettings } from './caveRock';
+import { bedrock, CELL, pieceAdrift } from './caveAdrift';
 import { hollowAlong } from './caveRoads';
 import { yPart } from './curveAway';
 import { CAVE_FAR, Caves } from './caves';
 import { LAID, OVERHANG, type LevelRoads, type Road } from './levelRoads';
-import { type RoofCrystal, ROOF_CRYSTAL, RoofCrystals } from './roofCrystals';
+import { type RoofCrystal, ROOF_CRYSTAL, ROOF_FEET, RoofCrystals } from './roofCrystals';
 import { riftStraight, type Rift } from '../sim/rifts';
 
 /** metres the ground lies under the roads on it */
@@ -60,6 +61,28 @@ interface Piece { id: number; from: number; to: number }
 export interface Stand { up: number; hidden: boolean }
 
 const textHash = (s: string): number => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h; };
+
+/** places looked at for each crystal that hangs, across from the first, metres; and how much the roof may rise from one side of it to the other */
+const HANG_TRIES = [0, 17, -17, 34], HANG_LEVEL = 2.5;
+/** ... and how far ahead they are looked for: further than they are seen (roofCrystals.ts), and near enough that no road still to be laid reaches there */
+const HANG_FROM = 1150;
+/** Where a crystal of this size hangs from a cave's roof at (x, z), as high as the highest of the roof across it, so that none of it hangs clear; NaN where there is no such roof, or it slopes too much, or is itself joined to nothing. */
+export function hangsAt(rock: CaveRock, x: number, z: number, from: number, turn: number, size: number): number {
+  const [w, t] = ROOF_FEET, c = Math.cos(turn) * size, s = Math.sin(turn) * size;
+  let low = Infinity, high = -Infinity;
+  for (const [a, b] of [[0, 0], [-w, 0], [w, 0], [0, -t], [0, t]]) {
+    const y = rock.roofAt(x + a * c + b * s, z - a * s + b * c, from);
+    if (Number.isNaN(y)) return NaN;
+    low = Math.min(low, y);
+    high = Math.max(high, y);
+    if (high - low > HANG_LEVEL) return NaN;
+  }
+  if (low - ROOF_CRYSTAL * size <= from) return NaN;
+  // (the first of the grid's points in the rock over it)
+  const i = Math.round(x / CELL), k = Math.round(z / CELL), floor = bedrock(rock, x, z, CAVE_REACH);
+  const j = Math.floor(-high / CELL), up = [j, j - 1].find((q) => q >= 0 && rock.field(rock.column(i * CELL, k * CELL), i * CELL, -q * CELL, k * CELL) > 0);
+  return up === undefined || pieceAdrift(rock, [i, up, k], floor) ? NaN : high;
+}
 
 /** a half is given this much at a time at the most, metres, or about: it may be 7 km to the next split */
 const LONG = 1300;
@@ -405,11 +428,18 @@ export class LevelCaves {
   }
 
   private hanging(dist: number): void {
-    const p = this.hang.shift();
+    // (once all the roads near it are laid: one laid after it may open the roof it would hang from)
+    const n = this.hang.findIndex((q) => -q.z < dist + HANG_FROM), [p] = n < 0 ? [] : this.hang.splice(n, 1);
     let more = false;
     if (p) {
-      const y = this.rock.roofAt(p.x, p.z, p.from), size = 0.75 + 0.75 * ((p.h * 71) % 1);
-      if (!Number.isNaN(y) && y - ROOF_CRYSTAL * size > p.from) { this.hung.push({ x: p.x, y: y + 0.8, z: p.z, turn: p.h * 9, size }); more = true; }
+      const size = 0.75 + 0.75 * ((p.h * 71) % 1), turn = p.h * 9;
+      for (const off of HANG_TRIES) {
+        const y = hangsAt(this.rock, p.x + off, p.z, p.from, turn, size);
+        if (Number.isNaN(y)) continue;
+        this.hung.push({ x: p.x + off, y: y + 0.8, z: p.z, turn, size });
+        more = true;
+        break;
+      }
     }
     if (!more && Math.abs(dist - this.shownAt) < 40) return;
     this.shownAt = dist;
@@ -431,6 +461,8 @@ export class LevelCaves {
     if (under) {
       floor = rock.land(at.x, z);
       ok = [[0, 0], [wide, 0], [-wide, 0], [0, wide], [0, -wide]].every(([a, b]) => rock.field(rock.column(at.x + a, z + b), at.x + a, 0, z + b) > 9);
+      // (nor on a piece of rock that hangs in the air, and is not drawn)
+      if (ok) ok = !pieceAdrift(rock, [Math.round(at.x / CELL), 0, Math.round(z / CELL)], bedrock(rock, at.x, z, CAVE_REACH));
     } else {
       floor = rock.floorAt(at.x, z, y + 7);
       ok = !Number.isNaN(floor) && [-wide, wide].every((a) => { const f = rock.floorAt(at.x + a, z, floor + 5); return Math.abs(f - floor) < 3; });
