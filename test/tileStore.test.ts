@@ -1,4 +1,5 @@
 /** What the caves' rock and the clouds share (src/render/tileStore.ts): tiles asked for, put in, let go, and nothing kept that is done with. No worker here, so the work is done on the page. */
+import type * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { caveUndo, type CaveJob } from '../src/render/caves.worker';
 import { cloudUndo, type CloudJob } from '../src/render/clouds.worker';
@@ -59,6 +60,35 @@ describe('the store of tiles', () => {
     expect(s.stats.full).toBeGreaterThan(0);
     expect(s.points.used).toBeLessThan(s.points.size + 1);
     expect(s.stats.triangles).toBe(corners(s).length);
+  });
+
+  it('begins again without sending the old to the card, and draws none of it', async () => {
+    const s = make(3000, 3000), index = s.geometry.index!, at = s.geometry.attributes.position as THREE.BufferAttribute;
+    s.start();
+    for (const z of [0, -500, -900]) await settle(s, 20, z, 450);
+    // (as three.js does once it has sent them)
+    for (const a of [index, at]) { a.clearUpdateRanges(); a.onUploadCallback(); }
+    for (const [x, z] of [[20, 0], [-3000, 700], [20, -40000]]) {
+      s.start();
+      expect(index.updateRanges).toEqual([]);
+      expect(s.geometry.drawRange.count).toBe(0);
+      await settle(s, x, z, 250);
+      await settle(s, x, z - 350, 250);
+      expect(corners(s)).toEqual([...s.drawn()].map(([, a, b]) => `${a - T / 2},${b - T / 2}`).sort());
+      expect(index.updateRanges.reduce((n, r) => n + r.count, 0)).toBeLessThan(600);
+      index.clearUpdateRanges();
+    }
+  });
+
+  it('sends a buffer once, not again after it was sent whole', async () => {
+    const s = make();
+    s.start();
+    await settle(s, 0, 0, 250);
+    for (const a of [s.geometry.index!, s.geometry.attributes.position as THREE.BufferAttribute]) {
+      expect(a.updateRanges.length).toBeGreaterThan(0);
+      a.onUploadCallback();
+      expect(a.updateRanges).toEqual([]);
+    }
   });
 });
 

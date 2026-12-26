@@ -98,6 +98,8 @@ const placeOf = (key: number): [number, number] => [Math.floor(key / KEY) - KEY 
 
 interface Placed { points: number; pointCount: number; corners: number; cornerCount: number }
 type Store = THREE.BufferAttribute | THREE.InterleavedBuffer;
+/** The first time a buffer goes to the card it goes whole: the ranges noted before then are done with, or three.js sends them all a second time at the next change. */
+function fresh<S extends Store>(a: S): S { a.onUpload(() => a.clearUpdateRanges()); return a; }
 
 export class TileStore<J extends { do: string }, T extends Tile> {
   readonly geometry = new THREE.BufferGeometry();
@@ -170,15 +172,15 @@ export class TileStore<J extends { do: string }, T extends Tile> {
     if (p.as.length === 1) {
       const a = new THREE.BufferAttribute(array, p.size, p.normalised).setUsage(THREE.DynamicDrawUsage) as THREE.BufferAttribute;
       this.geometry.setAttribute(p.as[0][0], a);
-      return a;
+      return fresh(a);
     }
     const b = new THREE.InterleavedBuffer(array, p.size).setUsage(THREE.DynamicDrawUsage);
     for (const [name, size, from] of p.as) this.geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(b, size, from, p.normalised));
-    return b;
+    return fresh(b);
   }
   private setIndex(array: Uint32Array): void {
     this.index = new THREE.BufferAttribute(array, 1).setUsage(THREE.DynamicDrawUsage) as THREE.BufferAttribute;
-    this.geometry.setIndex(this.index);
+    this.geometry.setIndex(fresh(this.index));
   }
 
   /** Tell the workers something that shapes what they build. */
@@ -193,8 +195,7 @@ export class TileStore<J extends { do: string }, T extends Tile> {
   start(): void {
     this.turn++;
     this.ox = this.oz = NaN;
-    this.index.array.fill(0);
-    this.all(this.index);
+    // (what is left in the buffers is never drawn: below `used` all has been put in since or emptied by `drop`; so none of it is sent again)
     this.geometry.setDrawRange(0, 0);
     this.points = new Room(this.points.size);
     this.corners = new Room(this.corners.size);
