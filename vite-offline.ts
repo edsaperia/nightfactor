@@ -10,6 +10,7 @@
  *
  * The test pages (the garage, the showroom, the labs, compare, the workshop, cruise) are not in it: they stay online-only.
  */
+import { LEVELS_ARE_THE_GAME } from './src/levelsOn';
 // @ts-ignore: no Node types in this project; the config runs in Node all the same
 import { createHash } from 'node:crypto';
 // @ts-ignore: as above
@@ -87,7 +88,7 @@ export function reachable(bundle: Record<string, OutFile>, start = 'index.html')
 /** the chunks only a page with `?levels=1` asks for (src/render/levelsKit.ts, src/main.ts), by the names of the modules imported */
 const LEVELS_CHUNKS = ['levels', 'choices', 'choicePanel'];
 /**
- * What of the build is for hyperspace's levels alone, while they are behind a parameter: reached through those chunks and no other
+ * What of the build is for hyperspace's levels alone, if they are behind a parameter (LEVELS_ARE_THE_GAME false, as until 2026-12-29): reached through those chunks and no other
  * way. Not in everyone's offline copy: the worker keeps it once a page has asked for the levels (src/offline/sw.template.js, LATER).
  */
 export function levelsOnly(bundle: Record<string, OutFile>, start = 'index.html'): string[] {
@@ -131,7 +132,7 @@ export function offline() {
       const manifest = JSON.stringify(MANIFEST, null, 2);
       // (this.emitFile: the manifest and the worker are part of the bundle Vite writes)
       const self = this as unknown as { emitFile(f: { type: 'asset'; fileName: string; source: string }): void };
-      const entries: [string, string][] = [], levels = new Set(levelsOnly(bundle));
+      const entries: [string, string][] = [], levels = new Set(LEVELS_ARE_THE_GAME ? [] : levelsOnly(bundle));
       const later = [...levels].map((n): [string, string] => [n, rev(bundle[n].code!)]);
       for (const n of reachable(bundle)) if (!levels.has(n)) entries.push([n, rev(n === 'index.html' ? text(bundle[n]) : bundle[n].type === 'chunk' ? bundle[n].code! : bundle[n].source!)]);
       for (const d of PUBLIC_DIRS)

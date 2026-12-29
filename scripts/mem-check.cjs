@@ -5,7 +5,7 @@
  * starts at 1.5x), taps Play once the loading screen has gone, and watches the first `--secs` seconds, and on until it has ridden 25:
  * the graphics memory (every texture, render target and buffer the game allocates, tallied by wrapping
  * WebGL's allocation calls: scripts/glmem.js), the JavaScript heap, 2D canvases, WebGL contexts and
- * shader programs. Three times: the city, hyperspace by itself (`?hyperspace=near`), and hyperspace on its three levels (`?levels=1`, with trees, caves, clouds and
+ * shader programs. Three times: the city, hyperspace as it was before its levels (`?levels=0&hyperspace=near`), and hyperspace on its three levels ( with trees, caves, clouds and
  * their workers). Fails (exit 1) if any goes past its budget, so growth cannot slip in silently.
  *
  *   npm run build && node scripts/mem-check.cjs [--dist dist] [--secs 60] [--query '?nowarm' (that alone)] [--only city|hyperspace|levels] [--desktop]
@@ -37,7 +37,7 @@ const RIDDEN = 25, MOST = 120;
 const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
 const dir = path.resolve(arg('dist', 'dist'));
 const secs = +arg('secs', '60');
-const RIDES = { city: '', hyperspace: '?hyperspace=near&score=2100000006300063&autopilot&seed=6', levels: '?levels=1&hyperspace=near&score=2100000006300063&autopilot&seed=6' };
+const RIDES = { city: '', hyperspace: '?levels=0&hyperspace=near&score=2100000006300063&autopilot&seed=6', levels: '?levels=1&hyperspace=near&score=2100000006300063&autopilot&seed=6' };
 const only = arg('only', '');
 const rides = process.argv.includes('--query') ? { asked: arg('query', '') } : only ? { [only]: RIDES[only] } : RIDES;
 const desktop = process.argv.includes('--desktop');

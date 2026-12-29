@@ -214,8 +214,8 @@ describe('codes made on an older build (hyperspace at a billion, before 2026-12-
 
   it('writes this build\'s rules into every new code, and an older build refuses one rather than playing it wrongly', () => {
     expect(RULES).toBe(31);
-    // (31, hyperspace on its three levels, is a draft: the game's own rides make codes of rules 30)
-    expect(TODAYS_RULES).toBe(30);
+    // (31, hyperspace on its three levels: the game's since 2026-12-29)
+    expect(TODAYS_RULES).toBe(31);
     const run = playRun(4243, 300, 60 * 20);
     const code = encodeReplay(run.rec.replay(run.s), '');
     // the first character's top three bits are the version's: an escape (7, so W to Z) where 1 to 4 were
@@ -513,7 +513,7 @@ describe('a ride begun from an address (?level=, ?hyperspace=soon; the levels\' 
     expect(code.startsWith(`U${level + 4} `)).toBe(true);
     const back = decodeReplay(code.toLowerCase());
     expect(back.start).toEqual({ level, soon: true });
-    expect(back.rules).toBe(RULES);
+    expect(back.rules ?? TODAYS_RULES).toBe(RULES);
     const t = { ...base, ...replayTuning(back) };
     const re = new Replayer(back, t);
     for (const want of run.digests) { re.stepOnce(); expect(digest(re.state)).toEqual(want); }

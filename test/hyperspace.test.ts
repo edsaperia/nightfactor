@@ -58,16 +58,19 @@ function ride(s: SimState, steps: number, t = tuning, each?: (events: SimEvent[]
 
 describe('where the strip starts and ends', () => {
   it('starts hyperspaceAhead metres on once the number reaches ten billion, after everything already placed', () => {
-    const s = createState(1, { ...tuning, startScore: TEN_BILLION });
+   // (with its levels a thousand metres, for their rock and clouds to be ready; before them, hyperspaceAhead)
+   for (const [t, ahead] of [[tuning, 1000], [{ ...tuning, hyperLevels: false }, tuning.hyperspaceAhead]] as const) {
+    const s = createState(1, { ...t, startScore: TEN_BILLION });
     const placedBefore = () => Math.max(...s.obstacles.map((o) => o.d), s.nextRowD);
     expect(s.hyperspace).toEqual([]);
-    step(s, [], tuning);
+    step(s, [], t);
     expect(s.hyperspace.length).toBe(1);
-    expect(s.hyperspace[0].from).toBeCloseTo(s.dist + tuning.hyperspaceAhead, 6);
+    expect(s.hyperspace[0].from).toBeCloseTo(s.dist + ahead, 6);
     expect(s.hyperspace[0].to).toBe(Infinity);
     // Rows are placed spawnAhead (320 m) ahead: none yet at the strip's start.
     expect(placedBefore()).toBeLessThan(s.hyperspace[0].from);
     expect(s.obstacles.every((o) => o.kind !== 'pole')).toBe(true);
+   }
   });
 
   it('is not planned below ten billion, and a planned start never moves', () => {
