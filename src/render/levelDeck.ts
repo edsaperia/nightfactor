@@ -22,8 +22,8 @@ const ACROSS = 7;
 /** metres the deck lies under the lane dots */
 const UNDER = 0.1;
 
-/** the crystal's shards: metres across and along (a whole number of them in 2,400 m), how far they tilt, how far apart their colours are, and how much of the trees' light and edges they have */
-const SHARD = { across: 3.7, along: 20, tilt: 0.42, shift: 0.5, light: 0.3, edge: 0.13 };
+/** the crystal: how far round its colours the film's slow swells take it, and how much of the trees' light it has */
+const CRYSTAL = { swell: 0.16, light: 0.34 };
 
 const VERT = /* glsl */ `
 #define TWIST_SURFACE
@@ -53,8 +53,8 @@ uniform float uDist, uGround, uGlass;
 uniform vec3 uBody, uEdge;
 uniform vec2 uLit; // how much of the edge's line, and of the glow in from it (levelLook.ts ROAD_BODY)
 #ifdef CRYSTAL
-// The road of the trees' own crystal (crystals.ts FRAG: the thin film, its ring of four colours, the bright edges), cut in long shards that lie
-// nearly flat, each tilted a little its own way (Ed, 2026-12-29: "can we make it out of the same thing the trees are made out of?").
+// The road of the trees' own crystal (crystals.ts FRAG: the thin film and its ring of four colours), one smooth sheet of it with no facets (Ed, 2026-12-29: "can we make it
+// out of the same thing the trees are made out of?", then "Crystal road isn't meant to have facets").
 varying float vAcross;
 uniform vec3 uC0, uC1, uC2, uC3, uSkyTop, uSkyLow;
 vec3 ring(float x) {
@@ -65,34 +65,17 @@ vec3 ring(float x) {
   if (x < 3.0) return mix(uC2, uC3, f);
   return mix(uC3, uC0, f);
 }
-vec3 any3(vec2 p) {
-  vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
-  q += dot(q, q.yxz + 33.33);
-  return fract((q.xxy + q.yzz) * q.zyx);
-}
-vec3 crystal(vec2 m, vec3 v, out float edge) {
-  vec2 p = m / vec2(${SHARD.across.toFixed(2)}, ${SHARD.along.toFixed(2)}), at = floor(p - 0.5);
-  float one = 9.0, two = 9.0;
-  vec3 mine = vec3(0.5);
-  for (int i = 0; i < 4; i++) {
-    vec2 c = at + vec2(float(i & 1), float(i >> 1));
-    vec3 h = any3(vec2(c.x + 50.0, mod(c.y, ${(2400 / SHARD.along).toFixed(1)})));
-    vec2 to = c + 0.5 + (h.xy - 0.5) * 0.7 - p;
-    float d = length(to);
-    if (d < one) { two = one; one = d; mine = h; } else if (d < two) two = d;
-  }
-  vec2 w = fwidth(p);
-  // (as they shrink on the screen they run together, before they could shimmer)
-  float near = 1.0 - smoothstep(0.12, 0.4, max(w.x, w.y));
-  edge = (1.0 - smoothstep(0.0, max(0.03, 1.6 * max(w.x, w.y)), two - one)) * near;
-  vec3 n = normalize(vec3((mine.x - 0.5) * ${SHARD.tilt.toFixed(2)} * near, 1.0, (mine.y - 0.5) * ${SHARD.tilt.toFixed(2)} * near));
-  float c = clamp(dot(n, v), 0.0, 1.0), cosT = sqrt(max(0.0, 1.0 - (1.0 - c * c) / ${(GLASS_DEFAULTS.ior ** 2).toFixed(4)}));
-  float phase = ${GLASS_DEFAULTS.film.toFixed(2)} * cosT + mix(0.5, mine.z, near) * ${SHARD.shift.toFixed(2)};
+vec3 crystal(vec2 m, vec3 v) {
+  // (its film a little thicker here and thinner there, in long slow swells: a whole number of each in the 2,400 m a place is known by)
+  float along = m.y * ${(Math.PI * 2 / 2400).toFixed(8)};
+  float swell = sin(along * 19.0 + m.x * 0.16) + 0.6 * sin(along * 31.0 - m.x * 0.27 + 1.7) + 0.4 * sin(along * 53.0 + m.x * 0.11 + 4.1);
+  float c = clamp(v.y, 0.0, 1.0), cosT = sqrt(max(0.0, 1.0 - (1.0 - c * c) / ${(GLASS_DEFAULTS.ior ** 2).toFixed(4)}));
+  float phase = ${GLASS_DEFAULTS.film.toFixed(2)} * cosT + swell * ${CRYSTAL.swell.toFixed(2)};
   vec3 refl = ring(phase), thru = ring(phase + 0.5);
   float fres = pow(1.0 - c, 3.0);
-  vec3 sky = mix(uSkyLow, uSkyTop, clamp(reflect(-v, n).y * 0.5 + 0.5, 0.0, 1.0));
+  vec3 sky = mix(uSkyLow, uSkyTop, clamp(v.y * 0.5 + 0.5, 0.0, 1.0));
   vec3 col = mix(thru * ${GLASS_DEFAULTS.through.toFixed(2)}, refl * ${GLASS_DEFAULTS.reflect.toFixed(2)} * (0.7 + sky) * (0.6 + 1.2 * fres), smoothstep(0.1, 0.8, 1.0 - c));
-  return col * ${SHARD.light.toFixed(2)} + edge * ${SHARD.edge.toFixed(2)} * mix(refl, vec3(1.0), 0.2);
+  return col * ${CRYSTAL.light.toFixed(2)};
 }
 #endif
 void main() {
@@ -118,10 +101,8 @@ void main() {
   float rib = (1.0 - smoothstep(0.25, 0.25 + fa, abs(fract(a / 24.0) - 0.5) * 24.0)) * (1.0 - smoothstep(0.8, 3.0, fa));
   vec3 col = uBody * (1.0 + 1.6 * rib) + uEdge * (line * 1.1 + glow);
   #ifdef CRYSTAL
-  float cut;
-  col = uBody * 0.5 + crystal(vec2(vAcross, a), -ray, cut);
-  line = cut * 0.6;
-  glow = 0.0;
+  col = uBody * 0.5 + crystal(vec2(vAcross, a), -ray);
+  line = glow = 0.0;
   #endif
   float far = 1.0 - smoothstep(500.0, 960.0, vAhead);
   float cover = max(mix(vRow.y, 1.0, solid), max(line, glow)) * vRow.z * far;
