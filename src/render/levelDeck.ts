@@ -8,9 +8,11 @@
 import * as THREE from 'three';
 import { rowW } from './bend';
 import { live, quietly } from './colors';
-import { GLASS_DEFAULTS } from './crystals';
+import { ringColours } from './crystals';
 import { treeGlass } from './grove';
-import { levelAt, ROAD_BODY } from './levelLook';
+import { levelAt, ROAD_BODY, roadGlass } from './levelLook';
+import { look } from './look';
+import { paletteById } from './palettes';
 import type { Strand } from './levelRoads';
 
 /** the most stretches of road drawn at once (levelRoads.ts) */
@@ -21,9 +23,6 @@ const STEP = 2;
 const ACROSS = 7;
 /** metres the deck lies under the lane dots */
 const UNDER = 0.1;
-
-/** the crystal: how far round its colours the film's slow swells take it, and how much of the trees' light it has */
-const CRYSTAL = { swell: 0.16, light: 0.34 };
 
 const VERT = /* glsl */ `
 #define TWIST_SURFACE
@@ -57,6 +56,7 @@ uniform vec2 uLit; // how much of the edge's line, and of the glow in from it (l
 // out of the same thing the trees are made out of?", then "Crystal road isn't meant to have facets").
 varying float vAcross;
 uniform vec3 uC0, uC1, uC2, uC3, uSkyTop, uSkyLow;
+uniform float uDrift;
 vec3 ring(float x) {
   x = fract(x) * 4.0;
   float f = smoothstep(0.0, 1.0, fract(x));
@@ -65,17 +65,27 @@ vec3 ring(float x) {
   if (x < 3.0) return mix(uC2, uC3, f);
   return mix(uC3, uC0, f);
 }
+uniform vec4 uFilm; // film, index squared, let through, reflected (levelLook.ts roadGlass, all of these)
+uniform vec4 uRing; // where round the colours, how far, the swells' share, their waves in 2,400 m over what they are at 1
+uniform vec4 uTone; // towards one colour, towards white, sheen, brightness
+uniform vec4 uMore; // the road under it, the edges' line, their glow, how solid the top's is
+uniform vec3 uOne;
+vec3 tone(float x) {
+  // (part of the way round: there and back, so that it never jumps from one end to the other)
+  float at = uRing.y > 0.999 ? x : uRing.y * (1.0 - abs(1.0 - 2.0 * fract(x * 0.5)));
+  return mix(mix(ring(uRing.x + at), uOne, uTone.x), vec3(1.0), uTone.y);
+}
 vec3 crystal(vec2 m, vec3 v) {
   // (its film a little thicker here and thinner there, in long slow swells: a whole number of each in the 2,400 m a place is known by)
-  float along = m.y * ${(Math.PI * 2 / 2400).toFixed(8)};
-  float swell = sin(along * 19.0 + m.x * 0.16) + 0.6 * sin(along * 31.0 - m.x * 0.27 + 1.7) + 0.4 * sin(along * 53.0 + m.x * 0.11 + 4.1);
-  float c = clamp(v.y, 0.0, 1.0), cosT = sqrt(max(0.0, 1.0 - (1.0 - c * c) / ${(GLASS_DEFAULTS.ior ** 2).toFixed(4)}));
-  float phase = ${GLASS_DEFAULTS.film.toFixed(2)} * cosT + swell * ${CRYSTAL.swell.toFixed(2)};
-  vec3 refl = ring(phase), thru = ring(phase + 0.5);
+  vec3 w = floor(vec3(19.0, 31.0, 53.0) * uRing.w + 0.5) * m.y * ${(Math.PI * 2 / 2400).toFixed(8)};
+  float swell = sin(w.x + m.x * 0.16) + 0.6 * sin(w.y - m.x * 0.27 + 1.7) + 0.4 * sin(w.z + m.x * 0.11 + 4.1);
+  float c = clamp(v.y, 0.0, 1.0), cosT = sqrt(max(0.0, 1.0 - (1.0 - c * c) / uFilm.y));
+  float phase = uFilm.x * cosT + swell * uRing.z + uDrift;
+  // (the colour let through is the opposite of the one reflected, as in the trees: where all four are in it)
+  vec3 refl = tone(phase), thru = tone(phase + 0.5 * step(0.999, uRing.y));
   float fres = pow(1.0 - c, 3.0);
   vec3 sky = mix(uSkyLow, uSkyTop, clamp(v.y * 0.5 + 0.5, 0.0, 1.0));
-  vec3 col = mix(thru * ${GLASS_DEFAULTS.through.toFixed(2)}, refl * ${GLASS_DEFAULTS.reflect.toFixed(2)} * (0.7 + sky) * (0.6 + 1.2 * fres), smoothstep(0.1, 0.8, 1.0 - c));
-  return col * ${CRYSTAL.light.toFixed(2)};
+  return mix(thru * uFilm.z, refl * uFilm.w * (0.7 + sky) * (0.6 + uTone.z * fres), smoothstep(0.1, 0.8, 1.0 - c)) * uTone.w;
 }
 #endif
 void main() {
@@ -101,11 +111,16 @@ void main() {
   float rib = (1.0 - smoothstep(0.25, 0.25 + fa, abs(fract(a / 24.0) - 0.5) * 24.0)) * (1.0 - smoothstep(0.8, 3.0, fa));
   vec3 col = uBody * (1.0 + 1.6 * rib) + uEdge * (line * 1.1 + glow);
   #ifdef CRYSTAL
-  col = uBody * 0.5 + crystal(vec2(vAcross, a), -ray);
-  line = glow = 0.0;
+  line = (1.0 - smoothstep(0.0, 1.0, (e - max(0.18, 1.5 * px)) / px)) * uMore.y;
+  glow = exp(-e * 0.9) * 0.22 * uMore.z;
+  col = uBody * uMore.x + crystal(vec2(vAcross, a), -ray) + uOne * (line * 1.1 + glow);
   #endif
   float far = 1.0 - smoothstep(500.0, 960.0, vAhead);
-  float cover = max(mix(vRow.y, 1.0, solid), max(line, glow)) * vRow.z * far;
+  float body = vRow.y;
+  #ifdef CRYSTAL
+  body = uMore.w > 1.0 ? mix(body, 1.0, uMore.w - 1.0) : body * uMore.w;
+  #endif
+  float cover = max(mix(body, 1.0, solid), max(line, glow)) * vRow.z * far;
   gl_FragColor = vec4(min(col, vec3(4.0)), clamp(cover, 0.0, 1.0));
   if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0);
 }
@@ -165,7 +180,7 @@ export class LevelDeck {
       }
     }
     const c = () => ({ value: new THREE.Color() });
-    const shared = { uC0: c(), uC1: c(), uC2: c(), uC3: c(), uSkyTop: c(), uSkyLow: c(), uDist: { value: 0 }, uGround: { value: 0 }, uBody: { value: new THREE.Color() }, uEdge: { value: new THREE.Color() }, uLit: { value: new THREE.Vector2(ROAD_BODY.line, ROAD_BODY.glow) } };
+    const shared = { uFilm: { value: new THREE.Vector4() }, uRing: { value: new THREE.Vector4() }, uTone: { value: new THREE.Vector4() }, uMore: { value: new THREE.Vector4() }, uOne: c(), uDrift: { value: 0 }, uC0: c(), uC1: c(), uC2: c(), uC3: c(), uSkyTop: c(), uSkyLow: c(), uDist: { value: 0 }, uGround: { value: 0 }, uBody: { value: new THREE.Color() }, uEdge: { value: new THREE.Color() }, uLit: { value: new THREE.Vector2(ROAD_BODY.line, ROAD_BODY.glow) } };
     // (one program for both; the solid set back a hair, so what lies on it is never lost in it far off)
     this.mats = quietly(() => [0, 1].map((glass) => new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: DECK_FRAG, defines: { CRYSTAL: 1 }, uniforms: { ...shared, uGlass: { value: glass } }, transparent: true, depthWrite: !glass, side: THREE.DoubleSide,
@@ -197,9 +212,7 @@ export class LevelDeck {
     // (one colour for every road, the palette's now)
     const { uBody, uEdge } = this.mats[0].uniforms;
     roadColours(uBody.value, uEdge.value);
-    // (and the trees' own crystal colours, whatever they are now)
-    const trees = treeGlass.material?.uniforms;
-    if (trees) for (const k of ['uC0', 'uC1', 'uC2', 'uC3', 'uSkyTop', 'uSkyLow']) (this.mats[0].uniforms[k].value as THREE.Color).copy(trees[k].value);
+    this.crystal();
     const { position, aRow, aIn } = this.at;
     const n = Math.min(ROADS, roads.length);
     this.mesh.geometry.setDrawRange(0, n * (this.rows - 1) * (ACROSS - 1) * 6);
@@ -232,6 +245,28 @@ export class LevelDeck {
       a.needsUpdate = true;
     }
   }
+
+  /** The crystal as roadGlass has it now, in the trees' own colours or a ring of its own. */
+  private crystal(): void {
+    const u = this.mats[0].uniforms, g = roadGlass, trees = treeGlass.material?.uniforms;
+    if (trees) for (const k of ['uC0', 'uC1', 'uC2', 'uC3', 'uSkyTop', 'uSkyLow']) (u[k].value as THREE.Color).copy(trees[k].value);
+    if (g.colours !== 'trees') {
+      const p = paletteById(look.palette), key = `${g.colours} ${look.palette}`;
+      if (p && key !== this.ringed) { this.ringed = key; ringColours(p, g.colours).forEach((hex, i) => { const own = this.ring[i].set(hex); own.multiplyScalar(1 / Math.max(1e-3, own.r, own.g, own.b)); }); }
+      this.ring.forEach((own, i) => (u[`uC${i}`].value as THREE.Color).copy(own));
+    }
+    u.uFilm.value.set(g.film, g.index ** 2, g.through, g.reflect);
+    u.uRing.value.set(g.start, g.spread, g.swell, 1 / Math.max(0.05, g.swellLength));
+    u.uTone.value.set(g.one, g.pale, g.sheen, g.bright);
+    u.uMore.value.set(g.under, g.line, g.glow, g.solid);
+    u.uDrift.value = g.drift ? ((performance.now() / 1000) * g.drift) % 2 : 0;
+    const one = u.uOne.value as THREE.Color;
+    if (g.pick) one.set(g.picked);
+    else one.copy(live.roadEdge.color);
+    one.multiplyScalar(1 / Math.max(1e-3, one.r, one.g, one.b));
+  }
+  private ringed = '';
+  private readonly ring = [0, 1, 2, 3].map(() => new THREE.Color());
 
   /** How high the ground is, as the camera sees it (levelGround.ts): how far down what is seen through the glass lies. */
   set ground(y: number) { this.mats[0].uniforms.uGround.value = y; }

@@ -225,6 +225,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   gpuMemory.ts   the graphics memory held, estimated from the WebGL uploads and frees, for the crash report
   lens.ts        edge streaking at speed, colour fringing, vignette, grain, depth of field,
                  widescreen flares; the riders' colour split (CA_GLSL: two boxes, the reform's and a split's loss)
+src/roadPanel.ts  the road's material with sliders (?roadglass): every setting of levelLook.ts roadGlass, copied for the chat or as a link
 src/audio/     Sound, driven by the same events.
   audio.ts       the sound engine (GameAudio): made in the load on a context left suspended (`prepare`), started by the first
                  tap or key (`unlock`), told the game's events and state each frame; the sound effects played only once it runs
