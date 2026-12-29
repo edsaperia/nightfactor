@@ -105,7 +105,7 @@ describe('trees off the ribbon', () => {
 
   it('beside a split, belong to the half on whose side they stand (many seeds)', () => {
     const c = sideChecker();
-    for (let seed = 1; seed <= 12; seed++) {
+    for (let seed = 1; seed <= 16; seed++) {
       const t = { ...tuning, startScore: 10000000019, noHits: true };
       const s = createState(seed, t);
       const seconds = 50;

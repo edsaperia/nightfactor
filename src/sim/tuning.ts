@@ -786,6 +786,12 @@ export const tuning = {
   /** how many lanes an arch on the levels spans, least and most */
   archWidths: [4, 7] as [number, number],
   hyperspaceAhead: 720,
+  /**
+   * Hyperspace's start is placed only once every city obstacle already on the road is behind the riders, and no more are placed
+   * meanwhile nor before the start (Ed, 2026-12-29: "Hyperspace transition shouldn't start until you've passed all the city obstacles
+   * that could take you back down"; rules 33). Off: placed as the number reaches hyperspaceEnter, obstacles and all (rules 1 to 32).
+   */
+  hyperspaceClear: true,
   hyperspaceMinLength: 600,
   /**
    * The end, once the number falls below hyperspaceLeave, is placed this many seconds of riding on at the new number's
