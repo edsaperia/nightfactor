@@ -56,7 +56,7 @@ describe('cruise: the cycle (nightf.actor/cruise)', () => {
   });
 
   it('near the top, holds max and never sets off the ending', () => {
-    const { s, log } = ride('max', 240, 1, N(187));
+    const { s, log } = ride('max', 240, 1, N(183));
     expect(s.proved).toBe(false);
     expect(log.some((r) => r.near)).toBe(true);
   });

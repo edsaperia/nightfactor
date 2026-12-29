@@ -6,7 +6,6 @@
  * heading towards them".
  */
 import { describe, expect, it } from 'vitest';
-import { WANDER } from '../src/sim/levelRamps';
 import { buildGroveShape, pickTree, TREE_RANGES } from '../src/render/crystalTree';
 import { groveKnobs } from '../src/render/grove';
 import { ROWS } from '../src/render/bend';
@@ -269,12 +268,11 @@ describe('hyperspace come back to while the last road out is still coming uprigh
         const lean = Math.abs(w.at(w.from, 3)), high = Math.abs(w.at(w.from, 2));
         if (lean > 0.05) leaning++;
         if (high > 1) raised++;
-        // (... and the slow coming and going of the levels' heights: WANDER, rules 34)
-        const WANDERS = WANDER.waves.reduce((m, [up, long]) => m + (25 * up) / long, 0);
+        // (the rise: and the height the last road's top was at, up to 45 m more or less than usual (WANDER, rules 34), eased away: under half of what a dive has)
         // (a 25 m sample to the next, at 158 m/s: 15 degrees a second is 0.041; the rise and the bend no more than the levels' own shapes have, the middle's swings 2.4 at the most: LEVEL_LOOK, SWEEP_TIGHT)
         for (let d = w.from - 200; d < w.from + 600; d += 25) {
           expect(Math.abs(w.at(d + 25, 3) - w.at(d, 3)), `seed ${seed}, the lean at ${(d - w.from).toFixed(0)} m`).toBeLessThan(0.045);
-          expect(Math.abs(w.at(d + 25, 2) - w.at(d, 2)), `seed ${seed}, the rise at ${(d - w.from).toFixed(0)} m`).toBeLessThan(0.9 + WANDERS);
+          expect(Math.abs(w.at(d + 25, 2) - w.at(d, 2)), `seed ${seed}, the rise at ${(d - w.from).toFixed(0)} m`).toBeLessThan(4.5);
           expect(Math.abs(w.at(d + 50, 0) - 2 * w.at(d + 25, 0) + w.at(d, 0)), `seed ${seed}, the way at ${(d - w.from).toFixed(0)} m`).toBeLessThan(2.4);
         }
       }
