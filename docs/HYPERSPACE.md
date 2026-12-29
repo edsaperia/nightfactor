@@ -171,6 +171,11 @@ Ed, 2026-12-12: "a more defined transition between mountains and starfield, like
 
 **The game for everyone since 2026-12-29** (Ed: "Let's put the new hyperspace live"); behind `?levels=1` from 2026-12-23 until then. One file decides, `src/levelsOn.ts`: [the levels' switch](DEVELOPING.md#the-levels-switch).
 
+**Arches and splits on the levels** (Ed, 2026-12-29; where [Splits and arches](#splits-and-arches) says otherwise, this is right):
+- An arch pays any formation that has a bike in **every one of its lanes**, one wider than it too: the bikes under it get the +1, those outside it nothing (rules 32, `tuning.archWider`).
+- No polygons count in to it: the arch alone, and the chevrons on the floor to its two outer lanes. Arch, chevrons and +1 are the colour of the city's jump ramps (`archColour`), brighter as each half is filled.
+- **A split that would part your bikes** turns the lane dots between its halves bright red, the hazard colour, from 650 m, as far off as a tree in your lane first lights. They are the lane's own dots, no larger and no closer together (Ed), brighten all the way to the split, and go back to silver the moment your bikes are all to one side of it (`SPLIT_DOTS`, `rowLanes.ts`).
+
 The road runs on three levels, as the city's does. What each is to the rules is one table (`LEVEL_RULES` in `src/sim/hyperspaceLevels.ts`), how it is drawn another (`LEVEL_LOOK` in `src/render/levelLook.ts`), a row a level in each:
 
 | Level | In its lanes | Its road's shape |

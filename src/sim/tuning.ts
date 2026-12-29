@@ -751,6 +751,12 @@ export const tuning = {
    */
   hyperLevels: LEVELS_ARE_THE_GAME,
   /**
+   * On the levels, an arch pays any formation that fills it, wider ones too (Ed, 2026-12-29: "When I'm wider than an arch, I can't score
+   * it. I think we decided I should be able to"; rules 32): a bike in every one of its lanes, and the bikes under it get the +1, those
+   * outside it nothing. Off, only as many bikes as it has lanes (Ed, 2026-12-09).
+   */
+  archWider: true,
+  /**
    * Seconds of riding from one split to the next on the levels, least and most, at the speed the bikes are to have there: about 15
    * at every speed, as in the city at a million (Ed, 2026-12-23: "Make splits the same frequency in hyperspace as in the city";
    * question 750), and never nearer than splitGapMin metres.

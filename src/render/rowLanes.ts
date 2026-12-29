@@ -13,9 +13,9 @@
 import { levelsText } from '../levelsOn';
 import * as THREE from 'three';
 import type { Ramp, RoadSegment } from '../sim/sim';
-import { quietly } from './colors';
+import { live, quietly } from './colors';
 import { THIN_IN, THIN_OUT } from './hyperspace';
-import { ARCH_POLY_SECONDS, PLUS_GREY, RING_SHOW, type ArchLight, type ArchPlace } from './rings';
+import { ARCH_POLY_SECONDS, archColour, PLUS_GREY, RING_SHOW, type ArchLight, type ArchPlace } from './rings';
 import { rowW } from './bend';
 import type { Strand } from './levelRoads';
 import { NO_REFLECT } from './world';
@@ -30,6 +30,18 @@ export const BEAD_JITTER = 0.3;
 const LINE_WIDTH = 0.7;
 /** a dot's radius, metres: a pinpoint, the bloom making its glow */
 const PIN = 0.035;
+/**
+ * The lane dots on the line a split will part your bikes along, bright red (the hazard colour) while it would (Ed, 2026-12-29: "Red dots only. They get
+ * brighter as you get close to the split. Perhaps they only light up if you're going to get split (consistent with other hazards in the game). Pick a
+ * length that's about the same as how far ahead you see a tree light up"; then, of larger ones, "Too much ... they should just be like those but bright
+ * red"): `from` metres before it, a tree's first sight (grove.ts plantAt); seconds to light and go out; and how bright at first, 1 at the split.
+ */
+export const SPLIT_DOTS = { from: 650, seconds: 0.2, least: 0.5 };
+/** The split ahead as its dots are drawn: the road it is on, its line in lanes, where it is, whether it would part your bikes. */
+export interface SplitAhead { road: unknown; edge: number; d: number; parts: boolean }
+/** How lit its dots are, `ahead` metres before it, all the way lit (`heat` 1) or on the way there. */
+export const splitGlow = (ahead: number, heat: number): number => heat * Math.max(0, Math.min(1, SPLIT_DOTS.least + (1 - SPLIT_DOTS.least) * (1 - ahead / SPLIT_DOTS.from)));
+
 /** metres the lines and chevrons lie above the ribbon (clear of it in the depth test) */
 const LINE_RISE = 0.04;
 /** metres ahead the lane lines are drawn (fading out over the last stretch) */
@@ -127,6 +139,9 @@ void main() {
 
 const LANE_FRAG = /* glsl */ `
 uniform float uSolid;
+//@levels
+varying vec4 vTint;
+//@end
 varying vec2 vP;
 varying float vFade, vDepth, vBefore, vGrow;
 ${SEEN_GLSL}
@@ -160,12 +175,20 @@ void main() {
   // (?lanesolid=1, for checking: a thick solid line instead of the dots)
   if (uSolid > 0.5) { bead = 1.0 - smoothstep(0.06, 0.06 + fwX, abs(vP.x)); tint = vec3(0.05, 0.25, 0.1); }
   vec3 col = tint * bead * 4.0;
+  //@levels
+  // (the line of a split that would part the bikes: the same dots, bright red: as much light as the silver ones by the split, so they glow as they do, for red alone gives a fifth of it; how bright, in vTint.w)
+  if (vTint.w > 0.0) col = mix(col, vTint.rgb * bead * 18.0 * vTint.w, smoothstep(0.0, ${SPLIT_DOTS.least.toFixed(2)}, vTint.w));
+  //@end
   // a new lane's line fades in as the ribbon grows out to it
   float grow = smoothstep(0.0, ${LANE_FADE.toFixed(1)}, vGrow);
   col *= grow * vFade * smoothstep(1.0, 4.0, vDepth) * (1.0 - smoothstep(${(LANE_SHOW - 250).toFixed(1)}, ${LANE_SHOW.toFixed(1)}, vDepth));
   gl_FragColor = vec4(col, 1.0);
   if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0);
+  //@levels
+  gl_FragColor.rgb = clamp(gl_FragColor.rgb, 0.0, vTint.w > 0.0 ? 18.0 : 4.0);
+  //@else
   gl_FragColor.rgb = clamp(gl_FragColor.rgb, 0.0, 4.0);
+  //@end
 }
 `;
 
@@ -256,7 +279,7 @@ const WRAP = 4736;
  */
 function addLine(st: Strip, m4: THREE.Matrix4, x: number, dNear: number, dFar: number, dist: number, fade: number,
   along: (d: number) => number, before: number, grownAt: number, lift: (d: number) => number, xAt?: (d: number) => number,
-  fadeAt?: (d: number) => number, tint?: THREE.Color, row = 0): void {
+  fadeAt?: (d: number) => number, tint?: THREE.Color, row = 0, glow = 0): void {
   for (let far = dFar; far > dNear + 0.01 && st.n < st.max; far -= PIECE) {
     const near = Math.max(dNear, far - PIECE);
     const n = st.n++;
@@ -276,7 +299,7 @@ function addLine(st: Strip, m4: THREE.Matrix4, x: number, dNear: number, dFar: n
     extra[n * 2] = lift(near) - yFar;
     extra[n * 2 + 1] = Number.isNaN(grownAt) ? 0 : Math.max(1e-3, far - grownAt);
     const t = st.tint.array as Float32Array;
-    if (tint) { t[n * 4] = tint.r; t[n * 4 + 1] = tint.g; t[n * 4 + 2] = tint.b; t[n * 4 + 3] = 1; } else t[n * 4 + 3] = 0;
+    if (tint) { t[n * 4] = tint.r; t[n * 4 + 1] = tint.g; t[n * 4 + 2] = tint.b; t[n * 4 + 3] = glow || 1; } else t[n * 4 + 3] = 0;
   }
 }
 
@@ -336,6 +359,11 @@ export class RowLanes {
   readonly chevEnds: { id: number; side: string; x: number; row: number; ahead: number; fade: number }[] = [];
   /** on hyperspace's levels, every road there (levelRoads.ts): the lane dots lie on them, not on `road` */
   strands: readonly Strand[] | null = null;
+  /** on hyperspace's levels, the split ahead, if any: its dots (SPLIT_DOTS) */
+  split: SplitAhead | null = null;
+  private heat = 0;
+  private heatAt = 0;
+  private readonly hazard = new THREE.Color();
   /** on hyperspace's levels, where an arch's road is (view.ts archPlace): its chevrons lie along it, and only where its lanes are */
   place: ArchPlace | null = null;
   private readonly tintTmp = new THREE.Color();
@@ -377,6 +405,10 @@ export class RowLanes {
     laneToX: (lane: number) => number, lift: (d: number) => number, exitAt: (to: number) => number | null): void {
     const st = this.lanes;
     st.n = 0;
+    const past = Math.min(0.1, Math.max(0, this.time - this.heatAt)) / SPLIT_DOTS.seconds, lit = !!this.split?.parts && this.split.d > dist;
+    this.heatAt = this.time;
+    this.heat = lit ? Math.min(1, this.heat + past) : Math.max(0, this.heat - past);
+    if (this.heat > 0) this.hazard.copy(live.hazard.color);
     for (const x of strips) {
       // (from where the ribbon starts, fading in from the moment the strip is placed, when the number crosses a
       // ten billion, tuning.hyperspaceEnter: LANES_IN)
@@ -430,8 +462,9 @@ export class RowLanes {
         // (pieces cut at the same places along the road every frame)
         const far = Math.min(b, (Math.floor(near / SIDE_PIECE + 1e-6) + 1) * SIDE_PIECE);
         if (alpha((near + far) / 2) > 0.01) for (const e of laneEdges(seg.left, seg.right)) {
-          const fresh = prev !== null && (e < prev.left || e > prev.right);
-          addLine(this.lanes, this.m4, laneToX(e), near, far, dist, fade, (d) => -(d % WRAP), lineSeed(e, s.own), fresh ? seg.d : NaN, () => 0, undefined, alpha, undefined, s.row);
+          const fresh = prev !== null && (e < prev.left || e > prev.right), q = this.split;
+          const hot = q && this.heat > 0 && s.road === q.road && !s.own && Math.abs(e - q.edge) < 0.01 && far <= q.d + 0.01 && q.d - near < SPLIT_DOTS.from ? splitGlow(q.d - dist, this.heat) : 0;
+          addLine(this.lanes, this.m4, laneToX(e), near, far, dist, fade, (d) => -(d % WRAP), lineSeed(e, s.own), fresh ? seg.d : NaN, () => 0, undefined, alpha, hot ? this.hazard : undefined, s.row, hot);
         }
         near = far;
       }
@@ -520,7 +553,9 @@ export class RowLanes {
     for (const [side, lane] of sides) {
       const look = archChevronLook(light?.fill ?? 3, side, light?.flashL ?? 0, light?.flashR ?? 0);
       const c = this.tintTmp;
-      if (look.state === 'dim') c.copy(PLUS_GREY).multiplyScalar(ARCHCHEV.dim);
+      // (on the levels in the arch's own colour, the city's ramps', dim, lit and brightest: Ed, 2026-12-29)
+      if (this.strands) toLum(c, archColour(this.tintTmp), look.state === 'dim' ? 0.45 * ARCHCHEV.dim : look.state === 'lit' ? 0.6 * ARCHCHEV_LIT * (1 + ARCHCHEV_FLASH * look.flash) : 0.6 * ARCHCHEV_FLARE * (1 + 0.5 * look.flash));
+      else if (look.state === 'dim') c.copy(PLUS_GREY).multiplyScalar(ARCHCHEV.dim);
       else if (look.state === 'flare') c.copy(WHITE).multiplyScalar(ARCHCHEV_FLARE * (1 + 0.5 * look.flash));
       else toLum(c, this.tintTmp.copy(light?.color ?? WHITE).lerp(WHITE, 0.35), ARCHCHEV_LIT * (1 + ARCHCHEV_FLASH * look.flash));
       const at = this.place;

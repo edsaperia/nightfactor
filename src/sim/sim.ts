@@ -3062,8 +3062,12 @@ function jumpRamps(s: SimState, t: Tuning, events: SimEvent[]): void {
     let pushed = false;
     // An arch pays only a formation that fits it exactly (Ed, 2026-12-09: "hyperspace jumps should only give me the bonus
     // if I go through them with the right number of lanes"): as many bikes as it spans lanes, every one of them in its
-    // lanes, none in the air. Any other formation rides through it for nothing.
-    if (ramp.arch && !(s.factors.length === ramp.span && s.factors.every((b, i) => !b.air && inRampLanes(ramp, lanes[i], 0.5)))) continue;
+    // lanes, none in the air. Any other formation rides through it for nothing. Since rules 32 a wider one that fills it pays too, the
+    // bikes under it alone (Ed, 2026-12-29: tuning.archWider).
+    if (ramp.arch) {
+      const under = s.factors.filter((b, i) => !b.air && inRampLanes(ramp, lanes[i], 0.5)).length;
+      if (under < ramp.span! || (!(t.hyperLevels && t.archWider) && (s.factors.length !== ramp.span || under !== ramp.span))) continue;
+    }
     s.factors.forEach((b, index) => {
       if (!inRampLanes(ramp, lanes[index], 0.5) || b.air) return;
       // At the ceiling: a bike whose +1 would take the score past MAX_SCORE rides over the ramp.

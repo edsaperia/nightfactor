@@ -33,6 +33,11 @@ const RING_FADE_IN = 0.35;
 /** most shapes drawn at once (arches, their polygons and their bursts) */
 const MAX_RINGS = 160;
 /** an arch's +1 unlit: the grey of the number over an obstacle the bikes can ride through */
+/** An arch's colour on the levels, its chevrons' and its +1's: the city's jump ramps' (ramps.ts rampColor), the palette's own, as bright as a colour goes. */
+export function archColour(out: THREE.Color): THREE.Color {
+  const c = live.ramp.color, top = Math.max(0.05, c.r, c.g, c.b);
+  return out.copy(c).multiplyScalar(1 / top);
+}
 export const PLUS_GREY = new THREE.Color(0.42, 0.44, 0.5);
 /** an arch's burst: how far it grows, and how bright it flashes (times a ring's) */
 const ARCH_BURST_GROW = 1.35;
@@ -195,7 +200,12 @@ void main() {
   vec3 col = uColor * (line * 1.8 + halo) * lit * edgeQ;
   // (the white part cut round as the rest is, edgeQ: a lit arch far off, its line widened, was cut square at its quad,
   // its glow showing corners; Ed, 2026-12-12)
-  col = mix(col, vec3(1.0) * lit * line * edgeQ, clamp(0.6 * vFlare + 0.25 * sh * near + 0.55 * sideLit, 0.0, 0.9));
+  //@levels
+  vec3 whitest = mix(uColor, vec3(1.0), 0.2);
+  //@else
+  vec3 whitest = vec3(1.0);
+  //@end
+  col = mix(col, whitest * lit * line * edgeQ, clamp(0.6 * vFlare + 0.25 * sh * near + 0.55 * sideLit, 0.0, 0.9));
   float up = vQ.y / max(length(vQ), 0.001);
   col *= 1.0 - smoothstep(0.55, 0.97, up) * (1.0 - 0.6 * burst);
   // nothing in the camera's face: gone within 3 m, whole from 9 m (added to what is behind: the colour carries the shape)
@@ -253,6 +263,9 @@ export class RingRows {
    * it is not (Ed, 2026-12-22: "I don't think we need red lights on arches anymore, since they don't line up with splits").
    */
   levels = false;
+  private readonly own = new THREE.Color();
+  /** an arch pays a formation wider than it (tuning.archWider) */
+  wider = false;
   /** each arch ahead's state as last drawn, by its ramp's id (ArchLight) */
   readonly archLights = new Map<number, ArchLight>();
   /** the count-in of polygons before each arch (look.polys, ?polys=1; archPolySides) */
@@ -288,7 +301,8 @@ export class RingRows {
     const w = this.laneWidth * (both ? 3.4 : 2.5);
     this.plus.scale.set(w, w * 0.5, 1);
     const m = this.plus.material;
-    if (both) m.color.setRGB(1, 1, 1);
+    if (this.levels) archColour(m.color).multiplyScalar(both ? 1 : 0.6);
+    else if (both) m.color.setRGB(1, 1, 1);
     else m.color.copy(PLUS_GREY);
     m.opacity = fade * (both ? 1 : 0.6);
   }
@@ -397,7 +411,8 @@ export class RingRows {
     this.time += dt;
     const up = this.levels ? RAISED : 0;
     const u = this.mat.uniforms;
-    u.uColorBase.value.copy(this.color);
+    // (on the levels in the city's own ramp colour, as its chevrons are: Ed, 2026-12-29, "Make it all the same colour as chevrons in the city")
+    u.uColorBase.value.copy(this.levels ? archColour(this.own) : this.color);
     u.uHazard.value.copy(live.hazard.color);
     u.uTime.value = this.time;
     u.uPixel.value = pixel;
@@ -435,8 +450,9 @@ export class RingRows {
         // left and plus 8 the right, and nothing of the arch is lit)
         if (r.away !== undefined) return 3;
         if (!this.levels && inside && (pastL || pastR)) return 3 + (pastL ? 4 : 0) + (pastR ? 8 : 0);
-        const L = bikeLanes.some((l) => Math.abs(l - r.lane) < 0.5) && !pastL;
-        const R = bikeLanes.some((l) => Math.abs(l - hi) < 0.5) && !pastR;
+        // (nor does a bike beyond it keep a side dark, where the arch pays a wider formation)
+        const L = bikeLanes.some((l) => Math.abs(l - r.lane) < 0.5) && (!pastL || this.wider);
+        const R = bikeLanes.some((l) => Math.abs(l - hi) < 0.5) && (!pastR || this.wider);
         return 3 + (L ? 1 : 0) + (R ? 2 : 0);
       };
       const fillState = archFill();

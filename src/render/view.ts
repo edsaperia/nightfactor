@@ -43,7 +43,7 @@ import { levelled } from './viewRoad';
 import type { JumpWatch } from './jumpWatch';
 import type { LevelRoads, Road } from './levelRoads';
 import { ARCH_BLUE, type ArchPlace, RingRows } from './rings';
-import { RowLanes } from './rowLanes';
+import { RowLanes, SPLIT_DOTS } from './rowLanes';
 import { installBend, keepUntwisted, nearFade, setOnRoad, sinkIntoVoid, twistCam, updateBend, voidCam, voidFade, voidZone } from './bend';
 import { hideSunk, unhide } from './voidCull';
 import { fitJoins } from './curveAway';
@@ -1403,7 +1403,8 @@ export class View {
     // The wider ribbon (ribbonWidth.ts): the drawn lane eases wider with the void (strip.here, as of the last frame).
     this.lane = this.t.laneWidth * ribbonLaneScale(this.hyperspace.here, look.ribbonWidth);
     this.rings.laneWidth = this.lane;
-    this.rings.archPolys = look.polys > 0;
+    // (none on the levels: Ed, 2026-12-29, "Remove the polygons, just the final arch and chevrons on the floor")
+    this.rings.archPolys = look.polys > 0 && !this.levelRoads;
     groveDim.offRoad = look.treeDim;
     const dist = state.prevDist + (state.dist - state.prevDist) * alpha;
     const leadLane = state.prevLeadX + (state.leadX - state.prevLeadX) * alpha;
@@ -1565,6 +1566,10 @@ export class View {
     this.rowLanes.place = levels ? this.archPlace : null;
     this.rowLanes.strands = levels ? this.levelRoads!.strands : null;
     this.rowLanes.leaving = levels ? this.rings.leaving : null;
+    this.rings.wider = this.t.archWider;
+    // (would the split ahead part the bikes, by the lanes they are heading for, as a tree's own light goes: groveInput threats)
+    const f = levels && state.alive ? state.fork : null;
+    this.rowLanes.split = f ? { road: this.levelRoads!.on, edge: f.boundary + 0.5, d: f.d, parts: f.d > dist && f.d - dist < SPLIT_DOTS.from && state.factors.some((_, i) => state.lead + state.facing * i <= f.boundary) && state.factors.some((_, i) => state.lead + state.facing * i > f.boundary) } : null;
     this.drawStrip(state, roads, dist, dt);
     // (the trees the rules planted, beside the road and in its lanes, never on a side road)
     this.grove?.update({
