@@ -394,7 +394,7 @@ export class LevelRoads {
     root.whole = true;
     if (before && out) {
       const { ripple, angle } = root.making;
-      root.making.ripple = (d) => ripple(d) + out.ripple(d) * (1 - smooth(from, from + STRAIGHTEN, d));
+      root.making.ripple = (d) => ripple(d) + out.ripple(d) * (1 - smooth(from, from + Math.max(STRAIGHTEN, LEVELS.heights ? 1100 : 0), d));
       root.making.angle = (d) => angle(d) + out.angle(d);
       root.centre = before.at(from, 5);
     }

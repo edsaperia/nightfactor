@@ -249,7 +249,7 @@ describe('trees on the levels', () => {
 describe('hyperspace come back to while the last road out is still coming upright', () => {
   it('goes on from it: its lean, its rise and its heading are carried over, and none steps where the new stretch begins', { timeout: 60000 }, () => {
     let again = 0, leaning = 0, raised = 0;
-    for (let seed = 1; seed <= 40; seed++) {
+    for (let seed = 1; seed <= 140; seed++) {
       const t: Tuning = { ...structuredClone(defaults), startScore: 1000000000039, noHits: true }, s = createState(seed, t), roads = new LevelRoads();
       hyperspaceSoon(s, t, 400, 3);
       for (const r of s.road) r.level = 2;
@@ -268,11 +268,11 @@ describe('hyperspace come back to while the last road out is still coming uprigh
         const lean = Math.abs(w.at(w.from, 3)), high = Math.abs(w.at(w.from, 2));
         if (lean > 0.05) leaning++;
         if (high > 1) raised++;
-        // (the rise: and the height the last road's top was at, up to 45 m more or less than usual (WANDER, rules 34), eased away: under half of what a dive has)
+        // (the rise: and the height the last road's top was at, up to 45 m more or less than usual (WANDER, rules 34), eased away)
         // (a 25 m sample to the next, at 158 m/s: 15 degrees a second is 0.041; the rise and the bend no more than the levels' own shapes have, the middle's swings 2.4 at the most: LEVEL_LOOK, SWEEP_TIGHT)
         for (let d = w.from - 200; d < w.from + 600; d += 25) {
           expect(Math.abs(w.at(d + 25, 3) - w.at(d, 3)), `seed ${seed}, the lean at ${(d - w.from).toFixed(0)} m`).toBeLessThan(0.045);
-          expect(Math.abs(w.at(d + 25, 2) - w.at(d, 2)), `seed ${seed}, the rise at ${(d - w.from).toFixed(0)} m`).toBeLessThan(4.5);
+          expect(Math.abs(w.at(d + 25, 2) - w.at(d, 2)), `seed ${seed}, the rise at ${(d - w.from).toFixed(0)} m`).toBeLessThan(1.2);
           expect(Math.abs(w.at(d + 50, 0) - 2 * w.at(d + 25, 0) + w.at(d, 0)), `seed ${seed}, the way at ${(d - w.from).toFixed(0)} m`).toBeLessThan(2.4);
         }
       }
