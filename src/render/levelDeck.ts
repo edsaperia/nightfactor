@@ -1,5 +1,5 @@
 /**
- * The roads of hyperspace's levels (rules 31): with the floor off, each road is a deck with a soft light in from its edges, dark and solid on the ground and the middle, glass on the top, yours
+ * The roads of hyperspace's levels (rules 31): with the floor off, each road is a deck of the trees' crystal (CRYSTAL below), solid on the ground and the middle, glass on the top, yours
  * and the side roads alike, over which the lane dots lie (rowLanes.ts), so it shows where a road goes and how high it is; which roads, and where, is levelRoads.ts's.
  * (From the `floor-road` branch's glass deck.) One colour at every level, the palette's (levelLook.ts ROAD_BODY). Drawing only.
  *
@@ -8,6 +8,8 @@
 import * as THREE from 'three';
 import { rowW } from './bend';
 import { live, quietly } from './colors';
+import { GLASS_DEFAULTS } from './crystals';
+import { treeGlass } from './grove';
 import { levelAt, ROAD_BODY } from './levelLook';
 import type { Strand } from './levelRoads';
 
@@ -20,18 +22,22 @@ const ACROSS = 7;
 /** metres the deck lies under the lane dots */
 const UNDER = 0.1;
 
+/** the crystal's shards: metres across and along (a whole number of them in 2,400 m), how far they tilt, how far apart their colours are, and how much of the trees' light and edges they have */
+const SHARD = { across: 3.7, along: 20, tilt: 0.42, shift: 0.5, light: 0.3, edge: 0.13 };
+
 const VERT = /* glsl */ `
 #define TWIST_SURFACE
-attribute float aIn; // metres in from its nearer edge, as its light sees it (edgeLight)
+attribute vec2 aIn; // metres in from its nearer edge, as its light sees it (edgeLight); and metres across, from lane 0
 attribute vec4 aRow; // its road's row of the shaders' table (bend.ts rowW); how solid it is there, 0 the top's glass to 1; how much it covers; and how much of it there is
-varying float vSide, vHalf, vAhead;
+varying float vSide, vHalf, vAhead, vAcross;
 varying vec3 vRow;
 varying vec3 vView;
 void main() {
   vRow = aRow.yzw;
   // (the shader the test pages share takes a place across, -1 to 1, and half the width: here how far in it is, whole)
   vSide = 0.0;
-  vHalf = aIn;
+  vHalf = aIn.x;
+  vAcross = aIn.y;
   vAhead = -position.z;
   vec4 mvPosition = modelViewMatrix * vec4(position, aRow.x);
   gl_Position = projectionMatrix * mvPosition;
@@ -46,6 +52,49 @@ varying vec3 vView;
 uniform float uDist, uGround, uGlass;
 uniform vec3 uBody, uEdge;
 uniform vec2 uLit; // how much of the edge's line, and of the glow in from it (levelLook.ts ROAD_BODY)
+#ifdef CRYSTAL
+// The road of the trees' own crystal (crystals.ts FRAG: the thin film, its ring of four colours, the bright edges), cut in long shards that lie
+// nearly flat, each tilted a little its own way (Ed, 2026-12-29: "can we make it out of the same thing the trees are made out of?").
+varying float vAcross;
+uniform vec3 uC0, uC1, uC2, uC3, uSkyTop, uSkyLow;
+vec3 ring(float x) {
+  x = fract(x) * 4.0;
+  float f = smoothstep(0.0, 1.0, fract(x));
+  if (x < 1.0) return mix(uC0, uC1, f);
+  if (x < 2.0) return mix(uC1, uC2, f);
+  if (x < 3.0) return mix(uC2, uC3, f);
+  return mix(uC3, uC0, f);
+}
+vec3 any3(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  q += dot(q, q.yxz + 33.33);
+  return fract((q.xxy + q.yzz) * q.zyx);
+}
+vec3 crystal(vec2 m, vec3 v, out float edge) {
+  vec2 p = m / vec2(${SHARD.across.toFixed(2)}, ${SHARD.along.toFixed(2)}), at = floor(p - 0.5);
+  float one = 9.0, two = 9.0;
+  vec3 mine = vec3(0.5);
+  for (int i = 0; i < 4; i++) {
+    vec2 c = at + vec2(float(i & 1), float(i >> 1));
+    vec3 h = any3(vec2(c.x + 50.0, mod(c.y, ${(2400 / SHARD.along).toFixed(1)})));
+    vec2 to = c + 0.5 + (h.xy - 0.5) * 0.7 - p;
+    float d = length(to);
+    if (d < one) { two = one; one = d; mine = h; } else if (d < two) two = d;
+  }
+  vec2 w = fwidth(p);
+  // (as they shrink on the screen they run together, before they could shimmer)
+  float near = 1.0 - smoothstep(0.12, 0.4, max(w.x, w.y));
+  edge = (1.0 - smoothstep(0.0, max(0.03, 1.6 * max(w.x, w.y)), two - one)) * near;
+  vec3 n = normalize(vec3((mine.x - 0.5) * ${SHARD.tilt.toFixed(2)} * near, 1.0, (mine.y - 0.5) * ${SHARD.tilt.toFixed(2)} * near));
+  float c = clamp(dot(n, v), 0.0, 1.0), cosT = sqrt(max(0.0, 1.0 - (1.0 - c * c) / ${(GLASS_DEFAULTS.ior ** 2).toFixed(4)}));
+  float phase = ${GLASS_DEFAULTS.film.toFixed(2)} * cosT + mix(0.5, mine.z, near) * ${SHARD.shift.toFixed(2)};
+  vec3 refl = ring(phase), thru = ring(phase + 0.5);
+  float fres = pow(1.0 - c, 3.0);
+  vec3 sky = mix(uSkyLow, uSkyTop, clamp(reflect(-v, n).y * 0.5 + 0.5, 0.0, 1.0));
+  vec3 col = mix(thru * ${GLASS_DEFAULTS.through.toFixed(2)}, refl * ${GLASS_DEFAULTS.reflect.toFixed(2)} * (0.7 + sky) * (0.6 + 1.2 * fres), smoothstep(0.1, 0.8, 1.0 - c));
+  return col * ${SHARD.light.toFixed(2)} + edge * ${SHARD.edge.toFixed(2)} * mix(refl, vec3(1.0), 0.2);
+}
+#endif
 void main() {
   if (vRow.z < 0.004) discard;
   // What is seen through it: on the ground and the middle nothing. The top is glass, but only down to what truly lies under
@@ -68,6 +117,12 @@ void main() {
   float fa = max(fwidth(a), 1e-4);
   float rib = (1.0 - smoothstep(0.25, 0.25 + fa, abs(fract(a / 24.0) - 0.5) * 24.0)) * (1.0 - smoothstep(0.8, 3.0, fa));
   vec3 col = uBody * (1.0 + 1.6 * rib) + uEdge * (line * 1.1 + glow);
+  #ifdef CRYSTAL
+  float cut;
+  col = uBody * 0.5 + crystal(vec2(vAcross, a), -ray, cut);
+  line = cut * 0.6;
+  glow = 0.0;
+  #endif
   float far = 1.0 - smoothstep(500.0, 960.0, vAhead);
   float cover = max(mix(vRow.y, 1.0, solid), max(line, glow)) * vRow.z * far;
   gl_FragColor = vec4(min(col, vec3(4.0)), clamp(cover, 0.0, 1.0));
@@ -119,7 +174,7 @@ export class LevelDeck {
       a.setUsage(THREE.DynamicDrawUsage);
       return a;
     };
-    this.at = { position: attr(3), aIn: attr(1), aRow: attr(4) };
+    this.at = { position: attr(3), aIn: attr(2), aRow: attr(4) };
     const idx: number[] = [];
     for (let r = 0; r < ROADS; r++) for (let i = 0; i < rows; i++) {
       const v = (r * rows + i) * ACROSS;
@@ -128,10 +183,11 @@ export class LevelDeck {
         if (i < rows - 1 && k < ACROSS - 1) idx.push(a, a + 1, b, a + 1, b + 1, b);
       }
     }
-    const shared = { uDist: { value: 0 }, uGround: { value: 0 }, uBody: { value: new THREE.Color() }, uEdge: { value: new THREE.Color() }, uLit: { value: new THREE.Vector2(ROAD_BODY.line, ROAD_BODY.glow) } };
+    const c = () => ({ value: new THREE.Color() });
+    const shared = { uC0: c(), uC1: c(), uC2: c(), uC3: c(), uSkyTop: c(), uSkyLow: c(), uDist: { value: 0 }, uGround: { value: 0 }, uBody: { value: new THREE.Color() }, uEdge: { value: new THREE.Color() }, uLit: { value: new THREE.Vector2(ROAD_BODY.line, ROAD_BODY.glow) } };
     // (one program for both; the solid set back a hair, so what lies on it is never lost in it far off)
     this.mats = quietly(() => [0, 1].map((glass) => new THREE.ShaderMaterial({
-      vertexShader: VERT, fragmentShader: DECK_FRAG, uniforms: { ...shared, uGlass: { value: glass } }, transparent: true, depthWrite: !glass, side: THREE.DoubleSide,
+      vertexShader: VERT, fragmentShader: DECK_FRAG, defines: { CRYSTAL: 1 }, uniforms: { ...shared, uGlass: { value: glass } }, transparent: true, depthWrite: !glass, side: THREE.DoubleSide,
       ...(glass ? {} : { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 8 }),
     })));
     const [solid, glass] = quietly(() => {
@@ -160,6 +216,9 @@ export class LevelDeck {
     // (one colour for every road, the palette's now)
     const { uBody, uEdge } = this.mats[0].uniforms;
     roadColours(uBody.value, uEdge.value);
+    // (and the trees' own crystal colours, whatever they are now)
+    const trees = treeGlass.material?.uniforms;
+    if (trees) for (const k of ['uC0', 'uC1', 'uC2', 'uC3', 'uSkyTop', 'uSkyLow']) (this.mats[0].uniforms[k].value as THREE.Color).copy(trees[k].value);
     const { position, aRow, aIn } = this.at;
     const n = Math.min(ROADS, roads.length);
     this.mesh.geometry.setDrawRange(0, n * (this.rows - 1) * (ACROSS - 1) * 6);
@@ -180,7 +239,7 @@ export class LevelDeck {
         for (let k = 0; k < ACROSS; k++) {
           const c = v + k, w = k / (ACROSS - 1);
           position.setXYZ(c, xL + (xR - xL) * w, y, dist - d);
-          aIn.setX(c, Math.min(wide * w + UNLIT * (1 - litL), wide * (1 - w) + UNLIT * (1 - litR)));
+          aIn.setXY(c, Math.min(wide * w + UNLIT * (1 - litL), wide * (1 - w) + UNLIT * (1 - litR)), xL + (xR - xL) * w - laneToX(0));
           aRow.setXYZW(c, rowW(s.row), solid, cover, alpha);
         }
       }

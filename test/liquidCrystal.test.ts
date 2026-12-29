@@ -35,21 +35,32 @@ describe('the dial in hyperspace, like liquid crystals (Ed, 2026-12-13)', () => 
     expect(diff).toBeLessThan(inside * 3 + 2000);
   });
 
-  it('is mostly bright, saturated colour, with dark seams but never a dark tile', () => {
-    // (at the tiles' own size: the seams are a fixed width in pixels)
+  it('is bright, saturated colour everywhere, with no dark patch nor seam (Ed, 2026-12-29)', () => {
     const N = LC_TILE;
     for (const frame of [0, LC_FRAMES / 2]) {
       const px = lcPixels(frame, N);
-      let bright = 0;
-      let dark = 0;
+      let least = 255, pale = 0;
       for (let k = 0; k < N * N; k++) {
-        const m = Math.max(px[k * 4], px[k * 4 + 1], px[k * 4 + 2]);
-        if (m > 110) bright++;
-        if (m < 40) dark++;
+        const c = [px[k * 4], px[k * 4 + 1], px[k * 4 + 2]];
+        least = Math.min(least, Math.max(...c));
+        if (Math.min(...c) > 0.6 * Math.max(...c)) pale++;
       }
-      expect(bright / (N * N)).toBeGreaterThan(0.6);
-      expect(dark).toBeGreaterThan(0);
-      expect(dark / (N * N)).toBeLessThan(0.15);
+      expect(least).toBeGreaterThan(190);
+      expect(pale / (N * N)).toBeLessThan(0.05);
+    }
+  });
+
+  it('is always on the move: every frame differs from the one before all over, and the last runs on into the first', () => {
+    for (let f = 0; f < LC_FRAMES; f++) {
+      const a = lcPixels(f, SIZE), b = lcPixels((f + 1) % LC_FRAMES, SIZE);
+      let still = 0, jumps = 0;
+      for (let k = 0; k < SIZE * SIZE; k++) {
+        const d = Math.max(...[0, 1, 2].map((c) => Math.abs(a[k * 4 + c] - b[k * 4 + c])));
+        if (d < 2) still++;
+        if (d > 200) jumps++;
+      }
+      expect(still / (SIZE * SIZE)).toBeLessThan(0.3);
+      expect(jumps / (SIZE * SIZE)).toBeLessThan(0.05);
     }
   });
 

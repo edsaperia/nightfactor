@@ -160,7 +160,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   levels.ts      everything the levels are drawn with, in one file of its own, fetched only with ?levels=1; levelsKit.ts, the door to it for the drawing both share
   levelsCamera.ts the camera, and the road's shape, on the levels
   levelRoll.ts   how the top's road rolls, and the camera with it, and how it bends as it leans: in seconds of riding, never quicker than a set rate, flat to the second derivative at both ends of every move
-  levelDeck.ts   the levels' roads: every road a deck with a soft light in from its edges, solid on the ground and the middle, glass on the top (two draws)
+  levelDeck.ts   the levels' roads: every road a deck of the trees' crystal in long flat shards, solid on the ground and the middle, glass on the top (two draws)
   caveRock.ts    the caves of the ground level as one solid: what is rock, from the roads near; the one table of kinds (CAVES). Pure
   cubes.ts       marching cubes' tables, for the rock and the clouds. Pure
   tileStore.ts   the tiles of either: asked of workers (or built on the page if one fails), kept in one mesh that grows when full, dropped, and moved every 16 km
@@ -183,6 +183,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   nightBodies.ts ...its moons, black hole and nebula drawn, a patch of sky for the one that is up (one draw, one program)
   cloudColours.ts ...its colours from the live palette, as dark in every one and never near the hazard red
   cloudSky.ts    ...the sky behind: stars, a body's glow, the sunset, storm's cloud and aurora, the far banks of cloud (one draw, one program)
+  besideBolts.ts lightning beside the road on the top level, scenery alone: where, and more of it the thicker the cloud
   laneStrikes.ts when lightning strikes a spot in a lane, again and again, on the beat, and never too often for photosensitive players. Pure
   lightningPlan.ts distant lightning: when it strikes, how it flickers (never more than three flashes a second), and where. Pure
   lightningShape.ts ...a bolt's shape: a crystal tree (crystalTree.ts `plan`) upside down; the far sort and the lanes' two rows of one table (BOLTS). Pure

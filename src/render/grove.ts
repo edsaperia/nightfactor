@@ -112,6 +112,8 @@ export function glassIn(p: Palette): RGB[] {
   ];
 }
 const glass = new PaletteColours(glassIn);
+/** the trees' one material, for the levels' roads, which are of the same crystal (levelDeck.ts) */
+export const treeGlass: { material: THREE.ShaderMaterial | null } = { material: null };
 
 export interface GroveScene {
   dist: number;
@@ -156,7 +158,7 @@ export const groveDim = { offRoad: 1 };
 
 export class Grove {
   readonly group = new THREE.Group();
-  readonly material = makeCrystalMaterial();
+  readonly material = (treeGlass.material = makeCrystalMaterial());
   private shown = new Map<number, GroveMesh>();
   private time = 0;
   private worker?: Worker;

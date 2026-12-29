@@ -62,6 +62,8 @@ interface Domain {
   angle: number;
   freq: number;
   phase: number;
+  /** which way its bands travel, and how many times round the colours in the polariser's period (whole, so the tiles close up) */
+  flow: number;
 }
 
 let domains: Domain[] | null = null;
@@ -75,6 +77,7 @@ function domainsOf(): Domain[] {
     angle: r() * Math.PI,
     freq: 0.9 + r() * 1.5,
     phase: r(),
+    flow: r() < 0.5 ? -1 : 1,
   }));
   return domains;
 }
@@ -88,7 +91,6 @@ export function lcPixels(frame: number, size = LC_TILE, into?: Uint8ClampedArray
   const px = into ?? new Uint8ClampedArray(new ArrayBuffer(size * size * 4));
   const turn = frame / LC_FRAMES;
   const polariser = turn * (Math.PI / 2);
-  const drift = 0.12 * Math.sin(2 * Math.PI * turn);
   const col = [0, 0, 0];
   for (let j = rowFrom; j < rowTo; j++) {
     const v = (j + 0.5) / size;
@@ -131,17 +133,19 @@ export function lcPixels(frame: number, size = LC_TILE, into?: Uint8ClampedArray
         bands = (along + 0.6 * across * across) * dm.freq * 1.1;
         director = dm.angle + 0.8 * across;
       }
-      interference(bands + dm.phase + drift, col);
-      // Crossed polarisers: dark where the director lines up with either (never quite black, so the dial stays readable).
+      // Crossed polarisers: where the director lines up with either the colour is another, never darker (Ed, 2026-12-29: "The liquid crystal
+      // speedometer has dark patches, can these be removed so it's all colourful?"). The bands travel all the while, each domain's its own way
+      // ("I also want to see it constantly shifting a bit").
       const s = Math.sin(2 * (director - polariser));
-      let light = 0.5 + 0.5 * s * s;
+      const shift = dm.phase + dm.flow * turn + 0.3 * s * s;
+      let light = 0.94 + 0.06 * s * s;
       // A glassy sheen on the bands' crests.
       const crest = Math.cos(2 * Math.PI * (bands + dm.phase));
-      light *= 0.9 + 0.18 * crest * crest * crest * crest;
-      // The dark seams between domains: a hard line about a pixel and a half wide, no soft edge (Ed, 2026-12-13: "sharper
-      // edges between cells").
+      light *= 0.94 + 0.12 * crest * crest * crest * crest;
+      // The seams between domains: a hard line about a pixel and a half wide, no soft edge (Ed, 2026-12-13: "sharper
+      // edges between cells"), in the opposite colour, not dark.
       const seam = (Math.sqrt(next) - Math.sqrt(best)) * size;
-      if (seam < 1.5) light *= 0.06;
+      interference(bands + shift + (seam < 1.5 ? 0.5 : 0), col);
       const o = (j * size + i) * 4;
       px[o] = Math.min(255, col[0] * light * 255);
       px[o + 1] = Math.min(255, col[1] * light * 255);
