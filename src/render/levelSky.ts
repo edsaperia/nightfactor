@@ -14,7 +14,7 @@ import type { CaveRoad } from './caveRock';
 import { CloudSky } from './cloudSky';
 import { CLOUD_LOOK, nightNow, setNight, updateSky } from './cloudLight';
 import { updateLevelLight } from './levelLight';
-import { CLOUDS, type CloudSettings, type Front } from './cloudSolid';
+import { CLOUD_KINDS, CLOUDS, newColumn, TOP_UP, type CloudKind, type CloudSettings, type Front } from './cloudSolid';
 import { Clouds } from './clouds';
 import { cloudAside, CLOUD_BEHIND, CLOUD_BUILT_AT } from './cloudView';
 import { quietly } from './colors';
@@ -97,6 +97,8 @@ export class CloudPlan {
   }
 }
 
+/** how much each kind of cloud rains on the glass of a camera in its midst: the clouds ridden through, and less under a storm's ceiling */
+const RAIN: Partial<Record<CloudKind, number>> = { through: 1, ceiling: 0.5 };
 /** a bolt's cloud is looked for this many places a frame, and in this many frames at the most (there is one straight over it, or after about thirty places, nearly always) */
 const SEEK = { places: 3, frames: 16 };
 
@@ -326,8 +328,23 @@ export class LevelSky {
     const storm = nightNow.id === 'storm' && this.quality >= 2 ? nightNow.up * nightNow.fade * this.amount * fade : 0;
     // (a bolt's top goes with the cloud it comes down from, where that is too far off to be drawn, as on a slow machine it soon is)
     for (const a of this.bolts) { a.fade = a.seen * fade; if (a.from) a.cloud = Math.min(1, 2 * this.clouds.seenAt(-a.from[2], Math.hypot(a.from[0] - x, a.from[1] - y, a.from[2] - z))); }
+    this.rain(x, y, z, fade, dt);
     this.lightning.update(dt, storm, this.clouds.solid, [x, y, z], hx, hz, g.level, 1 / px, this.bolts, hazard, this.speed, g.dist);
   }
+  /**
+   * How thick the cloud is round the camera, 0 to 1, for the rain on its glass (lens.ts uDrops; Ed, 2026-12-29: "When you're in thick clouds it would be cool to have a
+   * little 'raindrops on camera lens' effect"): by the weather there (RAIN), and only up among the clouds.
+   */
+  wet = 0;
+  private rain(x: number, y: number, z: number, fade: number, dt: number): void {
+    const c = this.clouds.solid.column(x, z, this.air);
+    const rain = CLOUD_KINDS.reduce((sum, k, i) => sum + (RAIN[k] ?? 0) * c.w[i], 0);
+    const thick = THREE.MathUtils.smoothstep(rain, 0.1, 0.6) * THREE.MathUtils.smoothstep(y, TOP_UP - 70, TOP_UP - 20) * fade * this.amount;
+    // (it begins in a second or so, and is slower to dry)
+    this.wet += (thick - this.wet) * Math.min(1, dt / (thick > this.wet ? 0.8 : 1.6));
+    if (!(this.wet > 0.004)) this.wet = 0;
+  }
+  private readonly air = newColumn();
   /** A point of the clouds' world, as it stands in the view (jumpWatch.ts). */
   toView(p: THREE.Vector3): THREE.Vector3 { return p.applyMatrix4(this.moved.matrix); }
 }

@@ -12,10 +12,13 @@
 
 /** beats between a spot's strikes */
 export const STRIKE_EVERY = 3;
-/** seconds: the leader comes down, the stroke lights, it flickers once, it is gone: a third of a second in all */
-export const STRIKE = { lead: 0.1, rise: 0.025, flicker: 0.12, gone: 0.25 };
-/** it lights this much before you are at the spot, so that it is alight as you go through it (at the top speed the camera is past it a twentieth of a second later) */
-export const STRIKE_EARLY = 0.06;
+/**
+ * seconds: the leader comes down, the stroke lights and is gone in a moment; what stays is its after-image, `ghost` long (Ed, 2026-12-29: "it should be thinner and
+ * brighter, and only stay for a moment but leave an after-image (which looks like the ghost effect of light riders crossing lanes)")
+ */
+export const STRIKE = { lead: 0.1, rise: 0.012, fade: 0.03, gone: 0.11, ghost: 0.6 };
+/** it lights this much before you are at the spot, so that it is alight as you go through it */
+export const STRIKE_EARLY = 0.03;
 /** the least time between two lights larger than a line: at most two in any second */
 export const BIG_GAP = 0.52;
 /** ... unless they are as good as one */
@@ -23,7 +26,7 @@ const TOGETHER = 0.02;
 
 export interface Spot { id: number; /** metres of road from the riders to it */ ahead: number }
 /** what is seen of a spot: its line, how far down it has come, the mark on the lane (0.5 always, to 1 as it is struck), the light on the cloud; and how many times it has been struck, for the shape of this one */
-export interface Struck { line: number; reach: number; mark: number; glow: number; n: number }
+export interface Struck { line: number; /** its after-image */ ghost: number; reach: number; mark: number; glow: number; n: number }
 
 interface State { /** which strike comes next, counted back from the last, 0 */ k: number; n: number; at: number; big: boolean; lit: number }
 
@@ -31,8 +34,12 @@ interface State { /** which strike comes next, counted back from the last, 0 */ 
 export function strikeLine(u: number): number {
   if (u < -STRIKE.lead || u > STRIKE.gone) return 0;
   if (u < 0) return 0.22;
-  const flash = (v: number, fade: number) => (v < 0 ? 0 : Math.min(1, v / STRIKE.rise) * Math.exp(-v / fade));
-  return Math.max(0.22 * Math.max(0, 1 - u / 0.03), 1.6 * flash(u, 0.07), 0.9 * flash(u - STRIKE.flicker, 0.05)) * Math.min(1, (STRIKE.gone - u) / 0.05);
+  return Math.max(0.22 * Math.max(0, 1 - u / 0.03), 2.8 * Math.min(1, u / STRIKE.rise) * Math.exp(-u / STRIKE.fade)) * Math.min(1, (STRIKE.gone - u) / 0.03);
+}
+/** ... and its after-image: there as the stroke goes, and fading out */
+export function strikeGhost(u: number): number {
+  if (!(u > 0) || u > STRIKE.ghost) return 0;
+  return 0.6 * Math.min(1, u / 0.05) * Math.exp(-u / 0.2) * Math.min(1, (STRIKE.ghost - u) / 0.15);
 }
 
 export class LaneStrikes {
@@ -57,7 +64,7 @@ export class LaneStrikes {
       const due = o.k < 0 ? Infinity : left - o.k * every;
       if (due <= STRIKE.lead) this.strike(o, t + Math.max(0, due), far, 1);
       // (ridden slower, or after a fall, it does not stop)
-      else if (s.ahead > 0 && t - o.at > 1.7 * every && due > 0.5 * every && o.n) this.strike(o, t + STRIKE.lead, far, 0);
+      else if (s.ahead > 0 && t - o.at > 1.65 * every && due > 0.5 * every && o.n) this.strike(o, t + STRIKE.lead, far, 0);
     }
     if (this.spots.size > spots.length + 40) { const there = new Set(spots.map((s) => s.id)); for (const id of this.spots.keys()) if (!there.has(id)) this.spots.delete(id); }
   }
@@ -75,6 +82,7 @@ export class LaneStrikes {
     const o = this.spots.get(id), u = o ? this.time - o.at : Infinity;
     out.n = o?.n ?? 0;
     out.line = o && o.n ? strikeLine(u) : 0;
+    out.ghost = o && o.n ? strikeGhost(u) : 0;
     out.reach = Math.max(0, Math.min(1, (u + STRIKE.lead) / STRIKE.lead));
     // (the light it leaves on the lane and in the cloud: one rise, and dimming until the next)
     const v = o ? this.time - o.lit : Infinity, rise = v < 0 ? 0 : Math.min(1, v / 0.04);
