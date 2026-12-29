@@ -1,5 +1,7 @@
 /** No rock hangs in the air (src/render/caveAdrift.ts), nor any crystal from nothing: the levels' own roads, ridden by the rules. */
 import { describe, expect, it } from 'vitest';
+import { UNBALANCED } from '../src/replay';
+import { LEVELS } from '../src/render/levelLook';
 import { ADRIFT, bedrock, CELL, pieceAdrift } from '../src/render/caveAdrift';
 import { buildCaveTile, TILE, type CaveTile } from '../src/render/caveMesh';
 import { CAVE_CLEAR, CAVE_REACH, CaveRock, STATION } from '../src/render/caveRock';
@@ -12,7 +14,8 @@ import { tuning as base } from './onLevels';
 const LANE = 3, W = 71, L = 91, H = 34, DOWN = 33;
 /** the rock as it lies where a ride has got to at `to` metres */
 function rideTo(seed: number, to: number): { rock: CaveRock; roads: LevelRoads; dist: number } {
-  const t = { ...structuredClone(base), startScore: 1000000000039, noHits: true, /* these seeds' ground, as it was before rules 33 */ hyperspaceClear: false }, s = createState(seed, t), roads = new LevelRoads(), rock = new CaveRock(GAME_CAVES, seed);
+  LEVELS.heights = false;
+  const t = { ...structuredClone(base), startScore: 1000000000039, noHits: true, /* these seeds' ground, as it was before rules 33 */ hyperspaceClear: false, ...structuredClone(UNBALANCED) }, s = createState(seed, t), roads = new LevelRoads(), rock = new CaveRock(GAME_CAVES, seed);
   let plan: CavePlan | null = null;
   for (let i = 0; i < 60 * 90; i++) {
     step(s, i % 47 === 0 ? [{ type: 'lane', dir: (i * 7919 + seed) % 3 ? 1 : -1 }] : [], t);

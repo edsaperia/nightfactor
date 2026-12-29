@@ -1,5 +1,7 @@
 /** The caves in the game (src/render/levelCaves.ts): the levels' own roads as the rules lay them, given to the rock. */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { LEVELS } from '../src/render/levelLook';
+import { UNBALANCED } from '../src/replay';
 import { CAVE_REACH, CaveRock, STATION, type CaveRoad } from '../src/render/caveRock';
 import { buildCaveTile, TILE } from '../src/render/caveMesh';
 import { CavePlan, GAME_CAVES, GROUND_UNDER } from '../src/render/levelCaves';
@@ -11,7 +13,8 @@ const CAVE_BUILT = 1040; // caves.ts, which needs a browser
 const LANE = 3;
 interface Ridden { s: SimState; roads: LevelRoads; rock: CaveRock; laid: { r: CaveRoad; at: number }[] }
 const ride = (seed: number, score: number, seconds: number, each: (q: Ridden, i: number) => void, over: Partial<Tuning> = {}) => {
-  const t: Tuning = { ...structuredClone(base), startScore: score, noHits: true, /* these seeds' ground, as it was before rules 33 */ hyperspaceClear: false, ...over };
+  const t: Tuning = { ...structuredClone(base), startScore: score, noHits: true, ...over };
+  LEVELS.heights = t.levelHeights;
   const s = createState(seed, t), roads = new LevelRoads(), laid: Ridden['laid'] = [];
   const rock = new CaveRock(GAME_CAVES, seed);
   let plan: CavePlan | null = null, strip = NaN;
@@ -25,6 +28,8 @@ const ride = (seed: number, score: number, seconds: number, each: (q: Ridden, i:
     if (x && !x.wipe && x.to === Infinity && s.dist > x.from && roads.on) each({ s, roads, rock, laid }, i);
   }
 };
+
+afterEach(() => { LEVELS.heights = true; });
 
 describe('the caves in the game', () => {
   it('have every road and hollow laid before any rock near it is built', { timeout: 60000 }, () => {
@@ -57,7 +62,7 @@ describe('the caves in the game', () => {
   it('leave every lane of every road clear, with ground under the ones on it, and the openings of a ravine just where its road stops', { timeout: 120000 }, () => {
     let below = 0, on = 0, gaps = 0;
     const bad: string[] = [];
-    for (let seed = 1; seed <= 8; seed++) {
+    for (let seed = 1; seed <= 12; seed++) {
       let next = 0;
       ride(seed, seed % 2 ? 1000000000039 : 30000000000011, 40, ({ s, roads, rock }) => {
         if (s.dist < next) return;
@@ -94,6 +99,8 @@ describe('the caves in the game', () => {
     // (each with another ravine or cave open at one of its edges: the road's end hung up to 4 m out over it)
     for (const [seed, score, at, beside] of [[1094, 30000000000011, 9954, true], [1161, 1000000000039, 6772, false], [1205, 8900000000000159, 8709, false], [1742, 30000000000011, 3928, false], [1812, 30000000000011, 6402, true]] as const) {
       const seen = new Set<number>();
+      // (these seeds' ground, as it was before rules 33)
+      const was: Partial<Tuning> = { hyperspaceClear: false, ...structuredClone(UNBALANCED) };
       ride(seed, score, 50, ({ s, roads, rock }, i) => {
         if (i % 20) return;
         for (const r of roads.roads) for (const q of r.part.flatMap((p) => p.rifts ?? [])) {
@@ -111,7 +118,7 @@ describe('the caves in the game', () => {
             if (beside && !rock.solid(roads.place(r, (e.left + e.right) / 2, edge + back * 45).x, -40, -(edge + back * 45))) bad.push(`seed ${seed}: the edge at ${Math.round(edge)} stands in another ravine`);
           }
         }
-      });
+      }, was);
     }
     expect(bad.slice(0, 6)).toEqual([]);
     expect(near).toBe(10);

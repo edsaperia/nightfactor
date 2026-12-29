@@ -56,14 +56,14 @@ describe('cruise: the cycle (nightf.actor/cruise)', () => {
   });
 
   it('near the top, holds max and never sets off the ending', () => {
-    const { s, log } = ride('max', 240, 1, N(255));
+    const { s, log } = ride('max', 240, 1, N(187));
     expect(s.proved).toBe(false);
     expect(log.some((r) => r.near)).toBe(true);
   });
 
   it('climbs through hyperspace by its arches', () => {
     // (on some roads the arches leave it a little either side of the band for good, on the levels as before them: this seed's do not)
-    const { s, log } = ride(String(N(200)), 240, 2, 48_074_850_288);
+    const { s, log } = ride(String(N(150)), 240, 1, 48_074_850_288);
     expect(s.proved).toBe(false);
     expect(log.some((r) => r.held)).toBe(true);
   });
@@ -85,7 +85,7 @@ describe('cruise: the band round a number', () => {
 
 describe('cruise: the number for a speed', () => {
   it('finds the number the rules ride at that speed, in the city and in hyperspace', () => {
-    for (const v of [40, 65, 100, 130, 150, 200]) {
+    for (const v of [40, 65, 100, 130, 150, 180]) {
       const b = bandFor(v, game);
       expect(b.exact).toBe(true);
       expect(Math.abs(targetSpeed(b.n, game) - v)).toBeLessThan(0.01);

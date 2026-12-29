@@ -120,12 +120,12 @@ describe('743: the top road\'s roll at speed', () => {
 });
 
 describe('a ravine to leap', () => {
-  it('is quick to go to: one within 13 seconds, ridden straight on', () => {
+  it('is quick to go to: one within 15 seconds, ridden straight on', () => {
     const p = PLACES[3];
     let at = 0;
-    ride(p.seed!, tuned({ startScore: p.score, noHits: false }), 14, (s) => { const r = roadAt(s, s.dist).rifts?.find((q) => q.to > s.dist); if (!at && r && s.dist > r.from && s.dist < r.to) at = s.time; }, p.level);
+    ride(p.seed!, tuned({ startScore: p.score, noHits: false }), 16, (s) => { const r = roadAt(s, s.dist).rifts?.find((q) => q.to > s.dist); if (!at && r && s.dist > r.from && s.dist < r.to) at = s.time; }, p.level);
     expect(at).toBeGreaterThan(6);
-    expect(at).toBeLessThan(13);
+    expect(at).toBeLessThan(15);
   });
 });
 

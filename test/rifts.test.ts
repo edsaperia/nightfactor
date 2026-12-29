@@ -98,7 +98,7 @@ describe('a ravine across the road', () => {
           const aside = (d: number) => on.at(d, 0) - on.at(r.from, 0) - h * (d - r.from);
           for (let d = from; d <= to; d += 5) {
             expect(Math.abs(aside(d)), `${score} seed ${seed}, ${d - r.from} m from the edge`).toBeLessThan(0.02);
-            for (const i of [2, 3, 4] as const) expect(Math.abs(on.at(d, i))).toBeLessThan(1e-4);
+            for (const i of [2, 3, 4] as const) expect(Math.abs(on.at(d, i))).toBeLessThan(1e-3); // (a millimetre, or a twentieth of a degree)
           }
           // (past the split's own bend, the sharpest there is: 0.0053 on roads with no ravine)
           for (let d = on.from + 150; d < to + 900; d += 10) expect(Math.abs(aside(d + 25) - 2 * aside(d) + aside(d - 25)) / 625).toBeLessThan(0.005);

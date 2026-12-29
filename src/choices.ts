@@ -51,9 +51,9 @@ export const PLACES: readonly Place[] = [
   { name: 'Eight bikes, middle', score: 1021016426430, level: 1 },
   { name: 'The top at its fastest', score: 8900000000000159, level: 2 },
   // (a road that climbs and dives by itself, ridden straight on: test/choices.test.ts)
-  { name: 'A climb and two dives', score: 1000000000039, level: 1, seed: 567 },
-  // (a ravine to leap about 12 seconds on, ridden straight on: the same)
-  { name: 'A ravine jump', score: 1000000000039, level: 1, seed: 34 },
+  { name: 'A climb and two dives', score: 1000000000039, level: 1, seed: 985 },
+  // (a ravine to leap about 15 seconds on, ridden straight on: the same)
+  { name: 'A ravine jump', score: 1000000000039, level: 1, seed: 104 },
   // (one bike of a big prime, so that no split can end hyperspace; the seeds have trees beside the road, and cloud with lightning, soon)
   { name: 'An aurora, middle', score: 1000000000039, level: 1, seed: 31, palette: 'ink', night: 'aurora' },
   { name: 'A sunset, middle', score: 1000000000039, level: 1, seed: 31, palette: 'coral', night: 'sunset' },
