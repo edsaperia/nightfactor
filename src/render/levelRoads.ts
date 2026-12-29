@@ -19,14 +19,14 @@
  * The bikes' own row, 0, is the way they ride: the road they are on, those behind it, and, where the rules end hyperspace (or a
  * crash does), a last piece laid from there, straightening out, that the city stands on.
  */
-import { LEVEL_RAMP, LEVEL_RAMP_START, levelRamp } from '../sim/levelRamps';
+import { LEVEL_RAMP, LEVEL_RAMP_START, levelRamp, wander } from '../sim/levelRamps';
 import { riftRise, riftStraight, type Rift } from '../sim/rifts';
 import { forkBranches, targetSpeed, type AuxRoad, type Fork, type RoadSegment, type SimState } from '../sim/sim';
 import { bowRise, GRID, ROWS } from './bend';
 import { yPart, ySlope } from './curveAway';
 import { JOIN_FADE, JOIN_FAR, JOIN_GAP, JOIN_SHOW, JOIN_SLIDE, SWEEP_TIGHT } from './hyperspaceParts';
 import { cupAlong, edgesAt } from './hyperspaceRibbon';
-import { FOREST, LEVEL_LOOK, STOREY } from './levelLook';
+import { FOREST, LEVEL_LOOK, LEVELS, STOREY } from './levelLook';
 import { type Bend, bendOf, ease5, rollBack, rollOver } from './levelRoll';
 
 /** metres each deck reaches past its outer lanes */
@@ -442,7 +442,7 @@ export class LevelRoads {
       x: (d) => line(d) + swings.at(d),
       y: height,
       // (only the top's: the middle's roads lie on the ground)
-      ripple: (d) => { const s0 = d - strip; return smooth(1.1, 1.7, road().level(d)) * env(d) * (upright ? 0.6 : 1) * look(d, 'swell') * (14 * Math.sin(s0 / 430) + 4 * Math.sin(s0 / 120 + 0.5) + 1.2 * Math.sin(s0 / 48)); },
+      ripple: (d) => { const s0 = d - strip; return smooth(1.1, 1.7, road().level(d)) * env(d) * (upright ? 0.6 : 1) * look(d, 'swell') * (14 * Math.sin(s0 / 430) + 4 * Math.sin(s0 / 120 + 0.5) + 1.2 * Math.sin(s0 / 48)) + (LEVELS.heights ? env(d) * (road().level(d) - 1) * wander(s0, strip % (2 * Math.PI)) : 0); },
       angle: roll.at,
       bow: (d) => env(d) * look(d, 'cup') * cupAlong(d - strip) * whole(d),
       axis: (d) => this.middle(road(), d),

@@ -24,7 +24,7 @@ export interface Choice {
   options: readonly string[];
   set(n: number, t: Tuning): void;
   /** the tuning it changes, if it is one of the rules */
-  rule?: keyof Tuning;
+  rule?: keyof Tuning | readonly (keyof Tuning)[];
   /** a look the roads are laid by, and what is built round them: those in sight cannot change, so it begins the ride again too */
   laid?: true;
 }
@@ -36,6 +36,10 @@ export const CHOICES: readonly Choice[] = [
   { id: 743, what: 'The top road\'s roll', options: ['slow and smooth', 'slower still'], laid: true, set: (n) => { LEVELS.roll = n as RollChoice; } },
   { id: 744, what: 'Mountains near danger red', options: ['red-orange in some palettes', 'turned to amber', 'turned to plum'], set: (n) => { RANGE.offRed = n as 0 | 1 | 2; } },
   { id: 745, what: 'The road in Violet and aurora', options: ['teal, as many trails are', 'violet'], set: (n) => { ROAD_EDGE.violet = n === 1; refreshColors(); } },
+  // (balance: Ed, 2026-12-29: "it should feel fast but not impossible, and it's a shame if you only see things far away and as they whip past")
+  { id: 758, what: 'How fast hyperspace is', options: ['120 metres a second at first, 270 at the ceiling', '110 to 190', '100 to 160'], rule: ['hyperspaceSpeedEntry', 'hyperspaceSpeedFinal'], set: (n, t) => { [t.hyperspaceSpeedEntry, t.hyperspaceSpeedFinal] = ([[120, 270], [110, 190], [100, 160]] as const)[n]; } },
+  { id: 759, what: 'How near things stand', options: ['mostly far off, till late on', 'nearer, and in your lanes sooner', 'nearer still'], rule: ['archTreeSwing', 'archTreeSwingEnd'], set: (n, t) => { t.archTreeSwing = [[40, 10], [14, 5], [9, 4]][n] as [number, number]; t.archTreeSwingEnd = [3, 2.5, 2][n]; } },
+  { id: 760, what: 'Ravines and flights', options: ['always as deep, and as high', 'deeper and shallower, higher and lower, slowly'], rule: 'levelHeights', set: (n, t) => { t.levelHeights = LEVELS.heights = n === 1; } },
   { id: 746, what: 'Climbs and dives', options: ['over half are empty', 'an arch on more of them'], rule: 'climbArches', set: (n, t) => { t.climbArches = n === 1; } },
   { id: 747, what: 'The Spiral, crossing ten trillion again', options: ['opens once a ride', 'opens again after a minute below'], set: (n) => { REOPEN.on = n === 1; } },
   { id: 748, what: 'Trees and crystals', options: ['the same colours in every palette', 'the palette\'s own, kept off red'], set: (n) => { GLASS_COLOUR.live = n === 1; } },
@@ -91,4 +95,4 @@ export function readChoices(text: string, t: Tuning): void {
 export const choiceLine = (): string => [...chosen].sort((a, b) => a[0] - b[0]).map(([id, n]) => `${id} ${n}`).join(', ');
 
 /** The rules' own settings a choice may change: not in a replay code, so its debug text says how to begin the replay with them. */
-export const ruleKeys: readonly string[] = CHOICES.flatMap((c) => (c.rule ? [c.rule] : []));
+export const ruleKeys: readonly string[] = CHOICES.flatMap((c) => c.rule ?? []);

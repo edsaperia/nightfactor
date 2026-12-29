@@ -646,6 +646,9 @@ To add one: a line in `CHOICES` with the question's number, a few words, its opt
 | 741 | 1 | The night's light falls on the land and the rock, and land far off goes over to the palette's haze (`LEVEL_LIGHT`, `src/render/levelLight.ts`) |
 | 741 | 2 | The haze far off alone |
 | 743 | 1 | The top's road rolls slower still, at about two thirds of the rate (`LEVELS.roll`; [how it rolls](HYPERSPACE.md#how-the-top-rolls)) |
+| 758 | 1, 2 | Hyperspace's speed from 110 m/s where it begins to 190 at the ceiling, or 100 to 160 (as it is: 120 to 270) |
+| 759 | 1, 2 | The wave trees, crystals and bolts stand along swings 14 road-widths to each side where hyperspace begins, 5 at the starfield and 2.5 at the ceiling, or 9, 4 and 2 (as it is: 40, 10 and 3), so more stand near the road and in it (`archTreeSwing`) |
+| 760 | 1 | Ravines and flights come and go in depth and height, 95 to 185 m from the middle, over kilometres (`WANDER`, `src/sim/levelRamps.ts`) |
 | 744 | 1 | The mountains' colours, where they near the hazard's red, turned to amber, as bright as they were (`RANGE.offRed`, `zetaRange.ts`); the city's mountains too |
 | 744 | 2 | ... to plum |
 | 745 | 1 | The road's edges in Violet and aurora are its violet, not the teal of its middle primes' trails (`ROAD_EDGE.violet`, `palettes.ts`) |

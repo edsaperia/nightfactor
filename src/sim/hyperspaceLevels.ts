@@ -5,7 +5,7 @@
  * LEVEL_RULES; how each is drawn is the drawing's table (src/render/levelLook.ts).
  */
 import { inArchClear, targetSpeed } from './hyperspace';
-import { climbAt, CREST_OVER, LEVEL_RAMP_START, levelRamp, seenFrom } from './levelRamps';
+import { climbAt, CREST_OVER, LEVEL_RAMP_START, levelRamp, seenFrom, STOREY, WANDER } from './levelRamps';
 import { MAX_SCORE } from './primes';
 import { chance, rand, range } from './rng';
 import { planRifts, RIFT_LEAP } from './rifts';
@@ -56,11 +56,14 @@ const SPLIT_SPARE = 0.15;
 /** how much of what stands in a lane must show to be seen, metres up: of a crystal still growing, a tree, a bolt */
 const SHOWS: Record<LevelObstacle, number> = { crystals: 2, tree: 20, bolt: 80 };
 
+/** the furthest a level may be from the middle: what is kept in sight is by the steepest climb there may be */
+const storeyAtMost = (t: Tuning): number => STOREY + (t.levelHeights ? WANDER.most : 0);
+
 /** Whether a thing `up` metres tall at `d` is seen for CREST_SIGHT seconds before it is reached (`half`: on that half of a split not yet taken). */
 export function inPlainSight(s: SimState, t: Tuning, d: number, half: 'left' | 'right' | undefined, up: LevelObstacle | number): boolean {
   const c = climbAt(s, d, half);
   if (!c || d - c.d > CREST_OVER) return true;
-  return seenFrom(c.from, c.to, d - c.d, typeof up === 'number' ? up : SHOWS[up]) >= CREST_SIGHT * Math.max(s.speed, targetSpeed(s.score, t));
+  return seenFrom(c.from, c.to, d - c.d, typeof up === 'number' ? up : SHOWS[up], storeyAtMost(t)) >= CREST_SIGHT * Math.max(s.speed, targetSpeed(s.score, t));
 }
 
 /**
@@ -146,7 +149,7 @@ function levelSplit(s: SimState, t: Tuning, road: RoadSegment, d: number): Fork 
   const speed = Math.max(s.speed, targetSpeed(s.score, t)), most = t.splitSeconds[1] * speed;
   let gap = Math.max(t.splitGapMin, range(s.rng, t.splitSeconds[0], t.splitSeconds[1]) * speed);
   // (past the crest of a climb or a dive the next divide is far enough on to be seen in time)
-  if (change) while (gap < most && seenFrom(road.level, road.level + (up ? 1 : -1), gap, SPLIT_SHOWS) < (CREST_SIGHT + SPLIT_SPARE) * targetSpeed(s.score, t)) gap += 20;
+  if (change) while (gap < most && seenFrom(road.level, road.level + (up ? 1 : -1), gap, SPLIT_SHOWS, storeyAtMost(t)) < (CREST_SIGHT + SPLIT_SPARE) * targetSpeed(s.score, t)) gap += 20;
   const joinD = d + Math.min(range(s.rng, t.archMergeMin, t.archMergeMax), gap - 200);
   // (from the outer side, away from the other half, so the road coming in never crosses it, in sight together)
   const joinFor = (side: -1 | 1, width: number): RoadJoin => {

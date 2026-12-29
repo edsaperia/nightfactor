@@ -3,6 +3,7 @@
  * bend now really hides the road ahead, no obstacle, split or arch may first show nearer than the fairness distances already
  * set"): the roads and the ground are solid, so what stands past a crest is hidden until the line from the camera clears it.
  */
+import { LEVELS } from '../src/render/levelLook';
 import { describe, expect, it } from 'vitest';
 import { clusterHeights } from '../src/render/crystalTree';
 import { groveKnobs } from '../src/render/grove';
@@ -109,6 +110,17 @@ describe('fair warning on the levels', () => {
       expect(n).toBeGreaterThan(10);
       for (const [k, v] of least) expect(v.s, `${k}: ${v.at}`).toBeGreaterThanOrEqual(CREST_SIGHT);
     }
+  });
+
+  it.each([false, true])('gives no less where ravines and flights vary in depth and height, slower and with things nearer too (choices 758 to 760; caves: %s)', { timeout: 90000 }, (caves) => {
+    LEVELS.heights = true;
+    try {
+      for (const score of [1000000000039, 30000000000011, 4000000000000037]) for (const more of [{}, { hyperspaceSpeedEntry: 110, hyperspaceSpeedFinal: 190, archTreeSwing: [14, 5] as [number, number], archTreeSwingEnd: 2.5 }]) {
+        const { least, n } = warnings([1, 2, 3, 4, 5, 6], score, caves, 50, { levelHeights: true, ...more });
+        expect(n).toBeGreaterThan(50);
+        for (const [k, v] of least) expect(v.s, `${k}: ${v.at}`).toBeGreaterThanOrEqual(CREST_SIGHT);
+      }
+    } finally { LEVELS.heights = false; }
   });
 
   it.each([1000000000039, 30000000000011, 4000000000000037])('gives no less with the caves\' own walls, pillars and roofs in the way of the eye, at %s', { timeout: 60000 }, (score) => {

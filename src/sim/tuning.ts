@@ -775,6 +775,8 @@ export const tuning = {
    */
   crowdObstacles: true,
   climbArches: false,
+  /** hyperspace's ravines and flights vary in depth and height as they go (src/sim/levelRamps.ts WANDER); off, each level keeps its own (Ed's choice 760) */
+  levelHeights: false,
   /** how many lanes an arch on the levels spans, least and most */
   archWidths: [4, 7] as [number, number],
   hyperspaceAhead: 720,
