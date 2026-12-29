@@ -50,7 +50,7 @@ describe('the choices', () => {
     expect(t).toEqual(base);
     expect(LEVELS.roll).toBe(0);
     // (as the game has them, which each one's first option puts back)
-    const now: Partial<Record<string, unknown>> = { splitSeconds: [11, 19], hyperspaceSpeedEntry: 120, hyperspaceSpeedFinal: 270, archTreeSwing: [40, 10], archTreeSwingEnd: 3 };
+    const now: Partial<Record<string, unknown>> = { splitSeconds: [11, 19] };
     for (const k of ruleKeys) expect(base[k as keyof Tuning], k).toEqual(now[k] ?? false);
   });
 });
@@ -115,7 +115,7 @@ describe('743: the top road\'s roll at speed', () => {
     expect(fast.turn).toBeLessThan(now.turn * 0.75);
   });
   it('begins the ride again, as 751 does and the rules: what stands round the roads in sight was laid by them', () => {
-    expect(CHOICES.filter(beginsAgain).map((c) => c.id)).toEqual([743, 758, 759, 760, 746, 750, 751]);
+    expect(CHOICES.filter(beginsAgain).map((c) => c.id)).toEqual([743, 746, 750, 751]);
   });
 });
 

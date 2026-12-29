@@ -62,7 +62,7 @@ import { CLASSIC, DEFAULT_SET, debugLine as mixLine, mixTuning, parseOptions, ty
 import { TunePanel } from './tunePanel';
 import { attachRibbonSliders } from './ribbonSliders';
 import { twistPoint } from './render/bend';
-import { decodeReplay, encodeReplay, LEVELS_RULES, oldHyperspaceAt, olderRulesText, Recorder, replayFlags, Replayer, replayTuning, RULES, TODAYS_RULES, startPlay, startRide, stateCheck, TODAYS_HYPERSPACE, type Replay, type RideStart } from './replay';
+import { decodeReplay, encodeReplay, LEVELS_RULES, oldHyperspaceAt, olderRules, olderRulesText, Recorder, replayFlags, Replayer, replayTuning, RULES, TODAYS_RULES, startPlay, startRide, stateCheck, TODAYS_HYPERSPACE, type Replay, type RideStart } from './replay';
 import { openGrovePanel, openLightsPanel, openPanel } from './debugPanels';
 import { battlebikeApi } from './debugApi';
 import { Lockstep } from './lockstep';
@@ -197,6 +197,8 @@ if (levels.on) {
 }
 if (!replay) {
   tuning.hyperLevels = levels.on;
+  // (the game before the levels is on its own rules, all of them, as its replay codes will be played)
+  if (!levels.on) for (const to of [tuning, defaults.tuning]) Object.assign(to, olderRules(LEVELS_RULES - 1));
   // (in the defaults too: asked for, it is no setting changed, and the code says it by its rules)
   defaults.tuning.hyperLevels = levels.on;
   replayFlags.rules = levels.on ? RULES : Math.min(RULES, LEVELS_RULES - 1);
