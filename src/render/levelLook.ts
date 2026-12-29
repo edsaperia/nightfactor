@@ -37,17 +37,18 @@ export type RollChoice = 0 | 1;
  */
 /**
  * The crystal the roads of hyperspace's levels are made of (levelDeck.ts), every setting a slider at `?roadglass` (src/roadPanel.ts; Ed, 2026-12-29: "give me a road material
- * editor with sliders, like the tree material one").
+ * editor with sliders, like the tree material one"). As Ed set them there (question 765, the same day): a dark road, the crystal's own
+ * colours out, a breath of light in from its edges, and the top's nearly clear.
  */
 export const roadGlass = {
   /** whose four colours its film runs round: the trees' as they are now, or a ring of crystals.ts's */
-  colours: 'trees' as 'trees' | 'palette' | 'spectral' | 'neon',
+  colours: 'spectral' as 'trees' | 'palette' | 'spectral' | 'neon',
   /** where round them it begins, 0 to 1, and how much of the way round it goes: 1 all four, a little of it one colour and its neighbour */
-  start: 0, spread: 1,
+  start: 0.05, spread: 0.3,
   /** the film: how many times round its colours from straight down to along the road, and its index (higher: the colour turns less with the angle) */
-  film: 3.2, index: 1.19,
+  film: 0.15, index: 1.5,
   /** slow swells in the film's thickness along the road: how far round the colours they take it, and how long they are (1: about 80 m) */
-  swell: 0.16, swellLength: 1,
+  swell: 0, swellLength: 0.3,
   /** the colours travel round by themselves: times round a second */
   drift: 0,
   /** all of it towards one colour, 0 to 1: the palette's road colour, or the one picked */
@@ -55,14 +56,14 @@ export const roadGlass = {
   /** towards white */
   pale: 0,
   /** the light let through (seen from above), what it reflects (seen along), and how much more of that at a glancing angle */
-  through: 0.23, reflect: 0.39, sheen: 1.2,
-  bright: 0.34,
+  through: 0, reflect: 0, sheen: 0,
+  bright: 0.6,
   /** the dark road under it */
-  under: 0.5,
+  under: 0.45,
   /** the top road's glass: 1 as clear as it is, 0 clearer, 2 not at all */
-  solid: 1,
+  solid: 0.1,
   /** a line of light along its edges, and a glow in from them */
-  line: 0, glow: 0,
+  line: 0, glow: 0.05,
 };
 export const ROAD_BODY = { haze: 0.75, edge: 0.012, most: 0.5, line: 0, glow: 1 };
 

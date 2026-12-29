@@ -47,12 +47,15 @@ export async function openRoadPanel(m: MainContext): Promise<void> {
   const gui = new GUI({ title: 'The road\'s crystal', width: Math.min(300, window.innerWidth - 90), container: box });
   const save = () => { try { localStorage.setItem(keptAs(STORE), JSON.stringify(roadGlass)); } catch { /* fine */ } };
   const show = () => { gui.controllersRecursive().forEach((c) => c.updateDisplay()); save(); };
+  // (the road as it was first made of the crystal, all four colours across it: what the others are made from)
+  const first: Glass = { ...game, colours: 'trees', start: 0, spread: 1, film: 3.2, index: 1.19, swell: 0.16, swellLength: 1, through: 0.23, reflect: 0.39, sheen: 1.2, bright: 0.34, under: 0.5, solid: 1, glow: 0 };
   const looks: Record<string, Partial<Glass>> = {
     'as the game has it': game,
-    'as the trees are set': { ...game, film: groveGlass.film, index: groveGlass.ior, reflect: groveGlass.reflect, through: groveGlass.through, drift: groveGlass.drift, bright: groveGlass.bright },
-    'one colour, the palette\'s': { ...game, one: 0.86 },
-    'two colours, blue to cyan': { ...game, colours: 'spectral', start: 0.75, spread: 0.25, film: 1, swell: 0.1 },
-    'still water, hardly any colour': { ...game, one: 0.5, pale: 0.35, film: 1.2, swell: 0.08, bright: 0.24 },
+    'all four colours, as at first': first,
+    'as the trees are set': { ...first, film: groveGlass.film, index: groveGlass.ior, reflect: groveGlass.reflect, through: groveGlass.through, drift: groveGlass.drift, bright: groveGlass.bright },
+    'one colour, the palette\'s': { ...first, one: 0.86 },
+    'two colours, blue to cyan': { ...first, colours: 'spectral', start: 0.75, spread: 0.25, film: 1, swell: 0.1 },
+    'still water, hardly any colour': { ...first, one: 0.5, pale: 0.35, film: 1.2, swell: 0.08, bright: 0.24 },
   };
   const start = { from: 'as the game has it' };
   gui.add(start, 'from', Object.keys(looks)).name('start from').onChange((k: string) => { Object.assign(roadGlass, looks[k]); show(); });
