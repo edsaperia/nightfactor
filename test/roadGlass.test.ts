@@ -19,8 +19,9 @@ describe('the road\'s crystal by its sliders', () => {
     for (const bad of [null, '', 'x', '[]', '7', 'null', '{"film":"3"}', '{"film":null}', '{"colours":"red"}', '{"picked":"url(x)"}', '{"other":1}', '{"pick":1}']) readGlass(bad, into);
     expect(into).toEqual(game);
   });
-  it('is as it was before it had them, where nothing is changed', () => {
-    expect(roadGlass).toMatchObject({ colours: 'trees', spread: 1, start: 0, one: 0, pale: 0, drift: 0, line: 0, glow: 0, solid: 1, under: 0.5 });
+  it('is as Ed set it on the panel (question 765)', () => {
+    expect(roadGlass).toMatchObject({colours: 'spectral', start: 0.05, spread: 0.3, film: 0.15, index: 1.5, swell: 0, swellLength: 0.3, through: 0, reflect: 0, sheen: 0, bright: 0.6, under: 0.45, solid: 0.1, glow: 0.05});
+    expect(roadGlass).toMatchObject({ drift: 0, one: 0, pick: false, pale: 0, line: 0 });
     expect(DECK_FRAG.match(/uFilm|uRing|uTone|uMore/g)!.length).toBeGreaterThan(10);
   });
 });
