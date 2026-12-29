@@ -283,11 +283,13 @@ describe('hyperspace\'s splits and arches', () => {
 
   it('makes ghosts of the city\'s things where the ribbon already is: from archEntryClear before the strip, they hit nothing', () => {
     let ghosts = 0, hits = 0;
+    // (before rules 33: since, no city thing stands before the strip)
+    const was = { ...t, hyperspaceClear: false };
     for (const seed of [1, 2, 3, 4, 5, 6]) {
-      const s: SimState = createState(seed, t);
+      const s: SimState = createState(seed, was);
       for (let i = 0; i < 12 / STEP; i++) {
         const x = s.hyperspace[0];
-        const ev = step(s, [], t);
+        const ev = step(s, [], was);
         if (!x) continue;
         for (const o of s.obstacles) {
           if (o.kind === 'pole') continue;

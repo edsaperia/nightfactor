@@ -100,6 +100,17 @@ const ARCH_SPLIT_KEEP = 150;
 /** ... and a merge still ahead comes no later than this far on (metres) */
 const ARCH_MERGE_SOON = 300;
 
+/** Whether the number is high enough for hyperspace but its start waits for the city's last obstacles to be passed: no more are placed (tuning.hyperspaceClear, rules 33). */
+export function awaitingHyperspace(s: SimState, t: Tuning): boolean {
+  return t.hyperspace && t.hyperspaceClear && s.alive && s.score >= t.hyperspaceEnter && s.hyperspace[s.hyperspace.length - 1]?.to !== Infinity;
+}
+/** Whether anything that could cost the riders a bike is still ahead: a thing to hit (not a rider quicker than they are, who is never passed), more of a cone column or market, a fork, or the road narrowing. */
+function cityAhead(s: SimState): boolean {
+  return s.obstacles.some((o) => !o.passed && o.d > s.dist && o.v < s.speed) || s.walls.some((w) => w.d > s.dist)
+    || (s.cones?.clearTo ?? 0) > s.dist || (s.market?.clearTo ?? 0) > s.dist
+    || (s.fork?.d ?? 0) > s.dist || s.road.some((r) => r.d > s.dist && (r.left > s.roadLeft || r.right < s.roadRight));
+}
+
 /**
  * Place where the critical strip starts and ends (tuning.hyperspace). The number reaching hyperspaceEnter places
  * a start hyperspaceAhead metres on (and at least hyperspaceCityGap past the last strip's end); falling below
@@ -162,6 +173,9 @@ export function planHyperspace(s: SimState, t: Tuning): void {
       if (s.offRoad.some(beyond)) s.offRoad = s.offRoad.filter((o) => !beyond(o));
       if (s.nextRowD > last.to) s.nextRowD = last.to + t.rowJitter + 1;
     }
+  } else if (awaitingHyperspace(s, t) && cityAhead(s)) {
+    // (no city jump ramp either, as below)
+    if (s.ramps.some((r) => !r.passed)) s.ramps = s.ramps.filter((r) => r.passed);
   } else if (s.score >= t.hyperspaceEnter) {
     // (on the levels, whose roads are never seen to change, beyond where they are first seen)
     let from = Math.max(s.dist + (t.hyperLevels ? Math.max(t.hyperspaceAhead, LEVELS_AHEAD) : t.hyperspaceAhead), last ? last.to + t.hyperspaceCityGap : -Infinity);
@@ -180,6 +194,8 @@ export function planHyperspace(s: SimState, t: Tuning): void {
     const quietTo = from + t.hyperspaceQuietSeconds * targetSpeed(s.score, t);
     const x: Stretch = { from, to: Infinity, quietTo };
     s.hyperspace.push(x);
+    // (and no city row between here and it: tuning.hyperspaceClear)
+    if (t.hyperspaceClear) s.nextRowD = Math.max(s.nextRowD, from);
     // No city jump ramp before it (Ed, 2026-12-10, question 568: "we should move the threshold until this doesn't happen
     // anymore"): one not yet passed that stands before the start is taken away (rampAllowedFrom stands none there), so the
     // ceiling can never be pushed (nor reached) in the city: a jump multiplies the number by at most n^0.585 (2^k to 3^k),
@@ -297,7 +313,9 @@ export function widenAtEntry(s: SimState, t: Tuning, x: Stretch): void {
   const marks = [...new Set([...steps, ...later.map((r) => r.d)])].filter((d) => d > from).sort((p, q) => p - q);
   s.road = [...s.road.filter((r) => r.d < from), widen({ ...at, d: from }), ...marks.map((d) => widen({ ...roadAt(s, d), d }))];
   // (on the levels: no ravine of the last stretch's, laid past where it ended, is on this one's road, which has none before its first split)
-  if (s.road.some((r) => r.rifts)) s.road = s.road.map((r) => (r.rifts?.some((q) => q.to > from) ? { ...r, rifts: r.rifts.filter((q) => q.to <= from) } : r));
+  // (nor, now that it is placed later, on the city's road before it)
+  const past = t.hyperspaceClear ? s.dist : from;
+  if (s.road.some((r) => r.rifts)) s.road = s.road.map((r) => (r.rifts?.some((q) => q.to > past) ? { ...r, rifts: r.rifts.filter((q) => q.to <= past) } : r));
 }
 
 /**
