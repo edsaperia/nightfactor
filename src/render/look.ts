@@ -21,6 +21,8 @@ export const look = {
   shake: 1,
   /** the camera's jolt on a mech's heavy footfall (Ed, 2026-12-13; `?shake=`, 0 to 1): 0 none */
   footShake: 1,
+  /** how much the machine strains over the top half of the starfield (strain.ts; Ed's question 763): off until Ed has ridden it, `?strain` */
+  strain: 0,
   /** the sky reflected in the river water (Ed, 2026-12-15, question 655; `?riversky=`, 0 to 1): 0 the water as before */
   riverSky: 1,
   /** felled mechs seen falling (Ed, 2026-12-15, question 659; `?mechfall=`, 0 to 1): the share first seen standing, shot and toppling; 0 all already down */

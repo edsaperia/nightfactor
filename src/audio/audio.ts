@@ -855,6 +855,9 @@ export class GameAudio {
     this.music?.setSpeed(state.speed);
   }
 
+  /** The machine's rattle near the end (render/strain.ts): how hard it shakes now. */
+  strain(level: number): void { this.sfx?.strainAir(this.muted || this.paused ? 0 : level); }
+
   private muffle(on: boolean): void {
     this.musicTold.muffled = on;
     this.music?.setMuffled(on);

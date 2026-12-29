@@ -589,6 +589,8 @@ if (params.has('flock')) look.flock = Number(params.get('flock')) || 0;
 // ?ripple=0 drops the ripple from front to back of a pack (src/render/flock.ts `RIPPLE`): the convoy's delay alone.
 if (params.has('ripple')) look.ripple = Number(params.get('ripple')) || 0;
 // ?shake=0 stops the camera's jolt on a mech's heavy footfall (look.footShake, 0 to 1; Ed, 2026-12-13).
+// ?strain (or ?strain=0.5, 0 to 2): the riders, the dial and the glass shake more and more towards the end (src/render/strain.ts; Ed, question 763).
+if (params.has('strain')) look.strain = params.get('strain') === '' ? 1 : Math.max(0, Math.min(2, Number(params.get('strain')) || 0));
 if (params.has('shake')) look.footShake = Math.max(0, Math.min(1, Number(params.get('shake')) || 0));
 // ?riversky=0 leaves the sky out of the river water (look.riverSky, 0 to 1; Ed, 2026-12-15).
 if (params.has('riversky')) look.riverSky = Math.max(0, Math.min(1, Number(params.get('riversky')) || 0));
@@ -1598,7 +1600,9 @@ function frame(now: number): void {
   if (endingArmed && endingSwipeAt < 0 && !state.proved && !ending.running && mode === 'play' && view.hyperspace.here >= 0.99) endingSwipeAt = now + 1500;
   hud.voidK = view.hyperspace.here;
   hud.update(state, mode === 'play');
+  if (look.strain > 0) hud.strain(view.strain);
   audio.update(state, tuning);
+  if (look.strain > 0) audio.strain(mode === 'play' ? view.strain.now : 0);
   // The hyperspace music (Ed's Berlin-school sequencer, PR #113): in as the city starts to sink ahead, out on riding back
   // into the city or at a wipeout; it goes over two bars at the same tempo.
   audio.setHyperspace(view.hyperspace.musicOn(state.dist));
