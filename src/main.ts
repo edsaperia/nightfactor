@@ -107,7 +107,9 @@ const newSeed = () => Math.floor(Math.random() * 100000);
 // viewer whose own address carries a query of its own, which the game must not read as its switches)
 declare const __QUERY__: string;
 // (names in any case: ?cruiseloop is ?cruiseLoop; question 694, src/urlParams.ts)
-const params = switches(typeof __QUERY__ === 'string' ? __QUERY__ : location.search);
+const asked = typeof __QUERY__ === 'string' ? __QUERY__ : location.search;
+// (?roadglass, the road's sliders, is ridden in hyperspace at three trillion, on the middle level, unless the address says otherwise: the first of a name counts)
+const params = switches(/[?&]roadglass\b/i.test(asked) ? `${asked}&hyperspace=soon&score=3000000000013&level=1` : asked);
 // ?levels=1: hyperspace on its three levels, a draft (src/levelsOn.ts, which decides; a replay code says for itself, below).
 levels.on = asksForLevels(params.get('levels'));
 // ?veil=gl|once|fade: the title card's veil blurred another way, to compare (src/render/titleVeil.ts; the laptop's REPORT
@@ -624,6 +626,9 @@ const grovePanel = params.has('crystals') && params.get('crystals') !== '0';
 // ?lights: the tuning page for seeing the obstacles (Ed, 2026-12-12): the five sliders, a palette and a city stage, Copy
 // settings; nothing hits the bikes, and the lanes they do not ride in are lined with obstacles of every size (showcase).
 const lightsPanel = params.has('lights');
+// ?roadglass: the material of hyperspace's roads, with sliders (src/roadPanel.ts; Ed, 2026-12-29), on the road itself with nothing to harm you; ={...} opens with those settings.
+const roadPanel = params.has('roadglass') && levels.on && !replay;
+if (roadPanel) tuning.noHits = true;
 if (lightsPanel) tuning.noHits = true;
 if (params.get('crystals') === '0') look.crystals = false;
 // ?autopilot: nothing harms the bikes, every obstacle smashed (tuning.noHits), for looking at the trees without steering.
@@ -773,6 +778,7 @@ const view = new View(canvas, tuning, state);
 veil.warm(view.renderer);
 if (look.crystals && grovePanel) void openGrovePanel(mainContext());
 if (lightsPanel) void openLightsPanel(mainContext());
+if (roadPanel) void import('./roadPanel').then((p) => p.openRoadPanel(mainContext()));
 // Behind the loading screen, shader programs are compiled a few at a time (src/render/compileQueue.ts; ?compilebatch=N
 // sets how many, 0 none held back). In front of the load profile's own watch, so that times what really happens.
 // Where the browser cannot compile aside (Firefox), behind the loading screen the same holding back, each handful
