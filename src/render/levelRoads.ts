@@ -656,6 +656,16 @@ export class LevelRoads {
     });
   }
 
+  /** Whether nothing but sky is over and under a place beside a road, `clear` lanes each side: no other road there at any height. */
+  open(own: Road, d: number, lane: number, clear: number): boolean {
+    const p = this.place(own, lane, d);
+    return !this.roads.some((r) => {
+      if (r === own || d < r.from - 30 || d > r.to + 30) return false;
+      const at = Math.max(r.from, Math.min(r.to, d)), e = r.lanes(at);
+      return p.x > this.place(r, e.left - clear, at).x && p.x < this.place(r, e.right + clear, at).x;
+    });
+  }
+
   /** Whether any road runs more than `clear` metres higher than this one at d. */
   overhead(own: Road, d: number, clear: number): boolean {
     const y = own.at(d, 1);

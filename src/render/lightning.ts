@@ -26,6 +26,8 @@ export const arcReach = (a = LANE_ARC): number => a.wide + Math.SQRT2 * a.kink +
 /** metres over the glass within which it keeps to its lane whatever its cloud's place: far over any rider or arch */
 export const ARC_CLEAR = 30;
 const MOST = 40;
+/** a lane's strike in the hazard red: a purer one and less of it, for as bright as the white one it turns pale pink on the screen */
+const LIT = { red: 0.6, rest: 0.1 };
 /** a distant stroke's place is looked for this long before its leader comes, seconds, and this many tries a frame: ten frames at the most */
 const SEEK = { before: 0.4, tries: 3 };
 /** half the length of lane a spot marks, metres */
@@ -148,9 +150,11 @@ void main() {
   if (vFoot > 0.5) {
     float d = length(vAt), ray = 0.6 + 0.4 * sin(atan(vAt.y, vAt.x) * 7.0 + uTime * 5.0);
     float across = abs(vAt.x), along = abs(vAt.y) / ${(MARK / 2.6).toFixed(3)}, side = 1.0 - smoothstep(0.8, 1.0, across);
-    col = (vTint.rgb * (exp(-d * d * 3.5) * 0.9 + ray * exp(-d * 3.0) * 0.4) + vec3(1.0) * exp(-d * d * 34.0) * 1.1 * vTint.a) * side * vBright * 0.75;
+    col = (vTint.rgb * (exp(-d * d * 3.5) * 0.9 + ray * exp(-d * 3.0) * 0.4) + vec3(1.0) * exp(-d * d * 34.0) * 1.1 * max(vTint.a, 0.0)) * side * vBright * 0.75;
     // (the lane's glow hardly changes as it is struck: it is large, and near)
     col += vTint.rgb * (0.26 * side + 0.75 * smoothstep(0.74, 0.9, across) * (1.0 - smoothstep(0.93, 1.0, across))) * (1.0 - along) * min(1.0, vBright * 2.0) * (0.9 + 0.1 * vBright);
+    // (a lit one's red is as bright here as any hazard's: LIT is for its line)
+    col *= mix(1.0, ${(1 / LIT.red).toFixed(3)}, vTint.a < -0.5 ? -1.0 - vTint.a : 1.0 - vTint.a / 0.85);
     // (gone behind the riders, where it would sweep wide under the camera)
     col *= smoothstep(7.0, 14.0, 1.0 / gl_FragCoord.w);
     vec3 lit = clamp(col, 0.0, 3.0);
@@ -163,7 +167,7 @@ void main() {
     if (vTint.a < -0.5) {
       // the after-image, its red to one side and its blue to the other, as a light rider's crossing lanes (lightSmear.ts)
       vec3 q = vec3(vAt.x - 0.55, vAt.x, vAt.x + 0.55);
-      col = exp(-q * q * 1.7) * mix(vTint.rgb, vec3(1.0), 0.35) * (1.0 - smoothstep(1.8, 2.4, d));
+      col = exp(-q * q * 1.7) * mix(vTint.rgb, vec3(1.0), 0.35 * (2.0 + vTint.a)) * (1.0 - smoothstep(1.8, 2.4, d));
     } else {
     float glow = exp(-d * 0.95) * 0.34 * (1.0 - smoothstep(4.5, 7.0, d));
     col = (mix(vTint.rgb, vec3(1.0), vTint.a) * core * 1.25 * vThin + vTint.rgb * glow) * tip;
@@ -175,7 +179,7 @@ void main() {
 `;
 
 /** an arc standing in a lane: its foot's place; the place in cloud it comes from (CloudSolid.source; none stands without one); metres of road from the riders to it; the way along its lane there and across it; in the way or not, 0 to 1; how far faded in */
-export interface LaneArc { x: number; y: number; z: number; from: readonly number[] | null; id: number; ahead: number; along: readonly number[]; across: readonly number[]; lit: number; fade: number; /** how much of its cloud is seen, 0 to 1 (all, if not said) */ cloud?: number }
+export interface LaneArc { /** beside the road, not in a lane: no mark, and one strike (laneStrikes.ts Spot) */ once?: number; x: number; y: number; z: number; from: readonly number[] | null; id: number; ahead: number; along: readonly number[]; across: readonly number[]; lit: number; fade: number; /** how much of its cloud is seen, 0 to 1 (all, if not said) */ cloud?: number }
 
 type Own = Record<'iA' | 'iM' | 'iB' | 'iWhat' | 'iTint' | 'iLane', THREE.InstancedBufferAttribute>;
 interface Drawn { mesh: THREE.Mesh; geometry: THREE.InstancedBufferGeometry; at: Own }
@@ -323,15 +327,16 @@ export class Lightning {
       iM.setXYZ(n, a.along[0], a.along[1], a.along[2]);
       iB.setXYZ(n, a.x, a.y + 0.05, a.z - oz);
       iWhat.setXYZW(n, own, 1, now.reach, a.fade * Math.max(now.line, now.ghost));
-      iLane.setXYZW(n, a.across[0], a.across[1], a.across[2], a.fade * now.mark);
+      iLane.setXYZW(n, a.across[0], a.across[1], a.across[2], a.once === undefined ? a.fade * now.mark : 0);
       if (now.glow > 0.02) {
         while (free < glow.length && glow[free].w > 0) free++;
         // (less the nearer it is, where one cloud can be half the sky)
         const off = Math.hypot(a.from[0] - eye[0], a.from[1] - eye[1], a.from[2] - eye[2]), k = Math.max(0, Math.min(1, (off - 90) / 260));
         if (free < glow.length) glow[free].set(a.from[0], a.from[1], a.from[2], 0.42 * k * now.glow * a.fade);
       }
+      // (one of your bikes in its lane: the hazard's red all through, and its after-image; Ed, 2026-12-29: "if you're in its lane, it strikes warning red instead of white")
       const k = a.lit;
-      iTint.setXYZW(n, this.calm.r + (hazard.r - this.calm.r) * k, this.calm.g + (hazard.g - this.calm.g) * k, this.calm.b + (hazard.b - this.calm.b) * k, now.ghost > now.line ? -1 : 0.85 * (1 - k * 0.5));
+      iTint.setXYZW(n, this.calm.r + (hazard.r * LIT.red - this.calm.r) * k, this.calm.g + (hazard.g * LIT.rest - this.calm.g) * k, this.calm.b + (hazard.b * LIT.rest - this.calm.b) * k, now.ghost > now.line ? -1 - k : 0.85 * (1 - k));
       n++;
     }
     this.show(this.lanes, n);

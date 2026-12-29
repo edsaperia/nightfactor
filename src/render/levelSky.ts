@@ -8,6 +8,7 @@
  *
  * It decides nothing: which lanes lightning shuts, and where it is cloudy, are the rules'.
  */
+import { BESIDE, BesideBolts } from './besideBolts';
 import * as THREE from 'three';
 import type { Sky } from '../sim/hyperspaceLevels';
 import type { CaveRoad } from './caveRock';
@@ -106,7 +107,7 @@ const SEEK = { places: 3, frames: 16 };
 export const blackening = (black: number, stars: number, dt: number): number => black + Math.max(-dt / MAKE_WAY, Math.min(dt / MAKE_WAY, stars - black));
 
 /** a bolt in a lane, as the rules have it: its planting's id, its road and lane there, whether a bike of yours is in its lane */
-export interface BoltAt { id: number; d: number; road: Road; lane: number; lit: boolean }
+export interface BoltAt { id: number; d: number; road: Road; lane: number; lit: boolean; /** beside the road (besideBolts.ts) */ once?: number }
 
 export class LevelSky {
   /** as far off as the stars: the sky itself and what is in it */
@@ -123,6 +124,7 @@ export class LevelSky {
   held: NightId | null = null;
   /** the bolts in the lanes, as drawn (jumpWatch.ts) */
   readonly bolts: (LaneArc & { d: number; seen: number; look: ReturnType<Clouds['solid']['seek']> | null; looked: number })[] = [];
+  private readonly beside = new BesideBolts();
   private nights: Nights | null = null;
   private joined: Joined | null = null;
   /** seconds of play in all, and at each of the pack's joinings (nights.ts `at`) */
@@ -179,6 +181,7 @@ export class LevelSky {
     this.plan = null;
     this.strip = this.seed = NaN;
     this.bolts.length = 0;
+    this.beside.clear();
     this.lightning.clear();
     this.moved.visible = false;
   }
@@ -215,7 +218,7 @@ export class LevelSky {
     this.strip = roads.strip;
     this.seed = p.seed;
     this.plan!.update(dist, p.skies);
-    this.place(p.bolts, roads, dist, p.dt);
+    this.place(p.on ? [...p.bolts, ...this.beside.near(roads, p.skies, p.seed, dist, (road, d, lane) => this.thickness(roads.place(road, lane, d).x, -d))] : p.bolts, roads, dist, p.dt);
   }
 
   /** Which night it is, and how much of it. */
@@ -256,7 +259,7 @@ export class LevelSky {
       if (this.bolts.some((a) => a.id === b.id)) continue;
       const at = (lane: number, d: number): THREE.Vector3 => { const q = roads.place(b.road, lane, d); return new THREE.Vector3(q.x, q.y - roads.ground + GROUND_UNDER, -d); };
       const p = at(b.lane, b.d), along = at(b.lane, b.d + 8).sub(at(b.lane, b.d - 8)).normalize(), across = at(b.lane + 0.45, b.d).sub(at(b.lane - 0.45, b.d)).normalize();
-      this.bolts.push({ x: p.x, y: p.y, z: p.z, from: null, id: b.id, ahead: b.d - dist, along: along.toArray(), across: across.toArray(), lit: b.lit ? 1 : 0, fade: 0, seen: 0, d: b.d, look: null, looked: 0 });
+      this.bolts.push({ x: p.x, y: p.y - (b.once === undefined ? 0 : BESIDE.under), z: p.z, once: b.once, from: null, id: b.id, ahead: b.d - dist, along: along.toArray(), across: across.toArray(), lit: b.lit ? 1 : 0, fade: 0, seen: 0, d: b.d, look: null, looked: 0 });
     }
     this.seek(dist);
     for (let i = this.bolts.length - 1; i >= 0; i--) {
@@ -337,12 +340,15 @@ export class LevelSky {
    */
   wet = 0;
   private rain(x: number, y: number, z: number, fade: number, dt: number): void {
-    const c = this.clouds.solid.column(x, z, this.air);
-    const rain = CLOUD_KINDS.reduce((sum, k, i) => sum + (RAIN[k] ?? 0) * c.w[i], 0);
-    const thick = THREE.MathUtils.smoothstep(rain, 0.1, 0.6) * THREE.MathUtils.smoothstep(y, TOP_UP - 70, TOP_UP - 20) * fade * this.amount;
+    const thick = this.thickness(x, z) * THREE.MathUtils.smoothstep(y, TOP_UP - 70, TOP_UP - 20) * fade * this.amount;
     // (it begins in a second or so, and is slower to dry)
     this.wet += (thick - this.wet) * Math.min(1, dt / (thick > this.wet ? 0.8 : 1.6));
     if (!(this.wet > 0.004)) this.wet = 0;
+  }
+  /** How thick the weather makes the cloud at a place, 0 to 1. */
+  private thickness(x: number, z: number): number {
+    const c = this.clouds.solid.column(x, z, this.air);
+    return THREE.MathUtils.smoothstep(CLOUD_KINDS.reduce((sum, k, i) => sum + (RAIN[k] ?? 0) * c.w[i], 0), 0.1, 0.6);
   }
   private readonly air = newColumn();
   /** A point of the clouds' world, as it stands in the view (jumpWatch.ts). */
