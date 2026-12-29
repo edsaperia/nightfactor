@@ -23,13 +23,13 @@ function reached(from: string, seen = new Set<string>()): Set<string> {
   return seen;
 }
 
-describe('the levels, behind ?levels=1', () => {
-  it('are off unless asked for', () => {
-    expect(LEVELS_ARE_THE_GAME).toBe(false);
-    expect(levels.on).toBe(false);
-    expect(tuning.hyperLevels).toBe(false);
-    for (const v of [null, '', '0', 'index', 'true']) expect(asksForLevels(v), String(v)).toBe(false);
-    expect(asksForLevels('1')).toBe(true);
+describe('the levels: the game, and off with ?levels=0', () => {
+  it('are on unless ?levels=0 asks otherwise (Ed, 2026-12-29: "Let\'s put the new hyperspace live")', () => {
+    expect(LEVELS_ARE_THE_GAME).toBe(true);
+    expect(levels.on).toBe(true);
+    expect(tuning.hyperLevels).toBe(true);
+    for (const v of [null, '', '1', 'index', 'true']) expect(asksForLevels(v), String(v)).toBe(true);
+    expect(asksForLevels('0')).toBe(false);
     expect(kit.now).toBeNull();
   });
 
@@ -58,13 +58,13 @@ describe('the levels, behind ?levels=1', () => {
     expect(marked).toBeGreaterThan(3);
   });
 
-  it('keep nothing between visits under the game\'s own names', () => {
+  it('keep what a player has under the game\'s own names, and the game without them apart', () => {
     expect(keptAs('nightfactor.best')).toBe('nightfactor.best');
-    levels.on = true;
-    try { expect(keptAs('nightfactor.best')).toBe('nightfactor.best.levels'); } finally { levels.on = false; }
+    levels.on = false;
+    try { expect(keptAs('nightfactor.best')).toBe('nightfactor.best.nolevels'); } finally { levels.on = true; }
   });
 
-  it('are no part of the offline copy: only what is reached through them alone is set aside', () => {
+  it('could be set aside from the offline copy, were they behind a switch again: what is reached through them alone', () => {
     const c = (fileName: string, imports: string[] = [], dynamicImports: string[] = []) => ({ type: 'chunk' as const, fileName, code: '', imports, dynamicImports });
     const files = [c('assets/main-a.js', ['assets/both-a.js'], ['assets/levels-a.js', 'assets/choices-a.js', 'assets/lazy-a.js']), c('assets/both-a.js'), c('assets/lazy-a.js'),
       c('assets/levels-a.js', ['assets/both-a.js', 'assets/theirs-a.js']), c('assets/theirs-a.js'), c('assets/choices-a.js', ['assets/main-a.js'], ['assets/choicePanel-a.js']), c('assets/choicePanel-a.js')];
@@ -77,14 +77,15 @@ describe('the levels, behind ?levels=1', () => {
       replayFlags.rules = rules;
       try { return encodeReplay(new Recorder(7, 2, 3).replay(createState(7, tuning))); } finally { replayFlags.rules = TODAYS_RULES; }
     };
-    const now = decodeReplay(code(TODAYS_RULES)), theirs = decodeReplay(code(RULES));
-    expect(now.rules).toBeUndefined();
-    expect(replayTuning(now).hyperLevels).toBe(false);
-    expect(theirs.rules).toBe(LEVELS_RULES);
+    expect(TODAYS_RULES).toBe(RULES);
+    const before = decodeReplay(code(LEVELS_RULES - 1)), theirs = decodeReplay(code(RULES));
+    expect(before.rules).toBe(LEVELS_RULES - 1);
+    expect(replayTuning(before).hyperLevels).toBe(false);
+    expect(theirs.rules).toBeUndefined();
     expect(replayTuning(theirs).hyperLevels).toBe(true);
     for (const on of [true, false]) {
       levels.on = on;
-      try { for (const [r, want] of [[now, false], [theirs, true]] as const) expect({ ...tuning, hyperLevels: on, ...replayTuning(r) }.hyperLevels).toBe(want); } finally { levels.on = false; }
+      try { for (const [r, want] of [[before, false], [theirs, true]] as const) expect({ ...tuning, hyperLevels: on, ...replayTuning(r) }.hyperLevels).toBe(want); } finally { levels.on = true; }
     }
   });
 });

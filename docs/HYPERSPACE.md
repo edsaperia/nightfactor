@@ -1,6 +1,6 @@
 # Hyperspace
 
-**Hyperspace is the strip of splits and arches** (rules 23 to 30): [Splits and arches](#splits-and-arches). **With `?levels=1` it is on three levels** (Ed, 2026-12-22; rules 31, a draft, on the live site behind that switch since he asked, 2026-12-23): [Three levels](#three-levels). The hyperspaces before it, and the ideas in them, are remembered in [Hyperspace's old ideas](HYPERSPACE-IDEAS.md), with where to find their code.
+**Hyperspace is on three levels** (rules 31, the game since 2026-12-29; Ed, 2026-12-22): [Three levels](#three-levels). Before them it was the strip of splits and arches (rules 23 to 30, `?levels=0`): [Splits and arches](#splits-and-arches), much of which still holds. The hyperspaces before it, and the ideas in them, are remembered in [Hyperspace's old ideas](HYPERSPACE-IDEAS.md), with where to find their code.
 
 ## The strip and the vortex
 
@@ -167,9 +167,9 @@ Ed, 2026-12-12: "a more defined transition between mountains and starfield, like
 
 ## Three levels
 
-**Rules 31, a first rough version** (Ed, 2026-12-22, by the coordinator's brief). Ed: "We start with the basic 3 level setup and then we can iterate each level to give them distinctive identities. I'm unclear on what the transitions should look like yet." Where this section and the ones around it differ, this one is right; [Splits and arches](#splits-and-arches) describes rules 23 to 30, which is the game without `?levels=1`, and what replay codes from then ride.
+**Rules 31, a first rough version** (Ed, 2026-12-22, by the coordinator's brief). Ed: "We start with the basic 3 level setup and then we can iterate each level to give them distinctive identities. I'm unclear on what the transitions should look like yet." Where this section and the ones around it differ, this one is right; [Splits and arches](#splits-and-arches) describes rules 23 to 30, which is the game with `?levels=0`, and what replay codes from then ride.
 
-**Only with `?levels=1`** (Ed, 2026-12-23: "Can we put it live behind a parameter?"). `https://nightf.actor/` is the game as it was; `https://nightf.actor/?levels=1` the same game with these levels when its number gets to ten billion. One file decides, `src/levelsOn.ts`: [the levels' switch](DEVELOPING.md#the-levels-switch).
+**The game for everyone since 2026-12-29** (Ed: "Let's put the new hyperspace live"); behind `?levels=1` from 2026-12-23 until then. One file decides, `src/levelsOn.ts`: [the levels' switch](DEVELOPING.md#the-levels-switch).
 
 The road runs on three levels, as the city's does. What each is to the rules is one table (`LEVEL_RULES` in `src/sim/hyperspaceLevels.ts`), how it is drawn another (`LEVEL_LOOK` in `src/render/levelLook.ts`), a row a level in each:
 

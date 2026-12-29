@@ -10,8 +10,7 @@
  *
  *   1. loads build A online (?sw: automation registers no worker otherwise) and waits for the worker to cache it all;
  *   2. goes offline, reloads: the game loads, plays (Play pressed, the whisper's lines fetched), and says offline-a;
- *      (hyperspace's levels, ?levels=1, are in no copy until asked for: offline then, the game says so and plays without
- *      them; opened once online they are kept, play offline, and come along with the next version);
+ *      (hyperspace's levels among it: ridden offline, though never opened before);
  *   3. offline, ?ending=now: the ending's voice fetched from the cache;
  *   4. back online, the server now serving build B: the page still runs A whole (offline-a), the new worker caches B
  *      behind it and the title card says "New version: tap to update"; A still plays offline before the tap;
@@ -175,20 +174,10 @@ async function play(page, seconds) {
       return i < 0 ? '' : lines[i + 1].trim().replace(/ /g, '-');
     });
 
-    // the levels: in no copy until asked for, then kept
-    const later = laterOf(A);
-    check(later.length > 3 && (await laterKept(page, vA, later)) === 0, `the levels' ${later.length} files are not in the copy`);
-    const none = await rideLevels(page, base);
-    check(!none.sky && none.dist > 100 && none.errors.length === 0, `offline, ?levels=1 never opened before: the game plays without them (${none.dist} m)`);
-    await ctx.setOffline(false);
-    await page.goto(`${base}?sw&levels=1`);
-    await waitTitle(page);
-    for (let i = 0; i < 120 && (await laterKept(page, vA, later)) < later.length; i++) await page.waitForTimeout(500);
-    check((await laterKept(page, vA, later)) === later.length, '?levels=1 opened online: their files are kept');
-    await page.waitForTimeout(2000);
-    await ctx.setOffline(true);
+    // hyperspace's levels: in everyone's copy, and ridden with no network though never opened before (they are the game: 2026-12-29)
+    check(laterOf(A).length === 0, 'none of the levels\' files are set aside');
     const theirs = await rideLevels(page, base);
-    check(theirs.sky && theirs.here > 0.5 && !theirs.failed.length && !theirs.errors.length, `offline, ?levels=1: the levels are ridden (${JSON.stringify(theirs).slice(0, 300)})`);
+    check(theirs.sky && theirs.here > 0.5 && !theirs.failed.length && !theirs.errors.length, `offline: the levels are ridden (${JSON.stringify(theirs).slice(0, 300)})`);
 
     // 3. offline, the ending's voice
     const voice = [];
@@ -244,7 +233,6 @@ async function play(page, seconds) {
     await ctx.setOffline(true);
     await page.goto(`${base}?sw`);
     await waitTitle(page);
-    check((await laterKept(page, vB, laterOf(B))) === laterOf(B).length, 'B kept the levels\' files too');
     const runB = await play(page, 10);
     check((await version(page)) === 'Night Factor offline-b' && runB.failed.length === 0 && runB.st.dist > 30, `offline: B plays (${Math.round(runB.st.dist)} m)`);
     await ctx.setOffline(false);
