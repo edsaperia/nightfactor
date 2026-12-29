@@ -50,7 +50,7 @@ describe('the choices', () => {
     expect(t).toEqual(base);
     expect(LEVELS.roll).toBe(0);
     // (as the game has them, which each one's first option puts back)
-    const now: Partial<Record<string, unknown>> = { splitSeconds: [11, 19], hyperspaceSpeedEntry: 120, hyperspaceSpeedFinal: 270, archTreeSwing: [40, 10], archTreeSwingEnd: 3 };
+    const now: Partial<Record<string, unknown>> = { splitSeconds: [11, 19] };
     for (const k of ruleKeys) expect(base[k as keyof Tuning], k).toEqual(now[k] ?? false);
   });
 });
@@ -115,17 +115,17 @@ describe('743: the top road\'s roll at speed', () => {
     expect(fast.turn).toBeLessThan(now.turn * 0.75);
   });
   it('begins the ride again, as 751 does and the rules: what stands round the roads in sight was laid by them', () => {
-    expect(CHOICES.filter(beginsAgain).map((c) => c.id)).toEqual([743, 758, 759, 760, 746, 750, 751]);
+    expect(CHOICES.filter(beginsAgain).map((c) => c.id)).toEqual([743, 746, 750, 751]);
   });
 });
 
 describe('a ravine to leap', () => {
-  it('is quick to go to: one within 13 seconds, ridden straight on', () => {
+  it('is quick to go to: one within 15 seconds, ridden straight on', () => {
     const p = PLACES[3];
     let at = 0;
-    ride(p.seed!, tuned({ startScore: p.score, noHits: false }), 14, (s) => { const r = roadAt(s, s.dist).rifts?.find((q) => q.to > s.dist); if (!at && r && s.dist > r.from && s.dist < r.to) at = s.time; }, p.level);
+    ride(p.seed!, tuned({ startScore: p.score, noHits: false }), 16, (s) => { const r = roadAt(s, s.dist).rifts?.find((q) => q.to > s.dist); if (!at && r && s.dist > r.from && s.dist < r.to) at = s.time; }, p.level);
     expect(at).toBeGreaterThan(6);
-    expect(at).toBeLessThan(13);
+    expect(at).toBeLessThan(15);
   });
 });
 

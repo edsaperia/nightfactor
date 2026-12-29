@@ -621,8 +621,9 @@ export const tuning = {
    * entry speed. A change of more than `hyperspaceEaseOver` m/s (entering, dropping out) eases over
    * `hyperspaceSpeedEase` seconds.
    */
-  hyperspaceSpeedEntry: 120,
-  hyperspaceSpeedFinal: 270,
+  // (120 to 270 until rules 34: Ed, 2026-12-29, "it should feel fast but not impossible", choice 758)
+  hyperspaceSpeedEntry: 110,
+  hyperspaceSpeedFinal: 190,
   hyperspaceSpeedShape: 0,
   hyperspaceSpeedEase: 3,
   hyperspaceEaseOver: 25,
@@ -690,9 +691,10 @@ export const tuning = {
    * wave pattern across the whole strip (including outside the lanes). At the start, hardly any of them fall within the
    * lanes. As you go faster, the pattern tightens and more fall in the lanes"). A tree in a lane is a pole to the rules.
    */
-  archTreeSwing: [40, 10] as [number, number],
+  // (40, 10 and 3 until rules 34: Ed, 2026-12-29, "it's a shame if you only see things far away and as they whip past", choice 759)
+  archTreeSwing: [14, 5] as [number, number],
   /** the wave's half-width at the ceiling, eased to from the transition's (Ed, 2026-12-13: "Keep changing: add end knobs") */
-  archTreeSwingEnd: 3,
+  archTreeSwingEnd: 2.5,
   /**
    * The trees' wave's frequency: turns across and back a second, at hyperspace's entry and at the transition, eased
    * between on the number's scale (Ed, 2026-12-12: "The key parameter is the sine frequency - how often it crosses the
@@ -781,8 +783,8 @@ export const tuning = {
    */
   crowdObstacles: true,
   climbArches: false,
-  /** hyperspace's ravines and flights vary in depth and height as they go (src/sim/levelRamps.ts WANDER); off, each level keeps its own (Ed's choice 760) */
-  levelHeights: false,
+  /** hyperspace's ravines and flights vary in depth and height as they go (src/sim/levelRamps.ts WANDER; Ed's choice 760, rules 34); off, each level keeps its own */
+  levelHeights: true,
   /** how many lanes an arch on the levels spans, least and most */
   archWidths: [4, 7] as [number, number],
   hyperspaceAhead: 720,

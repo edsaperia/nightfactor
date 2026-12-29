@@ -80,9 +80,10 @@ const VERSION_PUZZLE = 2;
  * (tuning.joinsFromBranch; Ed, 2026-12-15, question 648; JOINS_RULES). 31: hyperspace on three levels, its arches apart from its splits
  * (tuning.hyperLevels; Ed, 2026-12-22; LEVELS_RULES): the game since 2026-12-29. 32: an arch pays a formation wider than it, the bikes under it
  * (tuning.archWider; Ed, 2026-12-29; WIDE_ARCH_RULES). 33: hyperspace's start waits until the city's obstacles are passed
- * (tuning.hyperspaceClear; Ed, 2026-12-29; CLEAR_ENTRY_RULES).
+ * (tuning.hyperspaceClear; Ed, 2026-12-29; CLEAR_ENTRY_RULES). 34: hyperspace slower, things nearer, ravines and flights of varying
+ * depth and height (Ed's choices 758 to 760, 2026-12-29; BALANCE_RULES).
  */
-export const RULES = 33;
+export const RULES = 34;
 /**
  * The rules a run recorded now is made on, where this page's hyperspace is the game's own; and those of a Replay that says none (a code
  * always says). With `?levels=1`, still a draft, 31 (main.ts, replayFlags): src/levelsOn.ts decides which is the game.
@@ -94,6 +95,10 @@ export const LEVELS_RULES = 31;
 export const WIDE_ARCH_RULES = 32;
 /** The rules from which hyperspace starts only once the city's obstacles are passed (tuning.hyperspaceClear; Ed, 2026-12-29). */
 export const CLEAR_ENTRY_RULES = 33;
+/** The rules from which hyperspace goes from 110 to 190 m/s, things stand nearer, and ravines and flights vary (Ed's choices 758 to 760, 2026-12-29). */
+export const BALANCE_RULES = 34;
+/** ... and what they were before */
+export const UNBALANCED = { hyperspaceSpeedEntry: 120, hyperspaceSpeedFinal: 270, archTreeSwing: [40, 10] as [number, number], archTreeSwingEnd: 3, levelHeights: false };
 /** The rules from which the branch not taken's inner joining road has your branch's lanes (tuning.joinsFromBranch; Ed, 2026-12-15, question 648). */
 export const JOINS_RULES = 30;
 /**
@@ -192,6 +197,7 @@ export function olderRules(rules: number): Partial<Tuning> {
   // (before rules 32: an arch paid only as many bikes as it had lanes)
   if (rules < WIDE_ARCH_RULES) Object.assign(noFeet, { archWider: false });
   if (rules < CLEAR_ENTRY_RULES) Object.assign(noFeet, { hyperspaceClear: false });
+  if (rules < BALANCE_RULES) Object.assign(noFeet, { ...UNBALANCED, archTreeSwing: [...UNBALANCED.archTreeSwing] });
   const was = rules < 2 ? BILLION_LADDERS : rules < 4 ? TRILLION_LADDERS : null;
   return was ? { ...was, twoLaneByNumber: was.twoLaneByNumber.map((p) => [...p] as [number, number]), ...noFeet, ...noDiagonals } : { ...noFeet, ...noDiagonals };
 }

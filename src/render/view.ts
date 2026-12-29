@@ -1511,6 +1511,7 @@ export class View {
     // (hyperspace's levels: the roads there have places of their own, each laid once; what stands on one is as high as the road
     // is by its row of the shaders' table, so nothing here lifts it)
     if (levels && this.levelRoads) {
+      LEVELS.heights = this.t.levelHeights;
       this.levelRoads.update(state, dist, dt, this.t.forks, this.lane, this.camera.aspect < 1);
       this.hyperspace.caves!.update(this.levelRoads, state.seed, dist, this.lane);
       this.levelNow = this.levelRoads.on?.level(dist) ?? 1;

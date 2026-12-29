@@ -394,7 +394,7 @@ export class LevelRoads {
     root.whole = true;
     if (before && out) {
       const { ripple, angle } = root.making;
-      root.making.ripple = (d) => ripple(d) + out.ripple(d) * (1 - smooth(from, from + STRAIGHTEN, d));
+      root.making.ripple = (d) => ripple(d) + out.ripple(d) * (1 - smooth(from, from + Math.max(STRAIGHTEN, LEVELS.heights ? 1100 : 0), d));
       root.making.angle = (d) => angle(d) + out.angle(d);
       root.centre = before.at(from, 5);
     }
@@ -441,8 +441,8 @@ export class LevelRoads {
       swings, leant: roll.last,
       x: (d) => line(d) + swings.at(d),
       y: height,
-      // (only the top's: the middle's roads lie on the ground)
-      ripple: (d) => { const s0 = d - strip; return smooth(1.1, 1.7, road().level(d)) * env(d) * (upright ? 0.6 : 1) * look(d, 'swell') * (14 * Math.sin(s0 / 430) + 4 * Math.sin(s0 / 120 + 0.5) + 1.2 * Math.sin(s0 / 48)) + (LEVELS.heights ? env(d) * (road().level(d) - 1) * wander(s0, strip % (2 * Math.PI)) : 0); },
+      // (only the top's: the middle's roads lie on the ground; and how far the levels are apart comes in slowly, being so much more)
+      ripple: (d) => { const s0 = d - strip; return smooth(1.1, 1.7, road().level(d)) * env(d) * (upright ? 0.6 : 1) * look(d, 'swell') * (14 * Math.sin(s0 / 430) + 4 * Math.sin(s0 / 120 + 0.5) + 1.2 * Math.sin(s0 / 48)) + (LEVELS.heights ? smooth(150, 1350, s0) * (road().level(d) - 1) * wander(s0, strip % (2 * Math.PI)) : 0); },
       angle: roll.at,
       bow: (d) => env(d) * look(d, 'cup') * cupAlong(d - strip) * whole(d),
       axis: (d) => this.middle(road(), d),

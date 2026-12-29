@@ -36,10 +36,6 @@ export const CHOICES: readonly Choice[] = [
   { id: 743, what: 'The top road\'s roll', options: ['slow and smooth', 'slower still'], laid: true, set: (n) => { LEVELS.roll = n as RollChoice; } },
   { id: 744, what: 'Mountains near danger red', options: ['red-orange in some palettes', 'turned to amber', 'turned to plum'], set: (n) => { RANGE.offRed = n as 0 | 1 | 2; } },
   { id: 745, what: 'The road in Violet and aurora', options: ['teal, as many trails are', 'violet'], set: (n) => { ROAD_EDGE.violet = n === 1; refreshColors(); } },
-  // (balance: Ed, 2026-12-29: "it should feel fast but not impossible, and it's a shame if you only see things far away and as they whip past")
-  { id: 758, what: 'How fast hyperspace is', options: ['120 metres a second at first, 270 at the ceiling', '110 to 190', '100 to 160'], rule: ['hyperspaceSpeedEntry', 'hyperspaceSpeedFinal'], set: (n, t) => { [t.hyperspaceSpeedEntry, t.hyperspaceSpeedFinal] = ([[120, 270], [110, 190], [100, 160]] as const)[n]; } },
-  { id: 759, what: 'How near things stand', options: ['mostly far off, till late on', 'nearer, and in your lanes sooner', 'nearer still'], rule: ['archTreeSwing', 'archTreeSwingEnd'], set: (n, t) => { t.archTreeSwing = [[40, 10], [14, 5], [9, 4]][n] as [number, number]; t.archTreeSwingEnd = [3, 2.5, 2][n]; } },
-  { id: 760, what: 'Ravines and flights', options: ['always as deep, and as high', 'deeper and shallower, higher and lower, slowly'], rule: 'levelHeights', set: (n, t) => { t.levelHeights = LEVELS.heights = n === 1; } },
   { id: 746, what: 'Climbs and dives', options: ['over half are empty', 'an arch on more of them'], rule: 'climbArches', set: (n, t) => { t.climbArches = n === 1; } },
   { id: 747, what: 'The Spiral, crossing ten trillion again', options: ['opens once a ride', 'opens again after a minute below'], set: (n) => { REOPEN.on = n === 1; } },
   { id: 748, what: 'Trees and crystals', options: ['the same colours in every palette', 'the palette\'s own, kept off red'], set: (n) => { GLASS_COLOUR.live = n === 1; } },
@@ -53,11 +49,11 @@ export interface Place { name: string; score: number; level: number; seed?: numb
 export const PLACES: readonly Place[] = [
   // (2 · 3 · 5 · 7 · 11 · 13 · 17 · 1999993)
   { name: 'Eight bikes, middle', score: 1021016426430, level: 1 },
-  { name: 'The top at 270 m/s', score: 8900000000000159, level: 2 },
+  { name: 'The top at its fastest', score: 8900000000000159, level: 2 },
   // (a road that climbs and dives by itself, ridden straight on: test/choices.test.ts)
-  { name: 'A climb and two dives', score: 1000000000039, level: 1, seed: 567 },
-  // (a ravine to leap about 12 seconds on, ridden straight on: the same)
-  { name: 'A ravine jump', score: 1000000000039, level: 1, seed: 34 },
+  { name: 'A climb and two dives', score: 1000000000039, level: 1, seed: 3038 },
+  // (a ravine to leap about 15 seconds on, ridden straight on: the same)
+  { name: 'A ravine jump', score: 1000000000039, level: 1, seed: 104 },
   // (one bike of a big prime, so that no split can end hyperspace; the seeds have trees beside the road, and cloud with lightning, soon)
   { name: 'An aurora, middle', score: 1000000000039, level: 1, seed: 31, palette: 'ink', night: 'aurora' },
   { name: 'A sunset, middle', score: 1000000000039, level: 1, seed: 31, palette: 'coral', night: 'sunset' },

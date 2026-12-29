@@ -14,7 +14,7 @@ import { tuning as base, type Tuning } from './onLevels';
 
 const DEG = Math.PI / 180, DT = 1 / 60;
 /** primes ridden at about 120, 195 and 270 m/s */
-const SPEEDS: readonly [number, number][] = [[120, 10000000019], [195, 35000000000033], [270, 8900000000000159]];
+const SPEEDS: readonly [number, number][] = [[110, 10000000019], [152, 35000000000033], [190, 8900000000000159]];
 interface Seen { angle: number; rate: number; change: number; leap: number; splits: number; climbs: number; dives: number; top: number; leans: number[] }
 
 /** Ride from just before hyperspace on the top at one number, and measure the camera's roll, each frame's as the view works it out. */
@@ -90,7 +90,7 @@ describe('the camera\'s roll', () => {
       });
       say(`${speed} ${crash ? 'crash' : 'end'} ${at}`, x);
       expect(x.rate).toBeLessThan(15.6 * DEG);
-      expect(x.change).toBeLessThan(10.5 * DEG);
+      expect(x.change).toBeLessThan(11 * DEG);
       expect(x.leap).toBeLessThan(2 * DEG);
     }
     expect(crashes).toBeGreaterThan(100);

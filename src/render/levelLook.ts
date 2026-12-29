@@ -25,7 +25,7 @@ export const LEVEL_LOOK: LevelLook[] = [
 export { STOREY } from '../sim/levelRamps';
 
 /** hyperspace's levels, drawn: `floor` 1 brings the purple floor back under them (Ed, 2026-12-22: off "for now"); `bend` how much the top's road bends as it leans, 1 as a banked curve does (question 751; levelRoll.ts bendOf); `follow` how much of the top's roll the camera follows, the horizon and all else tilting on the screen (Ed, 2026-12-23: "the camera rolls with the road"; 0 the day before, the road tipping under you and the horizon level), and `tilt` how much of a climb's or a dive's slope it looks up or down (Ed, 2026-12-22, on the horizon: "It doesn't stay level how I expect") */
-export const LEVELS = { floor: 0, follow: 1, tilt: 0.5, roll: 0 as RollChoice, bend: 1, /** the ground's depth and the top's height come and go (levelRamps.ts wander; choice 760, with tuning.levelHeights) */ heights: false };
+export const LEVELS = { floor: 0, follow: 1, tilt: 0.5, roll: 0 as RollChoice, bend: 1, /** the ground's depth and the top's height come and go (levelRamps.ts wander): tuning.levelHeights, as view.ts has it */ heights: true };
 /** The top's roll (levelRoll.ts), Ed's to choose by riding (question 743): 0 as it is; 1 slower still, about two thirds of the rate */
 export type RollChoice = 0 | 1;
 
