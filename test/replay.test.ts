@@ -213,9 +213,9 @@ describe('codes made on an older build (hyperspace at a billion, before 2026-12-
   });
 
   it('writes this build\'s rules into every new code, and an older build refuses one rather than playing it wrongly', () => {
-    expect(RULES).toBe(31);
-    // (31, hyperspace on its three levels: the game's since 2026-12-29)
-    expect(TODAYS_RULES).toBe(31);
+    expect(RULES).toBe(32);
+    // (31, hyperspace on its three levels: the game's since 2026-12-29; 32, an arch pays a wider formation)
+    expect(TODAYS_RULES).toBe(32);
     const run = playRun(4243, 300, 60 * 20);
     const code = encodeReplay(run.rec.replay(run.s), '');
     // the first character's top three bits are the version's: an escape (7, so W to Z) where 1 to 4 were

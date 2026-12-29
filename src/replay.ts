@@ -78,9 +78,10 @@ const VERSION_PUZZLE = 2;
  * side (tuning.duelDown, duelBeside; Ed, 2026-12-13; DUEL_PLACE_RULES). 29: a giant always keeps one foot down
  * (GIANT_FOOT_RULES). 30: at a fork, the branch not taken's joining road on the side of yours has your branch's lanes
  * (tuning.joinsFromBranch; Ed, 2026-12-15, question 648; JOINS_RULES). 31: hyperspace on three levels, its arches apart from its splits
- * (tuning.hyperLevels; Ed, 2026-12-22; LEVELS_RULES): a draft, whose codes may stop playing back as it changes.
+ * (tuning.hyperLevels; Ed, 2026-12-22; LEVELS_RULES): the game since 2026-12-29. 32: an arch pays a formation wider than it, the bikes under it
+ * (tuning.archWider; Ed, 2026-12-29; WIDE_ARCH_RULES).
  */
-export const RULES = 31;
+export const RULES = 32;
 /**
  * The rules a run recorded now is made on, where this page's hyperspace is the game's own; and those of a Replay that says none (a code
  * always says). With `?levels=1`, still a draft, 31 (main.ts, replayFlags): src/levelsOn.ts decides which is the game.
@@ -88,6 +89,8 @@ export const RULES = 31;
 export const TODAYS_RULES = LEVELS_ARE_THE_GAME ? RULES : 30;
 /** The rules from which hyperspace is on three levels, its arches apart from its splits (tuning.hyperLevels; Ed, 2026-12-22). */
 export const LEVELS_RULES = 31;
+/** The rules from which an arch pays a formation wider than it, the bikes under it (tuning.archWider; Ed, 2026-12-29). */
+export const WIDE_ARCH_RULES = 32;
 /** The rules from which the branch not taken's inner joining road has your branch's lanes (tuning.joinsFromBranch; Ed, 2026-12-15, question 648). */
 export const JOINS_RULES = 30;
 /**
@@ -183,6 +186,8 @@ export function olderRules(rules: number): Partial<Tuning> {
   if (rules < JOINS_RULES) Object.assign(noFeet, { joinsFromBranch: false });
   // (before rules 31: hyperspace on one level, an arch over each split's wider half)
   if (rules < LEVELS_RULES) Object.assign(noFeet, { hyperLevels: false });
+  // (before rules 32: an arch paid only as many bikes as it had lanes)
+  if (rules < WIDE_ARCH_RULES) Object.assign(noFeet, { archWider: false });
   const was = rules < 2 ? BILLION_LADDERS : rules < 4 ? TRILLION_LADDERS : null;
   return was ? { ...was, twoLaneByNumber: was.twoLaneByNumber.map((p) => [...p] as [number, number]), ...noFeet, ...noDiagonals } : { ...noFeet, ...noDiagonals };
 }
