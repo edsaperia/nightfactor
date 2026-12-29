@@ -18,6 +18,8 @@ import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js
 import { CA_GLSL, FlarePass, makeLensPass } from './lens';
 import { OBSTACLE_SCALE, roadView, speedFeel, towardsStarfield, type AuxRoad, type Planting, type Obstacle, type RoadSegment, type SimEvent, type SimState } from '../sim/sim';
 import { crashShake } from './crashShake';
+import { MAX_SCORE } from '../sim/primes';
+import { CALMER, Strain, strainFrom, strainOf } from './strain';
 import { Wrecks } from './wrecks';
 import type { Tuning } from '../sim/tuning';
 import { ribbonLaneScale } from './ribbonWidth';
@@ -323,6 +325,10 @@ export class View {
   /** each footfall of a mech in its gait, as it lands (for the sound: obstacles.ts `Footfall`) */
   onFootfall: ((f: Footfall) => void) | null = null;
   fovKick = 0;
+  /** the machine shaking apart near the end (strain.ts) */
+  readonly strain = new Strain();
+  private readonly strained = { x: 0, y: 0, z: 0, lean: 0 };
+  private readonly lessMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   crashTime = -1;
   /** a new 2 has ridden in after a wipeout: its slot, when made, leaps over the wreck */
   leapPending = false;
@@ -1810,6 +1816,15 @@ export class View {
     // The formation is changing lanes: nobody wanders while that happens.
     const shifting = Math.abs(lateralSpeed) > 0.5 * (this.lane / MASS_LANE);
     this.driftTime += dt * look.driftSpeed;
+    if (look.strain > 0) {
+      const far = alive && this.hyperspace.here > 0.99 ? strainOf(state.score, strainFrom(this.t.starfieldAt, MAX_SCORE), MAX_SCORE) : 0;
+      this.strain.step(dt, far, state.proved || this.endingOn);
+      this.strain.now *= look.strain * (this.lessMotion?.matches ? CALMER : 1);
+      for (let n = this.strain.slivers(dt); n > 0; n--) {
+        const slot = this.slots[Math.floor(Math.random() * this.slots.length)];
+        if (slot) this.bursts.debris(slot.x, 1.1, dist + 0.5, slot.color, 1, state.speed * 1.1, 0.13, true, 5, 0.6);
+      }
+    }
     this.landDip = 0;
     this.bridgeAir = false;
     this.slots.forEach((slot, i) => {
@@ -1951,6 +1966,7 @@ export class View {
         if (dt > 0) driftLean = THREE.MathUtils.clamp(-((drift - slot.drift) / dt) * (MASS_LANE / this.lane) * 0.15, -0.08, 0.08);
         slot.drift = drift;
         slot.x = leadX + state.facing * i * this.lane + slot.settle + drift + slot.lag + mass;
+        if (this.strain.now > 0) { this.strain.rider(i, this.strained); slot.x += this.strained.x; slot.lean += this.strained.lean; }
       } else {
         slot.lean += (0 - slot.lean) * Math.min(1, dt * 14);
         for (const r of slot.pack) {
@@ -2078,7 +2094,8 @@ export class View {
         slot.root.position.set(slot.x, air + fallY, back + leapBack + (slot.drop ?? 0));
       } else {
         slot.air = air;
-        slot.root.position.set(slot.x, air, back + leapBack + (slot.drop ?? 0));
+        const shaken = this.strain.now > 0 ? this.strain.rider(i, this.strained) : null;
+        slot.root.position.set(slot.x, air + (shaken?.y ?? 0), back + leapBack + (slot.drop ?? 0) + (shaken?.z ?? 0));
       }
       // A trick turns the bike about its middle, not about the road under its wheels.
       const untrick = (slot.untrick ??= { on: false, flip: 0, spin: 0, roll: 0, x: 0, y: 0, z: 0 });
@@ -2397,7 +2414,8 @@ export class View {
     lens.uTime.value = this.time;
     // The edge streaking keeps growing past 65 m/s, gently, up to half as much again at about 190 m/s.
     lens.uRush.value = look.rush * (0.5 + 0.9 * Math.min(1.6, feel)) * (alive ? 1 : 0.2) + this.fovKick * 0.06;
-    lens.uFringe.value = look.fringe * (1 + this.shake * 4);
+    lens.uFringe.value = look.fringe * (1 + this.shake * 4 + this.strain.now * 3);
+    lens.uStrain.value.set(this.strain.far, this.strain.now);
     lens.uVignette.value = look.vignette;
     lens.uGrain.value = look.grain;
     lens.uDrops.value = this.levelSky && alive ? this.levelSky.wet : 0;
