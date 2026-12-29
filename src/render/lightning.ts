@@ -20,7 +20,7 @@ import { BOLTS, boltShape } from './lightningShape';
 import { AFTER, FLASH_GAP, LEADER, placeStroke, seekStroke, strokeAfter, strokeLight, type Place, type Stroke } from './lightningPlan';
 
 /** the arc in a lane, metres: how far out its forks go, how far its kinks move it, half its width at its thickest and its glow's; and the lane it keeps to */
-export const LANE_ARC = { wide: 0.4, kink: 0.6, half: 0.12, glow: 0.2, lane: 3 };
+export const LANE_ARC = { wide: 0.4, kink: 0.6, half: 0.045, glow: 0.14, lane: 3 };
 /** the furthest any of it can come from its lane's middle below ARC_CLEAR, everything leaning the same way at once */
 export const arcReach = (a = LANE_ARC): number => a.wide + Math.SQRT2 * a.kink + a.glow;
 /** metres over the glass within which it keeps to its lane whatever its cloud's place: far over any rider or arch */
@@ -123,11 +123,14 @@ void main() {
   way = length(way) > 1e-7 ? normalize(way) : vec2(0.0, -1.0);
   // thick, and thinning to its tips; far off never thinner than a pixel or two, but fainter
   float w = aWhen.z * mix(min(1.7, 0.5 + tall * 0.004), ${LANE_ARC.half.toFixed(2)}, lane);
-  float least = -mv.z * uPixel * mix(0.6, 2.0, aWhen.w);
+  // (a lane's after-image: soft, and as wide as a rider's smear)
+  float ghost = step(iTint.w, -0.5) * lane;
+  w *= mix(1.0, 5.0, ghost);
+  float least = -mv.z * uPixel * mix(0.6, mix(2.0, 1.3 + 1.7 * ghost, lane), aWhen.w);
   vThin = max(mix(0.55, 0.75, lane), min(1.0, w / least * 1.3));
   w = max(w, least);
   // (the ribbon is wide enough for its glow: in a lane no wider than the lane leaves it)
-  float wide = mix(w * 7.0, max(w * 2.2, ${LANE_ARC.glow.toFixed(2)}), lane);
+  float wide = mix(w * 7.0, max(w * 2.4, ${LANE_ARC.glow.toFixed(2)}), lane);
   vAt = vec2(aWay.w * wide / w, u);
   mv.xy += vec2(-way.y, way.x) * aWay.w * wide;
   // (its forks go out before it does)
@@ -157,10 +160,16 @@ void main() {
     float d = abs(vAt.x), f = max(fwidth(vAt.x), 1e-3);
     float core = 1.0 - smoothstep(1.0 - min(0.6, f), 1.0 + f, d);
     float tip = 1.0 + 5.0 * vTip;
+    if (vTint.a < -0.5) {
+      // the after-image, its red to one side and its blue to the other, as a light rider's crossing lanes (lightSmear.ts)
+      vec3 q = vec3(vAt.x - 0.55, vAt.x, vAt.x + 0.55);
+      col = exp(-q * q * 1.7) * mix(vTint.rgb, vec3(1.0), 0.35) * (1.0 - smoothstep(1.8, 2.4, d));
+    } else {
     float glow = exp(-d * 0.95) * 0.34 * (1.0 - smoothstep(4.5, 7.0, d));
     col = (mix(vTint.rgb, vec3(1.0), vTint.a) * core * 1.25 * vThin + vTint.rgb * glow) * tip;
+    }
   }
-  gl_FragColor = vec4(clamp(col * vBright, 0.0, 3.0), 1.0);
+  gl_FragColor = vec4(clamp(col * vBright, 0.0, 5.0), 1.0);
   if (any(isnan(gl_FragColor)) || any(isinf(gl_FragColor))) gl_FragColor = vec4(0.0);
 }
 `;
@@ -185,7 +194,7 @@ export class Lightning {
   /** the lanes' strikes, and seconds a beat of the rules' (tuning.archTreeBpm, the music's in hyperspace) */
   readonly strikes = new LaneStrikes();
   beat = 60 / 167.5;
-  private readonly struck: Struck = { line: 0, reach: 0, mark: 0, glow: 0, n: 0 };
+  private readonly struck: Struck = { line: 0, ghost: 0, reach: 0, mark: 0, glow: 0, n: 0 };
   private readonly flashes: number[] = [];
   /** its colours: far off; and in a lane out of danger */
   readonly far = new THREE.Color(0.5, 0.56, 0.95);
@@ -313,7 +322,7 @@ export class Lightning {
       iA.setXYZW(n, a.from[0], a.from[1], a.from[2] - oz, a.cloud ?? 1);
       iM.setXYZ(n, a.along[0], a.along[1], a.along[2]);
       iB.setXYZ(n, a.x, a.y + 0.05, a.z - oz);
-      iWhat.setXYZW(n, own, 1, now.reach, a.fade * now.line);
+      iWhat.setXYZW(n, own, 1, now.reach, a.fade * Math.max(now.line, now.ghost));
       iLane.setXYZW(n, a.across[0], a.across[1], a.across[2], a.fade * now.mark);
       if (now.glow > 0.02) {
         while (free < glow.length && glow[free].w > 0) free++;
@@ -322,7 +331,7 @@ export class Lightning {
         if (free < glow.length) glow[free].set(a.from[0], a.from[1], a.from[2], 0.42 * k * now.glow * a.fade);
       }
       const k = a.lit;
-      iTint.setXYZW(n, this.calm.r + (hazard.r - this.calm.r) * k, this.calm.g + (hazard.g - this.calm.g) * k, this.calm.b + (hazard.b - this.calm.b) * k, 0.5 * (1 - k * 0.6));
+      iTint.setXYZW(n, this.calm.r + (hazard.r - this.calm.r) * k, this.calm.g + (hazard.g - this.calm.g) * k, this.calm.b + (hazard.b - this.calm.b) * k, now.ghost > now.line ? -1 : 0.85 * (1 - k * 0.5));
       n++;
     }
     this.show(this.lanes, n);

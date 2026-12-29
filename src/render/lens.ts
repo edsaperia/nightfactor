@@ -24,6 +24,7 @@
  * `uBloomAdd` stays 0: with the lens on, the bloom's blend over the frame is kept (a bloom read added to each of the
  * lens's reads cost more than the blend: question 665), so `frameAt` is the plain read.
  */
+import { levelsText } from '../levelsOn';
 import * as THREE from 'three';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { FullScreenQuad, Pass } from 'three/examples/jsm/postprocessing/Pass.js';
@@ -110,6 +111,8 @@ export function makeLensPass(adaptiveStreak = false): ShaderPass {
       uFringe: { value: 1 },
       uVignette: { value: 1 },
       uGrain: { value: 1 },
+      /** rain on the glass, in the levels' thick cloud (Ed, 2026-12-29: "it would be cool to have a little 'raindrops on camera lens' effect") */
+      uDrops: { value: 0 },
       uCentre: { value: new THREE.Vector2(0.5, 0.56) },
       /** the scene's depth, set each frame from the buffer being read */
       tDepth: { value: null as THREE.Texture | null },
@@ -157,7 +160,7 @@ export function makeLensPass(adaptiveStreak = false): ShaderPass {
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }
     `,
-    fragmentShader: /* glsl */ `
+    fragmentShader: levelsText(/* glsl */ `
       #include <packing>
       #include <tonemapping_pars_fragment>
       uniform sampler2D tDiffuse;
@@ -169,6 +172,9 @@ export function makeLensPass(adaptiveStreak = false): ShaderPass {
       uniform float uFringe;
       uniform float uVignette;
       uniform float uGrain;
+      //@levels
+      uniform float uDrops; // rain on the glass, 0 none to 1 (the levels' thick cloud: levelSky.ts wet)
+      //@end
       uniform vec2 uCentre;
       uniform float uDof;
       uniform float uDofMax;
@@ -186,6 +192,20 @@ export function makeLensPass(adaptiveStreak = false): ShaderPass {
       ${CA_GLSL}
       varying vec2 vUv;
 
+      //@levels
+      // One layer of drops: each cell of the glass has one now and then, which lands, stands, and is blown outwards as it dries. xy: how far
+      // it bends the picture there; z: how much of a drop there is.
+      vec3 drops(vec2 p, float cells, float seed) {
+        vec2 q = p * cells, id = floor(q), f = fract(q) - 0.5;
+        float a = fract(sin(dot(id + seed, vec2(12.9898, 78.233))) * 43758.5453), b = fract(a * 57.31), c = fract(a * 131.7);
+        // (none over the riders or the road ahead of them)
+        float clear = smoothstep(0.15, 0.27, length(((id + 0.5) / cells + vec2(0.0, 0.03)) * vec2(1.25, 0.8)));
+        float life = fract(uTime * (0.22 + 0.2 * b) + a), there = step(c, uDrops * 0.55) * clear * smoothstep(0.0, 0.06, life) * smoothstep(1.0, 0.55, life);
+        vec2 o = f - (vec2(b, c) - 0.5) * 0.5 - normalize(p + 1e-4) * 0.28 * life * life;
+        float r = (0.1 + 0.16 * b) * there, d = length(o) / max(r, 1e-3);
+        return r < 0.01 ? vec3(0.0) : vec3(o / r, 1.0) * (1.0 - smoothstep(0.75, 1.0, d));
+      }
+      //@end
       float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 
       /** the five depth-of-field taps: the centre and four round a unit circle */
@@ -292,6 +312,18 @@ export function makeLensPass(adaptiveStreak = false): ShaderPass {
         }
         // A near big hit in a fight (View.fightJolt): the whole frame flashes, white to orange, for a tenth of a second.
         col += uPunch * (1.0 - number);
+        //@levels
+        if (uDrops > 0.01) {
+          vec2 g = (vUv - 0.5) * vec2(uAspect, 1.0);
+          vec3 a = drops(g, 7.0, 0.0), b = drops(g, 15.0, 31.0), w = a.z > 0.0 ? a : b;
+          if (w.z > 0.0) {
+            // (each a small lens: the picture upside down in it, brighter to one side, darker at its rim)
+            float rim = dot(w.xy, w.xy);
+            vec3 seen = texture2D(tDiffuse, clamp(vUv - w.xy * vec2(0.05 / uAspect, 0.05), 0.0, 1.0)).rgb;
+            col = mix(col, min(seen, 2.5) * (1.12 - 0.5 * rim * rim) + 0.1 * smoothstep(0.5, 1.0, w.y) * w.z, w.z * 0.9);
+          }
+        }
+        //@end
         col *= 1.0 - uVignette * 0.6 * smoothstep(0.12, 0.75, r2 * 1.5);
         float lum = dot(col, vec3(0.3, 0.59, 0.11));
         col += (hash(vUv * 1000.0 + fract(uTime) * 61.0) - 0.5) * 0.028 * uGrain * (1.0 - clamp(lum, 0.0, 1.0) * 0.6);
@@ -306,7 +338,7 @@ export function makeLensPass(adaptiveStreak = false): ShaderPass {
           gl_FragColor = sRGBTransferOETF(gl_FragColor);
         #endif
       }
-    `,
+    `),
   });
   // The output step is written into the shader above, so Three.js must not add its own.
   pass.material.toneMapped = false;

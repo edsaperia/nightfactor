@@ -2400,6 +2400,7 @@ export class View {
     lens.uFringe.value = look.fringe * (1 + this.shake * 4);
     lens.uVignette.value = look.vignette;
     lens.uGrain.value = look.grain;
+    lens.uDrops.value = this.levelSky && alive ? this.levelSky.wet : 0;
     this.reformSplit(state, dt);
     this.lossSplit(state);
 

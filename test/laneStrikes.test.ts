@@ -1,10 +1,10 @@
 /** The lightning in the lanes (src/render/laneStrikes.ts; Ed, 2026-12-23): each spot struck again and again, the last time as you ride through it, on the beat; and safe for photosensitive players. */
 import { describe, expect, it } from 'vitest';
-import { BIG_GAP, LaneStrikes, STRIKE, STRIKE_EARLY, STRIKE_EVERY, strikeLine, type Struck } from '../src/render/laneStrikes';
+import { BIG_GAP, LaneStrikes, STRIKE, STRIKE_EARLY, STRIKE_EVERY, strikeGhost, strikeLine, type Struck } from '../src/render/laneStrikes';
 import { tuning } from './onLevels';
 
 const BEAT = 60 / tuning.archTreeBpm, DT = 1 / 120;
-const out: Struck = { line: 0, reach: 0, mark: 0, glow: 0, n: 0 };
+const out: Struck = { line: 0, ghost: 0, reach: 0, mark: 0, glow: 0, n: 0 };
 /** a road ridden with a spot on every `each`-th beat, planted 650 m ahead: when each was struck and passed, and when the larger lights rose */
 function ride(speedAt: (t: number) => number, seconds: number, each = 1, far: (t: number) => number[] = () => []) {
   const s = new LaneStrikes(), every = speedAt(0) * BEAT * each, hits = new Map<number, number[]>(), passed = new Map<number, number>(), planted = new Map<number, number>(), lights: number[] = [], n = new Map<number, number>();
@@ -59,11 +59,14 @@ describe('a spot in a lane', () => {
     for (let t = 0; t < 10; t += DT) s.step(DT, 0, BEAT, [{ id: 1, ahead: 200 }]);
     expect(s.read(1, out).n).toBeGreaterThan(n + 3);
   });
-  it('is struck for about a third of a second, its leader first, and then there is no line at all', () => {
-    expect(STRIKE.lead + STRIKE.gone).toBeCloseTo(0.35);
+  it('is struck for a moment, its leader first, and leaves an after-image that fades out (Ed, 2026-12-29)', () => {
+    expect(STRIKE.gone).toBeLessThanOrEqual(0.12);
     expect(strikeLine(-STRIKE.lead / 2)).toBeLessThan(0.3);
     expect(strikeLine(STRIKE.rise)).toBeGreaterThan(1);
-    expect(strikeLine(STRIKE.flicker + STRIKE.rise)).toBeGreaterThan(strikeLine(STRIKE.flicker - 0.005) + 0.1);
+    let last = strikeGhost(0.08);
+    expect(last).toBeGreaterThan(0.3);
+    for (let u = 0.1; u <= STRIKE.ghost; u += 0.02) { expect(strikeGhost(u)).toBeLessThan(last); last = strikeGhost(u); }
+    for (const u of [-0.01, STRIKE.ghost + 0.001, Infinity]) expect(strikeGhost(u)).toBe(0);
     for (const u of [-STRIKE.lead - 0.01, STRIKE.gone + 0.001, 0.5, Infinity]) expect(strikeLine(u)).toBe(0);
   });
 });
