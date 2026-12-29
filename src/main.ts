@@ -591,7 +591,7 @@ if (params.has('flock')) look.flock = Number(params.get('flock')) || 0;
 // ?ripple=0 drops the ripple from front to back of a pack (src/render/flock.ts `RIPPLE`): the convoy's delay alone.
 if (params.has('ripple')) look.ripple = Number(params.get('ripple')) || 0;
 // ?shake=0 stops the camera's jolt on a mech's heavy footfall (look.footShake, 0 to 1; Ed, 2026-12-13).
-// ?strain (or ?strain=0.5, 0 to 2): the riders, the dial and the glass shake more and more towards the end (src/render/strain.ts; Ed, question 763).
+// ?strain=0.5 (0 to 2, 1 as the game has it): the riders, the dial and the glass shake more and more towards the end (src/render/strain.ts; Ed, questions 763 and 764).
 if (params.has('strain')) look.strain = params.get('strain') === '' ? 1 : Math.max(0, Math.min(2, Number(params.get('strain')) || 0));
 if (params.has('shake')) look.footShake = Math.max(0, Math.min(1, Number(params.get('shake')) || 0));
 // ?riversky=0 leaves the sky out of the river water (look.riverSky, 0 to 1; Ed, 2026-12-15).
