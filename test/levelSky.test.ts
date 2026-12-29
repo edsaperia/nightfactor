@@ -38,7 +38,7 @@ describe('the clouds in the game', () => {
     expect(CLOUD_LAY).toBeLessThan(LAID - 30);
     expect(CLOUD_FAR).toBeLessThan(CLOUD_BUILT);
     let roads = 0, skies = 0;
-    for (const score of [EARLY, LATE]) for (let seed = 1; seed <= 10; seed++) {
+    for (const score of [EARLY, LATE]) for (let seed = 1; seed <= 12; seed++) {
       let i = 0, k = 0;
       ride(seed, score, 75, ({ s, laid, fronts }) => {
         const start = s.hyperspace[0].from;

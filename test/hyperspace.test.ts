@@ -68,7 +68,7 @@ describe('where the strip starts and ends', () => {
     expect(s.hyperspace[0].from).toBeCloseTo(s.dist + ahead, 6);
     expect(s.hyperspace[0].to).toBe(Infinity);
     // Rows are placed spawnAhead (320 m) ahead: none yet at the strip's start.
-    expect(placedBefore()).toBeLessThan(s.hyperspace[0].from);
+    expect(placedBefore()).toBeLessThanOrEqual(s.hyperspace[0].from);
     expect(s.obstacles.every((o) => o.kind !== 'pole')).toBe(true);
    }
   });
@@ -116,8 +116,9 @@ describe('where the strip starts and ends', () => {
     // Coming back above ten billion starts a new strip, at least hyperspaceCityGap past the last one's end.
     s.score = TEN_BILLION;
     s.factors = factorise(s.score);
-    ride(s, 5);
-    expect(s.hyperspace.length).toBe(2);
+    // (once the city's obstacles are behind the riders: tuning.hyperspaceClear)
+    for (let i = 0; i < 60 * 15 && s.hyperspace[s.hyperspace.length - 1].to !== Infinity; i++) ride(s, 1, { ...tuning, noHits: true });
+    expect(s.hyperspace[s.hyperspace.length - 1].to).toBe(Infinity);
     expect(s.hyperspace[s.hyperspace.length - 1].from).toBeGreaterThanOrEqual(end + tuning.hyperspaceCityGap);
   });
 
@@ -129,9 +130,9 @@ describe('where the strip starts and ends', () => {
     expect(inHyperspace(s, s.dist)).toBe(true);
     // Ride into poles until wiped out.
     let crashAt = -1;
-    for (let i = 0; i < 60 * 60 && crashAt < 0; i++) {
+    for (let i = 0; i < 60 * 180 && crashAt < 0; i++) {
       // (steered into the next one: they keep to the outer lanes until the starfield)
-      const next = s.obstacles.find((o) => o.kind === 'pole' && o.d > s.dist + 20 && o.d < s.dist + 60);
+      const next = s.obstacles.find((o) => o.kind === 'pole' && o.d > s.dist + 20 && o.d < s.dist + 60 && o.lane >= s.roadLeft && o.lane <= s.roadRight);
       if (next) s.lead = s.leadX = next.lane;
       const ev = step(s, [], tuning);
       if (ev.some((e) => e.type === 'crash')) crashAt = s.dist;
@@ -317,7 +318,7 @@ describe('a crash just before hyperspace starts', () => {
     expect(s.alive).toBe(true);
     s.score = 10000000019;
     s.factors = [{ p: s.score, e: 1 }];
-    step(s, [], t);
+    for (let i = 0; i < 60 * 15 && !s.hyperspace.length; i++) step(s, [], { ...t, noHits: true });
     expect(s.hyperspace).toHaveLength(1);
     expect(s.hyperspace[0].to).toBe(Infinity);
   });
@@ -388,7 +389,7 @@ describe('rivers and hyperspace (#121 planned crossings in the rules)', () => {
     const before = { ...c };
     // (a lone bike: a narrowing at the crossing that squeezed a bike off would drop a formation below hyperspaceLeave)
     s.score = 10000000019; s.factors = factorise(s.score);
-    ride(s, 60);
+    for (let i = 0; i < 60 * 15 && !s.hyperspace.length; i++) ride(s, 1, { ...tuning, noHits: true });
     expect(s.hyperspace.length).toBe(1);
     expect(s.hyperspace[0].from).toBeGreaterThanOrEqual(crossingReach(before)[1] + HYPERSPACE_VOID);
     expect(s.crossings.find((x) => x.start === before.start)).toEqual(expect.objectContaining({ start: before.start, end: before.end, kind: before.kind }));

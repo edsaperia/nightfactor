@@ -12,7 +12,7 @@ import { tuning as base } from './onLevels';
 const LANE = 3, W = 71, L = 91, H = 34, DOWN = 33;
 /** the rock as it lies where a ride has got to at `to` metres */
 function rideTo(seed: number, to: number): { rock: CaveRock; roads: LevelRoads; dist: number } {
-  const t = { ...structuredClone(base), startScore: 1000000000039, noHits: true }, s = createState(seed, t), roads = new LevelRoads(), rock = new CaveRock(GAME_CAVES, seed);
+  const t = { ...structuredClone(base), startScore: 1000000000039, noHits: true, /* these seeds' ground, as it was before rules 33 */ hyperspaceClear: false }, s = createState(seed, t), roads = new LevelRoads(), rock = new CaveRock(GAME_CAVES, seed);
   let plan: CavePlan | null = null;
   for (let i = 0; i < 60 * 90; i++) {
     step(s, i % 47 === 0 ? [{ type: 'lane', dir: (i * 7919 + seed) % 3 ? 1 : -1 }] : [], t);
