@@ -91,14 +91,14 @@ describe("Ed's run: 3^32 with a city ramp before the strip", () => {
  * proof set off in the city (`proofs`; one in the strip, by an arch whose +1 would pass the ceiling, is the ending as
  * meant, counted in `hyperProofs`).
  */
-function jumper(seed: number, start: number, t: Tuning, swipes: number): { passed: { d: number; score: number; city: boolean }[]; proofs: SimEvent[]; entered: boolean; peak: number; hyperProofs: number } {
+function jumper(seed: number, start: number, t: Tuning, swipes: number): { passed: { d: number; score: number; city: boolean }[]; proofs: SimEvent[]; fell: boolean; entered: boolean; peak: number; hyperProofs: number } {
   const s = createState(seed, { ...t, startScore: start });
   let rng = seed * 9301 + 49297;
   const rand = () => ((rng = (rng * 9301 + 49297) % 233280) / 233280);
   const passed: { d: number; score: number; city: boolean }[] = [];
   const proofs: SimEvent[] = [];
   const queue: Intent[] = [];
-  let entered = false;
+  let entered = false, fell = false;
   let hyperProofs = 0;
   // (four minutes; a run that has reached the threshold rides on up to 30 s more, to meet the strip: since rules 21 one
   // run here reaches it 2.5 s before the four minutes are up)
@@ -126,9 +126,11 @@ function jumper(seed: number, start: number, t: Tuning, swipes: number): { passe
       else proofs.push(...events.filter((e) => e.type === 'proved'));
     }
     if (inHyperspace(s, s.dist)) entered = true;
+    // (hyperspace waits for a clear road, tuning.hyperspaceClear: one that loses the number first never sees it)
+    if (s.peak >= H && s.score < H && !s.hyperspace.length) fell = true;
     if (entered && s.hyperspace.some((x) => s.dist > x.from + 3000)) break;
   }
-  return { passed, proofs, entered, peak: s.peak, hyperProofs };
+  return { passed, proofs, entered, fell, peak: s.peak, hyperProofs };
 }
 
 describe('a search over jumpers near the threshold: the ceiling is never pushed in the city, hyperspace always comes first', () => {
@@ -143,7 +145,7 @@ describe('a search over jumpers near the threshold: the ceiling is never pushed 
   });
 
   it('now: no proof, no city ramp passed at or past the threshold, and every run that reaches it rides into the strip', () => {
-    let reached = 0;
+    let reached = 0, entered = 0;
     for (const start of starts) {
       for (let seed = 1; seed <= 6; seed++) {
         for (const swipes of [0, 2]) {
@@ -154,11 +156,13 @@ describe('a search over jumpers near the threshold: the ceiling is never pushed 
           // (stray swipes can lose bikes, and with them the number: those runs may never get there)
           if (r.peak >= H) {
             reached++;
-            expect(r.entered, label).toBe(true);
+            if (!r.fell) entered++;
+            expect(r.entered || r.fell, label).toBe(true);
           }
         }
       }
     }
     expect(reached).toBeGreaterThan(starts.length * 6);
+    expect(entered).toBeGreaterThan(reached * 0.8);
   }, 120_000);
 });

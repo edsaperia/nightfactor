@@ -56,8 +56,10 @@ describe('a tree that can hit you is always drawn', () => {
 
   it('over many seeds through hyperspace, never hidden while the riders approach it', () => {
     const hidden: string[] = [];
-    const checked = new Set<number>();
+    let trees = 0;
     for (let seed = 1; seed <= 8; seed++) {
+      // (ids begin again with each ride)
+      const checked = new Set<number>();
       const t = { ...tuning, startScore: 10000000019, noHits: true };
       const s = createState(seed, t);
       const seconds = 50;
@@ -69,8 +71,9 @@ describe('a tree that can hit you is always drawn', () => {
         step(s, [], t);
         approach(s, hidden.length < 5 ? hidden : [], checked);
       }
+      trees += checked.size;
     }
-    expect(checked.size).toBeGreaterThan(30);
+    expect(trees).toBeGreaterThan(30);
     expect(hidden).toEqual([]);
   });
 });

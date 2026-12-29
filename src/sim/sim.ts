@@ -23,7 +23,7 @@ import { crossingReach, crossingRoom, drawbridgeClear, kindAt, planCrossing, RIV
 import { shutAt, PASS_SPLIT, type Footprint } from './passable';
 import { inRampLanes } from './rampLanes';
 import { type AuxRoad, type Fork, forkBranches, forkSideRoads, headingFor, roadAt, type RoadJoin, type RoadSegment, TOP_LEVEL } from './road';
-import { aimSpeed, calmZoneEnd, clearStrip, closePastEnd, endAtWipeout, HYPERSPACE_SLIDE_MAX, HYPERSPACE_VOID, inHyperspace, narrowToCity, nearHyperspace, planHyperspace, planSplit, POLE_HALF_LENGTH, rowsFrom, splitTaken, type Stretch, stripRowDice, targetSpeed, widenAtEntry } from './hyperspace';
+import { aimSpeed, awaitingHyperspace, calmZoneEnd, clearStrip, closePastEnd, endAtWipeout, HYPERSPACE_SLIDE_MAX, HYPERSPACE_VOID, inHyperspace, narrowToCity, nearHyperspace, planHyperspace, planSplit, POLE_HALF_LENGTH, rowsFrom, splitTaken, type Stretch, stripRowDice, targetSpeed, widenAtEntry } from './hyperspace';
 import { planArches, planLevelSplit, planNextSplits, planSkies, type Sky } from './hyperspaceLevels';
 import { type Planting, plantTrees } from './hyperspaceTrees';
 
@@ -1072,6 +1072,8 @@ function prove(s: SimState, events: SimEvent[], how: 'reached' | 'pushed'): void
 function planRoad(s: SimState, t: Tuning): void {
   // (on hyperspace's levels a split is planned further ahead, so which half climbs or dives is seen early)
   const forkLead = t.hyperLevels && inHyperspace(s, s.nextForkD) ? t.splitAhead : t.spawnAhead + 300;
+  // (none while hyperspace waits for the road to clear)
+  if (awaitingHyperspace(s, t)) s.nextForkD = Math.max(s.nextForkD, s.dist + forkLead);
   if (t.forks && !s.fork && s.nextForkD < s.dist + forkLead) {
     const road = s.road[s.road.length - 1];
     const d = Math.max(s.nextForkD, road.d + 200);
@@ -1498,6 +1500,8 @@ function clearWalls(s: SimState, walls: Wall[], events: SimEvent[]): void {
 function spawnRows(s: SimState, t: Tuning): void {
   if (s.cones) placeCones(s, t);
   if (s.market) placeMarket(s, t);
+  // Hyperspace waits for the road to clear: nothing more is placed, nor, if the number falls again, any nearer than ever.
+  if (awaitingHyperspace(s, t)) { s.nextRowD = Math.max(s.nextRowD, s.dist + t.spawnAhead + rowLead(s, t, s.nextRowD)); return; }
   // Until a fork is taken, nobody knows what lies beyond its merge: plan rows only up to there. (Hyperspace's rows stand
   // nothing, but still count and draw their random numbers, a row's gap sooner than the city's: stripRowDice.)
   while (
@@ -2986,6 +2990,8 @@ function rampAllowedFrom(s: SimState, t: Tuning, d: number, runup: number): numb
       if (d + after >= z.from && d - before <= z.to) return z.to + before + 1;
     }
   }
+  // None while hyperspace waits for the road to clear.
+  if (awaitingHyperspace(s, t)) return Infinity;
   // Not in hyperspace's calm entry, its run-up and as much as RAMP_RUNUPS_CLEAR of them before it past that. (None ever
   // stands further in either: placeRamps goes on past the strip. But where the next one is looked for from here is where
   // the city's first after the strip falls, so this stays as it was when jumps stood in the strip.)

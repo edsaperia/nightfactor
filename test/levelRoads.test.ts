@@ -229,7 +229,7 @@ describe('trees on the levels', () => {
     expect(STOREY).toBe(140);
     // and the forest drawn there stands on the ground, and keeps off any road that is not far above it
     let forest = 0;
-    for (let seed = 1; seed <= 8; seed++) kept(seed, (s, r) => {
+    for (let seed = 1; seed <= 16; seed++) kept(seed, (s, r) => {
       if (s.time % 1 > DT || !inside(s)) return;
       for (const f of r.forest(645)) {
         forest++;

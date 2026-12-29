@@ -11,7 +11,7 @@ const CAVE_BUILT = 1040; // caves.ts, which needs a browser
 const LANE = 3;
 interface Ridden { s: SimState; roads: LevelRoads; rock: CaveRock; laid: { r: CaveRoad; at: number }[] }
 const ride = (seed: number, score: number, seconds: number, each: (q: Ridden, i: number) => void, over: Partial<Tuning> = {}) => {
-  const t: Tuning = { ...structuredClone(base), startScore: score, noHits: true, ...over };
+  const t: Tuning = { ...structuredClone(base), startScore: score, noHits: true, /* these seeds' ground, as it was before rules 33 */ hyperspaceClear: false, ...over };
   const s = createState(seed, t), roads = new LevelRoads(), laid: Ridden['laid'] = [];
   const rock = new CaveRock(GAME_CAVES, seed);
   let plan: CavePlan | null = null, strip = NaN;

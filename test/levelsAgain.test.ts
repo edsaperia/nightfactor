@@ -19,7 +19,8 @@ describe('a fork of the city\'s still ahead as hyperspace is placed past it', ()
   it.each([[false, true], [true, true], [false, false], [true, false]])('is drawn as wide as each branch is, before it and past it (a crash calling hyperspace off: %s; on the levels: %s)', { timeout: 60000 }, (crashes, hyperLevels) => {
     let ahead = 0, past = 0;
     for (let seed = 1; seed <= 30; seed++) {
-      const t: Tuning = { ...base, hyperLevels, startScore: 1000003, noHits: true };
+      // (as before rules 33: hyperspace now waits for the fork to be ridden)
+      const t: Tuning = { ...base, hyperLevels, startScore: 1000003, noHits: true, hyperspaceClear: false };
       const s = createState(seed, t);
       let f: SimState['fork'] = null, done = false;
       for (let i = 0; i < 60 * 60; i++) {

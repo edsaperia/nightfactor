@@ -86,8 +86,11 @@ describe('trees off the ribbon', () => {
     const seen = new Set<number>();
     const bad: string[] = [];
     let checked = 0;
+    let ride: SimState | null = null;
     return {
       check(s: SimState) {
+        // (ids begin again with each ride)
+        if (s !== ride) { ride = s; seen.clear(); }
         for (const pl of s.plantings ?? []) {
           if (seen.has(pl.id)) continue;
           seen.add(pl.id);
@@ -117,7 +120,7 @@ describe('trees off the ribbon', () => {
         c.check(s);
       }
     }
-    expect(c.checked).toBeGreaterThan(50);
+    expect(c.checked).toBeGreaterThan(200);
     expect(c.bad.slice(0, 6)).toEqual([]);
   });
 
