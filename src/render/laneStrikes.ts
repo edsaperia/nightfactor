@@ -24,7 +24,7 @@ export const BIG_GAP = 0.52;
 /** ... unless they are as good as one */
 const TOGETHER = 0.02;
 
-export interface Spot { id: number; /** metres of road from the riders to it */ ahead: number }
+export interface Spot { id: number; /** metres of road from the riders to it */ ahead: number; /** beside the road (besideBolts.ts), it strikes once only, this many seconds before the riders are level with it */ once?: number }
 /** what is seen of a spot: its line, how far down it has come, the mark on the lane (0.5 always, to 1 as it is struck), the light on the cloud; and how many times it has been struck, for the shape of this one */
 export interface Struck { line: number; /** its after-image */ ghost: number; reach: number; mark: number; glow: number; n: number }
 
@@ -58,6 +58,7 @@ export class LaneStrikes {
       const left = speed > 1 ? s.ahead / speed - STRIKE_EARLY : Infinity;
       let o = this.spots.get(s.id);
       if (!o) this.spots.set(s.id, (o = { k: left < Infinity ? Math.floor((left - STRIKE.lead) / every) : 0, n: 0, at: -Infinity, big: false, lit: -Infinity }));
+      if (s.once !== undefined) { if (!o.n && s.ahead > 0 && left - s.once <= STRIKE.lead) this.strike(o, t + Math.max(0, left - s.once), far, 0); continue; }
       if (o.at > t) { if (o.k < 0 && left < Infinity) o.at = Math.max(t, t + left); continue; }
       // (ridden faster, one is let go rather than two run together)
       while (o.k > 0 && left < (o.k - 0.5) * every) o.k--;

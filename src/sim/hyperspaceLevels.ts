@@ -100,7 +100,7 @@ export function planSkies(s: SimState, t: Tuning): void {
 export const skyAt = (s: SimState, d: number): Sky | undefined => s.skies?.find((k) => d >= k.from && d < k.to);
 
 /** Whether lightning may stand at `d`: under cloud, and SKY_FREE seconds or more from a clear stretch. */
-export const stormy = (s: SimState, d: number): boolean => !s.skies?.some((k) => k.clear && d >= k.from - k.free && d < k.to + k.free);
+export const stormy = (s: Pick<SimState, 'skies'>, d: number): boolean => !s.skies?.some((k) => k.clear && d >= k.from - k.free && d < k.to + k.free);
 
 function hash01(seed: number, d: number, n: number): number {
   let h = Math.imul(seed ^ Math.round(d * 16), 2654435761) + Math.imul(n, 40503) >>> 0;
