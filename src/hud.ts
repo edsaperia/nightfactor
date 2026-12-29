@@ -960,6 +960,18 @@ export class Hud {
    * @param equation where the tutorial's "=" stands on screen (src/render/view.ts, `equalsAnchor`): while it
    *        shows (w > 0) the dial moves beside it (see `equationPlace`), blended by w, so it eases there and back.
    */
+  /** The dial shaken with the riders near the end (render/strain.ts). */
+  strain(s: { dial(): [number, number, number]; now: number }): void {
+    const still = s.now < 0.005, el = (this.dialEl ??= document.getElementById('dial')!);
+    if (still && this.dialStill) return;
+    const [x, y, turn] = s.dial();
+    el.style.translate = still ? '' : `${x.toFixed(1)}px ${y.toFixed(1)}px`;
+    el.style.rotate = still ? '' : `${turn.toFixed(2)}deg`;
+    this.dialStill = still;
+  }
+  private dialEl: HTMLElement | null = null;
+  private dialStill = true;
+
   updateDial(state: SimState, equation?: { x: number; y: number; size: number; w: number }): void {
     const w = window.innerWidth;
     const h = window.innerHeight;

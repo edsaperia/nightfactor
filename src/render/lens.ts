@@ -113,6 +113,8 @@ export function makeLensPass(adaptiveStreak = false): ShaderPass {
       uGrain: { value: 1 },
       /** rain on the glass, in the levels' thick cloud (Ed, 2026-12-29: "it would be cool to have a little 'raindrops on camera lens' effect") */
       uDrops: { value: 0 },
+      /** the glass cracking from its corners near the end (strain.ts): how far it has, and how hard it shakes now */
+      uStrain: { value: new THREE.Vector2() },
       uCentre: { value: new THREE.Vector2(0.5, 0.56) },
       /** the scene's depth, set each frame from the buffer being read */
       tDepth: { value: null as THREE.Texture | null },
@@ -173,6 +175,7 @@ export function makeLensPass(adaptiveStreak = false): ShaderPass {
       uniform float uVignette;
       uniform float uGrain;
       //@levels
+      uniform vec2 uStrain; // the machine near the end (strain.ts): how far the glass has cracked, how hard it shakes
       uniform float uDrops; // rain on the glass, 0 none to 1 (the levels' thick cloud: levelSky.ts wet)
       //@end
       uniform vec2 uCentre;
@@ -321,6 +324,27 @@ export function makeLensPass(adaptiveStreak = false): ShaderPass {
             float rim = dot(w.xy, w.xy);
             vec3 seen = texture2D(tDiffuse, clamp(vUv - w.xy * vec2(0.05 / uAspect, 0.05), 0.0, 1.0)).rgb;
             col = mix(col, min(seen, 2.5) * (1.12 - 0.5 * rim * rim) + 0.1 * smoothstep(0.5, 1.0, w.y) * w.z, w.z * 0.9);
+          }
+        }
+        // The glass cracked from its corners, further in the nearer the end; the middle, where the road is, stays whole.
+        if (uStrain.x > 0.0) {
+          float out_ = length((vUv - 0.5) * 2.0), from = mix(1.42, 0.98, uStrain.x);
+          if (out_ > from - 0.12) {
+            // (long splinters that point at the middle: cells by the angle round it, 34 of them, and by how far out; bent a little, so none is straight)
+            vec2 g = (vUv - 0.5) * vec2(uAspect, 1.0);
+            vec2 p = vec2(atan(g.y, g.x) * 5.4113 + 0.25 * sin(out_ * 17.0), out_ * 2.6), at = floor(p);
+            float one = 9.0, two = 9.0, mine = 0.0;
+            for (int i = 0; i < 9; i++) {
+              vec2 c = at + vec2(float(i % 3), float(i / 3)) - 1.0;
+              float h = fract(sin(dot(vec2(mod(c.x, 34.0), c.y), vec2(12.9898, 78.233))) * 43758.5453), d = length(c + 0.5 + (vec2(h, fract(h * 57.31)) - 0.5) * 0.9 - p);
+              if (d < one) { two = one; one = d; mine = h; } else if (d < two) two = d;
+            }
+            float in_ = smoothstep(from, from + 0.16, out_ + (mine - 0.5) * 0.22);
+            // (each piece turned a little its own way, and trembling)
+            vec2 off = (vec2(mine, fract(mine * 57.31)) - 0.5) * (0.012 + 0.008 * uStrain.y * sin(uTime * 60.0 + mine * 40.0)) * in_;
+            col = mix(col, min(texture2D(tDiffuse, clamp(vUv + off, 0.0, 1.0)).rgb, 2.5), in_ * 0.8);
+            float crack = 1.0 - smoothstep(0.0, max(0.03, 1.6 * length(fwidth(g)) * 5.4 / max(0.2, length(g))), two - one);
+            col = mix(col, col * 0.4 + 0.22 + 0.1 * mine, crack * in_ * 0.75);
           }
         }
         //@end

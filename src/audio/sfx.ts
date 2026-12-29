@@ -835,6 +835,35 @@ export class Sfx {
   /** the market's air playing in a loop, and how loud it is asked to be */
   private air: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
 
+  /** The machine's rattle near the end, how hard it shakes now, 0 to about 1 (render/strain.ts; Ed, question 763): stops at once at 0. */
+  strainAir(level: number): void {
+    const now = this.ctx.currentTime;
+    if (!this.straining) {
+      if (level <= 0.01) return;
+      const rate = this.ctx.sampleRate, n = Math.round(rate * 2), buffer = this.ctx.createBuffer(1, n, rate), out = buffer.getChannelData(0);
+      let low = 0, ring = 0;
+      for (let i = 0; i < n; i++) {
+        const t = i / rate, white = this.rand() * 2 - 1;
+        // (a groan under it, and loose panels knocking 14 and 19 times a second: whole numbers in the two seconds, so the loop has no seam)
+        low += (white - low) * 0.02;
+        const knock = Math.max(Math.exp(-((t * 14) % 1) * 9), 0.7 * Math.exp(-((t * 19) % 1) * 12));
+        ring += (white * knock - ring) * 0.16;
+        out[i] = 2.2 * low * (0.7 + 0.3 * Math.sin(2 * Math.PI * 3 * t)) + 1.1 * ring + 0.16 * Math.sin(2 * Math.PI * 46 * t) + 0.07 * knock * Math.sin(2 * Math.PI * 310 * t);
+      }
+      const src = this.ctx.createBufferSource(), gain = this.ctx.createGain();
+      src.buffer = buffer;
+      src.loop = true;
+      gain.gain.value = 0;
+      src.connect(gain);
+      gain.connect(this.out);
+      src.start(now);
+      this.straining = { src, gain };
+    }
+    this.straining.gain.gain.setTargetAtTime(0.5 * level, now, level > 0 ? 0.08 : 0.02);
+    this.straining.src.playbackRate.setTargetAtTime(0.9 + 0.25 * level, now, 0.2);
+  }
+  private straining: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
+
   /**
    * How loud the market's air is now (0 to 1): it swells as you ride in and fades behind (src/audio/audio.ts sets it from
    * how far the market is). One looping node and its gain while it plays; nothing otherwise, nor until its take is ready.

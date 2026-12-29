@@ -153,6 +153,8 @@ export function handle(v: View, events: readonly SimEvent[], state: SimState): v
       }
       v.rings.burst(v.laneToX(rowMid(e.ramp)), ringScale(e.ramp.span));
       v.fovKick = Math.max(v.fovKick, 5);
+      // (near the end every arch is a jolt: the riders are faster by it; strain.ts)
+      if (v.strain.far > 0) { v.strain.jolt(); v.fovKick = Math.max(v.fovKick, 8); }
     } else if (e.type === 'jump') {
       // Off the lip: each bike in the ramp's lane takes off, in a spray of the ramp's light.
       const c = rampColor();
