@@ -140,7 +140,7 @@ import { switches } from './urlParams';
  * turning once round its period in `LC_TURN_MS`, the pattern this many dial radii across a tile; redrawn at most every
  * `LC_REDRAW_MS` while it shows (the dial at rest is otherwise never redrawn).
  */
-export const LC_TURN_MS = 30000;
+export const LC_TURN_MS = 18000;
 export const LC_TILE_RADII = 5;
 export const LC_REDRAW_MS = 100;
 /** each lap reads the polariser this many tiles further round (so the laps differ in colour, as in the city) */
@@ -517,7 +517,7 @@ export class Dial {
         // each a hard-edged disc with a dark seam at its growing front, until they meet and cover the lit shapes.
         const t = Math.max(0, Math.min(1, this.recryT));
         lg.globalCompositeOperation = 'source-atop';
-        lg.fillStyle = `rgba(0,0,0,${(0.7 * Math.min(1, t * 3)).toFixed(3)})`;
+        lg.fillStyle = `rgba(0,0,0,${(0.2 * Math.min(1, t * 3)).toFixed(3)})`;
         lg.fillRect(0, 0, pw, ph);
         const reach = Math.hypot(pw, ph) * 0.62;
         lg.save();
