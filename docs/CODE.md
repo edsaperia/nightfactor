@@ -185,6 +185,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   cloudSky.ts    ...the sky behind: stars, a body's glow, the sunset, storm's cloud and aurora, the far banks of cloud (one draw, one program)
   besideBolts.ts lightning beside the road on the top level, scenery alone: where, and more of it the thicker the cloud
   laneStrikes.ts when lightning strikes a spot in a lane, again and again, on the beat, and never too often for photosensitive players. Pure
+  strain.ts      the machine shaking apart towards the end: how hard, in waves, and where that puts each rider and the dial. Pure
   lightningPlan.ts distant lightning: when it strikes, how it flickers (never more than three flashes a second), and where. Pure
   lightningShape.ts ...a bolt's shape: a crystal tree (crystalTree.ts `plan`) upside down; the far sort and the lanes' two rows of one table (BOLTS). Pure
   lightning.ts   ...both sorts drawn (two draws, one program)
