@@ -160,7 +160,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   levels.ts      everything the levels are drawn with, in one file of its own, fetched only with ?levels=1; levelsKit.ts, the door to it for the drawing both share
   levelsCamera.ts the camera, and the road's shape, on the levels
   levelRoll.ts   how the top's road rolls, and the camera with it, and how it bends as it leans: in seconds of riding, never quicker than a set rate, flat to the second derivative at both ends of every move
-  levelDeck.ts   the levels' roads: every road a deck of the trees' crystal in long flat shards, solid on the ground and the middle, glass on the top (two draws)
+  levelDeck.ts   the levels' roads: every road a deck of the trees' crystal, one smooth sheet, solid on the ground and the middle, glass on the top (two draws)
   caveRock.ts    the caves of the ground level as one solid: what is rock, from the roads near; the one table of kinds (CAVES). Pure
   cubes.ts       marching cubes' tables, for the rock and the clouds. Pure
   tileStore.ts   the tiles of either: asked of workers (or built on the page if one fails), kept in one mesh that grows when full, dropped, and moved every 16 km
