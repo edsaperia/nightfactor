@@ -73,14 +73,14 @@ export function levelsCamera(v: View, dt: number): boolean {
   const across = x0 - v.laneToX(0) + liftX;
   // (none of it once the last of the void has gone, though the road out is still coming upright)
   if (strip.group.visible) {
-    strip.caves!.frame(cam, { up: under, head: h, across, dist, fade: strip.fade, tall: v.renderer.domElement.height }, dt, roads.roads.some((r) => !r.own && r.from < dist + 900 && Math.max(...r.levels) > 1));
+    strip.caves!.frame(cam, { up: under, head: h, across, dist, fade: strip.fade, tall: v.pixelsTall }, dt, roads.roads.some((r) => !r.own && r.from < dist + 900 && Math.max(...r.levels) > 1));
     strip.ground!.update(cam, { height: under, from: from - dist, to: strip.zone.y, fade: strip.fade, head: h, across, dist, near: strip.caves!.near });
   }
   const aim = v.aimV.set(cam.position.x - h * 1e5, cam.position.y, -1e5).applyMatrix4(cam.matrixWorldInverse).normalize();
   if (v.jumps) v.horizonAim = (v.horizonAim ?? new THREE.Vector3()).copy(aim);
-  strip.pinVortex(cam, v.camRoll, v.renderer.domElement.width, v.renderer.domElement.height, aim);
+  strip.pinVortex(cam, v.camRoll, v.pixelsWide, v.pixelsTall, aim);
   v.zeta.stand(cam, h, strip.here);
-  v.levelSky!.frame(cam, dt, v.renderer.domElement.height, live.hazard.color, strip.group.visible ? { up: under, head: h, across, dist, fade: strip.fade, from, to: dist + strip.zone.y, level: v.levelNow } : null);
+  v.levelSky!.frame(cam, dt, v.pixelsTall, live.hazard.color, strip.group.visible ? { up: under, head: h, across, dist, fade: strip.fade, from, to: dist + strip.zone.y, level: v.levelNow } : null);
   return true;
 }
 
