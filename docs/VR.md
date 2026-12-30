@@ -16,6 +16,7 @@ Each of the left stick, the right stick, the D-pad and A, B, X, Y does all four 
 
 ## What is different
 
+- **The camera is always right behind the riders, looking along their road** (Ed, 2026-12-30: "in hyperspace the road curve means the riders are off to the side which makes it hard to steer"): on a screen it follows the road's middle and faces the way hyperspace's roads run on the whole, about which they weave by 15 degrees and more. In a headset it comes in behind the riders in about a quarter of a second as they change lane, and swings round them to face where their road is 40 to 90 metres on (`View.roadTurn`, `swungBehind`).
 - The camera is level and only travels: no shake, no roll, no swing round a crash, no shot from the side. The top's road rolls under you.
 - No lens (grain, streaks, vignette), and no reflections in the wet road unless asked (`?vrquality=2`).
 - The dial stands in the air ahead. The High Score is on the pause panel. The rest of the page (cards, credits, choices) is not seen.
@@ -23,7 +24,7 @@ Each of the left stick, the right stick, the D-pad and A, B, X, Y does all four 
 
 ## How it is drawn
 
-The frame is worked out once and the whole picture, bloom and all, drawn twice from the two eyes, into the headset's own buffer (`Vr.draw`). So the look is the game's own and nothing is compiled anew. Each eye begins at 0.8 of the headset's picture, and a quarter of two seconds' frames being late makes it smaller, down to 0.4 (`Pace`); the panel says the frames a second and the share. `?vrscale=` sets the start.
+The frame is worked out once and the whole picture, bloom and all, drawn twice from the two eyes, into the headset's own buffer (`Vr.draw`). So the look is the game's own and nothing is compiled anew. The headset's buffer is asked for as sharp as its panels, up to 1.3 times what its browser recommends, each eye drawn at the whole of it, edges smoothed with four samples a pixel (Ed, the same day: "things ahead look very pixelated"; 0.8, and none, at first), and the smallest lights are sized by an eye's picture, not the page's. When a quarter of a couple of seconds' frames are late the picture is made smaller a step at a time, down to a half; and if the smallest is no quicker, it was something else that was slow, and the sharp one comes back and stays (`Pace`). The panel says the frames a second, the size, and the page's own work in a frame. `?vrscale=` sets the start.
 
 ## Trying it without one
 

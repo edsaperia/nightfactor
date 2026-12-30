@@ -47,7 +47,7 @@ import type { JumpWatch } from './jumpWatch';
 import type { LevelRoads, Road } from './levelRoads';
 import { ARCH_BLUE, type ArchPlace, RingRows } from './rings';
 import { RowLanes, SPLIT_DOTS } from './rowLanes';
-import { installBend, keepUntwisted, nearFade, setOnRoad, sinkIntoVoid, twistCam, updateBend, voidCam, voidFade, voidZone } from './bend';
+import { installBend, keepUntwisted, nearFade, setOnRoad, sinkIntoVoid, twistCam, twistOn, twistPoint, updateBend, voidCam, voidFade, voidZone } from './bend';
 import { hideSunk, unhide } from './voidCull';
 import { fitJoins } from './curveAway';
 import { Hyperspace } from './hyperspace';
@@ -328,6 +328,30 @@ export class View {
   fovKick = 0;
   /** the headset the game is being shown in (src/vr/vr.ts), or none */
   vr: Vr | null = null;
+  /** how many pixels tall the picture is that is drawn: the page's, or an eye's of a headset */
+  get pixelsTall(): number { return this.vr?.size().h ?? this.renderer.domElement.height; }
+  get pixelsWide(): number { return this.vr?.size().w ?? this.renderer.domElement.width; }
+  /** The middle of the riders, where they are drawn (carried to their road in hyperspace), into `out`; false if there are none. */
+  ridersAt(out: THREE.Vector3): boolean {
+    let n = 0;
+    out.set(0, 0, 0);
+    for (const s of this.slots) if (s.root.visible) { out.add(twistOn.value ? twistPoint(this.riderAt.copy(s.root.position), this.camera, 0) : s.root.position); n++; }
+    if (n) out.multiplyScalar(1 / n);
+    return n > 0;
+  }
+  private readonly riderAt = new THREE.Vector3();
+  /** How far round from straight ahead the riders' road runs from where they are (`at`, by ridersAt), radians, to the right: to where it is 40 and 90 metres on. 0 in the city, whose roads hardly turn so near. */
+  roadTurn(at: THREE.Vector3): number {
+    const lead = this.slots[0];
+    if (!twistOn.value || !lead) return 0;
+    let turn = 0;
+    for (const on of [40, 90]) {
+      const p = twistPoint(this.riderAt.set(lead.root.position.x, 0, -on), this.camera, 0), from = twistPoint(this.roadFrom.set(lead.root.position.x, 0, at.z), this.camera, 0);
+      turn += Math.atan2(p.x - from.x, from.z - p.z) / 2;
+    }
+    return turn;
+  }
+  private readonly roadFrom = new THREE.Vector3();
   /** the machine shaking apart near the end (strain.ts) */
   readonly strain = new Strain();
   private readonly strained = { x: 0, y: 0, z: 0, lean: 0 };
@@ -938,7 +962,7 @@ export class View {
     this.camera.updateProjectionMatrix();
     const ratio = this.renderer.getPixelRatio();
     // (drawn below 1x, smaller than the window: sharpened in the output pass, the step to the next pixel across the picture)
-    this.output.uniforms.uSharpen.value = ratio < 1 ? look.upscaleSharpen : 0;
+    this.output.uniforms.uSharpen.value = (eye ? this.vr!.small : ratio < 1) ? look.upscaleSharpen : 0;
     (this.output.uniforms.uTexel.value as THREE.Vector2).set(1 / Math.max(1, Math.round(w * ratio)), 1 / Math.max(1, Math.round(h * ratio)));
     this.mirrorTarget.setSize(Math.max(4, Math.floor(w * ratio * look.mirrorScale)), Math.max(4, Math.floor(h * ratio * look.mirrorScale)));
     this.riderMask.setSize(Math.max(4, Math.floor((w * ratio) / 4)), Math.max(4, Math.floor((h * ratio) / 4)));
@@ -1637,7 +1661,7 @@ export class View {
     this.zetaLast = dist;
     this.zeta.update(Math.max(0, dist - this.zetaHeld), range);
     pt = perfSlow(pt, 'zeta update');
-    this.sky.update(dt, look.sky * (1 - strip), this.camera, this.renderer.domElement.height);
+    this.sky.update(dt, look.sky * (1 - strip), this.camera, this.pixelsTall);
     this.lightFlash(Math.max(this.sky.flash, look.quality >= 3 ? 0 : this.punch));
     pt = perfSlow(pt, 'sky update');
     this.obstacles.walls = state.walls;
@@ -1672,7 +1696,7 @@ export class View {
     this.runups.update(state.ramps, dist, state.speed, dt, look.rampRunup, look.uneven, this.laneToX, this.lift);
     this.rings.update(
       state.ramps, dist, state.speed, dt, state.factors.map((_, i) => state.leadX + state.facing * i),
-      (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.renderer.domElement.height),
+      (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.max(1, this.pixelsTall),
       this.laneToX, this.lift, levels ? this.archPlace : undefined,
     );
     // (your road as you are lined up for it, past a fork not yet taken, as the strip draws it)
@@ -2407,7 +2431,7 @@ export class View {
     lens.uCamNear.value = this.camera.near;
     lens.uCamFar.value = this.camera.far;
     lens.uAspect.value = this.camera.aspect;
-    lens.uHeight.value = this.renderer.domElement.height;
+    lens.uHeight.value = this.pixelsTall;
     // (none in hyperspace, easing out with the void: its many bright pinpoints each threw a line across the screen; Ed,
     // 2026-12-09, "turn off the widescreen flare in hyperspace")
     const flare = look.flare * (1 - this.hyperspace.here);

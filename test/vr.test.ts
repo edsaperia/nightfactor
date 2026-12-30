@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { applyGlitch, glitch } from '../src/render/glitch';
 import { meaning, Presses, type Pad } from '../src/vr/input';
 import { phone } from '../src/vr/there';
-import { Pace } from '../src/vr/vr';
+import { Pace, swungBehind } from '../src/vr/vr';
 
 const pad = (n: number, down: number[] = [], axes = [0, 0, 0, 0], mapping = 'xr-standard'): Pad => ({ mapping, axes, buttons: Array.from({ length: n }, (_, i) => ({ pressed: down.includes(i) })) });
 
@@ -39,14 +39,36 @@ describe('the four ways', () => {
 });
 
 describe('a smaller picture', () => {
-  it('for frames that keep coming late, not for a hitch or a pause', () => {
-    const run = (ms: (i: number) => number) => { const p = new Pace(); let n = 0; for (let i = 0; i < 600; i++) if (p.step(ms(i), 1000 / 72)) n++; return n; };
-    expect(run(() => 13.9)).toBe(0);
-    expect(run((i) => (i % 50 ? 13.9 : 60))).toBe(0);
-    expect(run((i) => (i % 100 ? 13.9 : 900))).toBe(0);
-    expect(run(() => 27.8)).toBeGreaterThan(2);
-    expect(run((i) => (i % 2 ? 13.9 : 27.8))).toBeGreaterThan(2);
+  const WANT = 1000 / 72;
+  /** a ride of `n` frames, each taking `ms` of the scale it is drawn at */
+  const run = (ms: (scale: number, i: number) => number, work = 0) => { const p = new Pace(1, 0.5); for (let i = 0; i < 3000; i++) p.step(ms(p.scale, i), WANT, work); return p; };
+  it('for frames that keep coming late because of it, and no smaller than it need be', () => {
+    expect(run(() => 13.9).scale).toBe(1);
+    const p = run((s) => (24 * s * s < WANT ? WANT : 24 * s * s));
+    expect(p.scale).toBeLessThan(0.95);
+    expect(p.scale).toBeGreaterThan(0.6);
+    expect(run((s) => 90 * s * s).scale).toBe(0.5);
+    // (a headset shows a frame or waits a whole one: a step that gains nothing to be seen is not the last)
+    expect(run((s) => Math.ceil((26 * s * s) / WANT) * WANT).scale).toBeCloseTo(0.67, 2);
   });
+  it('not for a hitch or a pause', () => {
+    expect(run((_, i) => (i % 50 ? 13.9 : 60)).scale).toBe(1);
+    expect(run((_, i) => (i % 100 ? 13.9 : 900)).scale).toBe(1);
+  });
+  it('goes back to the sharp one, and stays, where a smaller one is no quicker', () => {
+    const p = run(() => 27.8);
+    expect([p.scale, p.settled]).toEqual([1, true]);
+    expect(run(() => 27.8, 20).scale).toBe(1);
+  });
+});
+
+it('the view swings round behind the riders to look along their road: they and it are straight ahead', () => {
+  for (const turn of [0, 0.3, -0.25]) {
+    const riders = { x: 2, z: 0.5 }, eye = { x: 2, z: 9 };
+    swungBehind(eye, riders.z, turn);
+    expect(Math.hypot(eye.x - riders.x, eye.z - riders.z)).toBeCloseTo(8.5, 6);
+    for (const on of [0, 60]) expect(Math.atan2(riders.x + Math.sin(turn) * on - eye.x, eye.z - (riders.z - Math.cos(turn) * on))).toBeCloseTo(turn, 6);
+  }
 });
 
 it('a phone with a cardboard box is no headset; a headset is', () => {

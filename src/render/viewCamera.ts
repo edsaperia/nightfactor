@@ -188,9 +188,9 @@ export function twistCamera(v: View, dt: number): boolean {
     v.carried = NaN;
     strip.far.rotation.z = 0;
     const aim0 = v.roadAim(false);
-    strip.pinVortex(v.camera, 0, v.renderer.domElement.width, v.renderer.domElement.height, aim0);
+    strip.pinVortex(v.camera, 0, v.pixelsWide, v.pixelsTall, aim0);
     v.zeta.pin(v.camera, aim0, strip.here);
-    v.levelSky?.frame(v.camera, dt, v.renderer.domElement.height, live.hazard.color, null);
+    v.levelSky?.frame(v.camera, dt, v.pixelsTall, live.hazard.color, null);
     return false;
   }
   const cam = v.camera;
@@ -224,7 +224,7 @@ export function twistCamera(v: View, dt: number): boolean {
   strip.far.rotation.z = -v.camRoll;
   const aim1 = v.roadAim(true);
   if (v.jumps) v.horizonAim = aim1 ? (v.horizonAim ?? new THREE.Vector3()).copy(aim1) : null;
-  strip.pinVortex(v.camera, v.camRoll, v.renderer.domElement.width, v.renderer.domElement.height, aim1);
+  strip.pinVortex(v.camera, v.camRoll, v.pixelsWide, v.pixelsTall, aim1);
   v.zeta.pin(v.camera, aim1, strip.here);
   return true;
 }
