@@ -7,6 +7,7 @@
  * It works by patching every material's vertex shader as it is compiled.
  */
 import { levels } from '../levelsOn';
+import { applyGlitch } from './glitch';
 import * as THREE from 'three';
 import { uploadOnce } from './uploadOnce';
 import { applyHeadlights } from './headlights';
@@ -583,6 +584,8 @@ export function applyBend(shader: Shader, material?: THREE.Material): void {
   if (material?.userData.holes) applyHoles(shader, material);
   // The bikes' headlights, on everything lit (headlights.ts).
   applyHeadlights(shader);
+  // (and behind the riders, for a headset, all but the far scenery glitches out)
+  if (!material?.userData.noTwist) applyGlitch(shader, voidCam);
   const frag = shader.fragmentShader;
   if (frag && frag.includes('#include <colorspace_fragment>') && !frag.includes('isnan(gl_FragColor)')) {
     shader.fragmentShader = frag.replace('#include <colorspace_fragment>', `#include <colorspace_fragment>${SANITISE}`);

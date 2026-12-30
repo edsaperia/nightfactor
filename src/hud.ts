@@ -244,6 +244,23 @@ export class Hud {
    * screen). In the tutorial it is lit, like a switch that is on, and one tap ends the tutorial. Its taps neither
    * resume nor reach the game.
    */
+  /** The pause screen's way into a headset, shown only where there is one (src/vr/vr.ts). `enter` is called from the press itself, as a browser asks. */
+  vrButton(enter: () => Promise<void>): void {
+    const button = this.pausedCard.querySelector<HTMLButtonElement>('.vr');
+    if (!button) return;
+    const name = button.querySelector<HTMLElement>('.name')!, usual = name.textContent;
+    button.hidden = false;
+    button.addEventListener('pointerdown', (e) => e.stopPropagation());
+    button.addEventListener('click', (e) => {
+      e.stopPropagation();
+      button.disabled = true;
+      enter().then(() => (name.textContent = usual), (err) => {
+        console.warn('VR did not start:', err);
+        name.textContent = 'VR did not start';
+      }).finally(() => (button.disabled = false));
+    });
+  }
+
   tutorialButton(game: TutorialGame): void {
     this.tutorialGame = game;
     const button = this.pausedCard.querySelector<HTMLButtonElement>('.learn');

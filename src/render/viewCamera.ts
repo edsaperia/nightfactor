@@ -200,7 +200,7 @@ export function twistCamera(v: View, dt: number): boolean {
   // The camera rolls as the strip is at the bikes, a touch late; it is carried as the strip is where the camera is.
   // (on the levels only part of the way, so the top's roll is seen: the horizon stays level and the road tips under you)
   const share = strip.rollShare;
-  v.camRoll = followRoll(v.camRoll, strip.twistAt(0).x * share, dt);
+  v.camRoll = v.vr ? 0 : followRoll(v.camRoll, strip.twistAt(0).x * share, dt);
   // Carried as the strip is halfway from the camera to the bikes (it was where the camera is): through a roll the
   // strip turns between the two, and carried at the camera the bikes, rolled into view, were thrown across the
   // screen by the turn between; halfway halves that, and keeps the strip under the camera close to how it lies.

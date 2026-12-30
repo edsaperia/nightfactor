@@ -64,6 +64,10 @@ import { attachRibbonSliders } from './ribbonSliders';
 import { twistPoint } from './render/bend';
 import { decodeReplay, encodeReplay, LEVELS_RULES, oldHyperspaceAt, olderRules, olderRulesText, Recorder, replayFlags, Replayer, replayTuning, RULES, TODAYS_RULES, startPlay, startRide, stateCheck, TODAYS_HYPERSPACE, type Replay, type RideStart } from './replay';
 import { openGrovePanel, openLightsPanel, openPanel } from './debugPanels';
+import type { Vr } from './vr/vr';
+import { WAY_INTENTS } from './vr/input';
+import { vrThere } from './vr/there';
+import { glitch } from './render/glitch';
 import { battlebikeApi } from './debugApi';
 import { Lockstep } from './lockstep';
 import { guarded as guardedBy, type Faults } from './faults';
@@ -188,6 +192,9 @@ if (params.has('replay')) {
     report(`?replay: ${(err as Error).message}`);
   }
 }
+/** Whether there is a headset here to show the game in (src/vr/): asked before anything is drawn, for the shaders have the glitch behind the riders only then. ?vr=0 does without. */
+const headset = params.get('vr') !== '0' && (await vrThere());
+glitch.on = headset;
 // (their drawing is a file of its own, fetched only now and only for them; not to be had, with no network, say, the game is played without them)
 if (levels.on) {
   try { await loadLevels(); } catch {
@@ -1054,6 +1061,40 @@ if (params.has('tutorial')) leaveTitle(true);
 
 // Pause: Esc, or the pause button. While paused the simulation does not step
 // at all, input is thrown away, the frame stops and the sound is suspended.
+/** The game in a headset (src/vr/vr.ts): fetched where the browser has one to show it in, and its button on the pause screen shown there alone. */
+let vr: Vr | null = null;
+let waiting = 0;
+/** The next frame: the window's, or the headset's own while the game is in one. */
+function nextFrame(): void {
+  if (vr?.on) vr.next(frame);
+  else waiting = requestAnimationFrame(frame);
+}
+if (headset) void import('./vr/vr').then((m) => {
+  const num = (k: string) => (params.has(k) && Number.isFinite(Number(params.get(k))) ? Number(params.get(k)) : undefined);
+  const scale = num('vrscale'), quality = num('vrquality');
+  vr = new m.Vr(view, {
+    press: (way) => { if (mode === 'play') input.push(WAY_INTENTS[way]); },
+    pause, resume,
+    get paused() { return paused; },
+    get dist() { return state.dist; },
+    get peak() { return hud.shownPeak(state); },
+    left: () => {
+      nextFrame();
+      // (back on the page, the pause screen as it is there)
+      if (paused) resume();
+      pause();
+    },
+  }, () => document.querySelector<HTMLCanvasElement>('#dial canvas'), {
+    ...(scale ? { scale: Math.max(0.3, Math.min(1.5, scale)) } : {}), ...(quality !== undefined ? { quality: Math.max(0, Math.min(2, Math.round(quality))) } : {}),
+  });
+  // (the first look at the headset is of the ride standing still: ride on from there)
+  hud.vrButton(() => vr!.enter().then(() => {
+    pauseScene?.close();
+    posedPause = false;
+    cancelAnimationFrame(waiting);
+    nextFrame();
+  }));
+});
 let paused = false;
 /**
  * Only a ride can be paused, not the title card. The wipeout shot can be paused too, until the new 2 lands
@@ -1070,7 +1111,7 @@ function pause(): void {
   // Draw the frame once more (no time passes) and hand it straight over, so the pause screen can copy it
   // off the screen before the browser clears it. Should that fail, the card blurs the frame itself.
   let posed = false;
-  if (!params.has('plainpause')) {
+  if (!params.has('plainpause') && !vr?.on) {
     try {
       view.render(state, acc / STEP, 0);
       pauseScene ??= makePauseScene();
@@ -1184,7 +1225,8 @@ window.addEventListener('keydown', (e) => {
   }
 });
 // Leaving the tab or the window pauses, and coming back waits for the player.
-window.addEventListener('blur', pause);
+// (not in a headset, whose own session says when it is looked away from)
+window.addEventListener('blur', () => { if (!vr?.on) pause(); });
 
 /**
  * The pause screen's tutorial button, after its confirm (Ed, 2026-12-08, question 526): this run ends and the tutorial
@@ -1429,7 +1471,7 @@ function frame(now: number): void {
     last = now;
     input.drain();
     perfFrameEnd();
-    requestAnimationFrame(frame);
+    nextFrame();
     return;
   }
   if (paused) {
@@ -1442,10 +1484,12 @@ function frame(now: number): void {
       const posed = pauseScene;
       withoutHeadlights(() => posed.render(Math.min(0.1, (now - last) / 1000), hud.pausedStage()));
     }
+    // (in a headset the ride stands still all round, with the panel in it)
+    if (vr?.on) view.render(state, acc / STEP, 0);
     last = now;
     input.drain();
     perfFrameEnd();
-    requestAnimationFrame(frame);
+    nextFrame();
     return;
   }
   if (held) {
@@ -1453,7 +1497,7 @@ function frame(now: number): void {
     input.drain();
     view.render(state, acc / STEP, settling > 0 ? (settling--, STEP) : 0);
     perfFrameEnd();
-    requestAnimationFrame(frame);
+    nextFrame();
     return;
   }
   // Never backwards: a frame's timestamp can be older than `last` (performance.now() at a resume, or before a long
@@ -1784,7 +1828,7 @@ function frame(now: number): void {
     lockstep.frameMs += view.lastFrameJs;
   }
   perfFrameEnd();
-  requestAnimationFrame(frame);
+  nextFrame();
 }
 /** when this frame's callback began (performance.now): its JavaScript's length goes to the quality ladder (question 705) */
 let frameBegan = 0;
@@ -2119,6 +2163,7 @@ function debugLinesNow(camera: ReturnType<typeof view.cameraReport> | undefined,
 }
 
 document.addEventListener('visibilitychange', () => {
+  if (vr?.on) return;
   if (document.hidden) pause();
   last = performance.now();
   acc = 0;
@@ -2126,7 +2171,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 if (mode === 'play') hud.hideTitle();
-requestAnimationFrame(frame);
+nextFrame();
 
 // Playing offline (src/offline/register.ts): the service worker registered once the page has loaded and the loading
 // screen has handed over (a slow phone's load can take half a minute; two minutes is only a net for a load that never

@@ -27,7 +27,8 @@ const CARRY = 0.4;
 export function levelsCamera(v: View, dt: number): boolean {
   const cam = v.camera, strip = v.hyperspace, roads = v.levelRoads!, way = roads.way!, dist = v.bendDist;
   twistOn.value = 2;
-  v.camRoll = followRoll(v.camRoll, roads.lean(dist) * strip.rollShare, dt);
+  // (in a headset the horizon never tips: the road does, under it)
+  v.camRoll = v.vr ? 0 : followRoll(v.camRoll, roads.lean(dist) * strip.rollShare, dt);
   // (half way from the bikes to the camera, going over to a new shot's in its own time: a swipe cuts the camera nearer, and the road
   // hopped aside with it where it was turning)
   const half = cam.position.z * 0.5;

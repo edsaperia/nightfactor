@@ -228,12 +228,14 @@
          under Resume. */
       #paused .menu { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: min(304px, 100%); margin-top: 16px; }
       #paused .menu .row { display: contents; }
-      #paused .menu .resume { grid-column: 1 / -1; }
+      #paused .menu .resume, #paused .menu .vr { grid-column: 1 / -1; }
+      #paused .menu .vr[hidden] { display: none; }
       #paused .menu button { width: 100%; }
       #paused .foot { margin-top: 16px; }
       @media (min-aspect-ratio: 1/1) {
         #paused .menu { grid-template-columns: repeat(4, 1fr); width: min(640px, 100%); }
         #paused .menu .resume { grid-column: 2 / 4; }
+        #paused .menu .vr { grid-column: 2 / 4; grid-row: 3; }
         #paused .menu .row button { grid-row: 2; }
       }
       /* Low screens: the logo a size smaller, the gaps a step smaller. */
@@ -888,6 +890,7 @@
         <p class="hint"></p>
         <div class="menu">
           <button class="resume" type="button" aria-label="Resume"><svg class="ic" viewBox="0 0 12 14" aria-hidden="true"><path fill="currentColor" d="M1 0.5 11.5 7 1 13.5z"/></svg><span class="name">Resume</span></button>
+          <button class="vr" type="button" hidden aria-label="Ride in VR"><svg class="ic" viewBox="0 0 18 12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M2 1h14a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-3.6L10.2 8.4a1.6 1.6 0 0 0-2.4 0L5.6 11H2a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1z"/></svg><span class="name">Ride in VR</span></button>
           <div class="row">
             <button class="learn" type="button"><svg class="ic" viewBox="0 0 14 14" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M4.6 4.8a2.4 2.4 0 1 1 3.4 2.2c-.7.3-1 .8-1 1.5v.6"/><circle cx="7" cy="11.6" r="1" fill="currentColor"/></svg><span class="name">Tutorial</span><span class="state"></span></button>
             <button class="qr" type="button" aria-label="A QR code for nightf.actor"><svg class="ic" viewBox="0 0 13 13" aria-hidden="true"><path fill="currentColor" d="M0 0h5v5H0zM1 1v3h3V1zM8 0h5v5H8zM9 1v3h3V1zM0 8h5v5H0zM1 9v3h3V9zM2 2h1v1H2zM10 2h1v1h-1zM2 10h1v1H2zM6 0h1v2H6zM6 3h1v3H6zM8 6h2v1H8zM11 6h2v1h-2zM6 8h2v1H6zM9 8h1v2H9zM11 8h2v2h-2zM6 10h2v3H6zM9 11h4v2H9z"/></svg><span class="name">QR code</span></button>
