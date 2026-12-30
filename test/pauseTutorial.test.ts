@@ -36,7 +36,9 @@ describe('the pause screen’s controls (Ed, 2026-12-08, question 528)', () => {
   const menu = paused.slice(paused.indexOf('<div class="menu">'), paused.indexOf('<div class="foot">'));
   it('has Resume, Tutorial, QR code, and the Voice and Sound switches in one menu, in that order', () => {
     const names = [...menu.matchAll(/<span class="name">([^<]+)<\/span>/g)].map((m) => m[1]);
-    expect(names).toEqual(['Resume', 'Tutorial', 'QR code', 'Voice', 'Sound']);
+    expect(names).toEqual(['Resume', 'Ride in VR', 'Tutorial', 'QR code', 'Voice', 'Sound']);
+    // (the way into a headset is not shown until the browser says there is one: docs/VR.md)
+    expect(menu).toMatch(/<button class="vr" type="button" hidden/);
     expect(menu).toMatch(/class="whisper toggle"[^>]*aria-pressed/);
     expect(menu).toMatch(/class="sound toggle"[^>]*aria-pressed/);
   });

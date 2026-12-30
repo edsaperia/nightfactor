@@ -17,6 +17,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { CA_GLSL, FlarePass, makeLensPass } from './lens';
 import { OBSTACLE_SCALE, roadView, speedFeel, towardsStarfield, type AuxRoad, type Planting, type Obstacle, type RoadSegment, type SimEvent, type SimState } from '../sim/sim';
+import type { Vr } from '../vr/vr';
 import { crashShake } from './crashShake';
 import { MAX_SCORE } from '../sim/primes';
 import { CALMER, Strain, strainFrom, strainOf } from './strain';
@@ -325,6 +326,8 @@ export class View {
   /** each footfall of a mech in its gait, as it lands (for the sound: obstacles.ts `Footfall`) */
   onFootfall: ((f: Footfall) => void) | null = null;
   fovKick = 0;
+  /** the headset the game is being shown in (src/vr/vr.ts), or none */
+  vr: Vr | null = null;
   /** the machine shaking apart near the end (strain.ts) */
   readonly strain = new Strain();
   private readonly strained = { x: 0, y: 0, z: 0, lean: 0 };
@@ -919,9 +922,11 @@ export class View {
   }
 
   resize(): void {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    this.renderer.setSize(w, h, false);
+    const eye = this.vr?.size();
+    const w = eye?.w ?? window.innerWidth;
+    const h = eye?.h ?? window.innerHeight;
+    // (a headset's picture is its own: the page's canvas stays as it is)
+    if (!eye) this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(this.renderer.getPixelRatio());
     this.composer.setSize(w, h);
     // Light bloom (a step of the quality ladder, question 657): its buffers from quarter resolution, not half.
@@ -2277,6 +2282,8 @@ export class View {
     const turnPan = CAMERA_TURN_PAN + (CAMERA_TURN_PAN_TALL - CAMERA_TURN_PAN) * tall * follow;
     this.camTurn += (sway * CAMERA_TURN + (this.camX - this.camRoad) * turnPan - this.camTurn) * ease;
     this.shake = Math.max(0, this.shake - dt * 1.8);
+    // (in a headset the camera only ever travels: no shake, no swing round a crash, no shot from the side, and level)
+    if (this.vr) this.shake = this.jolt = this.swing = 0;
     const s = Math.min(1.6, this.shake * this.shake) * look.shake;
     let sx = (Math.random() - 0.5) * s;
     let sy = (Math.random() - 0.5) * s;
@@ -2328,7 +2335,7 @@ export class View {
       drawbridgeLift: this.crossings.length ? bridgeLift(dist, this.crossings) : 0,
       goreX: fork ? this.laneToX(fork.boundary + 0.5) : null,
     }, dt);
-    const amount = THREE.MathUtils.clamp(cinematic.amount, 0, 1);
+    const amount = this.vr ? 0 : THREE.MathUtils.clamp(cinematic.amount, 0, 1);
     this.sideW = 0;
     if (amount > 0) {
       camPos.x += k.x * amount;
@@ -2432,7 +2439,8 @@ export class View {
     // (hidden things skip the matrix walk: uploadOnce.ts skipHidden, question 665; done inside the render's own walk,
     // skipHiddenInWalk, set up with the renderer)
     if (draw) riderMergeSync();
-    if (this.hyperspace.here < 0.6 && draw) this.renderMirror();
+    if (this.vr) { this.camera.quaternion.identity(); this.camera.updateMatrixWorld(); }
+    else if (this.hyperspace.here < 0.6 && draw) this.renderMirror();
     pt = perfSlow(pt, 'reflection pass', 12);
     const twisted = this.twistCamera(dt);
     this.jumpsOn?.frame(this, dt);
@@ -2441,7 +2449,8 @@ export class View {
     if (draw) hideSunk(this.scene, voidZone.value, voidFade.value, this.sunk);
     // (nor the city's painted sky, once the levels' own covers the whole of it)
     if (draw && this.levelSky && this.levelSky.shown >= 1) for (const o of this.world.group.children) if (o.name === 'sky' && o.visible) { o.visible = false; this.sunk.push(o); }
-    if (draw) this.composer.render(dt);
+    if (draw && this.vr) this.vr.draw(dt, () => { if (this.hyperspace.here < 0.6) this.renderMirror(); });
+    else if (draw) this.composer.render(dt);
     unhide(this.sunk);
     if (twisted) this.untwistCamera();
     perfSlow(pt, 'render passes', 25);

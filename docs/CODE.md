@@ -184,6 +184,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   cloudColours.ts ...its colours from the live palette, as dark in every one and never near the hazard red
   cloudSky.ts    ...the sky behind: stars, a body's glow, the sunset, storm's cloud and aurora, the far banks of cloud (one draw, one program)
   besideBolts.ts lightning beside the road on the top level, scenery alone: where, and more of it the thicker the cloud
+  glitch.ts      what is behind the riders slipping, breaking into blocks and gone, in a headset alone: put into every material's shader by bend.ts
   laneStrikes.ts when lightning strikes a spot in a lane, again and again, on the beat, and never too often for photosensitive players. Pure
   strain.ts      the machine shaking apart towards the end: how hard, in waves, and where that puts each rider and the dial. Pure
   lightningPlan.ts distant lightning: when it strikes, how it flickers (never more than three flashes a second), and where. Pure
@@ -226,6 +227,7 @@ src/render/    Everything you see. Reads the state, listens to events, never cha
   lens.ts        edge streaking at speed, colour fringing, vignette, grain, depth of field,
                  widescreen flares; the riders' colour split (CA_GLSL: two boxes, the reform's and a split's loss)
 src/roadPanel.ts  the road's material with sliders (?roadglass): every setting of levelLook.ts roadGlass, copied for the chat or as a link
+src/vr/         The game in a headset (docs/VR.md): there.ts, whether there is one; vr.ts, the session, both eyes' pictures, the dial and the pause panel standing in the air, the picture made smaller when frames are missed; input.ts, the four ways from sticks, D-pad and buttons. Pure but vr.ts
 src/audio/     Sound, driven by the same events.
   audio.ts       the sound engine (GameAudio): made in the load on a context left suspended (`prepare`), started by the first
                  tap or key (`unlock`), told the game's events and state each frame; the sound effects played only once it runs

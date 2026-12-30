@@ -100,10 +100,19 @@ export class LevelGround {
     keepUntwisted(this.mat);
     this.mesh = quietly(() => new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)), this.mat));
     this.mesh.name = 'level ground';
+    // (by the camera it is drawn from: in a headset, each eye's)
+    this.mesh.onBeforeRender = (_r, _s, cam) => this.from(cam as THREE.PerspectiveCamera);
     this.mesh.frustumCulled = false;
     // after the mountains (-9), which it stands before; before everything that stands on it
     this.mesh.renderOrder = -8;
     this.mesh.visible = false;
+  }
+
+  private from(cam: THREE.PerspectiveCamera): void {
+    const u = this.mat.uniforms;
+    u.uUnproject.value.copy(cam.projectionMatrixInverse);
+    u.uCamWorld.value.copy(cam.matrixWorld);
+    u.uViewProject.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
   }
 
   /**
@@ -113,9 +122,7 @@ export class LevelGround {
    */
   update(cam: THREE.PerspectiveCamera, g: { height: number; from: number; to: number; fade: number; head: number; across: number; dist: number; near: number }): void {
     const u = this.mat.uniforms;
-    u.uUnproject.value.copy(cam.projectionMatrixInverse);
-    u.uCamWorld.value.copy(cam.matrixWorld);
-    u.uViewProject.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    this.from(cam);
     u.uHeight.value = g.height;
     u.uNear.value = g.near;
     u.uFrom.value = Math.max(-1e6, g.from);
